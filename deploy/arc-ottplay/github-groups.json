@@ -1,13 +1,13 @@
 {
-  "organization": "open-ott-play",
+  "organization": "example-org",
   "groups": [
     {
       "name": "ottplay-private-ci",
       "visibility": "selected",
       "allows_public_repositories": false,
       "repositories": [
-        "open-ott-play/ottplay-core",
-        "open-ott-play/ottplay-android"
+        "example-org/console",
+        "example-org/mobile"
       ],
       "restricted_to_workflows": false
     },
@@ -16,12 +16,12 @@
       "visibility": "selected",
       "allows_public_repositories": false,
       "repositories": [
-        "open-ott-play/ottplay-android"
+        "example-org/mobile"
       ],
       "restricted_to_workflows": true,
       "selected_workflows": [
-        "open-ott-play/ottplay-android/.github/workflows/release.yml@refs/heads/main",
-        "open-ott-play/ottplay-android/.github/workflows/runner-smoke.yml@refs/heads/main"
+        "example-org/mobile/.github/workflows/release.yml@refs/heads/main",
+        "example-org/mobile/.github/workflows/runner-smoke.yml@refs/heads/main"
       ]
     }
   ]
