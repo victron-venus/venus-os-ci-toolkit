@@ -172,7 +172,7 @@ class ScanPolicyCheckTests(unittest.TestCase):
     def test_version_ordering_follows_the_release_pockets(self):
         self.assertGreater(check.version_key('6.8.0-151.151'), check.version_key('6.8.0-147.147'))
         self.assertGreater(check.version_key('2.8.4ubuntu0.1'), check.version_key('2.8.3'))
-        self.assertEqual(check.version_key('6.8.0-147.147'), check.version_key('6.8.0-147.147'))
+        self.assertEqual(check.version_key('6.8.0-147.147'), check.version_key('6.8.0-147.0147'))
         self.assertEqual(max(['6.8.0-151.151', '6.8.0-147.147'], key=check.version_key),
                          '6.8.0-151.151')
 
