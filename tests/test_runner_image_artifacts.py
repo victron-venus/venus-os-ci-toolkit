@@ -1879,13 +1879,22 @@ class RunnerArtifactsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'binding differs'):
             build.scan_acceptance(raw, proof, evidence, context)
 
+    def follow_nov28_metadata_reassessment(self, identifier, previous):
+        rows = {row['id']: row for row in build.document(
+            build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json')['records']}
+        if identifier not in rows:
+            return previous
+        self.assertEqual(rows[identifier]['previous_advisory_sha256'], previous)
+        return rows[identifier]['current_advisory_sha256']
+
     def follow_nov28_reassessment(self, identifier, previous):
         rows = {row['id']: row for row in build.document(
             build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json')['records']}
         if identifier not in rows:
             return previous
         self.assertEqual(rows[identifier]['previous_advisory_sha256'], previous)
-        return rows[identifier]['current_advisory_sha256']
+        return self.follow_nov28_metadata_reassessment(
+            identifier, rows[identifier]['current_advisory_sha256'])
 
     def follow_nov4_reassessment(self, identifier, previous):
         rows = {row['id']: row for row in build.document(
@@ -2018,8 +2027,9 @@ class RunnerArtifactsTests(unittest.TestCase):
         self.assertEqual(november_review['previous_review'],
                          {'document': path.name, 'sha256': oci.digest_file(path)})
         self.assertEqual(applicability['latest_advisory_reassessment'],
-                         {'document': 'RUNNER_ADVISORY_REVIEW_2026_11_28.json',
-                          'sha256': oci.digest_file(build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json')})
+                         {'document': 'RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json',
+                          'sha256': oci.digest_file(
+                              build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json')})
         november = {row['id']: row for row in november_review['records']}
         records = review['records']
         self.assertEqual(len(records), 31)
@@ -2149,12 +2159,14 @@ class RunnerArtifactsTests(unittest.TestCase):
                 self.assertTrue(row['source_documents'])
                 if row['component'] == 'gstreamer':
                     self.assertEqual(row['id'], build.SCAN_POLICY['gstreamer']['advisory'])
-                    self.assertEqual(row['current_advisory_sha256'],
-                                     build.SCAN_POLICY['gstreamer']['advisory_sha256'])
+                    self.assertEqual(self.follow_nov28_metadata_reassessment(
+                        row['id'], row['current_advisory_sha256']),
+                        build.SCAN_POLICY['gstreamer']['advisory_sha256'])
                     self.assertTrue(row['all_other_advisory_fields_typed_equal'])
                     continue
-                self.assertEqual([row['component'], row['current_advisory_sha256'], row['rule_id']],
-                                 build.SCAN_POLICY['advisories'][row['id']])
+                self.assertEqual([row['component'], self.follow_nov28_metadata_reassessment(
+                    row['id'], row['current_advisory_sha256']), row['rule_id']],
+                    build.SCAN_POLICY['advisories'][row['id']])
                 self.assertEqual(row['packages'], ['linux-libc-dev@6.8.0-151.151'])
                 if row.get('new_advisory'):
                     self.assertNotIn('previous_advisory_sha256', row)
@@ -2185,6 +2197,56 @@ class RunnerArtifactsTests(unittest.TestCase):
                 if not verification['source_document_unchanged']:
                     self.assertTrue(verification['verification_note'])
                     self.assertTrue(verification['source_document_url_checked'].startswith('https://'))
+        self.assertNotIn('/Users/', path.read_text())
+
+    def test_nov28_metadata_reassessment_rebinds_only_metadata_changes(self):
+        path = build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json'
+        review = build.document(path)
+        previous = build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json'
+        self.assertEqual(review['previous_review'],
+                         {'document': previous.name, 'sha256': oci.digest_file(previous)})
+        self.assertEqual(review['source_commit'],
+                         '833ce0003fb0fe0e058e82af6465e6b7c48834ff')
+        self.assertEqual(review['run_id'], 46190053111)
+        self.assertEqual(review['run_attempt'], 1)
+        comparison = review['comparison']
+        self.assertEqual(comparison['blocking_findings_in_current_run'], 200)
+        self.assertEqual(comparison['unresolved_advisory_identities'], 13)
+        self.assertEqual(comparison['metadata_only_changes'], 12)
+        self.assertEqual(comparison['stored_fingerprint_never_observed'], 1)
+        self.assertEqual(comparison['cve_documents_unchanged'], 11)
+        self.assertTrue(comparison['description_title_cvss_severity_unchanged'])
+        self.assertEqual(comparison['references_only'] + comparison['vendor_severity_only'] +
+                         comparison['references_and_vendor_severity'] +
+                         comparison['gstreamer_references_only'], 11)
+        rows = review['records']
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(len({row['id'] for row in rows}), 12)
+        prior = {row['id']: row for row in build.document(previous)['records']}
+        applicability = {row['id']: row for row in build.document(
+            build.ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json')['records']}
+        for row in rows:
+            with self.subTest(advisory=row['id']):
+                self.assertNotEqual(row['previous_advisory_sha256'],
+                                    row['current_advisory_sha256'])
+                self.assertEqual(row['previous_advisory_sha256'],
+                                 prior[row['id']]['current_advisory_sha256'])
+                if row['component'] == 'gstreamer':
+                    self.assertEqual(row['current_advisory_sha256'],
+                                     build.SCAN_POLICY['gstreamer']['advisory_sha256'])
+                else:
+                    self.assertEqual(row['current_advisory_sha256'],
+                                     applicability[row['id']]['advisory_content_sha256'])
+                self.assertTrue(row['source_documents'])
+                self.assertTrue(row['unchanged_applicability_basis'])
+                if row['component'] == 'gstreamer':
+                    self.assertEqual(row['id'], build.SCAN_POLICY['gstreamer']['advisory'])
+                    self.assertEqual(row['current_advisory_sha256'],
+                                     build.SCAN_POLICY['gstreamer']['advisory_sha256'])
+                else:
+                    self.assertEqual([row['component'], row['current_advisory_sha256'],
+                                      row['rule_id']],
+                                     build.SCAN_POLICY['advisories'][row['id']])
         self.assertNotIn('/Users/', path.read_text())
 
     def test_reviewed_headers_and_backports_do_not_exempt_new_dotnet_findings(self):

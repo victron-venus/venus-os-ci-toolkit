@@ -264,6 +264,23 @@ scan is still required to observe the new versions.
 This review does not rewrite the original failed scan or its raw counts.
 Complete image and runtime qualification remain separate requirements.
 
+### Advisory metadata reassessment (2026-11-28, run 46190053111)
+
+The [second 2026-11-28 review](RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json)
+reassesses the 13 advisory identities that still blocked the applicability gate
+on the `main` merge commit `833ce00`. Twelve projections differ from the
+previous review only in vendor metadata: six changed `/References` only, three
+`/VendorSeverity` only, one both, and the GStreamer H.265 record its references
+only. The thirteenth fingerprint stored in the policy never matched a retained
+projection; both runs produce the same projection, so its applicability is
+re-established without claiming a field diff. No CVE document, description,
+title, CVSS score, vendor-affected status, prerequisite or package identity
+changed, and no advisory is added. The policy is rebound to the projections
+observed in this run, so a later metadata change still fails closed.
+
+This review does not rewrite the failed run or the previous review. Complete
+image and runtime qualification remain separate requirements.
+
 ### Historical retained runc applicability
 
 The current artifact consumer replaces this executable with source-built runc
