@@ -1879,13 +1879,21 @@ class RunnerArtifactsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'binding differs'):
             build.scan_acceptance(raw, proof, evidence, context)
 
-    def follow_nov4_reassessment(self, identifier, previous):
+    def follow_nov28_reassessment(self, identifier, previous):
         rows = {row['id']: row for row in build.document(
-            build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_04.json')['records']}
+            build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json')['records']}
         if identifier not in rows:
             return previous
         self.assertEqual(rows[identifier]['previous_advisory_sha256'], previous)
         return rows[identifier]['current_advisory_sha256']
+
+    def follow_nov4_reassessment(self, identifier, previous):
+        rows = {row['id']: row for row in build.document(
+            build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_04.json')['records']}
+        if identifier in rows:
+            self.assertEqual(rows[identifier]['previous_advisory_sha256'], previous)
+            previous = rows[identifier]['current_advisory_sha256']
+        return self.follow_nov28_reassessment(identifier, previous)
 
     def test_policy_is_bound_to_public_rationales_and_backport_source(self):
         path = build.ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json'
@@ -1947,8 +1955,10 @@ class RunnerArtifactsTests(unittest.TestCase):
                 else:
                     self.assertEqual([record['component'], current_hash, record['rule_id']],
                                      build.SCAN_POLICY['advisories'][record['id']])
-                    self.assertEqual(record['packages'],
-                                     [build.SCAN_POLICY['identities'][record['component']]['package_id']])
+                    # A review records the package version it actually reviewed; a later
+                    # identity re-pin changes the policy pin, not that historical record.
+                    self.assertEqual([entry.partition('@')[0] for entry in record['packages']],
+                                     [build.SCAN_POLICY['identities'][record['component']]['package']])
                     rationale = applicability[record['id']]
                     self.assertEqual(record['unchanged_applicability_basis'], rationale['rationale'])
                     self.assertIn(rationale['source_document']['url'], record['source_documents'])
@@ -2008,8 +2018,8 @@ class RunnerArtifactsTests(unittest.TestCase):
         self.assertEqual(november_review['previous_review'],
                          {'document': path.name, 'sha256': oci.digest_file(path)})
         self.assertEqual(applicability['latest_advisory_reassessment'],
-                         {'document': 'RUNNER_ADVISORY_REVIEW_2026_11_04.json',
-                          'sha256': oci.digest_file(build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_04.json')})
+                         {'document': 'RUNNER_ADVISORY_REVIEW_2026_11_28.json',
+                          'sha256': oci.digest_file(build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json')})
         november = {row['id']: row for row in november_review['records']}
         records = review['records']
         self.assertEqual(len(records), 31)
@@ -2100,16 +2110,82 @@ class RunnerArtifactsTests(unittest.TestCase):
                 self.assertTrue(row['source_documents'])
                 if row['component'] == 'gstreamer':
                     self.assertEqual(row['id'], build.SCAN_POLICY['gstreamer']['advisory'])
-                    self.assertEqual(row['current_advisory_sha256'], build.SCAN_POLICY['gstreamer']['advisory_sha256'])
+                    self.assertEqual(self.follow_nov28_reassessment(
+                        row['id'], row['current_advisory_sha256']),
+                        build.SCAN_POLICY['gstreamer']['advisory_sha256'])
                 else:
-                    self.assertEqual([row['component'], row['current_advisory_sha256'], row['rule_id']],
-                                     build.SCAN_POLICY['advisories'][row['id']])
+                    self.assertEqual([row['component'], self.follow_nov28_reassessment(
+                        row['id'], row['current_advisory_sha256']), row['rule_id']],
+                        build.SCAN_POLICY['advisories'][row['id']])
                 if 'primary_comparison' in row:
                     self.assertTrue(all(row['primary_comparison'].values()))
         critical = next(row for row in rows if row['id'] == 'CVE-2026-98432')
         self.assertIn({'path': '/Severity', 'before_present': True, 'after_present': True,
                        'before': 'HIGH', 'after': 'CRITICAL'}, critical['changes'])
         self.assertTrue(critical['severity_review'])
+
+    def test_nov28_reassessment_adds_new_kernel_advisories_and_rebaselines_the_rest(self):
+        path = build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_28.json'
+        review = build.document(path)
+        previous = build.ROOT / 'docs/RUNNER_ADVISORY_REVIEW_2026_11_04.json'
+        self.assertEqual(review['previous_review'], {'document': previous.name,
+                                                     'sha256': oci.digest_file(previous)})
+        self.assertEqual(review['original_workflow_result'],
+                         'failure at final applicability gate; preserved unchanged')
+        rows = review['records']
+        self.assertEqual(len(rows), 186)
+        self.assertEqual(len({row['id'] for row in rows}), 186)
+        self.assertEqual(sum('new_advisory' in row for row in rows), 130)
+        self.assertEqual(sum(bool(row.get('changes')) for row in rows), 28)
+        self.assertEqual(sum(row.get('rebaseline') is True for row in rows), 38)
+        self.assertEqual(sum(row.get('prior_projection_available') is False for row in rows), 28)
+        self.assertEqual(review['comparison']['new_header_advisories'], 130)
+        self.assertEqual(review['comparison']['rewritten_header_advisories'], 55)
+        self.assertEqual(review['comparison']['identity_only_header_advisories'], 13)
+        self.assertEqual(review['replay']['assessed_by_this_review'], 200)
+        self.assertEqual(review['replay']['remaining_unresolved'], 6)
+        for row in rows:
+            with self.subTest(advisory=row['id']):
+                self.assertTrue(row['source_documents'])
+                if row['component'] == 'gstreamer':
+                    self.assertEqual(row['id'], build.SCAN_POLICY['gstreamer']['advisory'])
+                    self.assertEqual(row['current_advisory_sha256'],
+                                     build.SCAN_POLICY['gstreamer']['advisory_sha256'])
+                    self.assertTrue(row['all_other_advisory_fields_typed_equal'])
+                    continue
+                self.assertEqual([row['component'], row['current_advisory_sha256'], row['rule_id']],
+                                 build.SCAN_POLICY['advisories'][row['id']])
+                self.assertEqual(row['packages'], ['linux-libc-dev@6.8.0-151.151'])
+                if row.get('new_advisory'):
+                    self.assertNotIn('previous_advisory_sha256', row)
+                    self.assertTrue(row['applicability_basis'])
+                    self.assertTrue(row['program_files'])
+                    self.assertTrue(row['program_files_absent_from_payload'])
+                else:
+                    self.assertNotEqual(row['previous_advisory_sha256'],
+                                        row['current_advisory_sha256'])
+                    self.assertTrue(row['unchanged_applicability_basis'])
+                    self.assertTrue(row['changes'] or row['rebaseline'])
+        verified = [row for row in rows if 'applicability_verification' in row]
+        self.assertEqual(len(verified), 38)
+        self.assertEqual(sum(row['applicability_verification']['rationale_status'] ==
+                             'reused_after_description_review' for row in verified), 11)
+        for row in verified:
+            with self.subTest(advisory=row['id']):
+                verification = row['applicability_verification']
+                self.assertTrue(row['rebaseline'])
+                self.assertTrue(verification['program_files_unchanged'])
+                self.assertTrue(verification['program_files_absent_from_payload'])
+                self.assertTrue(verification['scanner_description_matches_current_cna'])
+                self.assertIn(verification['rationale_status'],
+                              {'verified_unchanged', 'reused_after_description_review'})
+                self.assertEqual(verification['source_document_unchanged'],
+                                 verification['source_document_sha256_before'] ==
+                                 verification['source_document_sha256_after'])
+                if not verification['source_document_unchanged']:
+                    self.assertTrue(verification['verification_note'])
+                    self.assertTrue(verification['source_document_url_checked'].startswith('https://'))
+        self.assertNotIn('/Users/', path.read_text())
 
     def test_reviewed_headers_and_backports_do_not_exempt_new_dotnet_findings(self):
         raw, proof, evidence, context, policy = self.gstreamer_acceptance_fixture()
