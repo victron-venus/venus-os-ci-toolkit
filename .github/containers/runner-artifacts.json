@@ -146,13 +146,13 @@
           "mode": "100644"
         },
         ".github/gh/release.json": {
-          "sha256": "be670a249569c4c552c6e1f4dd1c3f2c6292ba6d21bed6f4ebd83019f56f361c",
+          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
           "bytes": 1392,
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile": {
-          "sha256": "2e62cc3c5f3ebed6f728f87b3169ee41c018b1410efc7c77d30dbee70b30587b",
-          "bytes": 15921,
+          "sha256": "42d66e2b0170d743694b8c3948796f5144d7ae4e7f116deb3496deb80bb85585",
+          "bytes": 15954,
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile.dockerignore": {
@@ -236,12 +236,12 @@
       "recipe": "deploy/arc-private/Dockerfile",
       "files": {
         ".github/gh/release.json": {
-          "sha256": "be670a249569c4c552c6e1f4dd1c3f2c6292ba6d21bed6f4ebd83019f56f361c",
+          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
           "bytes": 1392,
           "mode": "100644"
         },
         "deploy/arc-private/Dockerfile": {
-          "sha256": "c9850be2ae0d7acf73afcfe2f32fd80824dbbb73dd7e309420e66e9524b8873e",
+          "sha256": "e979b572cd68ddc66a07f4d31c5a945073f398d3bddaee5665f8696725b5eb73",
           "bytes": 3481,
           "mode": "100644"
         },

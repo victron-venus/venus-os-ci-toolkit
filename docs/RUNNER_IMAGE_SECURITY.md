@@ -36,17 +36,19 @@ The following sections retain the earlier input and qualification history.
 
 `deploy/runner-reserve/Dockerfile` pins the multi-platform image digests for:
 
-- Docker 29.9.2, retaining its engine, CLI and the reviewed runc executable.
+- Docker 29.10.1, retaining its engine, CLI and the reviewed runc executable.
   The affected containerd, Buildx and Compose executables are rebuilt separately
   with Go 1.26.10 and the fixed module locks described below.
 - Node 24.22.1, retaining the Node 24 LTS runtime.
-- Actions runner 2.338.1, including .NET 8.0.32 and Pkcs 10.0.13.
+- Actions runner 2.338.2, including .NET 8.0.33 and Pkcs 10.0.13. Its bundled
+  `Microsoft.AspNetCore.WebUtilities` is still 8.0.25, which the 2026-11-28 scan
+  reports as CVE-2026-114149; no published runner image carries the 8.0.34 fix yet.
 - Ubuntu 24.04, with a fresh package index used for the listed package installs.
   This is not an unqualified full-distribution upgrade; the complete resulting
   image still needs its actual package scan.
 
-The existing GitHub CLI 2.103.0 release manifest remains authoritative. Its
-official executables use Go 1.27.3. The Go versions address
+The existing GitHub CLI 2.106.0 release manifest remains authoritative. Its
+official executables use Go 1.27.4. The Go versions address
 [GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809); source version strings alone
 do not replace inspection and scanning of the actual image payloads.
 
@@ -245,9 +247,13 @@ advisories still hash exactly to the stored policy and only carry the
 `6.8.0-151.151` identity re-pin. The gstreamer H.265 backport advisory changed
 its references only; its installed library and ABI evidence are unchanged.
 
-The `apt`, `golang.org/x/net` and `Microsoft.AspNetCore.WebUtilities` findings
-stay unresolved. They need corrected dependencies and a fresh full scan; no
-applicability record accepts them.
+The `apt` and `golang.org/x/net` findings are addressed by dependency pins: the
+recipe upgrades `apt` and `libapt-pkg6.0t64` to 2.8.4ubuntu0.1, Docker to
+29.10.1 and GitHub CLI to 2.106.0, whose `docker-proxy`, `dockerd` and `gh`
+executables import `golang.org/x/net` 0.62.0. The
+`Microsoft.AspNetCore.WebUtilities` 8.0.25 finding stays unresolved: no
+published actions-runner image carries the 8.0.34 fix, so it needs an upstream
+runner release and a fresh full scan. No applicability record accepts it.
 
 This review does not rewrite the original failed scan or its raw counts.
 Complete image and runtime qualification remain separate requirements.
@@ -376,7 +382,7 @@ shell steps continue to receive the separately maintained global npm.
 
 Relevant upstream releases are [npm 11.21.1](https://github.com/npm/cli/releases/tag/v11.21.1),
 [undici 6.29.1](https://github.com/nodejs/undici/releases/tag/v6.29.1), and
-[Docker 29.9.2](https://docs.docker.com/engine/release-notes/29/#2992).
+[Docker 29.10.1](https://docs.docker.com/engine/release-notes/29/#29101).
 
 ## Build and qualification boundary
 
