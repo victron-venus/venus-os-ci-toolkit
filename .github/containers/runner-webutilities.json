@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "source_commit": "e74b08d77b0c6e9f5d3a99cc2a3807a495f48db3",
+  "license": "MIT",
+  "packages": [
+    {
+      "id": "Microsoft.AspNetCore.WebUtilities",
+      "version": "8.0.34",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.aspnetcore.webutilities/8.0.34/microsoft.aspnetcore.webutilities.8.0.34.nupkg",
+      "sha256": "22c33cd4bef2815c086323eaa499068494fe5323859c64f43196fa22df0e1453",
+      "bytes": 100361,
+      "sha512": "W4o2JvBdCe7A3Dw57wieR2IzdN+WYyraUPeDZmQYtM0L6rJ0CL/nG6jXUmG5xIt+Y+JsDL9M/oarAqoZTvSQMw==",
+      "assembly": "lib/net8.0/Microsoft.AspNetCore.WebUtilities.dll",
+      "assembly_sha256": "e13d467a95c936bf1ad4af66c3203682e3f555a2734f4a302d9b95a7971e19da",
+      "assembly_bytes": 108328,
+      "assembly_version": "8.0.0.0",
+      "file_version": "8.0.3426.52311"
+    },
+    {
+      "id": "Microsoft.Net.Http.Headers",
+      "version": "8.0.34",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.net.http.headers/8.0.34/microsoft.net.http.headers.8.0.34.nupkg",
+      "sha256": "8640306430990c01b6647c09cd117f60e3d0a50c54eae08a334eb1682a20def1",
+      "bytes": 94160,
+      "sha512": "JhIeRWQkmxBHNIggmDKHhSGwJYN7xzjdTn3bCPsHeQKrETkzMzQPQuRPzicZoFMGdVnjEwzz79QK2DwvZyCMiQ==",
+      "assembly": "lib/net8.0/Microsoft.Net.Http.Headers.dll",
+      "assembly_sha256": "11ae6b958ba94ad4863ca78a2b54a36063266ffb51356082d9bd74761ed66cd3",
+      "assembly_bytes": 84264,
+      "assembly_version": "8.0.0.0",
+      "file_version": "8.0.3426.52311"
+    }
+  ]
+}

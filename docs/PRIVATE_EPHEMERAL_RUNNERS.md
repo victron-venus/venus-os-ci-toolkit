@@ -9,7 +9,7 @@ tests one exact site image without creating an ARC pool or changing Actions
 routing. It keeps the existing node guard and exclusive sandbox isolation and
 requires an explicit operator identity; production JIT admission remains intact.
 
-The private image installs official GitHub CLI 2.103.0 at `/usr/local/bin/gh`,
+The private image installs official GitHub CLI 2.106.0 at `/usr/local/bin/gh`,
 using the archive and executable hashes in `.github/gh/release.json` and the
 existing `scripts/install_release_gh.py` offline archive mode. Its build checks
 `gh api --paginate --slurp` without an API call: the inherited Ubuntu CLI 2.45
