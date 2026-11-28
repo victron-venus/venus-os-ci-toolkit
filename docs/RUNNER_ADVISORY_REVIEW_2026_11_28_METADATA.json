@@ -1,0 +1,840 @@
+{
+  "schema": 1,
+  "review_date": "2026-11-28",
+  "scope": "Reassess the 13 advisory identities that blocked the 2026-11-28 run 46190053111 after the 2026-11-28 reassessment: 11 linux-libc-dev kernel advisories and the installed GStreamer H.265 backport advisory. Twelve projections changed in vendor metadata only (References and VendorSeverity); one stored fingerprint never matched a retained projection. No CVE document, description, title, CVSS score, severity, program-file set, package identity, file inventory or prerequisite changed, and no advisory, package or rule is added.",
+  "source_commit": "833ce0003fb0fe0e058e82af6465e6b7c48834ff",
+  "run_id": 46190053111,
+  "run_attempt": 1,
+  "source_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/46190053111",
+  "run_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/46190053111",
+  "original_workflow_result": "failed at the applicability gate with 13 unresolved advisories; raw scan retained unchanged",
+  "previous_review": {
+    "document": "RUNNER_ADVISORY_REVIEW_2026_11_28.json",
+    "sha256": "688b3eec7e5417202e467a0bd56addea721b702f8208d3f46bbe5f6208c4d030"
+  },
+  "baseline_matching": "Each previous fingerprint is the fingerprint the 2026-11-28 review bound to the same package and advisory. The current fingerprint is the projection of the same raw scan row in this run. Field changes are computed from the two projections; no name, date or proximity matching is used. CVE-2026-74534 is the exception: its stored policy fingerprint never appeared in a retained projection, so its previous value is the review-bound fingerprint and its applicability is re-established without a field diff.",
+  "artifacts": {
+    "previous_run": {
+      "run_id": "46109174349",
+      "raw_scan_sha256": "4aa054f15f93f59d0275997cf7cbc0d00c629c3eef48ad04936775a69cb50f39",
+      "scan_input_sha256": "3d170507eaaa285cd82572807fb0f0b146cb5a29de8a30312fd83feccd3064e7"
+    },
+    "current_run": {
+      "run_id": "46190053111",
+      "raw_scan_sha256": "d396baccc7986a5a67fc8b3c228e4d1a33550fe173456a70cd1eb857d1003e02",
+      "scan_input_sha256": "8ed338cfcf500b6ee46b5be5b42f0fea8be629ef1d8279b101c662ea83e81455"
+    }
+  },
+  "comparison": {
+    "blocking_findings_in_current_run": 200,
+    "unresolved_advisory_identities": 13,
+    "metadata_only_changes": 12,
+    "stored_fingerprint_never_observed": 1,
+    "references_only": 6,
+    "vendor_severity_only": 3,
+    "references_and_vendor_severity": 1,
+    "gstreamer_references_only": 1,
+    "cve_documents_unchanged": 11,
+    "description_title_cvss_severity_unchanged": true
+  },
+  "limitations": [
+    "This is exact Linux amd64 image-payload applicability, not vendor status or host-kernel safety.",
+    "Vendor metadata changes are accepted only for the retained scan projections; any future advisory change fails closed and requires another review.",
+    "The 2026-11-28 review recorded CVE-2026-74534 as an identity-only advisory whose projection matched the stored policy; the retained run 46109174349 projection differs from that stored fingerprint. This review corrects the mismatch instead of attributing a field change.",
+    "The GStreamer advisory projection reverted to the References value recorded before the 2026-11-28 review; the installed library and ABI evidence are unchanged.",
+    "No raw scan, severity, analyzer, effective-file predicate or future-change behaviour is modified."
+  ],
+  "records": [
+    {
+      "id": "CVE-2026-99362",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "bf6d942f13487c52dac35210582d0b430bf458eaf22660ab420e1bde9fe7b576",
+      "current_advisory_sha256": "0706e6c1e2343139ab1c585e4925419a2218af90d23b852c0ef4c8d9cfd7e585",
+      "unchanged_applicability_basis": "The defect is in nfsd's session slot accounting: nfsd4_sequence() narrows the reply buffer before claiming the slot. The CNA file is server implementation (fs/nfsd/nfs4state.c); the installed headers contain NFSv4 constants and cannot hold the encoder logic.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99362.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "2c2675148b6186fc887737b8e13b82d1edc32c6bd576771ca991aa9bd51e3217",
+        "source_document_unchanged": true,
+        "program_files": [
+          "fs/nfsd/nfs4state.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "5692f24b056a81de619b1cae1880a6c2c187184bfbd7df4ddfafacaad3da9620",
+          "after_sha256": "43aec8cd5f3d4cb431fd1351be52e5d6c3aba2f062796626999298e593e97caf",
+          "added": [
+            "https://access.redhat.com/errata/RHSA-2026:103817",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502316",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2555081",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2565258",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2576719",
+            "https://creativecommons.org/licenses/by/4.0/",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63916",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98741",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99236",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99362",
+            "https://errata.rockylinux.org/RLSA-2026:103817"
+          ],
+          "removed": []
+        },
+        {
+          "path": "/VendorSeverity",
+          "before_present": true,
+          "after_present": true,
+          "before": {
+            "alma": 4,
+            "amazon": 4,
+            "azure": 4,
+            "oracle-oval": 3,
+            "redhat": 4,
+            "ubuntu": 4
+          },
+          "after": {
+            "alma": 4,
+            "amazon": 4,
+            "azure": 4,
+            "oracle-oval": 3,
+            "photon": 4,
+            "redhat": 4,
+            "rocky": 4,
+            "ubuntu": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-99590",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "23ff615dc9545e8207b27e9994e661df8a82da9e5b49d48d5355fce77312ba24",
+      "current_advisory_sha256": "ad01470b704ae154c641b822b4617531b9835d5295d66276b074af4588a11764",
+      "unchanged_applicability_basis": "The defect is in ceph's capability reply parser: the MDS-supplied inline_len is not clamped to the folio size. The CNA file is implementation (fs/ceph/addr.c); the installed CephFS headers contain UAPI constants only.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99590.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "1dda5b3083c46cdff1eae9ec17dbd9c3f0407d396ea43e415cb62dad7c2729b3",
+        "source_document_unchanged": true,
+        "program_files": [
+          "fs/ceph/addr.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/VendorSeverity",
+          "before_present": true,
+          "after_present": true,
+          "before": {
+            "azure": 3,
+            "redhat": 3,
+            "ubuntu": 4
+          },
+          "after": {
+            "azure": 3,
+            "photon": 3,
+            "redhat": 3,
+            "ubuntu": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-31692",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "d995fb6fe68d0d288a914b1bccc310ff77e09bf882989ec9bec60833d0becf47",
+      "current_advisory_sha256": "5be895fa865243d7932633b899ff20b28d7486216f63ab460eec99e7a876c3f0",
+      "unchanged_applicability_basis": "The missing authorization is enforced in kernel rtnl_newlink before creating devices; a userspace netlink request is an input, not the affected implementation.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/509084ac5403afa3487fa193fdbeb47842a80370/cves/2026/31xxx/CVE-2026-31692.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "d0999b275241771b12fa0913ef65c5959373545667234d4f9ff18547ba26528d",
+        "source_document_unchanged": true,
+        "program_files": [
+          "net/core/rtnetlink.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "0cdac67add59dd2c7b2aeb5aabd79372fd7fe9a2e0d8ebe226af99eebfbf4c71",
+          "after_sha256": "7672d95987e55d382f60777e236cf5e3bec78e11c61d3d568cc0961cc359611c",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2425039",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2454867",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2460699",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2461451",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2461525",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2468050",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2468192",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2468244",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492092",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492115",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492270",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492310",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492408",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492432",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492717",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492722",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492762",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492771",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492795",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502254",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502320",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502331",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502346",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502388",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502446",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502473",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502477",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502518",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502541",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2506782",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507292",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513141",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513177",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513253",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513324",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513397",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513408",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513452",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513474",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516501",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-68745",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-23466",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-31479",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-31566",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-31656",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-43334",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-43368",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-43370",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52917",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52918",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52947",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53053",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53072",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53091",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53182",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53209",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53246",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53254",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53256",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63801",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63889",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63944",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63945",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63946",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63947",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63971",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63975",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64037",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64113",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64117",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64255",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64515",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68086",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68117",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68264",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68300",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68315",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68376",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68402",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68406",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72098",
+            "https://errata.rockylinux.org/RLSA-2026:67150"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:45114",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2418829",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2436755",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2481972",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492277",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2510891",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-40237",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-23110",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-46099",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52973",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53059",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64561",
+            "https://errata.rockylinux.org/RLSA-2026:45114"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-68245",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "363c7c0d31da139f1db4f6830b4d7e6a4fcb14b6fbafb5bc111b186dddc3d059",
+      "current_advisory_sha256": "bd3577b8ab5fad3aa3b309f28061d5dfa083bf1bbc0b66df85eceb91632d57d3",
+      "unchanged_applicability_basis": "The lifetime violation occurs after dropping the xarray lock protecting a live driver VM object. Inlining here retains a kernel lock; it is not a userspace-header export change.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/509084ac5403afa3487fa193fdbeb47842a80370/cves/2026/68xxx/CVE-2026-68245.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "75a9b3018064133e2261b7d4d8fd60eccc2a025be1ddf0d4c2287a95c01e8eb7",
+        "source_document_unchanged": true,
+        "program_files": [
+          "drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "d1f2072437edb88cc6433f818dd5508bf3530ee9a6a1db5cbf6ddf4a108bec0d",
+          "after_sha256": "b26a1ce813797a52cb630d0186f4a9c022dd017101978ecf0415af5ca63b0f93",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2360273",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2370992",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2468043",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2499742",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502325",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502356",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502394",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502411",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502421",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502476",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502521",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507089",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507296",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513150",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513356",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516474",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516579",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516657",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2521498",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2532089",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2532279",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535066",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535227",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2540396",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2546491",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2546494",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2554835",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2555068",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-22063",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-38004",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-43332",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53365",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63899",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63962",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-63970",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64018",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64034",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64035",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64162",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64268",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64378",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68293",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68299",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72083",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72289",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72319",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74705",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-80985",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89631",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89777",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-90011",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-93827",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98260",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98320",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98466",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98725",
+            "https://errata.rockylinux.org/RLSA-2026:97873"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:88477",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502486",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502589",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2511413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2514462",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2525413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535070",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2540475",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64048",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64114",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64572",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68448",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-80590",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89791",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97493",
+            "https://errata.rockylinux.org/RLSA-2026:88477"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-68257",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "09ee91984f1f5e57e63f87c2aafa49359a5055369e17b9f50227cb3116c10ade",
+      "current_advisory_sha256": "5c4b479c9bb9b2ed346b68fa2d6dcab08bffb788b3533d5ee240921875233802",
+      "unchanged_applicability_basis": "Arithmetic in the queue buffer allocator underestimates memory later written by firmware. The changed u64 and checked arithmetic are internal allocation behavior; the description does not identify a userspace ABI width correction.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/509084ac5403afa3487fa193fdbeb47842a80370/cves/2026/68xxx/CVE-2026-68257.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "ca27337c3e79378e80307a16a556ee5bce3a4869ebab3cfe45297aac2778d550",
+        "source_document_unchanged": true,
+        "program_files": [
+          "drivers/gpu/drm/amd/amdkfd/kfd_queue.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "0553179fac03c23773b27527cc9054db58883e9e6917bede27e98cbefb658d4b",
+          "after_sha256": "bb2e2e35f6aa759d1f37fe3249ad387452818f791490cc84a5f5774292c469af",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2461575",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492105",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-31539",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52912",
+            "https://errata.rockylinux.org/RLSA-2026:71700"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:71602",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2422801",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2429602",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2432389",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2432400",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2439852",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492381",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2532184",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-68285",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-71116",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22984",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22990",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-23136",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53005",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89481",
+            "https://errata.rockylinux.org/RLSA-2026:71602"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-74534",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "1c00908e0dfa69b330ea35733bcf067f23b76a187be30efeeda1e5c7f3617044",
+      "current_advisory_sha256": "ef355638e2acaad136530e83dd44763cdf3d23d294d3c01cebab63e7dda6ff92",
+      "unchanged_applicability_basis": "The double release spans the HCI workqueue and socket/channel teardown. Reference ownership of iso_conn is an executing Bluetooth-kernel concern.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/509084ac5403afa3487fa193fdbeb47842a80370/cves/2026/74xxx/CVE-2026-74534.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "83f49953e4bd127719fa63f67764795b1558ecfcdece399f52625e531d98c3f9",
+        "source_document_unchanged": true,
+        "program_files": [
+          "net/bluetooth/iso.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "rebaseline": true,
+      "prior_projection_available": false,
+      "rebaseline_reason": "The stored policy fingerprint 1c00908e0dfa69b3... does not match the retained projection of either the 2026-11-28 run 46109174349 or this run; both runs produce the same projection ef355638e2acaa... The projection that produced the stored fingerprint was not retained, so no field diff is claimed and applicability is re-established from the unchanged CVE document and the current projection.",
+      "changes": []
+    },
+    {
+      "id": "CVE-2026-98364",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "9cb707563b979db52459b79607d85b772adaf2536984f913d1a4f4b7de87f2b9",
+      "current_advisory_sha256": "9ddc02e828892af354b9628ce1ca7b7df39dac2214e697ca13d7756858eae538",
+      "unchanged_applicability_basis": "Concurrent link deletion frees a net_device used by kernel route construction. Netlink deletion or packet sending are external triggers, not a userspace implementation of that reference acquisition.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/509084ac5403afa3487fa193fdbeb47842a80370/cves/2026/98xxx/CVE-2026-98364.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "2215a2d73fa8a831065ad37311af040ec609727ea5272bcbb2a4c461da05cac7",
+        "source_document_unchanged": true,
+        "program_files": [
+          "net/xfrm/xfrm_policy.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "c70d272079f8a4c537715e0f5e8cf6b79511ac162484347fc0b987bcb6d0c0b7",
+          "after_sha256": "d36076fb1d5e72026984f28536f464a462bbb46d72fbdb58830d52eab52a465c",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492108",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492733",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492853",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507222",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516579",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516970",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2519475",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2554835",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52929",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53228",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53270",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64303",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72083",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74510",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74582",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98466",
+            "https://errata.rockylinux.org/RLSA-2026:93412"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:93413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2431602",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2482549",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502872",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513188",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535212",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2546385",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22977",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-46174",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64191",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68398",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89932",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98222",
+            "https://errata.rockylinux.org/RLSA-2026:93413"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-99284",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "0562761e62a6d6b98928ccdf15908d53580f4a0b9f9788988469a447322141bf",
+      "current_advisory_sha256": "20e1ee44a9491e79638e1d48f708adea4d78226633f143e1e27fb4a90aab06a5",
+      "unchanged_applicability_basis": "The bug is in skb_zerocopy(): the shared-fragment marker is not propagated to the destination skb. The CNA file is network implementation; the installed headers carry no skb code.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99284.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "7598b48d10084659694e306168ff006fb4e25be3c00bbf87c8473a4625819644",
+        "source_document_unchanged": true,
+        "program_files": [
+          "net/core/skbuff.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "2413c96225110b794809be2a2e4a1aa932b026a1ab476a0e20eae8673231dc5d",
+          "after_sha256": "4c96bc51f503250b4e8d682290dc428510697aa4fb6c70028a6cb873ac312125",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492108",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492733",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2492853",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507222",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516579",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516970",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2519475",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2554835",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-52929",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53228",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53270",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64303",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72083",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74510",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74582",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98466",
+            "https://errata.rockylinux.org/RLSA-2026:93412"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:93413",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2431602",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2482549",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502872",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2513188",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535212",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2546385",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22977",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-46174",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64191",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-68398",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89932",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98222",
+            "https://errata.rockylinux.org/RLSA-2026:93413"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-99356",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "ec5d13f751c55a263c800e29621a03ccf2e6a96367cc1dd26104862374355f5f",
+      "current_advisory_sha256": "17a9b2a33d42f533e516d84409acafeea3481f9b776939b00f5a54125f9755d2",
+      "unchanged_applicability_basis": "The bug is in svc_tcp_sock_recv_cmsg(): control-record bytes are credited to the RPC stream. The CNA file is network implementation; the installed headers carry no record accounting.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99356.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "d0545f510065f19e6d39275bb209a9eaed9a29d0276218e5e68a4d25d0fa5f98",
+        "source_document_unchanged": true,
+        "program_files": [
+          "net/sunrpc/svcsock.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/VendorSeverity",
+          "before_present": true,
+          "after_present": true,
+          "before": {
+            "redhat": 2,
+            "ubuntu": 3
+          },
+          "after": {
+            "photon": 3,
+            "redhat": 2,
+            "ubuntu": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-99544",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "aa15da1790aa9edcb2c2f9dcd7f649d6bcd4ecbeae536e69977314edde942f89",
+      "current_advisory_sha256": "baa14c07ef49698c645e80cd1b9a12b16a2cf9837bcb1fbcc1393b0445b7f959",
+      "unchanged_applicability_basis": "The defect is in the vmbus ring buffer: guest-visible indices are used without bounds checks. The CNA file is driver implementation; the installed headers carry no ring code.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99544.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "9b00cb106c8d9b28d1d48aef36d6160ac07850a238a257b95874028ffbe7c700",
+        "source_document_unchanged": true,
+        "program_files": [
+          "drivers/hv/ring_buffer.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/VendorSeverity",
+          "before_present": true,
+          "after_present": true,
+          "before": {
+            "azure": 2,
+            "redhat": 2,
+            "ubuntu": 3
+          },
+          "after": {
+            "azure": 2,
+            "photon": 4,
+            "redhat": 2,
+            "ubuntu": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "CVE-2026-99661",
+      "component": "headers",
+      "rule_id": "kernel_code_absent_from_header_payload",
+      "packages": [
+        "linux-libc-dev@6.8.0-151.151"
+      ],
+      "previous_advisory_sha256": "a55422633d9864a6c875f96de554d4f6ec2c0a654e91ea241f533560cb474ea9",
+      "current_advisory_sha256": "53073b6044d87a23e31613cac353cd589a5e568954a629bd3a14f534a51a9ee0",
+      "unchanged_applicability_basis": "The bug is in the GUP fast path: the page count is shifted to bytes without overflow checking. The CNA file is mm implementation; the installed headers carry no GUP code.",
+      "source_documents": [
+        "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/99xxx/CVE-2026-99661.json"
+      ],
+      "applicability_verification": {
+        "source_document_sha256": "0c94de79d2b3994b33e507bebca454b09d48b53fe4e56fbe9700266900ee9ab5",
+        "source_document_unchanged": true,
+        "program_files": [
+          "mm/gup.c"
+        ],
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "header_identity_unchanged": true,
+        "description_title_cvss_severity_unchanged": true
+      },
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "438964e3f06437ccac2f610c9e9953ef636de9880387c7564a445f6077db916b",
+          "after_sha256": "81056b837a7fd8523c66277ddbc1061655f01d3536adb49b64341c4e77f19617",
+          "added": [
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507051",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2507721",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516911",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2532386",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2541364",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64458",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64541",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-74302",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89653",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98108",
+            "https://errata.rockylinux.org/RLSA-2026:102590"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2026:102253",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2429602",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2432389",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2432400",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2439852",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2497032",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2502332",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2516373",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2535401",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2552209",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2555237",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2576826",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2576881",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2577637",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2577753",
+            "https://bugzilla.redhat.com/show_bug.cgi?id=2577774",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-71116",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22984",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-22990",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-23136",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-53360",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-64032",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-72367",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89899",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98403",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98858",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99463",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99477",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99580",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99592",
+            "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-99648",
+            "https://errata.rockylinux.org/RLSA-2026:102253"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CVE-2025-3887",
+      "component": "gstreamer",
+      "rule_id": "installed_gstreamer_h265_backport",
+      "packages": [
+        "gstreamer1.0-plugins-bad",
+        "libgstreamer-plugins-bad1.0-0"
+      ],
+      "previous_advisory_sha256": "8ffb3956fc4c7f31c189fa027d57a8a1c5f7506342ddb1e8b7ac150ac7abf9b6",
+      "current_advisory_sha256": "1900462e5beeef08968686315584b82bd8a761c85eacc52714543996a38e0fe0",
+      "all_other_advisory_fields_typed_equal": true,
+      "changes": [
+        {
+          "path": "/References",
+          "before_present": true,
+          "after_present": true,
+          "before_sha256": "3b135c0e99d369fc7fb5d08b8d355731500dd2b8012cbd1e8cb77c1821bd76b5",
+          "after_sha256": "670977f61a30efe8578d7176b0c84a9959ba5a2456d93618c2e7705846207d66",
+          "added": [
+            "https://errata.rockylinux.org/RLSA-2025:8183"
+          ],
+          "removed": [
+            "https://access.redhat.com/errata/RHSA-2025:8184",
+            "https://errata.rockylinux.org/RLSA-2025:8184"
+          ]
+        }
+      ],
+      "unchanged_applicability_basis": "The projection returns to the References value recorded before the 2026-11-28 review; the withdrawn Red Hat erratum reference is absent again. Both exact rebuilt H.265 parser package inventories, library SHA256/ABI and source-bound backport evidence still pass. The upstream affected status remains intact; this is conditional acceptance of the verified patched payload, not a vendor-unaffected claim.",
+      "source_documents": [
+        "https://gstreamer.freedesktop.org/security/sa-2025-0001.html",
+        "https://ubuntu.com/security/CVE-2025-3887"
+      ],
+      "advisory_verification": {
+        "source_manifest_sha256": "361200a0384f0bab930307ef64ebe0ebdb7980820fe0ccfef0870459aa6ec75e",
+        "installed_library_sha256": "libgstcodecparsers-1.0.so.0.2402.0",
+        "rebuild_patch_sha256": "7192211e1e5733acde830dda9eb8820a40eb04a17bd14e57cd7bf40e0beba651",
+        "program_files_unchanged": true,
+        "vendor_affected_status_unchanged": true
+      }
+    }
+  ]
+}
