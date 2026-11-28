@@ -79,7 +79,7 @@ RUN umask 022 && python3 scripts/build_runner_go_tools.py containerd \
     && python3 scripts/build_runner_go_tools.py buildx \
     && python3 scripts/build_runner_go_tools.py compose \
     && go clean -modcache -cache
-FROM docker.io/library/docker@sha256:9e79b879b177fbd72c34376a3dd3d91747da5db49e1f560f76aea59561471977 AS docker
+FROM docker.io/library/docker@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0 AS docker
 FROM docker.io/library/node@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS node
 # Runner v2.338.2 uses SDK 8.0.427 with the upstream .NET Brotli security fix.
 FROM ghcr.io/actions/actions-runner@sha256:759a1d94a15b05941aba5196974ff43fe15b4cbba29b694b35cbc32a1166b232 AS runner
@@ -105,6 +105,7 @@ FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get -o Dpkg::Options::=--force-unsafe-io install -y --no-install-recommends \
+    apt \
     bash \
     build-essential \
     ca-certificates \
@@ -115,6 +116,7 @@ RUN apt-get update && apt-get -o Dpkg::Options::=--force-unsafe-io install -y --
     iproute2 \
     iptables \
     jq \
+    libapt-pkg6.0t64 \
     libdbus-1-dev \
     libffi-dev \
     libglib2.0-dev \
@@ -198,7 +200,7 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && case "$arch" in amd64|arm64) ;; *) exit 1 ;; esac \
     && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
         --connect-timeout 15 --max-time 180 --max-filesize 33554432 \
-        "https://github.com/cli/cli/releases/download/v2.103.0/gh_2.103.0_linux_${arch}.tar.gz" \
+        "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_${arch}.tar.gz" \
         --output /tmp/reserve-gh/archive.tar.gz \
     && GODEBUG=fips140=on python3 /tmp/reserve-gh/scripts/install_release_gh.py \
         --archive /tmp/reserve-gh/archive.tar.gz --output /usr/local/bin/gh --system-image-install \

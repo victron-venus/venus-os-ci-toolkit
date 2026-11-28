@@ -1,12 +1,12 @@
 # Qualified GitHub CLI for release operations
 
-Generated release jobs install official GitHub CLI **2.103.0**, built with **Go 1.27.3**,
+Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.4**,
 before prepare, candidate publication, stable promotion and final publication.
 `.github/gh/release.json` pins both archive and extracted executable SHA-256 for
 native Linux/macOS amd64/arm64. The checksums were checked against the official
-[release](https://github.com/cli/cli/releases/tag/v2.103.0) and all four binaries
+[release](https://github.com/cli/cli/releases/tag/v2.106.0) and all four binaries
 were inspected with `go version -m`. Source commit:
-`7948e8056e45ac3c729b829e0eafe2d0797a95c6`. The upstream MIT notice is retained in
+`529111a21612ff1e29dc45e567a157df24e0e243`. The upstream MIT notice is retained in
 `.github/gh/LICENSE`; `gh licenses` lists the binary's dependency notices.
 
 The installer requires Go 1.27.4 to run a small standard-library-only HTTPS
