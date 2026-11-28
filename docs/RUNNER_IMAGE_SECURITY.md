@@ -231,6 +231,27 @@ This review does not rewrite or accept the original failed scan. Updated source
 and passing unit tests do not qualify an image, a host kernel or deployment.
 Complete image and runtime qualification remain separate requirements.
 
+### Advisory metadata reassessment (2026-11-28)
+
+The [2026-11-28 advisory review](RUNNER_ADVISORY_REVIEW_2026_11_28.json)
+records the 133 advisory identities behind the 206 blocking findings of run
+46109174349. The 130 kernel advisories published after the previous review are
+bound to their exact CVE documents, the exported header payload and an explicit
+applicability reason. Of the 55 rewritten kernel advisories, 17 have a complete
+`/References` diff, 10 changed again after that review and 28 never had a
+retained projection, so those 38 are re-baselined explicitly rather than
+attributed to a field change they cannot prove. The remaining 13 kernel
+advisories still hash exactly to the stored policy and only carry the
+`6.8.0-151.151` identity re-pin. The gstreamer H.265 backport advisory changed
+its references only; its installed library and ABI evidence are unchanged.
+
+The `apt`, `golang.org/x/net` and `Microsoft.AspNetCore.WebUtilities` findings
+stay unresolved. They need corrected dependencies and a fresh full scan; no
+applicability record accepts them.
+
+This review does not rewrite the original failed scan or its raw counts.
+Complete image and runtime qualification remain separate requirements.
+
 ### Historical retained runc applicability
 
 The current artifact consumer replaces this executable with source-built runc
