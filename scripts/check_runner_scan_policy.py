@@ -229,7 +229,8 @@ def decompress(raw, name):
 
 def load_index(path):
     """Read a local `Packages` file, compressed or plain."""
-    return decompress(Path(path).read_bytes(), str(path)).decode('utf-8')
+    raw = Path(path).read_bytes()  # NOSONAR(S8707) local operator-supplied path, not remote input.
+    return decompress(raw, str(path)).decode('utf-8')
 
 
 def fetch_index(url, timeout=60.0):
