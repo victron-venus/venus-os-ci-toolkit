@@ -151,13 +151,13 @@
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile": {
-          "sha256": "42d66e2b0170d743694b8c3948796f5144d7ae4e7f116deb3496deb80bb85585",
-          "bytes": 15954,
+          "sha256": "7fd45aed9822154daec9bd74fcb556f9aec8bf2a6b0fc50c083ccd1bf41f3a97",
+          "bytes": 17769,
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile.dockerignore": {
-          "sha256": "990cad8fc1f4ab5f83e59a239f644292eafb41ddca20674f7ba4af76fcb433fc",
-          "bytes": 2009,
+          "sha256": "3f8d675c54c0ca48ca9d114ebaee97a0e844de432d9292622ab5bce6221fcbd4",
+          "bytes": 2135,
           "mode": "100644"
         },
         "deploy/runner-reserve/qualify-browsers.cjs": {
@@ -228,6 +228,21 @@
         "scripts/prune_runner_npm.py": {
           "sha256": "2ca99945af65790ba43e2fa5569f446e5ac887f1d89f30e9d37d22861355c26e",
           "bytes": 2104,
+          "mode": "100644"
+        },
+        ".github/containers/runner-webutilities.json": {
+          "sha256": "4e8934ed57a12336f8cbcb9871900b2df39b292dfe25e481f06b0f1640835c20",
+          "bytes": 1527,
+          "mode": "100644"
+        },
+        "scripts/patch_runner_webutilities.py": {
+          "sha256": "3ade25c42d7ee9de53a52664a1e5793875252c4d0a43df0aa9b2f60b0226559d",
+          "bytes": 5123,
+          "mode": "100644"
+        },
+        "scripts/patch_runner_webutilities_deps.py": {
+          "sha256": "00c4e783ac329e93ebf2d9df8f5a345a00fdb045978c9fe74f3b5544b1865805",
+          "bytes": 3519,
           "mode": "100644"
         }
       }

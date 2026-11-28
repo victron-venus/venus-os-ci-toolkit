@@ -120,7 +120,7 @@ transfer timeouts remain terminal. Discarded bytes stay charged to the same
 budget. Recovery does not relax source, manifest, signature, provenance or
 payload validation.
 
-## Scoped dependency assessment — 2026-10-22
+## Scoped dependency assessment for 2.103.0 — 2026-10-22
 
 This covers `gh api`, `gh repo view`, `gh workflow run`, `gh run list` and
 `gh release upload` in the checked-in release helpers. The four official CLI
@@ -146,3 +146,13 @@ Existing FIPS transport requirements, checksum validation and synthetic TLS-chai
 Reassess after an upstream release, a command change or a new advisory. This is
 a scoped assessment of the stated binaries and release operations, not an
 indefinite exception or a blanket clean scan.
+
+## 2.106.0 pin verification — 2026-11-28
+
+The 2.106.0 pin was verified without a new scoped `govulncheck` run: all four
+official artifacts match the archive and executable SHA-256 values in
+`.github/gh/release.json`, `go version -m` reports `go1.27.4` and module
+`v2.106.0` for each, and the binaries import `golang.org/x/net` 0.62.0, which
+closes CVE-2026-78661. The 2026-10-22 assessment above remains the record for
+2.103.0 and is not a claim about 2.106.0; reassess the scoped dependency graph
+for the current pin before treating its OpenPGP conclusion as current.
