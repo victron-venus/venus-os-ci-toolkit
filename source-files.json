@@ -541,6 +541,7 @@
   "tests/test_oci_promotion.py",
   "tests/test_oci_tools.py",
   "tests/test_operator_config.py",
+  "tests/test_patch_runner_webutilities.py",
   "tests/test_prepare_version.py",
   "tests/test_private_automation_priority.py",
   "tests/test_private_bounded_heavy.py",
