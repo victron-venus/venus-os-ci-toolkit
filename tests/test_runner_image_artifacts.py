@@ -2166,6 +2166,25 @@ class RunnerArtifactsTests(unittest.TestCase):
                                         row['current_advisory_sha256'])
                     self.assertTrue(row['unchanged_applicability_basis'])
                     self.assertTrue(row['changes'] or row['rebaseline'])
+        verified = [row for row in rows if 'applicability_verification' in row]
+        self.assertEqual(len(verified), 38)
+        self.assertEqual(sum(row['applicability_verification']['rationale_status'] ==
+                             'reused_after_description_review' for row in verified), 11)
+        for row in verified:
+            with self.subTest(advisory=row['id']):
+                verification = row['applicability_verification']
+                self.assertTrue(row['rebaseline'])
+                self.assertTrue(verification['program_files_unchanged'])
+                self.assertTrue(verification['program_files_absent_from_payload'])
+                self.assertTrue(verification['scanner_description_matches_current_cna'])
+                self.assertIn(verification['rationale_status'],
+                              {'verified_unchanged', 'reused_after_description_review'})
+                self.assertEqual(verification['source_document_unchanged'],
+                                 verification['source_document_sha256_before'] ==
+                                 verification['source_document_sha256_after'])
+                if not verification['source_document_unchanged']:
+                    self.assertTrue(verification['verification_note'])
+                    self.assertTrue(verification['source_document_url_checked'].startswith('https://'))
         self.assertNotIn('/Users/', path.read_text())
 
     def test_reviewed_headers_and_backports_do_not_exempt_new_dotnet_findings(self):

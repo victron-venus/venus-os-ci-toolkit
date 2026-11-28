@@ -91,7 +91,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "a9efe408f15503529c18ce9ac53d37b390d441e220c8825c3d146411259c6bda",
+        "source_document_sha256_after": "a9efe408f15503529c18ce9ac53d37b390d441e220c8825c3d146411259c6bda",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-22043",
@@ -109,7 +118,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "e2afafe4fdedcf9bdb0b9b5a825275dab5bd52079a6025b4f9b310eb29457a69",
+        "source_document_sha256_after": "e2afafe4fdedcf9bdb0b9b5a825275dab5bd52079a6025b4f9b310eb29457a69",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-37776",
@@ -127,7 +145,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "3ae29c6305cd8620cb16b90e7e4cc3a82c5bf7fd4b5a0bc978d5602e110fb8cc",
+        "source_document_sha256_after": "3ae29c6305cd8620cb16b90e7e4cc3a82c5bf7fd4b5a0bc978d5602e110fb8cc",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-38717",
@@ -145,7 +172,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "2a5eb1dbbdd2d929209d1f83e97975d3386e823725d8ea72ca6e76b392b398c5",
+        "source_document_sha256_after": "2a5eb1dbbdd2d929209d1f83e97975d3386e823725d8ea72ca6e76b392b398c5",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-3887",
@@ -190,7 +226,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "e69fce88be9e7364d7f5d35a67bc633ab9fcafe06d8244f00175a32fcab79c99",
+        "source_document_sha256_after": "e69fce88be9e7364d7f5d35a67bc633ab9fcafe06d8244f00175a32fcab79c99",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-40190",
@@ -208,7 +253,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "7788f374f4838ddd052b6d684da23ef5f7457b34e084c3aa33dc754560de986a",
+        "source_document_sha256_after": "7788f374f4838ddd052b6d684da23ef5f7457b34e084c3aa33dc754560de986a",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-40274",
@@ -226,7 +280,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "d7a2f187975659d57f8801de474824aa4632ce111dbb77e9f19cfdff51bb0832",
+        "source_document_sha256_after": "d7a2f187975659d57f8801de474824aa4632ce111dbb77e9f19cfdff51bb0832",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2025-71315",
@@ -244,7 +307,18 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "dd9a2d363274a3a2ee1916125b6bcdcd9a9eada133bd3b104406a358f4350d7a",
+        "source_document_sha256_after": "a8935cf7341c363db4e3cf6e7b49ecf538c9db8a17fb3e30e4c0752f81c62c11",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2025/71xxx/CVE-2025-71315.json",
+        "verification_note": "Current description still covers only the vkms hrtimer move to the DRM vblank helpers and drm_crtc_helper_funcs.handle_vblank_timeout; the program files stay in drivers/gpu/drm/vkms."
+      }
     },
     {
       "id": "CVE-2026-100081",
@@ -283,7 +357,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "2f68b57b4ae024a442bcd1c64a5f23670f94e694522bbdc683933d50dbd10654",
+        "source_document_sha256_after": "2f68b57b4ae024a442bcd1c64a5f23670f94e694522bbdc683933d50dbd10654",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-23240",
@@ -301,7 +384,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "a97945aae0b1edc39ebaedd80c43730d194c715595f913e8d75c6e4a93b233ee",
+        "source_document_sha256_after": "a97945aae0b1edc39ebaedd80c43730d194c715595f913e8d75c6e4a93b233ee",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-31536",
@@ -319,7 +411,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "68b637da3bdca9fa511635c186fa8e95ab9d69a155d960acf862344f9655bf96",
+        "source_document_sha256_after": "68b637da3bdca9fa511635c186fa8e95ab9d69a155d960acf862344f9655bf96",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-31692",
@@ -352,7 +453,18 @@
           "evidence": "LastModifiedDate 2026-11-11T21:10:00.2Z is later than the 2026-11-04 review date",
           "path": "/LastModifiedDate"
         }
-      ]
+      ],
+      "applicability_verification": {
+        "source_document_sha256_before": "d0999b275241771b12fa0913ef65c5959373545667234d4f9ff18547ba26528d",
+        "source_document_sha256_after": "111c0e9078ccb915175ca4aa70f9ea7d6d61b02f0a123394af8e82a055211abb",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/31xxx/CVE-2026-31692.json",
+        "verification_note": "Current description still places the missing CAP_NET_ADMIN check in rtnl_newlink() before paired-device creation; net/core/rtnetlink.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-43379",
@@ -370,7 +482,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "7dd4b6087443df37de602f4ab70fd7ed2cf4bb4b2a76d1d48ab9acb3ef21c109",
+        "source_document_sha256_after": "7dd4b6087443df37de602f4ab70fd7ed2cf4bb4b2a76d1d48ab9acb3ef21c109",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-52946",
@@ -388,7 +509,18 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "b607cb1229596c1c118bd844e5a84f8e21b19943824129eb7b4b7a18d613759c",
+        "source_document_sha256_after": "b28063dea640ce125e532ab8131c49e0908543371303d7cf7332777c51cd6e72",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/52xxx/CVE-2026-52946.json",
+        "verification_note": "Current description still describes replacing tasklist_lock with RCU in send_sigio()/send_sigurg(); fcntl setup and TCP URG packets are inputs, not payload code."
+      }
     },
     {
       "id": "CVE-2026-63819",
@@ -406,7 +538,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "cde9005a9f2b0eeca41ebba80a25a3e2a702b69667e46b57a067ced21142aa97",
+        "source_document_sha256_after": "cde9005a9f2b0eeca41ebba80a25a3e2a702b69667e46b57a067ced21142aa97",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-64052",
@@ -424,7 +565,18 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "8b30cd49e256794e1c02b46ff3d0eb59edfc2f0a449c9b53353733b3ca47048f",
+        "source_document_sha256_after": "7700f7dbfbe70d4cf197044227981bd172c4809c8e360f68f465c8e83eb91e16",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/64xxx/CVE-2026-64052.json",
+        "verification_note": "Current description still attributes the fault to unhandled partial pin_user_pages_fast() in bio_integrity_map_user(); block/bio-integrity.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-64078",
@@ -442,7 +594,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "ea72a7e0f2e0bd28a60136a628ece54902da277ace06d5907207b6295f49e54a",
+        "source_document_sha256_after": "ea72a7e0f2e0bd28a60136a628ece54902da277ace06d5907207b6295f49e54a",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-68103",
@@ -460,7 +621,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "1da44bac6aa887df2721b04083977d3f50f5046fa1dc68b9ab97ee2be2d0a0e2",
+        "source_document_sha256_after": "1da44bac6aa887df2721b04083977d3f50f5046fa1dc68b9ab97ee2be2d0a0e2",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-68152",
@@ -478,7 +648,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "65a6fa025b411a2021d99a38bc1bf6e15ad436e91c3901309962ad574df3349f",
+        "source_document_sha256_after": "65a6fa025b411a2021d99a38bc1bf6e15ad436e91c3901309962ad574df3349f",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-68245",
@@ -505,7 +684,18 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "75a9b3018064133e2261b7d4d8fd60eccc2a025be1ddf0d4c2287a95c01e8eb7",
+        "source_document_sha256_after": "72011977d065edddfddca34de09a3d6f4acf5da0d7109e4341e3e31757acab0a",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/68xxx/CVE-2026-68245.json",
+        "verification_note": "Current description still reports the use-after-unlock of vm->task_info and the inlined lock retention; drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-68257",
@@ -556,7 +746,18 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "ca0ab48fd92aa6a630e541aa98f143e4cef597ec5341ac2e13a46dc12c0d0839",
+        "source_document_sha256_after": "aabbe7c565916a6f6019e7cd84540dc3a84cac75e834a86bf45264a1f68c1cc4",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/72xxx/CVE-2026-72198.json",
+        "verification_note": "Current description still names inode load, inode sync and volume-flag writes as the resident/non-resident callers; fs/ntfs/attrib.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-72472",
@@ -583,7 +784,18 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "d7424755ec886ac08693df9e4dc92670432449efcbd22adee01953941ffc422c",
+        "source_document_sha256_after": "64ddeffee6400ff2ee409021748956feff4c39a57b4d2a49ef90f89a0cb086dd",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/72xxx/CVE-2026-72472.json",
+        "verification_note": "Current description still describes nfsi->rwsem replacing flc_lock around the file-lock list; fs/nfs and include/linux/nfs_xdr.h are unchanged."
+      }
     },
     {
       "id": "CVE-2026-72493",
@@ -601,7 +813,18 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "efc941115dae4c64371fb9f2699f46635542040a39d2d30278bea37af8fb11a4",
+        "source_document_sha256_after": "de49df8eceb36e43524a46e74e8afda32c60ef1b17ad060c9125e678ca86fdf3",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/72xxx/CVE-2026-72493.json",
+        "verification_note": "Current description still describes moving the netif_running() check inside the backlog lock in net/core/dev.c."
+      }
     },
     {
       "id": "CVE-2026-74314",
@@ -619,7 +842,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "bc3d48a2a1133a59b6ef8743a72bc9becacb069202ffd52cad3b7d0e0d0881c6",
+        "source_document_sha256_after": "bc3d48a2a1133a59b6ef8743a72bc9becacb069202ffd52cad3b7d0e0d0881c6",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-74534",
@@ -646,7 +878,16 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "83f49953e4bd127719fa63f67764795b1558ecfcdece399f52625e531d98c3f9",
+        "source_document_sha256_after": "83f49953e4bd127719fa63f67764795b1558ecfcdece399f52625e531d98c3f9",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-74578",
@@ -712,7 +953,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "95cccf43ea14e4db5a8788025d11f8a343e166e2e07c06c15a42245b2e4e1768",
+        "source_document_sha256_after": "95cccf43ea14e4db5a8788025d11f8a343e166e2e07c06c15a42245b2e4e1768",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-89637",
@@ -787,7 +1037,16 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "5d0be9829336f769a919395c7f0dbdfb619619f7020d59759747ac4290345cea",
+        "source_document_sha256_after": "5d0be9829336f769a919395c7f0dbdfb619619f7020d59759747ac4290345cea",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-90317",
@@ -805,7 +1064,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "ac54a0db122fd277cfcee45d974f24e219ff49eab94494755d50aa406d34349a",
+        "source_document_sha256_after": "ac54a0db122fd277cfcee45d974f24e219ff49eab94494755d50aa406d34349a",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-90380",
@@ -862,7 +1130,18 @@
           "evidence": "LastModifiedDate 2026-11-23T08:17:21.727Z is later than the 2026-11-04 review date",
           "path": "/LastModifiedDate"
         }
-      ]
+      ],
+      "applicability_verification": {
+        "source_document_sha256_before": "3b46c3771758353b0be08e3ba0e8fa63f80cbd2339f5abe1dd2fabd166987160",
+        "source_document_sha256_after": "fa83aa6a1fe77aeec2fe82553045ee04e35cb138262da8a7dee0e538751053d8",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/92xxx/CVE-2026-92499.json",
+        "verification_note": "Current description still describes the out-of-bounds rec_len access in ext4_readdir()/__ext4_check_dir_entry(); fs/ext4/dir.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-93154",
@@ -1087,7 +1366,18 @@
           "evidence": "LastModifiedDate 2026-11-23T08:17:26.15Z is later than the 2026-11-04 review date",
           "path": "/LastModifiedDate"
         }
-      ]
+      ],
+      "applicability_verification": {
+        "source_document_sha256_before": "7c90195aa831e4c162912b0fe258d971a4f58dd4efd1b20a44606b850d89db28",
+        "source_document_sha256_after": "471360bebd3b9893896663140b36bfc4824c84f590673889573e816a5708cde3",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/98xxx/CVE-2026-98439.json",
+        "verification_note": "Current description still describes cancelling pending async requests before connection teardown; fs/smb/server/connection.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-98570",
@@ -1186,7 +1476,16 @@
       ],
       "rebaseline": true,
       "prior_projection_available": true,
-      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff."
+      "rebaseline_reason": "The 2026-11-04 review retained only hashes of the prior and intermediate /References values. The advisory changed again after that review, and the additional change cannot be attributed from the retained documents, so this record re-establishes applicability from the current advisory instead of claiming a complete field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "400634f446209784823452f27ff674ad0accfd73a73eed8b07cd714e2d45527e",
+        "source_document_sha256_after": "400634f446209784823452f27ff674ad0accfd73a73eed8b07cd714e2d45527e",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98799",
@@ -1204,7 +1503,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "2e1afb6690fbf6fe0286e304e19b8ecc6d7d6b5a873a7e5c13d336ccb205c54c",
+        "source_document_sha256_after": "2e1afb6690fbf6fe0286e304e19b8ecc6d7d6b5a873a7e5c13d336ccb205c54c",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98800",
@@ -1222,7 +1530,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "366f656b5b391e354ed889657a1028925bcfc54896df129193c471b49e57fd80",
+        "source_document_sha256_after": "366f656b5b391e354ed889657a1028925bcfc54896df129193c471b49e57fd80",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98803",
@@ -1240,7 +1557,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "0a688bacb162096527612279eb8836b45d91456aee59d80621f9fce60c2fee0b",
+        "source_document_sha256_after": "0a688bacb162096527612279eb8836b45d91456aee59d80621f9fce60c2fee0b",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98813",
@@ -1258,7 +1584,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "d0fc259d27315192a7be32c93cdf8433dba9b7381f778a57abd84ee989792999",
+        "source_document_sha256_after": "d0fc259d27315192a7be32c93cdf8433dba9b7381f778a57abd84ee989792999",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98824",
@@ -1276,7 +1611,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "42cebe09d42881983f68446d1ec2dfa2e77af825b7e899a854787f15102fb1d1",
+        "source_document_sha256_after": "42cebe09d42881983f68446d1ec2dfa2e77af825b7e899a854787f15102fb1d1",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98829",
@@ -1294,7 +1638,16 @@
       "changes": [],
       "rebaseline": true,
       "prior_projection_available": false,
-      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff."
+      "rebaseline_reason": "No retained document preserves a complete prior projection of this advisory, so the stored policy hash cannot be decomposed into field changes. Applicability is re-established from the current CVE document and the exact verified image payload instead of a field diff.",
+      "applicability_verification": {
+        "source_document_sha256_before": "f3cbc9aa6033ddd274caad1d6d9a1c0f17becd718f300acb366e985aefceb9c1",
+        "source_document_sha256_after": "f3cbc9aa6033ddd274caad1d6d9a1c0f17becd718f300acb366e985aefceb9c1",
+        "source_document_unchanged": true,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "verified_unchanged"
+      }
     },
     {
       "id": "CVE-2026-98863",
@@ -1327,7 +1680,18 @@
           "evidence": "LastModifiedDate 2026-11-23T08:17:29.503Z is later than the 2026-10-29 review date",
           "path": "/LastModifiedDate"
         }
-      ]
+      ],
+      "applicability_verification": {
+        "source_document_sha256_before": "aa3d596309f4e4cf8ec88c734ec3747e6986f4e4710c94a0caaebb84aacee822",
+        "source_document_sha256_after": "9029a555097e913cdff8d4ee48f809d13445afb4e418445a669ddbefea2115a9",
+        "source_document_unchanged": false,
+        "program_files_unchanged": true,
+        "program_files_absent_from_payload": true,
+        "scanner_description_matches_current_cna": true,
+        "rationale_status": "reused_after_description_review",
+        "source_document_url_checked": "https://raw.githubusercontent.com/CVEProject/cvelistV5/ac5564ef8a2232a7788e4b7fe901297023a4e347/cves/2026/98xxx/CVE-2026-98863.json",
+        "verification_note": "Current description still describes re-pending GET_NESTED_STATE_PAGES so stale nested PFNs are not re-mapped; arch/x86/kvm/x86.c is unchanged."
+      }
     },
     {
       "id": "CVE-2026-98890",
