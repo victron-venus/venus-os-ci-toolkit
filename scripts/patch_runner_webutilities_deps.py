@@ -62,7 +62,7 @@ def patch_document(document, packages):
 
 def main(argv):
     require(len(argv) == 3, 'Usage: patch_runner_webutilities_deps.py MANIFEST DIRECTORY')
-    manifest = json.loads(Path(argv[1]).read_text())
+    manifest = json.loads(Path(argv[1]).read_text())  # NOSONAR(S8707) local operator-supplied manifest path.
     packages = {package['id']: package for package in manifest['packages']}
     directory = Path(argv[2])
     require(directory.is_dir(), 'Runner bin directory is missing')
