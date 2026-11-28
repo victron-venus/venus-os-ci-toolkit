@@ -41,8 +41,11 @@ The following sections retain the earlier input and qualification history.
   with Go 1.26.10 and the fixed module locks described below.
 - Node 24.22.1, retaining the Node 24 LTS runtime.
 - Actions runner 2.338.2, including .NET 8.0.33 and Pkcs 10.0.13. Its bundled
-  `Microsoft.AspNetCore.WebUtilities` is still 8.0.25, which the 2026-11-28 scan
-  reports as CVE-2026-114149; no published runner image carries the 8.0.34 fix yet.
+  `Microsoft.AspNetCore.WebUtilities` 8.0.25 and `Microsoft.Net.Http.Headers`
+  8.0.25 are replaced by the 8.0.34 servicing assemblies from pinned NuGet
+  packages (source commit `e74b08d77b0c6e9f5d3a99cc2a3807a495f48db3`); the build
+  verifies the package and assembly hashes and rewrites the `deps.json` entries
+  to the reviewed version, package hash and file version.
 - Ubuntu 24.04, with a fresh package index used for the listed package installs.
   This is not an unqualified full-distribution upgrade; the complete resulting
   image still needs its actual package scan.
@@ -251,9 +254,12 @@ The `apt` and `golang.org/x/net` findings are addressed by dependency pins: the
 recipe upgrades `apt` and `libapt-pkg6.0t64` to 2.8.4ubuntu0.1, Docker to
 29.10.1 and GitHub CLI to 2.106.0, whose `docker-proxy`, `dockerd` and `gh`
 executables import `golang.org/x/net` 0.62.0. The
-`Microsoft.AspNetCore.WebUtilities` 8.0.25 finding stays unresolved: no
-published actions-runner image carries the 8.0.34 fix, so it needs an upstream
-runner release and a fresh full scan. No applicability record accepts it.
+`Microsoft.AspNetCore.WebUtilities` 8.0.25 finding is closed by the patched
+ASP.NET Core stage, not a policy record: the recipe downloads the official
+`Microsoft.AspNetCore.WebUtilities` and `Microsoft.Net.Http.Headers` 8.0.34
+NuGet packages, verifies their package and assembly SHA-256 values, replaces
+both bundled assemblies and rewrites `Runner.Worker.deps.json`. A fresh full
+scan is still required to observe the new versions.
 
 This review does not rewrite the original failed scan or its raw counts.
 Complete image and runtime qualification remain separate requirements.

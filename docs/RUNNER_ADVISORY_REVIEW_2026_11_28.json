@@ -71,7 +71,7 @@
   "limitations": [
     "This is exact Linux amd64 image-payload applicability, not vendor status or host-kernel safety.",
     "38 kernel advisories changed after the 2026-11-04 review without a retained prior field projection and are re-baselined explicitly; only 17 have a complete field diff.",
-    "The apt, golang.org/x/net and .NET findings stay unresolved: they need corrected dependencies and a fresh full scan, not an applicability record.",
+    "The apt, golang.org/x/net and Microsoft.AspNetCore.WebUtilities findings were unresolved at this review; the follow-up change closes them with dependency pins and a patched 8.0.34 assembly stage, and a fresh full scan is still required to observe the new versions.",
     "No raw scan, severity, analyzer, threshold, effective-file predicate or future-change rejection is altered."
   ],
   "records": [

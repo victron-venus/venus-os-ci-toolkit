@@ -37,6 +37,18 @@ USER 0:0
 RUN dpkg --path-include='/usr/share/locale/*/LC_MESSAGES/gst-plugins-bad-1.0.mo' \
         --unpack /opt/victron-gstreamer/libgstreamer-plugins-bad1.0-0.deb /opt/victron-gstreamer/gstreamer1.0-plugins-bad.deb \
     && sha256sum --check /opt/victron-gstreamer/installed.sha256
+# Replace the two ASP.NET Core assemblies bundled by the runner with the reviewed
+# 8.0.34 servicing build; the final stage verifies the payload and deps.json.
+FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-webutilities
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 10001 -g 10001 -m 0755 /opt/victron-webutilities
+WORKDIR /opt/victron-webutilities-inputs
+COPY scripts/patch_runner_webutilities.py scripts/patch_runner_webutilities.py
+COPY .github/containers/runner-webutilities.json .github/containers/runner-webutilities.json
+USER 10001:10001
+RUN umask 022 && python3 scripts/patch_runner_webutilities.py
 FROM --platform=$BUILDPLATFORM docker.io/library/golang@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS patched-go-tools
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates \
@@ -97,6 +109,8 @@ COPY .github/containers/runner-npm.json /opt/victron-image-build/npm/.github/con
 COPY scripts/install_runner_npm.py /opt/victron-image-build/npm/scripts/install_runner_npm.py
 COPY deploy/runner-reserve/qualify-npm.cjs /opt/victron-image-build/npm/qualify-npm.cjs
 COPY scripts/prune_runner_npm.py /tmp/prune_runner_npm.py
+COPY .github/containers/runner-webutilities.json /opt/victron-image-build/webutilities/.github/containers/runner-webutilities.json
+COPY scripts/patch_runner_webutilities_deps.py /opt/victron-image-build/webutilities/scripts/patch_runner_webutilities_deps.py
 COPY deploy/runner-reserve/start-runner.sh deploy/runner-reserve/sandbox-docker.sh \
     deploy/runner-reserve/qualify.sh deploy/runner-reserve/qualify-npm.cjs \
     deploy/runner-reserve/qualify-browsers.cjs \
@@ -156,6 +170,7 @@ RUN apt-get update && apt-get -o Dpkg::Options::=--force-unsafe-io install -y --
 RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     --mount=type=bind,from=patched-libbpf,source=/opt/victron-libbpf,target=/tmp/runner-libbpf,ro \
     --mount=type=bind,from=patched-gstreamer,source=/opt/victron-gstreamer,target=/tmp/runner-gstreamer,ro \
+    --mount=type=bind,from=patched-webutilities,source=/opt/victron-webutilities,target=/tmp/runner-webutilities,ro \
     --mount=type=bind,from=docker,source=/usr/local,target=/tmp/runner-docker,ro \
     --mount=type=bind,from=patched-go-tools,source=/opt/victron-go-tools,target=/tmp/runner-go-tools,ro \
     --mount=type=bind,from=accepted-tools,source=/,target=/tmp/runner-accepted-tools,ro \
@@ -241,6 +256,13 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && rm -rf /opt/victron-image-build/npm \
     && mkdir -p /home/runner/ \
     && copy_contents /tmp/runner-home /home/runner/ \
+    && cp -a --remove-destination /tmp/runner-webutilities/Microsoft.AspNetCore.WebUtilities.dll \
+        /tmp/runner-webutilities/Microsoft.Net.Http.Headers.dll /home/runner/bin/ \
+    && python3 /opt/victron-image-build/webutilities/scripts/patch_runner_webutilities_deps.py \
+        /opt/victron-image-build/webutilities/.github/containers/runner-webutilities.json /home/runner/bin \
+    && (cd /home/runner/bin && sha256sum --check /tmp/runner-webutilities/installed.sha256) \
+    && mkdir -p /usr/local/share/licenses/victron-webutilities/ \
+    && copy_contents /tmp/runner-webutilities/notices /usr/local/share/licenses/victron-webutilities/ \
     && chown -hR 1001:1001 /home/runner/ \
     && python3 /tmp/prune_runner_npm.py /home/runner \
     && rm /tmp/prune_runner_npm.py \
