@@ -63,6 +63,8 @@ class PublicRunnerImageTests(unittest.TestCase):
                 'edge-Release', 'edge-Release.gpg', 'microsoft-key.gpg', 'edge-amd64-Packages')},
             '.github/containers/runner-npm.json', 'scripts/install_runner_npm.py',
             'scripts/prune_runner_npm.py', 'deploy/runner-reserve/qualify-npm.cjs',
+            '.github/containers/runner-webutilities.json',
+            'scripts/patch_runner_webutilities.py', 'scripts/patch_runner_webutilities_deps.py',
             'deploy/runner-reserve/Dockerfile',
             'deploy/runner-reserve/Dockerfile.dockerignore',
             *{'deploy/runner-reserve/' + name for name in (
@@ -209,6 +211,7 @@ class PublicRunnerImageTests(unittest.TestCase):
         self.assertEqual(sources, {
             'runner-inputs': '/', 'patched-libbpf': '/opt/victron-libbpf',
             'patched-gstreamer': '/opt/victron-gstreamer', 'docker': '/usr/local',
+            'patched-webutilities': '/opt/victron-webutilities',
             'patched-go-tools': '/opt/victron-go-tools', 'accepted-tools': '/',
             'node': '/usr/local/bin/node', 'runner': '/home/runner'})
         for mount in mounts:
@@ -258,6 +261,11 @@ class PublicRunnerImageTests(unittest.TestCase):
             '/tmp/runner-gstreamer/gstreamer1.0-plugins-bad.deb': 'gstreamer-plugin',
             '/tmp/runner-gstreamer/installed.sha256': 'gstreamer-hash',
             '/tmp/runner-gstreamer/notices/copyright': 'gstreamer-notice',
+            '/tmp/runner-webutilities/Microsoft.AspNetCore.WebUtilities.dll': 'webutilities-assembly',
+            '/tmp/runner-webutilities/Microsoft.Net.Http.Headers.dll': 'headers-assembly',
+            '/tmp/runner-webutilities/installed.sha256': 'webutilities-hash',
+            '/tmp/runner-webutilities/notices/Microsoft.AspNetCore.WebUtilities.NOTICE': 'webutilities-notice',
+            '/tmp/runner-webutilities/notices/Microsoft.Net.Http.Headers.NOTICE': 'headers-notice',
             '/tmp/runner-docker/bin/docker': 'docker-cli',
             '/tmp/runner-docker/bin/containerd': 'old-containerd',
             '/tmp/runner-docker/libexec/docker/cli-plugins/docker-buildx': 'old-buildx',
@@ -277,6 +285,10 @@ class PublicRunnerImageTests(unittest.TestCase):
             '/usr/local/bin/runc': 'accepted-runc', '/usr/local/bin/node': 'node-runtime',
             '/usr/local/share/victron-libbpf/copyright': 'libbpf-notice',
             '/usr/local/share/victron-gstreamer/copyright': 'gstreamer-notice',
+            '/home/runner/bin/Microsoft.AspNetCore.WebUtilities.dll': 'webutilities-assembly',
+            '/home/runner/bin/Microsoft.Net.Http.Headers.dll': 'headers-assembly',
+            '/usr/local/share/licenses/victron-webutilities/Microsoft.AspNetCore.WebUtilities.NOTICE': 'webutilities-notice',
+            '/usr/local/share/licenses/victron-webutilities/Microsoft.Net.Http.Headers.NOTICE': 'headers-notice',
             '/usr/local/share/licenses/victron-go-tools/LICENSE': 'go-notice',
             '/usr/local/share/licenses/accepted-oci-tools/LICENSE': 'accepted-notice',
             '/tmp/victron-libbpf/libbpf1.deb': 'libbpf-deb',

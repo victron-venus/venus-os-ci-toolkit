@@ -13,6 +13,9 @@
 !.github/containers/runner-npm.json
 !scripts/install_runner_npm.py
 !scripts/prune_runner_npm.py
+!.github/containers/runner-webutilities.json
+!scripts/patch_runner_webutilities.py
+!scripts/patch_runner_webutilities_deps.py
 !deploy/runner-reserve/qualify-npm.cjs
 !.github/containers/runner-go-tools.json
 !scripts/build_runner_go_tools.py
