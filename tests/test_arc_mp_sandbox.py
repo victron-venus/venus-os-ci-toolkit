@@ -46,11 +46,17 @@ class PlanTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 arc.load_mp_sandbox_plan(write_plan(self.root, value))
 
-    def test_image_must_be_digest_pinned_and_address_a_real_ipv4(self):
-        for value in ({'targets': [TARGET], 'image': 'localhost/guest:latest', 'node_ip': GUEST_IP},
-                      {'targets': [TARGET], 'image': GUEST_IMAGE, 'node_ip': 'mp'}):
-            with self.subTest(value=value), self.assertRaises((ValueError, Exception)):
-                arc.load_mp_sandbox_plan(write_plan(self.root, value))
+    def test_image_must_be_digest_pinned(self):
+        for image in ('localhost/guest:latest', 'localhost/guest', 'localhost/guest@sha256:abc'):
+            with self.subTest(image=image), self.assertRaises(ValueError):
+                arc.load_mp_sandbox_plan(
+                    write_plan(self.root, {'targets': [TARGET], 'image': image, 'node_ip': GUEST_IP}))
+
+    def test_address_must_be_one_ipv4_literal(self):
+        for node_ip in ('mp', '10.66.10.2/32', '10.66.10.256', '10.66.10.2 10.66.10.3', '::1'):
+            with self.subTest(node_ip=node_ip), self.assertRaises(ValueError):
+                arc.load_mp_sandbox_plan(
+                    write_plan(self.root, {'targets': [TARGET], 'image': GUEST_IMAGE, 'node_ip': node_ip}))
 
     def test_duplicate_targets_are_rejected(self):
         with self.assertRaises(ValueError):
