@@ -1,12 +1,12 @@
 # Qualified GitHub CLI for release operations
 
-Generated release jobs install official GitHub CLI **2.103.0**, built with **Go 1.27.3**,
+Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.4**,
 before prepare, candidate publication, stable promotion and final publication.
 `.github/gh/release.json` pins both archive and extracted executable SHA-256 for
 native Linux/macOS amd64/arm64. The checksums were checked against the official
-[release](https://github.com/cli/cli/releases/tag/v2.103.0) and all four binaries
+[release](https://github.com/cli/cli/releases/tag/v2.106.0) and all four binaries
 were inspected with `go version -m`. Source commit:
-`7948e8056e45ac3c729b829e0eafe2d0797a95c6`. The upstream MIT notice is retained in
+`529111a21612ff1e29dc45e567a157df24e0e243`. The upstream MIT notice is retained in
 `.github/gh/LICENSE`; `gh licenses` lists the binary's dependency notices.
 
 The installer requires Go 1.27.4 to run a small standard-library-only HTTPS
@@ -120,7 +120,7 @@ transfer timeouts remain terminal. Discarded bytes stay charged to the same
 budget. Recovery does not relax source, manifest, signature, provenance or
 payload validation.
 
-## Scoped dependency assessment — 2026-10-22
+## Scoped dependency assessment for 2.103.0 — 2026-10-22
 
 This covers `gh api`, `gh repo view`, `gh workflow run`, `gh run list` and
 `gh release upload` in the checked-in release helpers. The four official CLI
@@ -146,3 +146,13 @@ Existing FIPS transport requirements, checksum validation and synthetic TLS-chai
 Reassess after an upstream release, a command change or a new advisory. This is
 a scoped assessment of the stated binaries and release operations, not an
 indefinite exception or a blanket clean scan.
+
+## 2.106.0 pin verification — 2026-11-28
+
+The 2.106.0 pin was verified without a new scoped `govulncheck` run: all four
+official artifacts match the archive and executable SHA-256 values in
+`.github/gh/release.json`, `go version -m` reports `go1.27.4` and module
+`v2.106.0` for each, and the binaries import `golang.org/x/net` 0.62.0, which
+closes CVE-2026-78661. The 2026-10-22 assessment above remains the record for
+2.103.0 and is not a claim about 2.106.0; reassess the scoped dependency graph
+for the current pin before treating its OpenPGP conclusion as current.
