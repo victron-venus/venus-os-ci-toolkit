@@ -298,6 +298,59 @@ def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
                       tuple(sorted(plan.nonpreempting_automation_scopes)))
 
 
+class MpSandboxPlan(NamedTuple):
+    """Targets that keep the reviewed reserve worker on the guest node."""
+    targets: tuple
+    image: str
+    node_ip: str
+
+
+def load_mp_sandbox_plan(path):
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict) or set(data) != {'targets', 'image', 'node_ip'}:
+        raise ValueError('MP sandbox plan requires exactly targets, image and node_ip')
+    targets = data['targets']
+    if (not isinstance(targets, list) or not targets
+            or any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
+                   for target in targets)):
+        raise ValueError('Each MP sandbox target requires exactly scope and profile')
+    plan = MpSandboxPlan(tuple(sorted(NucKvmTarget(**target) for target in targets)),
+                         data['image'], data['node_ip'])
+    if len(set(plan.targets)) != len(plan.targets):
+        raise ValueError('Duplicate MP sandbox target')
+    if not isinstance(plan.image, str) or not PINNED.fullmatch(plan.image):
+        raise ValueError('MP sandbox image must be digest pinned')
+    if not isinstance(plan.node_ip, str):
+        raise ValueError('MP sandbox plan requires a node address')
+    ipaddress.IPv4Address(plan.node_ip)
+    return plan
+
+
+def validate_mp_sandbox(rows, plan, sandbox_runtime, sandbox_image, node_ip, nuc_plan):
+    """The guest lane is the base sandbox lane, not a second runtime contract."""
+    if plan is None:
+        return None
+    if sandbox_runtime != SHARED_RUNTIME:
+        raise ValueError('MP sandbox targets require the unchanged shared runtime')
+    if plan.image != sandbox_image or plan.node_ip != node_ip:
+        raise ValueError('MP sandbox image and node_ip must equal the render inputs')
+    if nuc_plan is None:
+        raise ValueError('MP sandbox targets must be moving out of an explicit NUC KVM plan')
+    declared = {row['name']: row['profiles'] for row in rows}
+    for target in plan.targets:
+        if target.scope not in declared or target.profile not in declared[target.scope]:
+            raise ValueError('MP sandbox target profile must be declared in its inventory row')
+        if target.profile not in ('ci', 'automation'):
+            raise ValueError('MP sandbox targets are limited to ci and automation')
+        if target not in nuc_plan.targets:
+            raise ValueError('MP sandbox target is not selected by the NUC KVM plan')
+        row = next(row for row in rows if row['name'] == target.scope)
+        storage = (validate_ci_storage if target.profile == 'ci' else validate_automation_storage)(row)
+        if storage not in ('tmpfs-2gi', 'tmpfs-3gi', 'disk'):
+            raise ValueError('MP sandbox target needs a reviewed storage profile')
+    return plan
+
+
 def name(scope, profile):
     return 'private-' + hashlib.sha256(scope.encode()).hexdigest()[:12] + '-' + profile
 
@@ -1074,6 +1127,32 @@ def nuc_kvm_foundations(document, config, values_by_target):
 
 
 
+def mp_sandbox_foundations(document, plan):
+    """Pin each selected scope to the reviewed reserve tuple on the guest node."""
+    private = next(x for x in document['items'] if x['kind'] == 'ValidatingAdmissionPolicy'
+                   and x['metadata']['name'] == PRIVATE_ADMISSION)
+    scopes_by_namespace = {}
+    for target in plan.targets:
+        scopes_by_namespace.setdefault('arc-private-' + target.profile, set()).add(
+            name(target.scope, 'scope'))
+    selected = ' || '.join(
+        '(request.namespace == ' + json.dumps(namespace) + ' && object != null && has(object.metadata.labels) && '
+        + json.dumps(SCOPE_LABEL) + ' in object.metadata.labels && object.metadata.labels['
+        + json.dumps(SCOPE_LABEL) + '] in ' + json.dumps(sorted(scopes)) + ')'
+        for namespace, scopes in sorted(scopes_by_namespace.items()))
+    private['spec']['validations'].append({
+        'expression': ('!(' + selected + ') || '
+                       '(has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
+                       + json.dumps(SHARED_RUNTIME) + ' && '
+                       'has(object.spec.nodeSelector) && object.spec.nodeSelector == '
+                       + json.dumps({HOSTNAME_LABEL: 'mp', 'kubernetes.io/arch': 'amd64'}) + ' && '
+                       'object.spec.containers.all(c, c.image == ' + json.dumps(plan.image) + ') && '
+                       'object.spec.containers.all(c, c.env.exists(e, e.name == "RUNNER_RESERVE_NODE_IP" && '
+                       'e.value == ' + json.dumps(plan.node_ip) + ')))'),
+        'message': 'Selected guest scopes keep the reviewed reserve runtime, guest node and guard address'})
+    return private
+
+
 def automation_priority_class():
     """Opt-in scheduling preference; Never does not change kubelet eviction ordering."""
     return {'apiVersion': 'scheduling.k8s.io/v1', 'kind': 'PriorityClass',
@@ -1245,11 +1324,29 @@ def qualification_foundations(document, config, pod):
 
 def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
            sandbox_runtime=SHARED_RUNTIME, nuc_kvm: NucKvmConfig | NucKvmPlan | None = None,
-           qualification: QualificationCanary | None = None):
+           qualification: QualificationCanary | None = None, mp_sandbox: MpSandboxPlan | None = None):
     rows = validate_inventory(inventory)
     ipaddress.IPv4Address(node_ip)
     validate_listener_node(listener_node)
     plan = validate_nuc_kvm(rows, nuc_kvm, sandbox_runtime, node_ip)
+    # A guest target is an explicit removal from the NUC selection: it keeps the
+    # base reserve worker, its own guard branch and the unchanged sandbox image.
+    mp_plan = validate_mp_sandbox(rows, mp_sandbox, sandbox_runtime, sandbox_image, node_ip, plan)
+    if mp_plan is not None:
+        excluded = set(mp_plan.targets)
+        plan = plan._replace(
+            targets=tuple(t for t in plan.targets if t not in excluded),
+            light_ci_scopes=tuple(s for s in plan.light_ci_scopes if NucKvmTarget(s, 'ci') not in excluded),
+            low_share_ci_scopes=tuple(s for s in plan.low_share_ci_scopes
+                                      if NucKvmTarget(s, 'ci') not in excluded),
+            bounded_heavy_ci_scopes=tuple(s for s in plan.bounded_heavy_ci_scopes
+                                          if NucKvmTarget(s, 'ci') not in excluded),
+            full_memory_ci_scopes=tuple(s for s in plan.full_memory_ci_scopes
+                                        if NucKvmTarget(s, 'ci') not in excluded),
+            opportunistic_cpu_targets=tuple(t for t in plan.opportunistic_cpu_targets
+                                            if t not in excluded))
+        # An emptied selection keeps no NUC guard at all; every pool is a guest pool.
+        plan = validate_nuc_kvm(rows, plan, sandbox_runtime, node_ip) if plan.targets else None
     output = {'foundations.json': foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
     index, routing = [], {}
     selected_values = {}
@@ -1274,6 +1371,8 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
     output.update({'index.json': index, 'repository-variables.json': routing})
     if plan is not None:
         nuc_kvm_foundations(output['foundations.json'], plan, selected_values)
+    if mp_plan is not None:
+        mp_sandbox_foundations(output['foundations.json'], mp_plan)
     if qualification is not None:
         pod = qualification_pod(qualification, plan, rows, selected_values)
         qualification_foundations(output['foundations.json'], qualification, pod)
@@ -1297,6 +1396,8 @@ def main():
     parser.add_argument('--nuc-kvm-node-ip', help='NUC address covered by its guard TLS certificate')
     parser.add_argument('--nuc-kvm-plan', type=Path,
                         help='Strict full-state JSON plan with targets, image and node_ip; not an incremental patch')
+    parser.add_argument('--mp-sandbox-plan', type=Path,
+                        help='Targets removed from the NUC plan and kept on the reviewed reserve worker')
     parser.add_argument('--qualification-canary-plan', type=Path,
                         help='Opt in one exact operator-only, credential-free probe; production pools are unchanged')
     args = parser.parse_args()
@@ -1310,10 +1411,13 @@ def main():
                    NucKvmConfig(*nuc_args) if all(x is not None for x in nuc_args) else None)
         qualification = (load_qualification_canary(args.qualification_canary_plan)
                          if args.qualification_canary_plan is not None else None)
+        mp_sandbox = (load_mp_sandbox_plan(args.mp_sandbox_plan)
+                      if args.mp_sandbox_plan is not None else None)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     documents = render(json.loads(args.inventory.read_text()), args.sandbox_image, args.native_image,
-                       args.node_ip, args.listener_node, args.sandbox_runtime, nuc_kvm, qualification)
+                       args.node_ip, args.listener_node, args.sandbox_runtime, nuc_kvm, qualification,
+                       mp_sandbox)
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
     for filename, document in documents.items():
         target = args.output / filename
