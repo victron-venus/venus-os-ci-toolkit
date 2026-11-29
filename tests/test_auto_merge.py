@@ -1645,6 +1645,7 @@ class SinglePassReviewedTests(unittest.TestCase):
         failure_after_merge=False,
         rejected_merges=(),
         author_read_failure=False,
+        missing=(),
     ):
         """Mock only metadata transport; execute the actual main and merge decision."""
         import json  # pylint: disable=import-outside-toplevel
@@ -1676,6 +1677,10 @@ class SinglePassReviewedTests(unittest.TestCase):
             if args[:2] == ("api", "user") and author_read_failure:
                 raise self.code["subprocess"].CalledProcessError(1, args)
             endpoint = next(item for item in args if item.startswith("repos/"))
+            if any(item in endpoint for item in missing):
+                raise self.code["subprocess"].CalledProcessError(
+                    1, args, stderr="gh: Not Found (HTTP 404)"
+                )
             if failure and failure in endpoint and (
                 not failure_after_merge or rejected_write_seen
             ):
@@ -1818,6 +1823,19 @@ class SinglePassReviewedTests(unittest.TestCase):
                     ),
                     1,
                 )
+
+    def test_purged_run_or_job_is_not_our_check(self):
+        """A deleted run leaves a stale check URL; it must not fail the whole run."""
+        value = self.ready()
+        value["statusCheckRollup"][1].update(
+            status="COMPLETED",
+            conclusion="SUCCESS",
+            detailsUrl="https://github.com/example/repo/actions/runs/456/job/4",
+        )
+        for missing in ("/actions/runs/456", "/actions/jobs/4"):
+            with self.subTest(missing=missing):
+                calls = self.run_once([value] * 3, missing={missing})
+                self.assertEqual(len(self.merges(calls)), 1)
 
     def test_cancelled_same_workflow_job_is_excluded_by_verified_identity(self):
         """An earlier cancelled orchestration job cannot deadlock future wakeups."""
