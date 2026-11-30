@@ -50,9 +50,25 @@ class WorkflowYAMLTests(unittest.TestCase):
             "name: 'one\n  two'\n",
             'name: "one\n  two"\n',
         ):
-            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "one line"):
+            with (
+                self.subTest(source=source),
+                self.assertRaisesRegex(ValueError, r"use a '\|' or '>' block"),
+            ):
                 CONTRACTS.validate_runcloud_style("quality-gate.yml", source)
         for allowed in ("name: |\n  one\n  two\n", "name: >-\n  one\n  two\n"):
+            with self.subTest(allowed=allowed):
+                CONTRACTS.validate_runcloud_style("quality-gate.yml", allowed)
+
+    def test_runcloud_style_rejects_multiline_flow_collections(self):
+        for source in (
+            "with: {one: 1,\n  two: 2}\n",
+            "paths: [one,\n  two]\n",
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(
+                ValueError, "flow collections"
+            ):
+                CONTRACTS.validate_runcloud_style("quality-gate.yml", source)
+        for allowed in ("with: {one: 1, two: 2}\n", "paths: [one, two]\n"):
             with self.subTest(allowed=allowed):
                 CONTRACTS.validate_runcloud_style("quality-gate.yml", allowed)
 

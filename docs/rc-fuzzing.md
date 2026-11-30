@@ -198,8 +198,9 @@ Native adapters with a custom CI graph run `scripts/workflow_contracts.py
 --actions-only` in an existing validator job; the full invocation additionally
 enforces the single-entry CI graph used by standard consumers. Both modes keep
 workflow YAML inside the subset the hosted run-cloud configuration check parses
-(indented block sequences, single-line scalars, no anchors or aliases), so a
-render cannot silently reintroduce a configuration that check rejects.
+(indented block sequences, single-line scalars and flow collections, no anchors
+or aliases), so a render cannot silently reintroduce a configuration that check
+rejects.
 
 Use a new output directory. Add `--if-changed` only in hosted CI with its public
 repository event and complete Git history; it skips release dispatches because

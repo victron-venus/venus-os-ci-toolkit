@@ -116,10 +116,11 @@ def validate_codeql_update_metadata(sources):
 def validate_runcloud_style(filename, source):
     """Keep one workflow inside the YAML subset the run-cloud config check parses.
 
-    That check rejects three constructs which stay valid YAML: block sequence
-    items written at their key's indentation, scalar values folded across lines
-    and YAML anchors/aliases. Enforcing them locally keeps generated workflows
-    parseable without depending on the hosted application.
+    That check rejects four constructs which stay valid YAML: block sequence
+    items written at their key's indentation, scalar values folded across lines,
+    flow collections spread over several lines and YAML anchors/aliases.
+    Enforcing them locally keeps generated workflows parseable without
+    depending on the hosted application.
     """
     for event in yaml.parse(source, Loader=yaml.BaseLoader):
         if getattr(event, "anchor", None):
@@ -133,6 +134,15 @@ def validate_runcloud_style(filename, source):
     pending = [(root, None)]
     while pending:
         node, key = pending.pop()
+        if (
+            isinstance(node, (yaml.SequenceNode, yaml.MappingNode))
+            and node.flow_style
+            and node.start_mark.line != node.end_mark.line
+        ):
+            raise ValueError(
+                f"{filename}:{node.start_mark.line + 1}: flow collections must stay "
+                "on one line"
+            )
         if isinstance(node, yaml.ScalarNode):
             # ``|`` and ``>`` blocks are accepted; only a plain or quoted value
             # that continues on the next line fails the hosted parser.
@@ -141,8 +151,8 @@ def validate_runcloud_style(filename, source):
                 and node.start_mark.line != node.end_mark.line
             ):
                 raise ValueError(
-                    f"{filename}:{node.end_mark.line + 1}: "
-                    "scalars must stay on one line; use a '|' literal block"
+                    f"{filename}:{node.end_mark.line + 1}: scalars must stay on one "
+                    "line; use a '|' or '>' block for multi-line values"
                 )
         elif isinstance(node, yaml.SequenceNode):
             if (
