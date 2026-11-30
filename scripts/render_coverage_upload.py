@@ -186,7 +186,9 @@ PYTHON
 
     # Literal blocks keep the embedded code reviewable and byte-equivalent.
     class Dumper(yaml.SafeDumper):
-        pass
+        def increase_indent(self, flow=False, indentless=False):
+            """Indent block sequences under their key; the CI config check requires it."""
+            return super().increase_indent(flow, False)
 
     def string(dumper, value):
         return dumper.represent_scalar(

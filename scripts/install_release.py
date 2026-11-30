@@ -366,7 +366,7 @@ def dump(data):
     """Serialize one generated workflow with its source-of-truth comment."""
     text = (
         GENERATED_WORKFLOW_PREFIX + " edit .release-policy.json.\n"
-    ) + yaml.dump(harden_jobs(data), Dumper=Dumper, sort_keys=False, width=110)
+    ) + yaml.dump(harden_jobs(data), Dumper=Dumper, sort_keys=False, width=100000)
     for pin in ACTION_PINS:
         reference = ACTION_REFS[pin["packageName"]]
         text = re.sub(
