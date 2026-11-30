@@ -18,6 +18,7 @@
 - retry streamed asset HTTP 5xx responses.
 - fix release runtime compatibility across Linux and macOS.
 - preserve verified release migration layers.
+- ci: write workflow YAML in the strict style the `run-cloud-ci` config check parses — block sequences indented under their key, no folded scalars and no aliased steps — without changing what any job runs.
 
 ### Upgrade
 
