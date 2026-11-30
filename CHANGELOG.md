@@ -22,7 +22,7 @@
 ### Fixed
 
 - approval: resolve the verified `github-actions[bot]` fallback for a same-repository PR owned by `BOT_PAT` before looking up `APPROVAL_PAT`, so a configured but stale second secret is reported and ignored instead of failing an otherwise approvable bot PR with `Bad credentials`; a working `APPROVAL_PAT` is still used first and bot-authored PRs outside the fallback still require it.
-- docs: state that `runner-labels` is a JSON array passed as a `string` and that a self-hosted metadata pool needs `gh api --slurp`, which the Ubuntu 2.45 package lacks (#540).
+- docs: state that `runner-labels` is a JSON array passed as a `string` and that a self-hosted metadata pool needs `gh api --slurp`, which the Ubuntu 2.45 package lacks.
 
 ### Upgrade
 
