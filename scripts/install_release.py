@@ -351,6 +351,10 @@ class Dumper(yaml.SafeDumper):
         """Indent sequence entries consistently with the fleet's YAML linters."""
         return super().increase_indent(flow, indentless=False)
 
+    def ignore_aliases(self, data):
+        """Repeat shared steps verbatim; ``- &id001`` items break the CI config check."""
+        return True
+
 
 def multiline(dumper, text):
     """Represent multiline commands and documentation as YAML literal blocks."""
