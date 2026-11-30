@@ -93,7 +93,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@b704ed7082c819058a233b48256c24a0b810d1bf # main
+        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@9a6d6278e8df2548590499504364a97a2156d7fd # main
         with:
           python-version: ${{ inputs.python-version }}
 
