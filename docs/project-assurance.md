@@ -14,7 +14,12 @@ or CI hosts; it does not install itself on a Venus OS device.
 
 Policies feed `scripts/install_release.py` and renderer modules that generate
 reviewable consumer workflows. `workflow_contracts.py` checks generated
-interfaces against immutable references. `release_control.py`, `version_plan.py`
+interfaces against immutable references and keeps every `.github/workflows`
+file inside the YAML subset the hosted run-cloud configuration check parses:
+block sequences indented under their key, scalars on one line (`|` or `>`
+blocks for multi-line values) and no anchors or aliases. The same rules run in
+the CI configuration contracts job, so a render cannot drift back into a
+rejected configuration without the hosted application. `release_control.py`, `version_plan.py`
 and provenance helpers bind source, channel, version, artifact identities and
 acceptance evidence. `toolkit_source.py` verifies every declared archive member
 before extraction. The Go adapter reports Scorecard evidence independently of

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the CI entry point and CodeQL compatibility before expensive validation."""
+"""Check the CI entry point, CodeQL compatibility and workflow YAML style."""
 
 from __future__ import annotations
 
@@ -111,6 +111,54 @@ def validate_codeql_update_metadata(sources):
             versions.add(codeql_release_comment(filename, reference, lines))
     if len(versions) > 1:
         raise ValueError("CodeQL version comments must name the same release")
+
+
+def validate_runcloud_style(filename, source):
+    """Keep one workflow inside the YAML subset the run-cloud config check parses.
+
+    That check rejects three constructs which stay valid YAML: block sequence
+    items written at their key's indentation, scalar values folded across lines
+    and YAML anchors/aliases. Enforcing them locally keeps generated workflows
+    parseable without depending on the hosted application.
+    """
+    for event in yaml.parse(source, Loader=yaml.BaseLoader):
+        if getattr(event, "anchor", None):
+            raise ValueError(
+                f"{filename}:{event.start_mark.line + 1}: "
+                "anchors and aliases are rejected by the run-cloud config check"
+            )
+    root = yaml.compose(source, Loader=yaml.BaseLoader)
+    if root is None:
+        return
+    pending = [(root, None)]
+    while pending:
+        node, key = pending.pop()
+        if isinstance(node, yaml.ScalarNode):
+            # ``|`` and ``>`` blocks are accepted; only a plain or quoted value
+            # that continues on the next line fails the hosted parser.
+            if (
+                node.style in (None, "'", '"')
+                and node.start_mark.line != node.end_mark.line
+            ):
+                raise ValueError(
+                    f"{filename}:{node.end_mark.line + 1}: "
+                    "scalars must stay on one line; use a '|' literal block"
+                )
+        elif isinstance(node, yaml.SequenceNode):
+            if (
+                not node.flow_style
+                and key is not None
+                and node.start_mark.column <= key.start_mark.column
+            ):
+                raise ValueError(
+                    f"{filename}:{node.start_mark.line + 1}: block sequence items for "
+                    f"{key.value!r} must be indented under their key"
+                )
+            pending.extend((item, None) for item in node.value)
+        elif isinstance(node, yaml.MappingNode):
+            for key_node, value_node in node.value:
+                pending.append((key_node, None))
+                pending.append((value_node, key_node))
 
 
 def validate_action_reference(filename, reference, pins):
@@ -472,6 +520,8 @@ def validate(directory: Path, *, actions_only=False) -> None:
     }
     validate_codeql(workflows)
     validate_codeql_update_metadata(sources)
+    for name, source in sources.items():
+        validate_runcloud_style(name, source)
     validate_generator_pins(directory, workflows)
     if actions_only:
         return
@@ -503,4 +553,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--actions-only", action="store_true")
     validate(Path.cwd(), actions_only=parser.parse_args().actions_only)
-    print("CI entry point, timeouts and CodeQL pins are consistent.")
+    print("CI entry point, timeouts, CodeQL pins and workflow YAML style are consistent.")

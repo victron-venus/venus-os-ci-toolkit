@@ -15,6 +15,13 @@ contracts = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(contracts)
 
 
+class IndentedDumper(yaml.SafeDumper):
+    """Write fixtures in the block-sequence style the contracts require."""
+
+    def increase_indent(self, flow=False, indentless=False):
+        return super().increase_indent(flow, False)
+
+
 class WorkflowContractsTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
@@ -46,7 +53,7 @@ class WorkflowContractsTests(unittest.TestCase):
                 if name == "quality-gate.yml" else ""
             )
             (self.root / ".github/workflows" / name).write_text(
-                marker + yaml.safe_dump(workflow)
+                marker + yaml.dump(workflow, Dumper=IndentedDumper, sort_keys=False)
             )
         contracts.validate(self.root)
 
