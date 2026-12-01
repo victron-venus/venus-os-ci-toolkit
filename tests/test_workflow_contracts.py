@@ -100,6 +100,87 @@ class WorkflowContractsTests(unittest.TestCase):
             contracts.validate_automatic_push_admission({}, {"release-pipeline.yml": workflow})
 
 
+class WorkflowLayoutTests(unittest.TestCase):
+    """Keep the shapes a strict configuration reader refuses out of workflows."""
+
+    CLEAN = """\
+'on': push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@""" + "a" * 40 + """
+        with:
+          persist-credentials: false
+      - run: |
+          umask 077
+          echo prepared
+"""
+
+    def violations(self, source):
+        return contracts.layout_violations(source)
+
+    def test_block_scalars_and_indented_sequences_are_accepted(self):
+        self.assertEqual(self.violations(self.CLEAN), [])
+
+    def test_plain_value_continuing_on_a_continuation_line_is_rejected(self):
+        source = self.CLEAN.replace(
+            "        with:\n",
+            "        with:\n          note: one line\n            and its continuation\n",
+        )
+        self.assertEqual(
+            self.violations(source),
+            [(8, "plain value continues on a continuation line")],
+        )
+
+    def test_quoted_value_continuing_on_a_continuation_line_is_rejected(self):
+        source = self.CLEAN.replace(
+            "      - run: |\n          umask 077\n          echo prepared\n",
+            "      - run: 'umask 077\n          echo prepared'\n",
+        )
+        self.assertEqual(
+            self.violations(source),
+            [(9, "quoted value continues on a continuation line")],
+        )
+
+    def test_sequence_item_sharing_its_key_column_is_rejected(self):
+        source = "'on': push\njobs:\n  build:\n    steps:\n    - name: one\n"
+        self.assertEqual(
+            self.violations(source),
+            [(4, "sequence item shares its key's column")],
+        )
+
+    def test_item_holding_only_an_anchor_or_alias_is_rejected(self):
+        source = (
+            "jobs:\n"
+            "  build:\n"
+            "    steps:\n"
+            "      - &id001\n"
+            "        uses: actions/checkout@" + "a" * 40 + "\n"
+            "      - *id001\n"
+        )
+        self.assertEqual(
+            self.violations(source),
+            [
+                (4, "sequence item holds only an anchor or alias"),
+                (6, "sequence item holds only an anchor or alias"),
+            ],
+        )
+
+    def test_shipped_and_generated_workflows_are_accepted(self):
+        root = Path(__file__).resolve().parents[1]
+        contracts.validate_layout(root)
+        spec = importlib.util.spec_from_file_location(
+            "layout_install_release", root / "scripts/install_release.py"
+        )
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        for name, source in generator.render(root).items():
+            if name.endswith((".yml", ".yaml")):
+                with self.subTest(workflow=name):
+                    self.assertEqual(self.violations(source), [])
+
+
 class CoverageProducerIdentityTests(unittest.TestCase):
     def setUp(self):
         self.ref = "a" * 40

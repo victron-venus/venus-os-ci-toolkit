@@ -32,6 +32,63 @@ class UniqueKeyLoader(yaml.BaseLoader):
         return mapping
 
 
+def workflow_scalars(node):
+    """Yield every scalar node of one composed workflow document."""
+    if isinstance(node, yaml.ScalarNode):
+        yield node
+    elif isinstance(node, yaml.SequenceNode):
+        for child in node.value:
+            yield from workflow_scalars(child)
+    elif isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            yield from workflow_scalars(key)
+            yield from workflow_scalars(value)
+
+
+def layout_violations(source):
+    """List the workflow shapes that a strict config reader refuses.
+
+    GitHub accepts every one of them, so actionlint and a YAML loader stay
+    silent while the configuration check fails and keeps failing on every pull
+    request of the repository.
+    """
+    found = set()
+    for document in yaml.compose_all(source, Loader=yaml.BaseLoader):
+        for node in workflow_scalars(document):
+            if node.style in ("|", ">") or node.start_mark.line == node.end_mark.line:
+                continue
+            shape = (
+                "quoted value continues on a continuation line"
+                if node.style
+                else "plain value continues on a continuation line"
+            )
+            found.add((node.start_mark.line + 1, shape))
+    lines = source.splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^( *)([A-Za-z0-9_.-]+):\s*(#.*)?$", line)
+        if match is None:
+            continue
+        indent = len(match.group(1))
+        following = next((item for item in lines[index + 1:] if item.strip()), "")
+        if following.startswith(" " * indent + "- "):
+            found.add((index + 1, "sequence item shares its key's column"))
+    for number, line in enumerate(lines, start=1):
+        if re.match(r"^\s*-\s+[&*]\S+\s*$", line):
+            found.add((number, "sequence item holds only an anchor or alias"))
+    return sorted(found)
+
+
+def validate_layout(directory: Path) -> None:
+    """Refuse the shapes that keep a strict configuration check failing."""
+    problems = [
+        f"{path.name}:{line}: {shape}"
+        for path in sorted((directory / ".github/workflows").glob("*.y*ml"))
+        for line, shape in layout_violations(path.read_text())
+    ]
+    if problems:
+        raise ValueError("Strict config reader rejects " + "; ".join(problems))
+
+
 def codeql_pins(job):
     """Read just the analyzer action references from one job."""
     return {
@@ -502,5 +559,15 @@ def validate(directory: Path, *, actions_only=False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--actions-only", action="store_true")
-    validate(Path.cwd(), actions_only=parser.parse_args().actions_only)
-    print("CI entry point, timeouts and CodeQL pins are consistent.")
+    parser.add_argument(
+        "--workflow-layout",
+        action="store_true",
+        help="refuse the workflow shapes a strict configuration reader rejects",
+    )
+    arguments = parser.parse_args()
+    if arguments.workflow_layout:
+        validate_layout(Path.cwd())
+        print("Workflow layout is accepted by strict configuration readers.")
+    else:
+        validate(Path.cwd(), actions_only=arguments.actions_only)
+        print("CI entry point, timeouts and CodeQL pins are consistent.")

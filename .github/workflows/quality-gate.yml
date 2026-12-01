@@ -90,6 +90,7 @@ jobs:
             .github/requirements-workflow-contracts.txt
       - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
       - run: python3 scripts/workflow_contracts.py
+      - run: python3 scripts/workflow_contracts.py --workflow-layout
       - name: Validate the required source package inventory
         run: |
           python3 - <<'PY_INVENTORY'

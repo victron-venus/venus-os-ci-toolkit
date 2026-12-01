@@ -646,6 +646,7 @@ def workflow_contract_job(directory, policy=None):
                 f"-r {CONTRACT_REQUIREMENTS}"
             },
             {"run": "python3 scripts/workflow_contracts.py"},
+            {"run": "python3 scripts/workflow_contracts.py --workflow-layout"},
             {"run": workflow_test_command},
         ],
     }
