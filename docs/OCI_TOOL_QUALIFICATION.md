@@ -206,7 +206,8 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 432 observed CVEs (the original 385, a 45-ID extension and a 2-ID extension)
+set of 538 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension and a
+106-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -395,6 +396,15 @@ retained byte-for-byte. The reviewed bindings, archive hashes and per-CVE review
 batches now name the new package; no vulnerability was suppressed and no new
 non-applicability entry was added. This changes compiler input packages, not the
 booted host kernel, and makes no claim that a host kernel was patched.
+
+After that pin, the remaining blocking report was the 106 HIGH/CRITICAL kernel
+advisories with no published fix, none of which the previous finite policy had
+reviewed. Their CVEProject CNA records were fetched and SHA-256 bound, every
+programFile was compared with both locked package inventories, and all 720
+directly referenced stable patch files were fetched, hashed and checked for
+exported UAPI changes. No record names a packaged exported header and no patch
+touches `include/uapi` or an architecture UAPI path, so the third review batch
+adds these 106 finite dispositions with no other policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
