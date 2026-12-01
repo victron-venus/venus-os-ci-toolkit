@@ -437,26 +437,7 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         # These two compact files were original copies before this successor.
         # Reverse their exact vendored successor hunks to reconstruct the
         # original canonical bytes pinned by the prior migration.
-        canonical = Path(temporary) / "historical-canonical"
-        for name in ("scripts", "tests", "docs"):
-            shutil.copytree(ROOT / name, canonical / name, dirs_exist_ok=True)
-        reverted = set()
-        for name, entry in specification["files"].items():
-            if not entry.get("copy_successor_layers") or entry["source"] in reverted:
-                continue
-            reverted.add(entry["source"])
-            source = canonical / entry["source"]
-            source_text = source.read_text(encoding="utf-8")
-            latest = entry["copy_successor_layers"][-1]
-            for hunk in reversed(latest["source_hunks"]):
-                if not hunk["after"] or source_text.count(hunk["after"]) != 1:
-                    raise AssertionError("copied-source successor cannot be reversed exactly: " + name)
-                source_text = source_text.replace(hunk["after"], hunk["before"], 1)
-            self.assertEqual(
-                migration.digest(source_text.encode()),
-                latest["canonical_source_before_sha256"],
-            )
-            source.write_text(source_text, encoding="utf-8")
+        canonical = self._reversed_canonical(temporary, specification, "historical-canonical")
         for name in ("scripts/release_distribution.py", ".github/release-tests/test_release_distribution.py"):
             entry = specification["files"][name]
             source = entry["source"]
@@ -482,15 +463,46 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(raw, encoding="utf-8")
 
+        consumer, old_changes = self._delta_consumer(
+            temporary, historical, "historical-delta.json", canonical,
+        )
+        return consumer, specification, old_changes
+
+    def _reversed_canonical(self, temporary, specification, directory):
+        """Copy canonical sources and undo each copied-source successor once."""
+        canonical = Path(temporary) / directory
+        for name in ("scripts", "tests", "docs"):
+            shutil.copytree(ROOT / name, canonical / name, dirs_exist_ok=True)
+        reverted = set()
+        for name, entry in specification["files"].items():
+            if not entry.get("copy_successor_layers") or entry["source"] in reverted:
+                continue
+            reverted.add(entry["source"])
+            source = canonical / entry["source"]
+            source_text = source.read_text(encoding="utf-8")
+            latest = entry["copy_successor_layers"][-1]
+            for hunk in reversed(latest["source_hunks"]):
+                if not hunk["after"] or source_text.count(hunk["after"]) != 1:
+                    raise AssertionError("copied-source successor cannot be reversed exactly: " + name)
+                source_text = source_text.replace(hunk["after"], hunk["before"], 1)
+            self.assertEqual(
+                migration.digest(source_text.encode()),
+                latest["canonical_source_before_sha256"],
+            )
+            source.write_text(source_text, encoding="utf-8")
+        return canonical
+
+    def _delta_consumer(self, temporary, delta, delta_name, canonical):
+        """Render one delta generation into a fresh pinned consumer."""
         consumer = Path(temporary) / "consumer"
         consumer.mkdir()
         self._extract_pinned_ott_snapshot(consumer)
-        old_delta = Path(temporary) / "historical-delta.json"
-        old_delta.write_text(json.dumps(historical))
-        with patch.object(migration, "DELTA", old_delta), patch.object(migration, "ROOT", canonical):
-            old_changes = migration.render(consumer)
-            migration.apply(consumer, old_changes)
-        return consumer, specification, old_changes
+        delta_path = Path(temporary) / delta_name
+        delta_path.write_text(json.dumps(delta))
+        with patch.object(migration, "DELTA", delta_path), patch.object(migration, "ROOT", canonical):
+            changes = migration.render(consumer)
+            migration.apply(consumer, changes)
+        return consumer, changes
 
     def _merge_base_consumer(self, temporary):
         """Return the consumer that already applied the previous delta generation."""
@@ -518,35 +530,10 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
 
         # Reverse the canonical source of every copied addition so the previous
         # generation's inventory can still render its own postimage.
-        canonical = Path(temporary) / "merge-base-canonical"
-        for name in ("scripts", "tests", "docs"):
-            shutil.copytree(ROOT / name, canonical / name, dirs_exist_ok=True)
-        reverted = set()
-        for name, entry in specification["files"].items():
-            if not entry.get("copy_successor_layers") or entry["source"] in reverted:
-                continue
-            reverted.add(entry["source"])
-            source = canonical / entry["source"]
-            source_text = source.read_text(encoding="utf-8")
-            latest = entry["copy_successor_layers"][-1]
-            for hunk in reversed(latest["source_hunks"]):
-                if not hunk["after"] or source_text.count(hunk["after"]) != 1:
-                    raise AssertionError("merge-base source cannot be reversed: " + name)
-                source_text = source_text.replace(hunk["after"], hunk["before"], 1)
-            self.assertEqual(
-                migration.digest(source_text.encode()),
-                latest["canonical_source_before_sha256"],
-            )
-            source.write_text(source_text, encoding="utf-8")
-
-        consumer = Path(temporary) / "consumer"
-        consumer.mkdir()
-        self._extract_pinned_ott_snapshot(consumer)
-        previous_delta = Path(temporary) / "merge-base-delta.json"
-        previous_delta.write_text(json.dumps(previous))
-        with patch.object(migration, "DELTA", previous_delta), patch.object(migration, "ROOT", canonical):
-            old_changes = migration.render(consumer)
-            migration.apply(consumer, old_changes)
+        canonical = self._reversed_canonical(temporary, specification, "merge-base-canonical")
+        consumer, _ = self._delta_consumer(
+            temporary, previous, "merge-base-delta.json", canonical,
+        )
         return consumer, specification, rewound
 
     def test_merge_base_consumer_advances_to_the_current_round(self):
