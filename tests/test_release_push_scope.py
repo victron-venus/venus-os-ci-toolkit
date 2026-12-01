@@ -105,6 +105,83 @@ class WorkflowShellTests(unittest.TestCase):
             )
 
 
+def admitted_workflow(build="${{ steps.metadata.outputs.build }}"):
+    """Return one reviewed workflow in the shape BaseLoader presents to the check."""
+    receipt = SCOPE.receipt_step(f"actions/upload-artifact@{BASE}")
+    # Workflow contracts use BaseLoader; normalize its scalar representation.
+    receipt["with"]["include-hidden-files"] = "true"
+    receipt["with"]["retention-days"] = "14"
+    return {
+        "jobs": {
+            "scope": {
+                "steps": [
+                    {
+                        "id": "scope",
+                        "env": {"FORCE_FULL": "true"},
+                        "run": (
+                            'args=()\nif [[ "$FORCE_FULL" == true ]]; then args+=(--force); fi\n'
+                            'python3 scripts/change_scope.py "${args[@]}" '
+                            '--documentation-paths-json "$DOCUMENTATION_PATHS" '
+                            '--required-paths-json "$REQUIRED_PATHS"\n'
+                        ),
+                    }
+                ],
+                "outputs": {
+                    "run": "${{ steps.scope.outputs.run }}",
+                    "reason": "${{ steps.scope.outputs.reason }}",
+                },
+            },
+            "prepare": {
+                "needs": "scope",
+                "if": "${{ needs.scope.outputs.run == 'true' }}",
+                "outputs": {
+                    "channel": "${{ steps.metadata.outputs.channel }}",
+                    "build": build,
+                    "status": "${{ steps.metadata.outputs.status }}",
+                },
+                "steps": [
+                    {
+                        "id": "metadata",
+                        "run": (
+                            "python3 scripts/release_versioned.py prepare "
+                            '--repo "$GITHUB_REPOSITORY"'
+                        ),
+                    },
+                    receipt,
+                ],
+            },
+        }
+    }
+
+
+class PrepareOutputTests(unittest.TestCase):
+    """Downstream jobs read the job output, so prepare must republish it."""
+
+    POLICY = {"change_scope": {"automatic_release_test_paths": PATHS}}
+
+    def test_reviewed_workflow_publishes_the_step_build_output(self):
+        SCOPE.validate_workflow(self.POLICY, admitted_workflow())
+
+    def test_missing_or_rewritten_build_output_is_rejected(self):
+        for case in ("missing", "rewritten"):
+            workflow = admitted_workflow()
+            outputs = workflow["jobs"]["prepare"]["outputs"]
+            if case == "missing":
+                outputs.pop("build")
+            else:
+                outputs["build"] = "${{ steps.metadata.outputs.channel }}"
+            with self.subTest(case=case), self.assertRaisesRegex(
+                ValueError, "build job output"
+            ):
+                SCOPE.validate_workflow(self.POLICY, workflow)
+
+    def test_non_mapping_outputs_are_rejected(self):
+        workflow = admitted_workflow()
+        workflow["jobs"]["prepare"]["outputs"] = "build"
+        with self.assertRaisesRegex(ValueError, "build job output"):
+            SCOPE.validate_workflow(self.POLICY, workflow)
+
+
 class ClassifierTests(unittest.TestCase):
     def test_helper_supports_existing_package_import_callers(self):
         result = subprocess.run(
