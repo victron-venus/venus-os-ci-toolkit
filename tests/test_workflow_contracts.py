@@ -167,6 +167,42 @@ jobs:
             ],
         )
 
+    FLOW_TRIGGERS = """\
+name: Auto Approve PRs
+
+'on':
+  pull_request:
+    types:
+      [
+        opened,
+        synchronize,
+      ]
+jobs: {}
+"""
+
+    def test_flow_sequence_spanning_lines_is_rejected(self):
+        self.assertEqual(
+            self.violations(self.FLOW_TRIGGERS),
+            [(6, "flow collection continues on a continuation line")],
+        )
+
+    def test_flow_mapping_spanning_lines_is_rejected(self):
+        source = "'on': push\nenv: {A: one,\n  B: two}\njobs: {}\n"
+        self.assertEqual(
+            self.violations(source),
+            [(2, "flow collection continues on a continuation line")],
+        )
+
+    def test_single_line_flow_collections_are_accepted(self):
+        source = (
+            "'on':\n"
+            "  pull_request:\n"
+            "    types: [opened, synchronize]\n"
+            "env: {A: one, B: two}\n"
+            "jobs: {}\n"
+        )
+        self.assertEqual(self.violations(source), [])
+
     def test_shipped_and_generated_workflows_are_accepted(self):
         root = Path(__file__).resolve().parents[1]
         contracts.validate_layout(root)

@@ -32,17 +32,23 @@ class UniqueKeyLoader(yaml.BaseLoader):
         return mapping
 
 
-def workflow_scalars(node):
-    """Yield every scalar node of one composed workflow document."""
-    if isinstance(node, yaml.ScalarNode):
-        yield node
-    elif isinstance(node, yaml.SequenceNode):
+def workflow_nodes(node):
+    """Yield every node of one composed workflow document."""
+    yield node
+    if isinstance(node, yaml.SequenceNode):
         for child in node.value:
-            yield from workflow_scalars(child)
+            yield from workflow_nodes(child)
     elif isinstance(node, yaml.MappingNode):
         for key, value in node.value:
-            yield from workflow_scalars(key)
-            yield from workflow_scalars(value)
+            yield from workflow_nodes(key)
+            yield from workflow_nodes(value)
+
+
+def workflow_scalars(node):
+    """Yield every scalar node of one composed workflow document."""
+    for candidate in workflow_nodes(node):
+        if isinstance(candidate, yaml.ScalarNode):
+            yield candidate
 
 
 def layout_violations(source):
@@ -54,7 +60,16 @@ def layout_violations(source):
     """
     found = set()
     for document in yaml.compose_all(source, Loader=yaml.BaseLoader):
-        for node in workflow_scalars(document):
+        for node in workflow_nodes(document):
+            if not isinstance(node, yaml.ScalarNode):
+                if node.flow_style and node.start_mark.line != node.end_mark.line:
+                    found.add(
+                        (
+                            node.start_mark.line + 1,
+                            "flow collection continues on a continuation line",
+                        )
+                    )
+                continue
             if node.style in ("|", ">") or node.start_mark.line == node.end_mark.line:
                 continue
             shape = (
