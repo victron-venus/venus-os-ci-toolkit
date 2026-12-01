@@ -194,7 +194,9 @@ The Ubuntu snapshot `20261118T000000Z` provides `libc6`, `libc6-dev` and
 includes `libc6-i386` at that version because it requires the exact `libc6`
 version. Canonical's signed package indexes match the sizes and SHA-256 values
 of all 87 other package records. The locks retain `linux-libc-dev 6.8.0-149.149`,
-its byte-level evidence and the finite reviewed header policy.
+its byte-level evidence and the finite reviewed header policy; the header package
+was later refreshed to `6.8.0-151.151` from the same snapshot, as described in the
+second header security refresh below.
 [Canonical security notice](https://ubuntu.com/security/notices/USN-9065-1).
 
 Keep `--no-download` and `--no-remove`. Accept the refresh after both hosted
@@ -204,8 +206,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 432 observed CVEs (the original 385, a 45-ID extension and a 2-ID extension)
-to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-149.149`
+set of 538 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension and a
+106-ID extension)
+to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
 installed-file hashes. It is **inactive while `reviewed` is false**. It is not a
@@ -372,6 +375,39 @@ Its provenance binds that fresh cache to the native-input manifest hash.
 `setup-go` cache restoration remains disabled; ambient compiled Cgo objects from
 an older header/library closure cannot qualify the new input. This does not
 change the separate module checksum/verification requirements.
+
+## Second header security refresh: 6.8.0-151.151
+
+The native closure now pins published Ubuntu `linux-libc-dev` 6.8.0-151.151 on both
+AMD64 and ARM64 from the unchanged snapshot `20261118T000000Z`. The previous exact
+source scan reported 137 HIGH/CRITICAL findings on `linux-libc-dev 6.8.0-149.149`
+whose published fixed version is `6.8.0-151.151`; every other native finding is an
+unfixed kernel advisory already covered by the finite reviewed policy. The package
+files exist at both the snapshot and the official archive with identical checksums,
+so the downloader, its origins and its fallback rules are unchanged.
+
+Both common exported-header deltas (`usr/include/linux/nexthop.h`,
+`usr/include/linux/pci_regs.h`) were reviewed as declarations, structs/unions,
+enums/constants, comments and include order, with no added kernel implementation or
+inline function bodies; the changelog file also changed. The full package file and
+archive inventories were regenerated from the verified `.deb` inputs and the 432
+finite CNA records, their reasons and the exact exported conntrack boundary are
+retained byte-for-byte. The reviewed bindings, archive hashes and per-CVE review
+batches now name the new package; no vulnerability was suppressed and no new
+non-applicability entry was added. This changes compiler input packages, not the
+booted host kernel, and makes no claim that a host kernel was patched.
+
+After that pin, the remaining blocking report was the 106 HIGH/CRITICAL kernel
+advisories with no published fix, none of which the previous finite policy had
+reviewed. Their CVEProject CNA records were fetched and SHA-256 bound, every
+programFile was compared with both locked package inventories, and all 720
+directly referenced stable patch files were fetched, hashed and checked for
+exported UAPI changes. No record names a packaged exported header and no patch
+touches `include/uapi` or an architecture UAPI path, so the third review batch
+adds these 106 finite dispositions with no other policy change.
+
+Fresh hosted native installation, compilation, binary/source/native scans and
+runtime qualification remain required for the new input closure.
 
 ## Updating inputs and diagnosing failures
 

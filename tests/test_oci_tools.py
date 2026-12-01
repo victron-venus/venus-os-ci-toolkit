@@ -86,7 +86,7 @@ HEADER_REVIEW_EXTENSION_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 2, "Unexpected header review batch count")
+    headers.need(len(batches) == 3, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -96,6 +96,20 @@ def validate_new_header_review(review, policy, inventories):
     headers.need(batches[1]["finding_ids"] == sorted(HEADER_REVIEW_EXTENSION_FILES)
                  and batches[1]["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64",
                  "Extension review batch is not bound to its hosted evidence")
+    nofix = batches[2]
+    headers.need(nofix["finding_count"] == 106
+                 and len(nofix["finding_ids"]) == 106
+                 and nofix["finding_ids"] == sorted(set(nofix["finding_ids"]))
+                 and not set(nofix["finding_ids"]) & set(batches[0]["finding_ids"])
+                 and not set(nofix["finding_ids"]) & set(batches[1]["finding_ids"])
+                 and nofix["severity_counts"] == {"CRITICAL": 10, "HIGH": 96}
+                 and nofix["referenced_stable_patch_count"] == 720
+                 and nofix["exported_uapi_patch_hits"] == []
+                 and nofix["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64",
+                 "Unfixed kernel advisory review batch changed")
+    validate_header_batch(review, nofix,
+                          {cve: review["records"][cve]["files"]
+                           for cve in nofix["finding_ids"]}, 720, policy, inventories)
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):
@@ -795,6 +809,21 @@ class QualificationTests(unittest.TestCase):
                 self.assertIn(package["architecture"], (arch, "all"))
                 self.assertRegex(package["sha256"], r"^[a-f0-9]{64}$")
                 self.assertGreater(package["size"], 0)
+
+    def test_native_header_package_matches_the_reviewed_security_refresh(self):
+        policy = json.loads((build.INPUTS / "header-disposition.json").read_text())
+        version = policy["input_revalidation"]["version"]
+        self.assertEqual(version, "6.8.0-151.151")
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch):
+                data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
+                package = next(p for p in data["packages"] if p["name"] == "linux-libc-dev")
+                binding = policy["packages"][arch]
+                self.assertEqual(package["version"], version)
+                self.assertEqual(package["filename"],
+                                 f"pool/main/l/linux/linux-libc-dev_{version}_{arch}.deb")
+                self.assertEqual((binding["sha256"], binding["size"]),
+                                 (package["sha256"], package["size"]))
 
     def test_native_zlib_headers_match_the_locked_runtime(self):
         for arch in ("amd64", "arm64"):

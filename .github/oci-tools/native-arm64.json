@@ -376,11 +376,11 @@
     },
     {
       "name": "linux-libc-dev",
-      "version": "6.8.0-149.149",
+      "version": "6.8.0-151.151",
       "architecture": "arm64",
-      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-149.149_arm64.deb",
-      "sha256": "7ab70f6ebc55fe9ea6ceb9bb087cc7df252b62b9f1b14df46e825052206d7cff",
-      "size": 1672414,
+      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-151.151_arm64.deb",
+      "sha256": "e9fe154b8357bfdba61fe4f95690be4aaccdc8fe14e08571dc396633185a170f",
+      "size": 1686490,
       "source": "linux"
     },
     {
