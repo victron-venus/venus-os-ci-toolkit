@@ -4899,8 +4899,8 @@
     "gid": 0,
     "mode": 420,
     "path": "usr/include/linux/nexthop.h",
-    "sha256": "33ef52389ece9b5333eef2a397508c004f43e28054c24cbd4c66b187738de800",
-    "size": 2825,
+    "sha256": "4bf0d99fd5e34c372e67e9f9895c143c971983c12f5dff0d68d1542df3790c25",
+    "size": 3000,
     "type": "file",
     "uid": 0
   },
@@ -5232,8 +5232,8 @@
     "gid": 0,
     "mode": 420,
     "path": "usr/include/linux/pci_regs.h",
-    "sha256": "962bdcab85c2078d01d673ef128d107e9f9ff54971e4ecdf7cbf9df8bdc1beb4",
-    "size": 61883,
+    "sha256": "6dc44c8ec769e5e878fae46c14e75fe175727daaffa7f5f4cba5e04381d4ad78",
+    "size": 62030,
     "type": "file",
     "uid": 0
   },
@@ -8895,8 +8895,8 @@
     "gid": 0,
     "mode": 420,
     "path": "usr/share/doc/linux-libc-dev/changelog.Debian.gz",
-    "sha256": "3e573d2d7c5eb9f13b821ca1ccb2af86447371a728d1c48910302620f7aaa4d0",
-    "size": 296277,
+    "sha256": "a0429d2b8e44ac54c0e0d7104f69d30d0a39febbd7b0ae6cdb29022812cee11e",
+    "size": 310366,
     "type": "file",
     "uid": 0
   },
