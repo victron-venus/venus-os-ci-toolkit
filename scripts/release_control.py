@@ -3351,18 +3351,24 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
-def read_manifest_input(path: Path) -> bytes:
-    """Read a caller-supplied manifest only from a reviewed writable root."""
-    require(".." not in path.parts, "Manifest path cannot contain parent traversal")
+def reviewed_path(path: Path, label: str, *, must_exist: bool) -> Path:
+    """Confine a caller-supplied path to the checkout or the runner temp directory."""
+    require(".." not in path.parts, f"{label} cannot contain parent traversal")
     candidate = path if path.is_absolute() else Path.cwd() / path
-    require(not candidate.is_symlink(), "Manifest path cannot be a symlink")
-    resolved = candidate.resolve(strict=True)
+    require(not candidate.is_symlink(), f"{label} cannot be a symlink")
+    resolved = candidate.resolve(strict=must_exist)
     roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
     runner_temp = os.environ.get("RUNNER_TEMP")
     if runner_temp:
         roots.append(Path(runner_temp).resolve())
     require(any(resolved.is_relative_to(root) for root in roots),
-            "Manifest must be inside the checkout or the runner temp directory")
+            f"{label} must be inside the checkout or the runner temp directory")
+    return resolved
+
+
+def read_manifest_input(path: Path) -> bytes:
+    """Read a caller-supplied manifest only from a reviewed writable root."""
+    resolved = reviewed_path(path, "Manifest", must_exist=True)
     require(resolved.is_file(), "Manifest must be a regular file")
     data = resolved.read_bytes()
     require(len(data) <= 2_000_000, "Manifest is unreasonably large")

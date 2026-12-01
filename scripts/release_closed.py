@@ -121,18 +121,7 @@ def promotion_context(gh: rc.GitHub, info: dict, published: tuple, manifest: dic
 
 def _owned_destination(output: Path) -> Path:
     """Confine a caller-supplied context destination to a writable review root."""
-    rc.require(".." not in output.parts,
-               "Public release destination cannot contain parent traversal")
-    candidate = output if output.is_absolute() else Path.cwd() / output
-    rc.require(not candidate.is_symlink(), "Public release destination cannot be a symlink")
-    resolved = candidate.resolve()
-    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
-    runner_temp = os.environ.get("RUNNER_TEMP")
-    if runner_temp:
-        roots.append(Path(runner_temp).resolve())
-    rc.require(any(resolved.is_relative_to(root) for root in roots),
-               "Public release destination must be inside the checkout or the runner temp directory")
-    return resolved
+    return rc.reviewed_path(output, "Public release destination", must_exist=False)
 
 
 def _resolve_distribution(gh: rc.GitHub, tag: str, raw: bytes, output: Path,
