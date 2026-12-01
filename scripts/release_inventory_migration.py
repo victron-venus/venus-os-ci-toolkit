@@ -50,6 +50,31 @@ NAME_LIMIT = {
 }
 
 
+# Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
+PATH_GUARDS = {
+    "hunks": [
+        {
+            "before": "def main(argv=None):  # pylint: disable=too-many-locals",
+            "after": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    require(\"..\" not in path.parts, f\"Version plan {label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else root / path\n    resolved = candidate.resolve(strict=True)\n    require(\n        resolved.is_relative_to(root) and resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n\n\ndef main(argv=None):  # pylint: disable=too-many-locals"
+        },
+        {
+            "before": "        root = options.root.resolve(strict=True)\n        policy_path = (\n            options.policy if options.policy.is_absolute() else root / options.policy\n        )\n        policy = json.loads(policy_path.read_bytes())",
+            "after": "        root = options.root.resolve(strict=True)\n        policy = json.loads(_rooted_input(root, options.policy, \"policy\").read_bytes())"
+        },
+        {
+            "before": "            plan_path = (\n                options.plan if options.plan.is_absolute() else root / options.plan\n            )\n            plan = json.loads(plan_path.read_bytes())",
+            "after": "            plan = json.loads(_rooted_input(root, options.plan, \"plan\").read_bytes())"
+        }
+    ],
+    "original_to_current": {
+        "039cd5827ab5c56c6e9453b46a86ce10a3b2e2552f8e9a653bdfb915a0a2139a": "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d"
+    },
+    "current": [
+        "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d"
+    ]
+}
+
+
 # Preserve the exact pre-digestless release verifier source for older renderers.
 DIGESTLESS_METADATA = {
     "hunks": [
@@ -587,9 +612,25 @@ def _apply_publisher_execution_boundary(source: str) -> str:
     return body.replace(SHEBANG, prefix, 1) if vendored else body
 
 
+def _before_path_guards(source: str) -> str:
+    """Return the exact accepted pre-path-guard source when recognized."""
+    return _before_layer(source, PATH_GUARDS, "Path guards")
+
+
+def _after_path_guards(source: str, name: str) -> str:
+    """Install the reviewed path-input guards on a recognized pre-guard source."""
+    if _before_path_guards(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in PATH_GUARDS["original_to_current"]:
+        return source
+    _, result = receipts.transform(source, name, PATH_GUARDS)
+    return result
+
+
 def _before_name_limit(source: str) -> str:
     """Return the exact accepted pre-length-limit source when recognized."""
-    return _before_layer(source, NAME_LIMIT, "Receipt name limit")
+    return _before_layer(_before_path_guards(source), NAME_LIMIT, "Receipt name limit")
 
 
 def _before_casefold(source: str) -> str:
@@ -626,6 +667,7 @@ def render(directory: Path) -> dict[str, str]:
         if name == PLAN:
             _, result = receipts.transform(result, name, CASEFOLD)
             _, result = receipts.transform(result, name, NAME_LIMIT)
+            result = _after_path_guards(result, name)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             # Preserve a fix already present; this mode does not install it.
             _, result = receipts.transform(result, name, NOTES_PROVENANCE)
