@@ -583,6 +583,7 @@
   "tests/test_release_inventory_migration.py",
   "tests/test_release_notes.py",
   "tests/test_release_notes_generator.py",
+  "tests/test_release_path_guards.py",
   "tests/test_release_provenance.py",
   "tests/test_release_provenance_generator.py",
   "tests/test_release_push_admission_generator.py",

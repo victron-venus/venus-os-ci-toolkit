@@ -760,9 +760,24 @@
               "after": "            result = validate_manifest(read_manifest_input(args.manifest), args.repo, args.rc)"
             }
           ]
+        },
+        {
+          "before_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973",
+          "after_sha256": "fadead0696255c995ac3c3be652dda6f021d50a881f936013c621934a8c19649",
+          "canonical_source_sha256": "dc54cef9af3268cf827ef69f2b5c1f5a6fb7875aba0465acdf7990176149bf16",
+          "hunks": [
+            {
+              "before": "# pylint: disable-next=too-many-locals\ndef read_manifest_input(path: Path) -> bytes:",
+              "after": "def read_manifest_input(path: Path) -> bytes:"
+            },
+            {
+              "before": "def validate_manifest(\n    raw: bytes, repo: str, rc_tag: str, allow_final: bool = False\n) -> JSONObject:",
+              "after": "# pylint: disable-next=too-many-locals\ndef validate_manifest(\n    raw: bytes, repo: str, rc_tag: str, allow_final: bool = False\n) -> JSONObject:"
+            }
+          ]
         }
       ],
-      "previous_after_sha256": "f7c90027778fe528876c8be06a611ed9b18e1754c46f0ffb2b710bd0b738fce0"
+      "previous_after_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973"
     },
     "scripts/release_versioned.py": {
       "before_sha256": "7af92ec53d18570c03d9fb9a9952f5a690ac16aa4a8c5cebd9fcaa365c3bff4f",

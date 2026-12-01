@@ -1,0 +1,131 @@
+"""Caller-supplied release paths and names stay inside their reviewed roots."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_runner_go_tools as go_tools  # noqa: E402
+import release_closed as closed  # noqa: E402
+import release_control as rc  # noqa: E402
+import version_plan as version  # noqa: E402
+
+OUTSIDE_FILE = Path("/etc/hosts")
+
+
+class GuardTestCase(unittest.TestCase):
+    """Give each guard one worker-owned temporary root to accept and reject."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def assert_accepts(self, guard, path, expected):
+        self.assertEqual(guard(path), expected)
+
+    def assert_rejects(self, guard, paths, error=ValueError):
+        for path in paths:
+            with self.subTest(path=str(path)), self.assertRaises(error):
+                guard(path)
+
+
+class ManifestInputGuardTests(GuardTestCase):
+    """`verify-manifest --manifest` may only read a reviewed writable file."""
+
+    def setUp(self):
+        super().setUp()
+        self.manifest = self.root / "release-manifest.json"
+        self.manifest.write_text("{}")
+        self.enterContext(patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}))
+
+    def test_accepts_a_regular_file_inside_the_runner_temp_directory(self):
+        self.assert_accepts(rc.read_manifest_input, self.manifest, b"{}")
+
+    def test_rejects_traversal_symlinks_directories_and_outside_files(self):
+        alias = self.root / "alias.json"
+        alias.symlink_to(self.manifest)
+        self.assert_rejects(
+            rc.read_manifest_input,
+            (Path("../release-manifest.json"), alias, self.root, OUTSIDE_FILE),
+            rc.ReleaseError,
+        )
+
+
+class DestinationGuardTests(GuardTestCase):
+    """A public context destination may only be created inside a writable root."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}))
+
+    def test_accepts_a_runner_temp_destination(self):
+        destination = self.root / "context"
+        self.assert_accepts(closed._owned_destination, destination, destination.resolve())
+
+    def test_rejects_traversal_symlinks_and_outside_destinations(self):
+        kept = self.root / "kept"
+        kept.write_text("keep")
+        alias = self.root / "alias"
+        alias.symlink_to(kept)
+        self.assert_rejects(
+            closed._owned_destination,
+            (Path("../context"), alias, OUTSIDE_FILE),
+            rc.ReleaseError,
+        )
+        self.assertEqual(kept.read_text(), "keep")
+
+
+class VersionInputGuardTests(GuardTestCase):
+    """`--plan` and `--policy` may only read files inside the resolved root."""
+
+    def setUp(self):
+        super().setUp()
+        self.checkout = self.root / "checkout"
+        self.checkout.mkdir()
+        (self.checkout / "plan.json").write_text("{}")
+
+    def test_accepts_a_relative_input_inside_the_root(self):
+        self.assert_accepts(
+            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            Path("plan.json"),
+            (self.checkout / "plan.json").resolve(),
+        )
+
+    def test_rejects_traversal_and_inputs_outside_the_root(self):
+        self.assert_rejects(
+            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            (Path("../plan.json"), OUTSIDE_FILE),
+            version.VersionError,
+        )
+
+
+class CiDirectoryNameTests(GuardTestCase):
+    """CI mode only stages inside a literal `victron-go-tools-<component>` path."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {"GITHUB_ACTIONS": "true", "RUNNER_OS": "Linux", "RUNNER_TEMP": str(self.root)},
+            )
+        )
+
+    def test_accepts_a_literal_component_name(self):
+        source, output = go_tools.ci_directories("buildx")
+        self.assertEqual(source.parent, output.parent)
+        self.assertTrue(source.parent.is_relative_to(self.root.resolve()))
+
+    def test_rejects_traversal_absolute_and_non_literal_names(self):
+        for name in ("../buildx", "/tmp/buildx", "", None, "Buildx", "a" * 65, "build x"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                go_tools.ci_directories(name)
+
+
+if __name__ == "__main__":
+    unittest.main()
