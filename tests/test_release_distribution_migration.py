@@ -415,8 +415,11 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         for name in self.ADVANCED_SUCCESSOR_FILES:
             for _ in range(rewinds):
                 historical["files"][name]["successor_layers"].pop()
+            # The older generation predates the round marker itself.
+            historical["files"][name].pop("previous_after_sha256", None)
         for name in self.PUBLICATION_SUCCESSOR_FILES:
             historical["files"][name].pop("successor_layers", None)
+            historical["files"][name].pop("previous_after_sha256", None)
         for name, entry in historical["files"].items():
             if entry.get("copy_successor_layers"):
                 entry["copy_successor_layers"].pop()
@@ -437,9 +440,11 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         canonical = Path(temporary) / "historical-canonical"
         for name in ("scripts", "tests", "docs"):
             shutil.copytree(ROOT / name, canonical / name, dirs_exist_ok=True)
+        reverted = set()
         for name, entry in specification["files"].items():
-            if not entry.get("copy_successor_layers"):
+            if not entry.get("copy_successor_layers") or entry["source"] in reverted:
                 continue
+            reverted.add(entry["source"])
             source = canonical / entry["source"]
             source_text = source.read_text(encoding="utf-8")
             latest = entry["copy_successor_layers"][-1]
@@ -486,6 +491,82 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
             old_changes = migration.render(consumer)
             migration.apply(consumer, old_changes)
         return consumer, specification, old_changes
+
+    def _merge_base_consumer(self, temporary):
+        """Return the consumer that already applied the previous delta generation."""
+        specification = json.loads(migration.DELTA.read_bytes())
+        previous = json.loads(json.dumps(specification))
+        rewound = []
+        for name, entry in previous["files"].items():
+            if entry.get("previous_after_sha256") and entry.get("successor_layers"):
+                entry["successor_layers"].pop()
+                rewound.append(name)
+            if entry.get("copy_successor_layers"):
+                entry["copy_successor_layers"].pop()
+                rewound.append(name)
+            chain = [entry["after_sha256"]] + [
+                layer["after_sha256"] for layer in entry.get("successor_layers", [])
+            ]
+            overlays = entry.get("test_only_overlay_successors")
+            if overlays:
+                entry["test_only_overlay_successors"] = [
+                    group for group in overlays if group["base_sha256"] in chain
+                ]
+            test_layers = entry.get("test_only_successor_layers")
+            if test_layers and test_layers[0]["before_sha256"] not in chain:
+                entry.pop("test_only_successor_layers")
+
+        # Reverse the canonical source of every copied addition so the previous
+        # generation's inventory can still render its own postimage.
+        canonical = Path(temporary) / "merge-base-canonical"
+        for name in ("scripts", "tests", "docs"):
+            shutil.copytree(ROOT / name, canonical / name, dirs_exist_ok=True)
+        reverted = set()
+        for name, entry in specification["files"].items():
+            if not entry.get("copy_successor_layers") or entry["source"] in reverted:
+                continue
+            reverted.add(entry["source"])
+            source = canonical / entry["source"]
+            source_text = source.read_text(encoding="utf-8")
+            latest = entry["copy_successor_layers"][-1]
+            for hunk in reversed(latest["source_hunks"]):
+                if not hunk["after"] or source_text.count(hunk["after"]) != 1:
+                    raise AssertionError("merge-base source cannot be reversed: " + name)
+                source_text = source_text.replace(hunk["after"], hunk["before"], 1)
+            self.assertEqual(
+                migration.digest(source_text.encode()),
+                latest["canonical_source_before_sha256"],
+            )
+            source.write_text(source_text, encoding="utf-8")
+
+        consumer = Path(temporary) / "consumer"
+        consumer.mkdir()
+        self._extract_pinned_ott_snapshot(consumer)
+        previous_delta = Path(temporary) / "merge-base-delta.json"
+        previous_delta.write_text(json.dumps(previous))
+        with patch.object(migration, "DELTA", previous_delta), patch.object(migration, "ROOT", canonical):
+            old_changes = migration.render(consumer)
+            migration.apply(consumer, old_changes)
+        return consumer, specification, rewound
+
+    def test_merge_base_consumer_advances_to_the_current_round(self):
+        """A consumer on the previous delta generation must reach the new one."""
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer, specification, rewound = self._merge_base_consumer(temporary)
+            before = {name: hashlib.sha256((consumer / name).read_bytes()).hexdigest() for name in rewound}
+            changes = migration.render(consumer)
+            self.assertEqual(set(changes), set(rewound))
+            for name, digest_of_previous in before.items():
+                entry = specification["files"][name]
+                latest = (entry["successor_layers"][-1]["after_sha256"]
+                          if entry.get("successor_layers")
+                          else entry["copy_successor_layers"][-1]["after_sha256"])
+                self.assertNotEqual(digest_of_previous, latest, name)
+            migration.apply(consumer, changes)
+            self.assertEqual(migration.render(consumer), {})
+            for name, entry in specification["files"].items():
+                self.assertEqual(hashlib.sha256((consumer / name).read_bytes()).hexdigest(),
+                                 self._expected_postimage(entry), name)
 
     def test_rendered_publication_dispatches_schema_one_and_two(self):
         """Exercise both paths in the actual pinned OTT consumer postimage."""
@@ -715,6 +796,7 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                 "scripts/release_state.py", "scripts/release_distribution.py",
                 ".github/release-tests/test_release_distribution.py",
                 "scripts/async_process.py", ".github/release-tests/test_async_process.py",
+                "scripts/release_push_scope.py", ".github/release-tests/release_push_scope.py",
             })
             for name in self.ADVANCED_SUCCESSOR_FILES:
                 entry = current_specification["files"][name]

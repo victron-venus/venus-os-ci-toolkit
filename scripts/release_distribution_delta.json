@@ -746,7 +746,8 @@
             }
           ]
         }
-      ]
+      ],
+      "previous_after_sha256": "53d0d2ce6ae90bdf534fa421dd6af1ae5fad30bed8d7f56d1fa54aa64909e654"
     },
     "scripts/release_versioned.py": {
       "before_sha256": "7af92ec53d18570c03d9fb9a9952f5a690ac16aa4a8c5cebd9fcaa365c3bff4f",
@@ -1181,7 +1182,8 @@
             "    if not isinstance(credential, dict):\n        # A helper that answers valid JSON with a list, number or null has no\n        # login to hand over; report it through the missing-credential path.\n        return None\n"
           ]
         }
-      ]
+      ],
+      "previous_after_sha256": "337a6960fbf4b353c9e499d2d878095620e6eaaa2539e21c12373caeff8ed483"
     },
     ".github/release-tests/test_release_control.py": {
       "before_sha256": "07169c9c4a0d68155432bf013a29c2a84e2a610bc25082fdb1d66fd35f48e10c",
@@ -1872,7 +1874,8 @@
           ],
           "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f"
         }
-      ]
+      ],
+      "previous_after_sha256": "6849e12cd04f1e54a6fc8b8bea7695636cf0d7e3999540dca794943e93b1a34b"
     },
     ".github/release-tests/test_versioned_release.py": {
       "before_sha256": "0552aced3950d028243d07d9202d4294c61d532b379bd709abcfd2c228b3f86a",
@@ -2274,7 +2277,8 @@
             "def test_helper_answer_without_a_credential_object_is_not_a_login(self):"
           ]
         }
-      ]
+      ],
+      "previous_after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade"
     },
     "docs/release-workflow.md": {
       "before_sha256": "a280808901fa3cb4b021e09a776002800bcd897ee4075ed22eb102a048d08265",
@@ -2680,18 +2684,56 @@
     "scripts/release_push_scope.py": {
       "before_sha256": null,
       "source": "scripts/release_push_scope.py",
-      "source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+      "source_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
       "addition": true,
-      "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
-      "addition_group": "automatic_push_admission"
+      "after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+      "addition_group": "automatic_push_admission",
+      "copy_successor_layers": [
+        {
+          "before_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+          "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
+          "canonical_source_before_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
+          "canonical_source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+          "source_hunks": [
+            {
+              "before": "\n\ndef validate_workflow(policy, workflow):\n    \"\"\"Admission never skips authenticated preparation or changes the forced scope.\"\"\"\n    validate_paths(policy[\"change_scope\"][\"automatic_release_test_paths\"])\n    jobs = workflow.get(\"jobs\", {})\n    scope = jobs.get(\"scope\", {})\n",
+              "after": "\n\ndef validate_workflow(policy, workflow):\n    \"\"\"Admission never skips preparation, drops its build output or widens scope.\"\"\"\n    validate_paths(policy[\"change_scope\"][\"automatic_release_test_paths\"])\n    jobs = workflow.get(\"jobs\", {})\n    scope = jobs.get(\"scope\", {})\n"
+            },
+            {
+              "before": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n",
+              "after": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    # The build and release gate read the job output, not the step output; a\n    # prepare job that drops it would reserve a plan the downstream jobs skip.\n    outputs = prepare.get(\"outputs\")\n    if not isinstance(outputs, dict) or outputs.get(\"build\") != (\n        \"${{ steps.metadata.outputs.build }}\"\n    ):\n        raise ValueError(\n            \"Automatic push admission must publish the build job output\"\n        )\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n"
+            }
+          ]
+        }
+      ],
+      "previous_after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496"
     },
     ".github/release-tests/release_push_scope.py": {
       "before_sha256": null,
       "source": "scripts/release_push_scope.py",
-      "source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+      "source_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
       "addition": true,
-      "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
-      "addition_group": "automatic_push_admission"
+      "after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+      "addition_group": "automatic_push_admission",
+      "copy_successor_layers": [
+        {
+          "before_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+          "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
+          "canonical_source_before_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
+          "canonical_source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+          "source_hunks": [
+            {
+              "before": "\n\ndef validate_workflow(policy, workflow):\n    \"\"\"Admission never skips authenticated preparation or changes the forced scope.\"\"\"\n    validate_paths(policy[\"change_scope\"][\"automatic_release_test_paths\"])\n    jobs = workflow.get(\"jobs\", {})\n    scope = jobs.get(\"scope\", {})\n",
+              "after": "\n\ndef validate_workflow(policy, workflow):\n    \"\"\"Admission never skips preparation, drops its build output or widens scope.\"\"\"\n    validate_paths(policy[\"change_scope\"][\"automatic_release_test_paths\"])\n    jobs = workflow.get(\"jobs\", {})\n    scope = jobs.get(\"scope\", {})\n"
+            },
+            {
+              "before": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n",
+              "after": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    # The build and release gate read the job output, not the step output; a\n    # prepare job that drops it would reserve a plan the downstream jobs skip.\n    outputs = prepare.get(\"outputs\")\n    if not isinstance(outputs, dict) or outputs.get(\"build\") != (\n        \"${{ steps.metadata.outputs.build }}\"\n    ):\n        raise ValueError(\n            \"Automatic push admission must publish the build job output\"\n        )\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n"
+            }
+          ]
+        }
+      ],
+      "previous_after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496"
     }
   }
 }
