@@ -3351,7 +3351,6 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
-# pylint: disable-next=too-many-locals
 def read_manifest_input(path: Path) -> bytes:
     """Read a caller-supplied manifest only from a reviewed writable root."""
     require(".." not in path.parts, "Manifest path cannot contain parent traversal")
@@ -3370,6 +3369,7 @@ def read_manifest_input(path: Path) -> bytes:
     return data
 
 
+# pylint: disable-next=too-many-locals
 def validate_manifest(
     raw: bytes, repo: str, rc_tag: str, allow_final: bool = False
 ) -> JSONObject:
