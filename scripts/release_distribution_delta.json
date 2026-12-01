@@ -710,7 +710,7 @@
             }
           ],
           "canonical_source_before_sha256": "29b185657aa5f47f562043bd6dbf0e796549d68848e1d884e4d895623ff024a4",
-          "canonical_source_sha256": "47a34bc4fb91812b567243a43d0bd889c567a4660d3ae707f854ba36161ef0b2",
+          "canonical_source_sha256": "332a598a6314f1bb104b9db37ecb0d1e0721283252730a5799871502b513696e",
           "source_hunks": [
             {
               "before": "\ndef _require_fresh_job_timing(job: JSONObject, boundary: datetime) -> None:\n    \"\"\"A cloned success is not proof that its job or steps executed this attempt.\"\"\"\n    start = _execution_timestamp(job.get(\"started_at\"), \"job start\")\n    end = _execution_timestamp(job.get(\"completed_at\"), \"job completion\")\n    require(boundary <= start <= end, \"Successful job predates the current release attempt\")\n    steps = job.get(\"steps\")\n",
@@ -1109,7 +1109,7 @@
       "after_sha256": "337a6960fbf4b353c9e499d2d878095620e6eaaa2539e21c12373caeff8ed483",
       "canonical_source": "scripts/publish_verified.py",
       "canonical_base_sha256": "6c354a0af590cdde69abf51d5633506f195d9a337dbaa03e9dc828a6a7c6d7da",
-      "canonical_source_sha256": "d7c7b405ab12c73a1c6e8c705fc6e1006b150dc1a7793bafffdac68cbdd9a2c6",
+      "canonical_source_sha256": "8ebcc89e2a9a5f0a689a07aae11b0e41c374567f031c6e832bd5926ef92f60c1",
       "hunks": [
         {
           "before": "def verified_assets(gh, tag, directory):\n    \"\"\"Verify stable provenance and source policy before downloading approved bytes.\"\"\"\n    require(\n        re.fullmatch(r\"v(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\", tag),\n        \"An exact stable vX.Y.Z tag is required\",\n    )\n    release = gh.api(f\"releases/tags/{quote(tag, safe='')}\")\n    require(\n        release.get(\"draft\") is False and release.get(\"prerelease\") is False,\n        \"Not a published stable release\",\n    )\n    ref = gh.api(f\"git/ref/tags/{quote(tag, safe='')}\")\n    assets = gh.pages(f\"releases/{positive(release['id'], 'release ID')}/assets\")\n    manifests = [a for a in assets if a[\"name\"] == MANIFEST]\n    require(len(manifests) == 1, \"Stable release has no unambiguous RC manifest\")\n    raw = gh.binary(f\"releases/assets/{manifests[0]['id']}\")\n    candidate = json.loads(raw)\n    manifest = validate_manifest(\n        raw, gh.repo, candidate.get(\"tag\", \"\"), allow_final=True\n    )\n    original_policy = source_policy_snapshot(gh, manifest[\"source_sha\"])\n    require_release_policy(original_policy[\"data\"], gh.repo, qualified=True)\n    require(\n        original_policy == manifest[\"source_policy\"],\n        \"Manifest policy snapshot differs from the policy at the candidate source commit\",\n    )\n    require(\"v\" + manifest[\"version\"] == tag, \"Stable version differs from the RC\")\n    require(\n        ref.get(\"object\", {}).get(\"type\") == \"commit\"\n        and ref[\"object\"][\"sha\"] == manifest[\"source_sha\"],\n        \"Stable tag points to different source\",\n    )\n    info = repository_info(gh)\n    run = gh.api(f\"actions/runs/{manifest['run_id']}\")\n    require(run.get(\"id\") == manifest[\"run_id\"], \"Source run identity mismatch\")\n    require(\n        run.get(\"event\") == \"workflow_dispatch\",\n        \"Release candidate must come from a manual workflow dispatch\",\n    )\n    validate_run(\n        gh, run, info, manifest[\"source_sha\"], manifest[\"run_attempt\"], completed=True\n    )\n    verify_evidence(gh, manifest, raw)\n    if manifest[\"channel\"] == \"stable\":\n        # Legacy consumers do not vendor optional versioning modules.\n        # pylint: disable-next=import-outside-toplevel\n        if __package__:\n            from .release_versioned import verified_rc\n        else:\n            from release_versioned import verified_rc\n\n        _, parent = verified_rc(gh, manifest[\"derived_from_rc\"][\"tag\"], info, run)\n        require(\n            parent == manifest[\"derived_from_rc\"],\n            \"Final package RC provenance mismatch\",\n        )\n    expected = {item[\"name\"]: item for item in manifest[\"assets\"]}\n    require(\n        len(assets) == len(expected) + 1\n        and {a[\"name\"] for a in assets} == set(expected) | {MANIFEST},\n        \"Stable inventory differs from RC evidence\",\n    )\n    budget = DownloadBudget(sum(item[\"size\"] for item in expected.values()))\n    for asset in assets:\n        if asset[\"name\"] == MANIFEST:\n            continue\n        item = expected[asset[\"name\"]]\n        identity = download_asset(\n            gh, asset[\"id\"], directory / asset[\"name\"],\n            expected={key: item[key] for key in (\"size\", \"sha256\")}, budget=budget,\n        )\n        require(\n            asset.get(\"state\") == \"uploaded\"\n            and identity[\"size\"] == item[\"size\"]\n            and identity[\"sha256\"] == item[\"sha256\"],\n            f\"Stable payload changed: {asset['name']}\",\n        )\n    if manifest.get(\"version_plan\"):\n        # pylint: disable-next=import-outside-toplevel\n        if __package__:\n            from .version_receipt import verify_declared_artifacts, verify_receipts\n        else:\n            from version_receipt import verify_declared_artifacts, verify_receipts\n\n        verify_receipts(\n            directory,\n            manifest[\"version_plan\"],\n            manifest[\"assets\"],\n            original_policy[\"data\"],\n        )\n        verify_declared_artifacts(\n            directory, original_policy[\"data\"], manifest[\"version_plan\"]\n        )\n    return manifest\n\n",
@@ -1568,7 +1568,7 @@
             }
           ],
           "canonical_source_before_sha256": "2e00b9551e36a914eaf630acff0268b04d5128d1bcda278d525f67fd391b5c73",
-          "canonical_source_sha256": "d7b796a9fa31a684506ac952f632bc6adeb0794622b71d29b999f669ba977ba2",
+          "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
           "source_hunks": [
             {
               "before": "        self.assertNotIn((\"releases/20\", \"PATCH\"), events)\n\n\nif __name__ == \"__main__\":\n",
@@ -1582,7 +1582,7 @@
       ],
       "test_only_successor_layers": [
         {
-          "canonical_source_sha256": "331a318b5c70866ccffb61b4a2710012f7e4e1ceaf716a9b265b5f942d0d8c44",
+          "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
           "before_sha256": "247afefefaf287865b67d3d94e7797eb0710107867a7d64e164ad718bf9942b1",
           "after_sha256": "e228b8d3065025a8a92c0a6e06d37c856a4d17deabd15ff02f2e374bb11b2982",
           "hunks": [
@@ -1707,7 +1707,7 @@
                 }
               ],
               "canonical_source_before_sha256": "b8737be9259d4a0d109f6ce58a7ba48257bdb0010077c51b96a423415cac724b",
-              "canonical_source_sha256": "3613a37b6d2ff82c3e825b6f653de970e581dc40f1bd0c7345893a06e76dd179",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
               "source_hunks": [
                 {
                   "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
@@ -2094,7 +2094,7 @@
       "after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade",
       "canonical_source": "tests/test_verified_publication.py",
       "canonical_base_sha256": "e127c93962ba0fbbe28967d69fb40cd83223bcba76b6c35d5de9c0b0b99f83be",
-      "canonical_source_sha256": "975b87823d3ebc84689334005234c48f81b9c027e7dd7d90ddb2f2729a53da04",
+      "canonical_source_sha256": "58e1274f53534d39ba94fb3beb3f72e1ac48643da8050c48b455b000800be45b",
       "hunks": [
         {
           "before": "        self.assertFalse(self.output.exists())\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
@@ -2511,17 +2511,17 @@
     "scripts/release_push_scope.py": {
       "before_sha256": null,
       "source": "scripts/release_push_scope.py",
-      "source_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
+      "source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
       "addition": true,
-      "after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+      "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
       "addition_group": "automatic_push_admission"
     },
     ".github/release-tests/release_push_scope.py": {
       "before_sha256": null,
       "source": "scripts/release_push_scope.py",
-      "source_sha256": "62336f8474e6bbf0757bf79742f03305b05056cc47197f4daba5bf2022251790",
+      "source_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
       "addition": true,
-      "after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496",
+      "after_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
       "addition_group": "automatic_push_admission"
     }
   }
