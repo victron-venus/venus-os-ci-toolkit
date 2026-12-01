@@ -80,6 +80,28 @@ class DestinationGuardTests(GuardTestCase):
         self.assertEqual(kept.read_text(), "keep")
 
 
+class SharedRootGuardTests(GuardTestCase):
+    """Both CLI boundaries must dispatch through the one reviewed-root guard."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}))
+
+    def test_manifest_input_uses_the_shared_guard(self):
+        manifest = self.root / "release-manifest.json"
+        manifest.write_text("{}")
+        with patch.object(rc, "reviewed_path", wraps=rc.reviewed_path) as guard:
+            self.assertEqual(rc.read_manifest_input(manifest), b"{}")
+        guard.assert_called_once_with(manifest, "Manifest", must_exist=True)
+
+    def test_closed_destination_uses_the_shared_guard(self):
+        destination = self.root / "context"
+        with patch.object(rc, "reviewed_path", wraps=rc.reviewed_path) as guard:
+            self.assertEqual(closed._owned_destination(destination), destination.resolve())
+        guard.assert_called_once_with(
+            destination, "Public release destination", must_exist=False)
+
+
 class VersionInputGuardTests(GuardTestCase):
     """`--plan` and `--policy` may only read files inside the resolved root."""
 

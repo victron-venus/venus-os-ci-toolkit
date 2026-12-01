@@ -42,7 +42,10 @@ origin, a full local commit and a tracked regular Markdown path can qualify.
 Foreign, unavailable, stale, symlinked or modified pages do not qualify. Git
 replacements and lazy fetching are disabled; older Git versions without the
 required batch metadata support cannot prove these links. Relative navigation
-does not need this proof.
+does not need this proof. A pin that no longer holds the current bytes, such as
+a hash kept from before its branch was squashed, leaves the page reported as
+`not linked from docs/README.md`: the proof fails closed instead of trusting the
+URL.
 
 These are lightweight checks, not a complete Markdown renderer. Reference-style
 links, indented code blocks and Setext headings are not parsed. Non-Markdown
