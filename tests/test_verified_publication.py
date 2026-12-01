@@ -861,6 +861,25 @@ class RegistryCredentialTests(unittest.TestCase):
                 queries, [(["docker-credential-pass", "get"], expected)]
             )
 
+    def test_helper_answer_without_a_credential_object_is_not_a_login(self):
+        """Valid JSON that is not an object reports missing credentials, not a crash."""
+        for answer in ("[]", "null", '"pass"', "{}"):
+
+            def helper(command, **_kwargs):
+                return subprocess.CompletedProcess(command, 0, answer, "")
+
+            with (
+                self.subTest(answer=answer),
+                tempfile.TemporaryDirectory() as config_dir,
+                self.docker_environment(config_dir, {"credsStore": "pass"}),
+                mock.patch.object(publisher.subprocess, "run", side_effect=helper),
+                self.assertRaisesRegex(
+                    ReleaseError, "No registry credentials for ghcr.io"
+                ),
+            ):
+                with publisher.registry_credentials(["ghcr.io/owner/image"]):
+                    pass
+
     def test_namespace_helpers_keep_their_own_destination(self):
         """Two namespace helpers on one registry must not overwrite each other."""
 

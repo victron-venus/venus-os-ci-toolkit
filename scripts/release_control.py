@@ -1333,6 +1333,10 @@ class GitHub:
         command = [
             resolve_executable("gh"), "api", "--hostname", GITHUB_HOSTNAME, "--include",
             "--method", "GET",
+            # gh buffers a non-JSON body whose first bytes do not look binary
+            # before it writes anything; verbatim output streams it instead, so
+            # this sink keeps the only size decision as the bytes arrive.
+            "--allow-escape-sequences",
             "-H", "Accept: application/octet-stream", "--", endpoint,
         ]
         deadline = time.monotonic() + ASSET_DOWNLOAD_TIMEOUT
