@@ -3352,6 +3352,24 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
 
 
 # pylint: disable-next=too-many-locals
+def read_manifest_input(path: Path) -> bytes:
+    """Read a caller-supplied manifest only from a reviewed writable root."""
+    require(".." not in path.parts, "Manifest path cannot contain parent traversal")
+    candidate = path if path.is_absolute() else Path.cwd() / path
+    require(not candidate.is_symlink(), "Manifest path cannot be a symlink")
+    resolved = candidate.resolve(strict=True)
+    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        roots.append(Path(runner_temp).resolve())
+    require(any(resolved.is_relative_to(root) for root in roots),
+            "Manifest must be inside the checkout or the runner temp directory")
+    require(resolved.is_file(), "Manifest must be a regular file")
+    data = resolved.read_bytes()
+    require(len(data) <= 2_000_000, "Manifest is unreasonably large")
+    return data
+
+
 def validate_manifest(
     raw: bytes, repo: str, rc_tag: str, allow_final: bool = False
 ) -> JSONObject:
@@ -3975,7 +3993,7 @@ def main(argv: list[str] | None = None) -> int:
                 "sequence": next_sequence(GitHub(args.repo), args.version, args.channel)
             }
         else:
-            result = validate_manifest(args.manifest.read_bytes(), args.repo, args.rc)
+            result = validate_manifest(read_manifest_input(args.manifest), args.repo, args.rc)
         emit_result(result)
         return 0
     except (ReleaseError, OSError, KeyError, TypeError) as exc:
