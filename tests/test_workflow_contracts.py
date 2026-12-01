@@ -183,7 +183,10 @@ jobs: {}
     def test_flow_sequence_spanning_lines_is_rejected(self):
         self.assertEqual(
             self.violations(self.FLOW_TRIGGERS),
-            [(6, "flow collection continues on a continuation line")],
+            [
+                (6, "flow collection continues on a continuation line"),
+                (6, "flow collection starts on the line after its key"),
+            ],
         )
 
     def test_flow_mapping_spanning_lines_is_rejected(self):
@@ -202,6 +205,20 @@ jobs: {}
             "jobs: {}\n"
         )
         self.assertEqual(self.violations(source), [])
+
+    def test_flow_collection_after_its_key_line_is_rejected(self):
+        source = (
+            "'on': push\n"
+            "jobs:\n"
+            "  gate:\n"
+            "    needs:\n"
+            '      ["scope", "check-0"]\n'
+            "    runs-on: ubuntu-latest\n"
+        )
+        self.assertEqual(
+            self.violations(source),
+            [(5, "flow collection starts on the line after its key")],
+        )
 
     def test_shipped_and_generated_workflows_are_accepted(self):
         root = Path(__file__).resolve().parents[1]
