@@ -192,10 +192,11 @@ class FuzzContracts(unittest.TestCase):
 
             environment = {"JAVA_HOME": "/synthetic/jdk-17", "JAVA_TOOL_OPTIONS": "-Xmx99g",
                            "JDK_JAVA_OPTIONS": "--invalid-option", "GH_TOKEN": "synthetic-test-value"}
-            code = "import json,os; print(json.dumps({k:os.environ.get(k) for k in " + repr(list(environment)) + "}))"
+            probe = root / "probe.py"
+            probe.write_text("import json,os; print(json.dumps({k:os.environ.get(k) for k in " + repr(list(environment)) + "}))")
             output = root / "run.log"
             with patch.dict(os.environ, environment), patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
-                result, _ = fuzz.execute([sys.executable, "-c", code], root, output, 20, True)
+                result, _ = fuzz.execute([sys.executable, "probe.py"], root, output, 20, True)
             self.assertEqual(result, 0)
             self.assertEqual(json.loads(output.read_text()), {
                 "JAVA_HOME": "/synthetic/jdk-17", "JAVA_TOOL_OPTIONS": None,
@@ -215,13 +216,26 @@ class FuzzContracts(unittest.TestCase):
                 # privileged Linux namespaces on a developer's macOS machine.
                 return real_popen(command[command.index("/usr/bin/env"):], **kwargs)
 
+            probe = root / "probe.py"
+            probe.write_text("import sys; print(sys.prefix)")
             output = root / "run.log"
             with patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
-                code, _ = fuzz.execute([".fuzz-venv/bin/python", "-c", "import sys; print(sys.prefix)"], root, output, 20, True)
+                code, _ = fuzz.execute([".fuzz-venv/bin/python", "probe.py"], root, output, 20, True)
             self.assertEqual(code, 0)
             self.assertEqual(output.read_text().strip(), str(environment))
             self.assertIn("--net", commands[0])
             self.assertIn(f"--setuid={os.getuid()}", commands[0])
+
+    def test_documented_go_selectors_stay_literal_argv_tokens(self):
+        for command in (
+            ["go", "test", "./internal/parser", "-run=^$", "-fuzz=^FuzzParse$"],
+            ["go", "test", "-c", "-fuzz=^FuzzParse$", "-o", "/tmp/parse-fuzz.test",
+             "./internal/parser"],
+        ):
+            self.assertEqual(fuzz.reviewed_argv(command), command)
+        for command in (["sh", "-c", "echo hi"], ["python", "a b"]):
+            with self.assertRaisesRegex(ValueError, "non-literal"):
+                fuzz.reviewed_argv(command)
 
     def test_fuzz_receipt_is_verified_but_not_a_final_platform_build(self):
         with tempfile.TemporaryDirectory() as temp:
