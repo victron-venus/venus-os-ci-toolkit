@@ -734,6 +734,17 @@
             "boundary: datetime | None) -> None:",
             "\"\"\"Require an executed step list contained in its job's reported interval."
           ]
+        },
+        {
+          "before_sha256": "53d0d2ce6ae90bdf534fa421dd6af1ae5fad30bed8d7f56d1fa54aa64909e654",
+          "after_sha256": "f7c90027778fe528876c8be06a611ed9b18e1754c46f0ffb2b710bd0b738fce0",
+          "canonical_source_sha256": "332a598a6314f1bb104b9db37ecb0d1e0721283252730a5799871502b513696e",
+          "hunks": [
+            {
+              "before": "            \"--method\", \"GET\",\n",
+              "after": "            \"--method\", \"GET\",\n            # gh buffers a non-JSON body whose first bytes do not look binary\n            # before it writes anything; verbatim output streams it instead, so\n            # this sink keeps the only size decision as the bytes arrive.\n            \"--allow-escape-sequences\",\n"
+            }
+          ]
         }
       ]
     },
@@ -1578,6 +1589,17 @@
           "canonical_fragments": [
             "def test_tag_moved_during_final_publish_confirmation_blocks_patch"
           ]
+        },
+        {
+          "before_sha256": "6849e12cd04f1e54a6fc8b8bea7695636cf0d7e3999540dca794943e93b1a34b",
+          "after_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be",
+          "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+          "hunks": [
+            {
+              "before": "                    \"api\", \"--hostname\", rc.GITHUB_HOSTNAME, \"--include\", \"--method\", \"GET\",\n",
+              "after": "                    \"api\", \"--hostname\", rc.GITHUB_HOSTNAME, \"--include\", \"--method\", \"GET\",\n                    \"--allow-escape-sequences\",\n"
+            }
+          ]
         }
       ],
       "test_only_successor_layers": [
@@ -1734,6 +1756,73 @@
               ]
             }
           ]
+        },
+        {
+          "base_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be",
+          "layers": [
+            {
+              "before_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be",
+              "after_sha256": "ce43015b30c8b678c59366fe957cba54f5cc41c357511e3b5234c5d096d32e55",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "hunks": [
+                {
+                  "before": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n",
+                  "after": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def _publish_package(self, client, *, confirm_publish=None, confirm_final_publish=None):\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n"
+                },
+                {
+                  "before": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            def confirm_publish():\n                events.append((\"full-publisher-validation\", \"GET\"))\n                client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n            def confirm_final_publish():\n                events.append((\"confirm-publisher-attempt\", \"GET\"))\n                current = client.api(\"actions/runs/99/attempts/1\")\n                rc.require_active_attempt(current, current)\n\n            client = Client()\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        def confirm_publish():\n            events.append((\"full-publisher-validation\", \"GET\"))\n            client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n        def confirm_final_publish():\n            events.append((\"confirm-publisher-attempt\", \"GET\"))\n            current = client.api(\"actions/runs/99/attempts/1\")\n            rc.require_active_attempt(current, current)\n\n        client = Client()\n        with self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"):\n            self._publish_package(\n                client, confirm_publish=confirm_publish,\n                confirm_final_publish=confirm_final_publish,\n            )\n\n"
+                },
+                {
+                  "before": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            client = Client()\n\n            def confirm_final_publish():\n                events.append((\"final-source-ref-read\", \"GET\"))\n                # Simulate the tag moving during the final attempt/branch/source\n                # observations, after the first check in the bounded window.\n                self.assertEqual(client.tag_reads, 1)\n                client.tag_sha = \"b\" * 40\n\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        client = Client()\n\n        def confirm_final_publish():\n            events.append((\"final-source-ref-read\", \"GET\"))\n            # Simulate the tag moving during the final attempt/branch/source\n            # observations, after the first check in the bounded window.\n            self.assertEqual(client.tag_reads, 1)\n            client.tag_sha = \"b\" * 40\n\n        with self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"):\n            self._publish_package(client, confirm_final_publish=confirm_final_publish)\n\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "ce43015b30c8b678c59366fe957cba54f5cc41c357511e3b5234c5d096d32e55",
+              "after_sha256": "212e0f8440ef0c92a57c1b6c157034dc7ef7275b9654576891648d342bf4f69a",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "hunks": [
+                {
+                  "before": "\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n",
+                  "after": "\n    def recorded_job(self, **changes):\n        \"\"\"The attempt-1 record Actions copies unchanged into the next attempt.\"\"\"\n        recorded = {'name': 'checks / CI gate', 'head_sha': SHA, 'run_attempt': 1,\n                    'status': 'completed', 'conclusion': 'success',\n                    'started_at': '2026-11-03T01:01:00Z',\n                    'completed_at': '2026-11-03T01:05:00Z',\n                    'steps': [{'name': 'Check', 'status': 'completed', 'conclusion': 'success',\n                               'started_at': '2026-11-03T01:02:00Z',\n                               'completed_at': '2026-11-03T01:04:00Z'}]}\n        recorded.update(changes)\n        return recorded\n\n    def test_failed_only_rerun_accepts_the_execution_it_reports_unchanged(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n        self.gh.pages.assert_called_once_with('actions/runs/123/attempts/1/jobs', 'jobs')\n\n    def test_copied_success_accepts_a_record_without_attempt_number(self):\n        recorded = self.recorded_job()\n        del recorded['run_attempt']\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_keeps_its_own_setup_timestamp_skew(self):\n        recorded = self.recorded_job(steps=[\n            {'name': 'Set up job', 'number': 1, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:00:59Z', 'completed_at': '2026-11-03T01:01:00Z'},\n            {'name': 'Check', 'number': 2, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:02:00Z', 'completed_at': '2026-11-03T01:04:00Z'}])\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_must_match_its_recorded_steps_exactly(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=[{**recorded['steps'][0], 'name': 'Run checks'}])\n        self.gh.pages.return_value = [recorded]\n        with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n            self.check()\n\n    def test_unrecorded_earlier_success_and_foreign_attempts_are_not_accepted(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        for reported in ([], [self.recorded_job(run_attempt=2)],\n                         [self.recorded_job(head_sha='b' * 40)],\n                         [self.recorded_job(conclusion='failure')], 'not a list'):\n            with self.subTest(reported=reported):\n                self.gh.pages.return_value = reported\n                with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n                    self.check()\n\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "212e0f8440ef0c92a57c1b6c157034dc7ef7275b9654576891648d342bf4f69a",
+              "after_sha256": "a648d9407beb21d6c85f77355aaecb7aa9dad353b9726fca6a0df5b586cffebe",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "hunks": [
+                {
+                  "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
+                  "after": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\n\n\ndef release_runner_supported() -> bool:\n    \"\"\"Whether the supervised release runner may start on this host.\"\"\"\n    try:\n        async_process_module._require_supported_runtime()\n    except NotImplementedError:\n        return False\n    return True\n\n\nRELEASE_PROCESS_RUNNER = unittest.skipUnless(\n    release_runner_supported(),\n    \"release process runner requires Linux Python 3.12+ or macOS Python 3.13+ with waitid(WNOWAIT)\",\n)\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n"
+                },
+                {
+                  "before": "\n\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n",
+                  "after": "\n\n@RELEASE_PROCESS_RUNNER\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n"
+                },
+                {
+                  "before": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n",
+                  "after": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n"
+                },
+                {
+                  "before": "            )\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n",
+                  "after": "            )\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n"
+                }
+              ]
+            }
+          ],
+          "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f"
         }
       ]
     },
