@@ -226,6 +226,17 @@ class FuzzContracts(unittest.TestCase):
             self.assertIn("--net", commands[0])
             self.assertIn(f"--setuid={os.getuid()}", commands[0])
 
+    def test_documented_go_selectors_stay_literal_argv_tokens(self):
+        for command in (
+            ["go", "test", "./internal/parser", "-run=^$", "-fuzz=^FuzzParse$"],
+            ["go", "test", "-c", "-fuzz=^FuzzParse$", "-o", "/tmp/parse-fuzz.test",
+             "./internal/parser"],
+        ):
+            self.assertEqual(fuzz.reviewed_argv(command), command)
+        for command in (["sh", "-c", "echo hi"], ["python", "a b"]):
+            with self.assertRaisesRegex(ValueError, "non-literal"):
+                fuzz.reviewed_argv(command)
+
     def test_fuzz_receipt_is_verified_but_not_a_final_platform_build(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

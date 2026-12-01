@@ -69,7 +69,8 @@ def argv(value: object) -> list[str]:
     return value
 
 
-SAFE_ARGUMENT = re.compile(r"[A-Za-z0-9_./:=+,@%^*~'\"\[\]{}-]{1,2048}\Z")
+# Anchored Go selectors ("-run=^$") are literal argv tokens: no shell expands them.
+SAFE_ARGUMENT = re.compile(r"[A-Za-z0-9_./:=+,@%^*~$'\"\[\]{}-]{1,2048}\Z")
 
 
 def reviewed_argv(command: list[str]) -> list[str]:
