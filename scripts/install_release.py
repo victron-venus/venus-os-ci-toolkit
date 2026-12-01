@@ -344,12 +344,21 @@ def coverage_adapters(directory, policy):
     return files
 
 
+# Wide enough that no generated scalar is folded; a folded value would start on a
+# continuation line instead of the line holding its key.
+UNFOLDED_WIDTH = 10**9
+
+
 class Dumper(yaml.SafeDumper):
     """Write workflow YAML with readable literal blocks for multiline strings."""
 
     def increase_indent(self, flow=False, indentless=False):
         """Indent sequence entries consistently with the fleet's YAML linters."""
         return super().increase_indent(flow, indentless=False)
+
+    def ignore_aliases(self, data):
+        """Repeat a shared step rather than writing an anchor and its alias."""
+        return True
 
 
 def multiline(dumper, text):
@@ -363,10 +372,18 @@ Dumper.add_representer(str, multiline)
 
 
 def dump(data):
-    """Serialize one generated workflow with its source-of-truth comment."""
+    """Serialize one generated workflow with its source-of-truth comment.
+
+    Never fold a plain scalar onto continuation lines. A value that starts on the
+    next line is legal YAML and GitHub accepts it, but strict config readers, such
+    as the run.cloud check that gates every pull request, reject the file with
+    "unexpected indent" and "expected key".
+    """
     text = (
         GENERATED_WORKFLOW_PREFIX + " edit .release-policy.json.\n"
-    ) + yaml.dump(harden_jobs(data), Dumper=Dumper, sort_keys=False, width=110)
+    ) + yaml.dump(
+        harden_jobs(data), Dumper=Dumper, sort_keys=False, width=UNFOLDED_WIDTH
+    )
     for pin in ACTION_PINS:
         reference = ACTION_REFS[pin["packageName"]]
         text = re.sub(
