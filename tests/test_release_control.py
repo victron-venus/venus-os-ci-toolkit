@@ -2700,6 +2700,7 @@ class TransportTests(unittest.TestCase):
                 json.loads(argv_path.read_text()),
                 [
                     "api", "--hostname", rc.GITHUB_HOSTNAME, "--include", "--method", "GET",
+                    "--allow-escape-sequences",
                     "-H", "Accept: application/octet-stream", "--",
                     f"repos/{REPO}/releases/assets/42",
                 ],
