@@ -149,6 +149,77 @@ extra steps even if it happens to commit files with the same names.
 | `.github/workflows/auto-merge.yml` | `auto-merge.yml` | Auto-merge when checks pass |
 | Existing legacy caller | `nightly.yml` | Retired; use the generated per-repository schedule |
 
+### Migrating consumer-owned workflow files
+
+`install_release.py` renders the toolkit workflows, but it never generates
+`.github/workflows/release-build.yml` or a native adapter such as
+`.github/workflows/native-container-check.yml`. A pin update therefore leaves
+those files untouched, while the rendered
+`.github/workflow-tests/test_workflow_yaml_contracts.py` checks every
+`.github/workflows/*.y*ml` file in `test_repository_workflows_keep_the_runcloud_subset`.
+Migrate the adapter in the same change as the pin update, or the
+`workflow-contracts` job fails with the exact file and line.
+
+The contract rejects four constructs that YAML otherwise accepts:
+
+- a block sequence item written at its key's indentation — reported as
+  `block sequence items for '<key>' must be indented under their key`;
+- a plain or quoted scalar that continues on the next line — reported as
+  `scalars must stay on one line; use a '|' or '>' block for multi-line values`;
+- a flow collection (`[..]` or `{..}`) spread over several lines — reported as
+  `flow collections must stay on one line`;
+- an anchor or alias — reported as
+  `anchors and aliases are rejected by the run-cloud config check`.
+
+Re-indent the sequence and its children without changing the item order:
+
+```yaml
+# rejected
+    steps:
+    - name: Harden the runner
+      uses: step-security/harden-runner@<sha> # v2.23.0
+
+# accepted
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@<sha> # v2.23.0
+```
+
+Keep a folded value's parsed value identical. `>` joins the lines with spaces
+and `|` keeps the newlines, so choose the one that matches what the consumer
+already passes, and re-check that value with its own tooling:
+
+```yaml
+# rejected: a single-quoted scalar continued on the next line
+          labels: 'org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}'
+
+# accepted
+          labels: >-
+            org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}
+```
+
+A long expression that was wrapped across lines, such as a `targets:` value
+split before `}}`, stays on one line; the renderer already writes generated
+values without wrapping.
+
+Consumer-owned tests need the same migration when they build a workflow fixture
+and call `scripts/workflow_contracts.validate()`. The style check runs before
+the pin and graph checks, so an old-style fixture fails with an indentation
+error instead of the message the test asserts. Search `.github/workflow-tests`,
+`.github/release-tests` and `tests` for `validate(` and for inline `steps:`
+fixtures.
+
+Verify in the consumer checkout before pushing:
+
+```sh
+python3 scripts/workflow_contracts.py --actions-only   # native adapter with a custom CI graph
+python3 scripts/workflow_contracts.py                  # standard single-entry graph
+python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
+```
+
 ### Composite Actions
 
 | Action | Description |

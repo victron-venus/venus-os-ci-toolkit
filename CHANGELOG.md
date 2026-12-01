@@ -20,6 +20,7 @@
 - preserve verified release migration layers.
 - ci: write workflow YAML in the strict style the `run-cloud-ci` config check parses — block sequences indented under their key, no folded scalars and no aliased steps — without changing what any job runs.
 - ci: check `.github/workflows` locally against the same constructs (indentless block sequences, scalars folded across lines, flow collections spread over several lines, anchors/aliases) as part of the CI configuration contracts, so a render cannot drift back into a config the hosted check rejects.
+- docs: document the consumer-owned `release-build.yml` and `native-container-check.yml` migration that the local contract now requires, including consumer-owned fixtures that call `validate()`.
 
 ### Upgrade
 
