@@ -220,6 +220,30 @@ python3 scripts/workflow_contracts.py                  # standard single-entry g
 python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
 ```
 
+### Pin-update prerequisites
+
+Re-rendering is not the whole pin update. The rendered release engine now reads
+through `scripts/async_process.py`, which needs a recent interpreter and must
+travel with the package:
+
+- Run the release toolchain, and any CI job that executes
+  `.github/release-tests`, on Python 3.12 or newer. `async_process` raises
+  `NotImplementedError` on Linux below 3.12, so a `python-version: '3.11'` job
+  fails `RealGitHubCLITests` and refuses to run the release commands. Bump the
+  consumer's own `ci.yml`, `container-repeatability.yml` and `release-build.yml`;
+  they are not rendered.
+- Ship `scripts/async_process.py` in the source distribution. `MANIFEST.in`
+  lists the release scripts the sdist carries, and `release_control` imports the
+  helper, so a package test that collects `tests/test_container_repeatability.py`
+  aborts with `ModuleNotFoundError: async_process` until the include is added.
+- Migrate consumer-owned release tests that still patch `subprocess.run`. The
+  engine reads through `run_process`, so such tests must patch `rc.run_process`;
+  copies of classes the toolkit has since consolidated into the rendered
+  `test_release_control.py` become duplicates, so drop them and restore only the
+  cases that suite does not cover. Native adapter tests that execute
+  `scripts/build-native-container.sh` should skip when the available shell
+  predates bash 4.2, which rejects `[[ -v NAME ]]`.
+
 ### Composite Actions
 
 | Action | Description |
