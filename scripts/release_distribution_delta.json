@@ -1185,6 +1185,29 @@
       ],
       "previous_after_sha256": "337a6960fbf4b353c9e499d2d878095620e6eaaa2539e21c12373caeff8ed483"
     },
+    "scripts/version_receipt.py": {
+      "before_sha256": "0a4867299cf1f75108c1e4cb52b151069776209739c23215c8e8aaf70fad707e",
+      "after_sha256": "e1da7402b33dc35e099c956934ecaae8f4f6ed1696bcef23ed42ff69406332d4",
+      "canonical_source": "scripts/version_receipt.py",
+      "canonical_base_sha256": "0a4867299cf1f75108c1e4cb52b151069776209739c23215c8e8aaf70fad707e",
+      "canonical_source_sha256": "0e8659d77ac700d5e6dabc5a08b5a25b3db215ccbc191b41fc3558c7ec6abc48",
+      "hunks": [
+        {
+          "before": "def verify_producer_identity(\n    receipt: dict[str, object], expected: dict[str, object]\n) -> None:\n    \"\"\"Reject missing, malformed or mismatched package execution identity.\"\"\"\n    producer = receipt.get(\"producer\")\n    if not isinstance(producer, dict) or set(producer) != set(expected):\n        raise ValueError(\"Receipt lacks current package producer identity\")\n",
+          "after": "def verify_producer_identity(\n    receipt: dict[str, object], expected: dict[str, object]\n) -> None:\n    \"\"\"Reject missing, malformed or mismatched package execution identity.\n\n    A failed-only rerun re-executes only the publisher, so a package keeps the\n    attempt that actually produced it. Any attempt of the same repository, run\n    and source is accepted; another run, source or a later attempt is not.\n    \"\"\"\n    producer = receipt.get(\"producer\")\n    if not isinstance(producer, dict) or set(producer) != set(expected):\n        raise ValueError(\"Receipt lacks current package producer identity\")\n",
+          "canonical_fragments": [
+            "def verify_producer_identity(\n"
+          ]
+        },
+        {
+          "before": "        producer[\"repository\"], producer[\"run_id\"],\n        producer[\"run_attempt\"], producer[\"source_sha\"],\n    )\n    if checked != expected:\n        raise ValueError(\"Receipt belongs to a different package producer attempt\")\n\n\n",
+          "after": "        producer[\"repository\"], producer[\"run_id\"],\n        producer[\"run_attempt\"], producer[\"source_sha\"],\n    )\n    same_run = (\n        checked[\"repository\"] == expected[\"repository\"]\n        and checked[\"run_id\"] == expected[\"run_id\"]\n        and checked[\"source_sha\"] == expected[\"source_sha\"]\n        and cast(int, checked[\"run_attempt\"]) <= cast(int, expected[\"run_attempt\"])\n    )\n    if not same_run:\n        raise ValueError(\"Receipt belongs to a different package producer attempt\")\n\n\n",
+          "canonical_fragments": [
+            "        producer[\"repository\"], producer[\"run_id\"],\n"
+          ]
+        }
+      ]
+    },
     ".github/release-tests/test_release_control.py": {
       "before_sha256": "07169c9c4a0d68155432bf013a29c2a84e2a610bc25082fdb1d66fd35f48e10c",
       "after_sha256": "dcb7a679eedd325b4c9333afaced2279875583adb7ec0b5ad36e3be0e1ad9d9c",
@@ -2279,6 +2302,94 @@
         }
       ],
       "previous_after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade"
+    },
+    ".github/release-tests/test_release_download.py": {
+      "before_sha256": "497e398212649e7f98a1997c8a1d10467d39654bd2599503d0f427d9802afd6c",
+      "after_sha256": "3c1a495a35d8061720e1f47c098ccb782a5d696e725fd90b1058cd006c0444a0",
+      "canonical_source": "tests/test_release_download.py",
+      "canonical_base_sha256": "6596a1ba3086b9a52fe9060710dbeb545f75fb511214663aaab63561d12cde5f",
+      "canonical_source_sha256": "9336cc7f1a6eaed961214e46134ce4b3ad664f6de2205652c4239aa1332e6266",
+      "hunks": [
+        {
+          "before": "from __future__ import annotations\n\nimport argparse\nfrom pathlib import Path\nimport os\nimport shutil\n",
+          "after": "from __future__ import annotations\n\nimport argparse\nfrom contextlib import ExitStack\nimport json\nfrom pathlib import Path\nimport os\nimport shutil\n",
+          "canonical_fragments": [
+            "from __future__ import annotations\n"
+          ]
+        },
+        {
+          "before": "import tempfile\nimport time\nimport unittest\nfrom unittest.mock import Mock, patch\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[2] / \"scripts\"))\n",
+          "after": "import tempfile\nimport time\nimport unittest\nfrom types import SimpleNamespace\nfrom unittest.mock import Mock, patch\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[2] / \"scripts\"))\n",
+          "canonical_fragments": [
+            "import tempfile\n"
+          ]
+        },
+        {
+          "before": "        return Mock(download_asset=lambda _path, sink: sink.write(data))\n\n    def fixture_process(self, code):\n        original = subprocess.Popen\n\n        def start(command, **options):\n            self.assertEqual(command[:3], [\"gh\", \"api\", \"--hostname\"])\n            process = original([sys.executable, \"-c\", code], **options)\n            self.children.append(process)\n            return process\n\n        return patch.object(rc.subprocess, \"Popen\", side_effect=start)\n\n    def fixture_processes(self, *programs):\n        \"\"\"Substitute only gh with a fixed sequence of tiny offline children.\"\"\"\n        original = subprocess.Popen\n        remaining = iter(programs)\n\n        def start(command, **options):\n            self.assertEqual(command[:3], [\"gh\", \"api\", \"--hostname\"])\n            self.assertEqual(command[command.index(\"--method\") + 1], \"GET\")\n            self.assertEqual(command[-1], \"repos/test/repo/releases/assets/1\")\n            self.assertTrue(all(child.poll() is not None for child in self.children))\n            process = original([sys.executable, \"-c\", next(remaining)], **options)\n            self.children.append(process)\n            return process\n\n        return patch.object(rc.subprocess, \"Popen\", side_effect=start)\n\n    @staticmethod\n    def failed_stream(stderr=b\"gh: unexpected end of JSON input\", code=1):\n",
+          "after": "        return Mock(download_asset=lambda _path, sink: sink.write(data))\n\n    def fixture_process(self, code):\n        return self.fixture_processes(code)\n\n    def fixture_processes(self, *programs):\n        \"\"\"Run each fixed offline response through the real supervisor and fake gh.\"\"\"\n        fake_bin = self.root / \"bin\"\n        fake_bin.mkdir(exist_ok=True)\n        executable = fake_bin / \"gh\"\n        call_index = self.root / \"gh-call-index\"\n        call_index.unlink(missing_ok=True)\n        code = (\n            \"import json,os,pathlib,sys\\n\"\n            f\"programs=json.loads({json.dumps(programs)!r})\\n\"\n            f\"counter=pathlib.Path({str(call_index)!r})\\n\"\n            \"index=int(counter.read_text()) if counter.exists() else 0\\n\"\n            \"counter.write_text(str(index+1))\\n\"\n            \"expected=['api','--hostname','github.com','--include','--method','GET',\"\n            \"'--allow-escape-sequences','-H',\"\n            \"'Accept: application/octet-stream','--','repos/test/repo/releases/assets/1']\\n\"\n            \"if sys.argv[1:] != expected: sys.stderr.write(repr(sys.argv[1:])); raise SystemExit(97)\\n\"\n            \"if index >= len(programs): sys.stderr.write('unexpected call'); raise SystemExit(98)\\n\"\n            \"original_write=os.write\\n\"\n            \"response_started=[False]\\n\"\n            \"def framed_write(fd,data):\\n\"\n            \" if fd==1 and not response_started[0]:\\n\"\n            \"  original_write(1,b'HTTP/2 200 OK\\\\r\\\\nContent-Type: application/octet-stream\\\\r\\\\n\\\\r\\\\n')\\n\"\n            \"  response_started[0]=True\\n\"\n            \" return original_write(fd,data)\\n\"\n            \"os.write=framed_write\\n\"\n            \"exec(compile(programs[index],'<offline-gh-fixture>','exec'),globals())\\n\"\n        )\n        executable.write_text(f\"#!{sys.executable}\\n\" + code)\n        executable.chmod(0o755)\n        original_launch = rc._launch_supervised_process\n\n        def launch(command, **options):\n            self.assertEqual(Path(command[0]), executable.resolve())\n            self.assertTrue(Path(command[0]).is_absolute())\n            self.assertEqual(command[1:], (\n                \"api\", \"--hostname\", \"github.com\", \"--include\", \"--method\", \"GET\",\n                \"--allow-escape-sequences\", \"-H\",\n                \"Accept: application/octet-stream\", \"--\", \"repos/test/repo/releases/assets/1\",\n            ))\n            self.assertTrue(all(child.poll() is not None for child in self.children))\n            started = original_launch(command, **options)\n            self.children.append(started.process)\n            return started\n\n        stack = ExitStack()\n        stack.enter_context(patch.dict(os.environ, {\n            \"PATH\": f\"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}\",\n        }))\n        stack.enter_context(patch.object(rc, \"_launch_supervised_process\", side_effect=launch))\n        return stack\n\n    @staticmethod\n    def failed_stream(stderr=b\"gh: unexpected end of JSON input\", code=1):\n",
+          "canonical_fragments": [
+            "        return Mock(download_asset=lambda _path, sink: sink.write(data))\n"
+          ]
+        },
+        {
+          "before": "    def assert_reaped(self):\n        self.assertTrue(self.children)\n        self.assertTrue(all(child.poll() is not None for child in self.children))\n\n    def test_exact_empty_and_multichunk_streams(self):\n        for data in [b\"\", b\"one\", b\"a\" * 19]:\n",
+          "after": "    def assert_reaped(self):\n        self.assertTrue(self.children)\n        self.assertTrue(all(child.poll() is not None for child in self.children))\n\n    def test_retry_free_space_is_checked_after_owned_partial_is_truncated(self):\n        self.output.write_bytes(b\"x\" * 6)\n        budget = rc.DownloadBudget(20, reserve_bytes=5)\n        expected = self.identity(b\"x\" * 10)\n        observed = []\n        with self.output.open(\"r+b\", buffering=0) as handle:\n            writer = rc._AssetWriter(handle, self.output, expected, budget)\n            writer.size = 6\n            writer.checksum.update(b\"x\" * 6)\n            budget.written = 6\n\n            def free_after_truncate(_path):\n                size = self.output.stat().st_size\n                observed.append(size)\n                return SimpleNamespace(total=100, used=85, free=15)\n\n            with patch.object(rc.shutil, \"disk_usage\", side_effect=free_after_truncate):\n                writer.reset_for_retry()\n            self.assertEqual(observed, [0])\n            self.assertEqual(handle.tell(), 0)\n            self.assertEqual(writer.size, 0)\n            self.assertEqual(budget.written, 6)\n\n    def test_exact_empty_and_multichunk_streams(self):\n        for data in [b\"\", b\"one\", b\"a\" * 19]:\n",
+          "canonical_fragments": [
+            "    def assert_reaped(self):\n"
+          ]
+        },
+        {
+          "before": "            self.download(rc.GitHub(\"test/repo\"))\n        self.assertFalse(self.output.exists())\n        self.assert_reaped()\n        self.assertEqual(len(readers), 2)\n        self.assertTrue(all(not reader.is_alive() for reader in readers))\n\n    def test_direct_transport_cannot_bypass_expected_identity_and_budget(self):\n",
+          "after": "            self.download(rc.GitHub(\"test/repo\"))\n        self.assertFalse(self.output.exists())\n        self.assert_reaped()\n        self.assertEqual(len(readers), 3)\n        self.assertTrue(all(not reader.is_alive() for reader in readers))\n\n    def test_direct_transport_cannot_bypass_expected_identity_and_budget(self):\n",
+          "canonical_fragments": [
+            "        self.assertEqual(len(readers), 3)\n"
+          ]
+        },
+        {
+          "before": "        clock = [100.0]\n        deadlines = []\n\n        def stream(_command, sink, *, deadline=None):\n            deadlines.append(deadline)\n            clock[0] += 2\n            if len(deadlines) == 1:\n",
+          "after": "        clock = [100.0]\n        deadlines = []\n\n        def stream(_command, sink, *, deadline=None, frame_http=False):\n            deadlines.append(deadline)\n            clock[0] += 2\n            if len(deadlines) == 1:\n",
+          "canonical_fragments": [
+            "        deadlines = []\n"
+          ]
+        },
+        {
+          "before": "        for timeout in (False, True):\n            clock = [100.0]\n\n            def fail(command, sink, *, deadline=None):\n                self.assertEqual(deadline, 110.0)\n                sink.write(b\"p\")\n                if timeout:\n",
+          "after": "        for timeout in (False, True):\n            clock = [100.0]\n\n            def fail(command, sink, *, deadline=None, frame_http=False):\n                self.assertEqual(deadline, 110.0)\n                sink.write(b\"p\")\n                if timeout:\n",
+          "canonical_fragments": [
+            "        for timeout in (False, True):\n"
+          ]
+        },
+        {
+          "before": "        self.assertEqual(self.budget.written, 1)\n        self.assertEqual(len(self.children), 2)\n        self.assert_reaped()\n        self.assertEqual(len(readers), 4)\n        self.assertTrue(all(not reader.is_alive() for reader in readers))\n\n    def test_json_eof_retry_does_not_extend_metadata_or_mutation_retry_policy(self):\n",
+          "after": "        self.assertEqual(self.budget.written, 1)\n        self.assertEqual(len(self.children), 2)\n        self.assert_reaped()\n        self.assertEqual(len(readers), 6)\n        self.assertTrue(all(not reader.is_alive() for reader in readers))\n\n    def test_json_eof_retry_does_not_extend_metadata_or_mutation_retry_policy(self):\n",
+          "canonical_fragments": [
+            "        self.assertEqual(self.budget.written, 1)\n"
+          ]
+        },
+        {
+          "before": "        for method, path, body in cases:\n            with (\n                self.subTest(method=method),\n                patch.object(rc.subprocess, \"run\", return_value=self.failed_stream()) as run,\n                patch.object(rc.time, \"sleep\") as sleep,\n                self.assertRaises(rc.GitHubError),\n            ):\n",
+          "after": "        for method, path, body in cases:\n            with (\n                self.subTest(method=method),\n                patch.object(rc, \"run_process\", return_value=self.failed_stream()) as run,\n                patch.object(rc.time, \"sleep\") as sleep,\n                self.assertRaises(rc.GitHubError),\n            ):\n",
+          "canonical_fragments": [
+            "        for method, path, body in cases:\n"
+          ]
+        }
+      ]
+    },
+    ".github/release-tests/test_version_receipt.py": {
+      "before_sha256": "4f9de89894a52c0509e09b78ee806563bc298035cc9deac6b29432fbaf39f85a",
+      "after_sha256": "9ee5b5c2b2f5def802e6f01898c162d83056f72126ad131740efb9e553c3f5c2",
+      "canonical_source": "tests/test_version_receipt.py",
+      "canonical_base_sha256": "1747cea6381e742611b089c22887a26570d2027e56639b52b87604e0e6e3d3cb",
+      "canonical_source_sha256": "415842e5a72867cd62f96ce7e0c97bbb42402e7447c59b6283399d5b051b7fb0",
+      "hunks": [
+        {
+          "before": "        self.assertEqual(result[\"producer\"], expected)\n        version_receipt.verify_receipt_evidence(result, self.plan, self.output.name,\n                                                self.policy, expected)\n        for changed in ({\"run_id\": 124}, {\"run_attempt\": 1},\n                        {\"repository\": \"other/project\"}, {\"source_sha\": \"b\" * 40}):\n            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, \"producer attempt\"):\n                version_receipt.verify_receipt_evidence(\n",
+          "after": "        self.assertEqual(result[\"producer\"], expected)\n        version_receipt.verify_receipt_evidence(result, self.plan, self.output.name,\n                                                self.policy, expected)\n        # A failed-only rerun re-executes only the publisher, so the package keeps\n        # the attempt that produced it; a later attempt or another run cannot.\n        version_receipt.verify_receipt_evidence(\n            {**result, \"producer\": {**expected, \"run_attempt\": 1}},\n            self.plan, self.output.name, self.policy, expected)\n        for changed in ({\"run_id\": 124}, {\"run_attempt\": 3},\n                        {\"repository\": \"other/project\"}, {\"source_sha\": \"b\" * 40}):\n            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, \"producer attempt\"):\n                version_receipt.verify_receipt_evidence(\n",
+          "canonical_fragments": [
+            "        self.assertEqual(result[\"producer\"], expected)\n"
+          ]
+        }
+      ]
     },
     "docs/release-workflow.md": {
       "before_sha256": "a280808901fa3cb4b021e09a776002800bcd897ee4075ed22eb102a048d08265",
