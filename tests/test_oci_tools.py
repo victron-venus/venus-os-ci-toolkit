@@ -796,6 +796,21 @@ class QualificationTests(unittest.TestCase):
                 self.assertRegex(package["sha256"], r"^[a-f0-9]{64}$")
                 self.assertGreater(package["size"], 0)
 
+    def test_native_header_package_matches_the_reviewed_security_refresh(self):
+        policy = json.loads((build.INPUTS / "header-disposition.json").read_text())
+        version = policy["input_revalidation"]["version"]
+        self.assertEqual(version, "6.8.0-151.151")
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch):
+                data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
+                package = next(p for p in data["packages"] if p["name"] == "linux-libc-dev")
+                binding = policy["packages"][arch]
+                self.assertEqual(package["version"], version)
+                self.assertEqual(package["filename"],
+                                 f"pool/main/l/linux/linux-libc-dev_{version}_{arch}.deb")
+                self.assertEqual((binding["sha256"], binding["size"]),
+                                 (package["sha256"], package["size"]))
+
     def test_native_zlib_headers_match_the_locked_runtime(self):
         for arch in ("amd64", "arm64"):
             data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
