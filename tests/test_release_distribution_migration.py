@@ -270,6 +270,13 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         ".github/release-tests/test_versioned_release.py",
     )
 
+    # The publication pair advanced to canonical content in the same round as
+    # the four-file bundle, so history has to rewind both generations together.
+    PUBLICATION_SUCCESSOR_FILES = (
+        "scripts/publish_verified.py",
+        ".github/release-tests/test_verified_publication.py",
+    )
+
     def test_dashboard_repositories_are_not_admitted_by_ott_delta(self):
         with tempfile.TemporaryDirectory() as temporary:
             consumer = Path(temporary) / "consumer"
@@ -408,6 +415,8 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         for name in self.ADVANCED_SUCCESSOR_FILES:
             for _ in range(rewinds):
                 historical["files"][name]["successor_layers"].pop()
+        for name in self.PUBLICATION_SUCCESSOR_FILES:
+            historical["files"][name].pop("successor_layers", None)
         for name, entry in historical["files"].items():
             if entry.get("copy_successor_layers"):
                 entry["copy_successor_layers"].pop()
@@ -533,7 +542,7 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                 ):
                     self.assertEqual(module.verified_assets(gh, "v1.2.3", directory), manifest)
                     reader.assert_called_once_with(gh, "v1.2.3")
-                    validate.assert_called_once_with(gh, "v1.2.3", {}, {}, b"legacy", legacy)
+                    validate.assert_called_once_with(gh, "v1.2.3", {}, b"legacy", legacy)
                     download.assert_called_once_with(gh, [], manifest, directory)
                     receipts.assert_called_once_with(directory, manifest, policy)
 
@@ -701,7 +710,8 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             consumer, current_specification, old_changes = self._historical_consumer(temporary)
             new_changes = migration.render(consumer)
-            self.assertEqual(set(new_changes), set(self.ADVANCED_SUCCESSOR_FILES) | {
+            self.assertEqual(set(new_changes), set(self.ADVANCED_SUCCESSOR_FILES) |
+                             set(self.PUBLICATION_SUCCESSOR_FILES) | {
                 "scripts/release_state.py", "scripts/release_distribution.py",
                 ".github/release-tests/test_release_distribution.py",
                 "scripts/async_process.py", ".github/release-tests/test_async_process.py",
