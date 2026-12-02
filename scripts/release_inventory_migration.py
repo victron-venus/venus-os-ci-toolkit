@@ -73,6 +73,35 @@ SHARED_ROOT_GUARD = {
 }
 
 
+# Descriptor reads replace path-based input reads after the check.
+ROOTED_READ = {
+    "hunks": [
+        {
+            "before": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, reviewed_path\n",
+            "after": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, read_reviewed\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, read_reviewed\n",
+        },
+        {
+            "before": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    try:\n        resolved = reviewed_path(\n            path, f\"Version plan {label}\", must_exist=True, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n    require(\n        resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+            "after": "def _rooted_bytes(root: Path, path: Path, label: str, max_bytes: int) -> bytes:\n    \"\"\"Read a reviewed version input from the descriptor that was checked.\"\"\"\n    try:\n        return read_reviewed(\n            path, f\"Version plan {label}\", max_bytes=max_bytes, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n",
+        },
+        {
+            "before": "        policy = json.loads(_rooted_input(root, options.policy, \"policy\").read_bytes())",
+            "after": "        policy = json.loads(_rooted_bytes(root, options.policy, \"policy\", MAX_METADATA))",
+        },
+        {
+            "before": "            plan = json.loads(_rooted_input(root, options.plan, \"plan\").read_bytes())",
+            "after": "            plan = json.loads(_rooted_bytes(root, options.plan, \"plan\", MAX_METADATA))",
+        },
+    ],
+    "original_to_current": {
+        "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf": "8b8f3c1698ec783086626249f51136f701ab4819f8abe8b2bba14b645f8a3650"
+    },
+    "current": [
+        "8b8f3c1698ec783086626249f51136f701ab4819f8abe8b2bba14b645f8a3650"
+    ]
+}
+
+
 # Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
 PATH_GUARDS = {
     "hunks": [
@@ -635,9 +664,14 @@ def _apply_publisher_execution_boundary(source: str) -> str:
     return body.replace(SHEBANG, prefix, 1) if vendored else body
 
 
+def _before_rooted_read(source: str) -> str:
+    """Return the exact accepted pre-descriptor-read source when recognized."""
+    return _before_layer(source, ROOTED_READ, "Rooted read")
+
+
 def _before_shared_root_guard(source: str) -> str:
     """Return the exact accepted pre-shared-guard source when recognized."""
-    return _before_layer(source, SHARED_ROOT_GUARD, "Shared root guard")
+    return _before_layer(_before_rooted_read(source), SHARED_ROOT_GUARD, "Shared root guard")
 
 
 def _before_path_guards(source: str) -> str:
@@ -656,8 +690,8 @@ def _after_path_guards(source: str, name: str) -> str:
     return result
 
 
-def _shared_guard_conflict(directory: Path) -> bool:
-    """Refuse a vendored engine that cannot accept the shared guard's roots."""
+def _engine_marker_missing(directory: Path, marker: str) -> bool:
+    """Refuse a vendored engine that cannot provide one required helper."""
     try:
         control = receipts.read_local(directory, "scripts/release_control.py")
     except FileNotFoundError:
@@ -666,7 +700,7 @@ def _shared_guard_conflict(directory: Path) -> bool:
         return False
     except ValueError:
         return True
-    return "def reviewed_path(" not in control or SHARED_GUARD_SIGNATURE not in control
+    return marker not in control
 
 
 def _after_shared_root_guard(source: str, name: str, directory: Path) -> str:
@@ -676,11 +710,26 @@ def _after_shared_root_guard(source: str, name: str, directory: Path) -> str:
     body = source.replace(receipts.HEADER, "", 1)
     if receipts.digest(body) not in SHARED_ROOT_GUARD["original_to_current"]:
         return source
-    if _shared_guard_conflict(directory):
+    if _engine_marker_missing(directory, SHARED_GUARD_SIGNATURE):
         raise ValueError(
             "Shared root guard requires release_control.py with reviewed_path roots support"
         )
     _, result = receipts.transform(source, name, SHARED_ROOT_GUARD)
+    return result
+
+
+def _after_rooted_read(source: str, name: str, directory: Path) -> str:
+    """Install descriptor reads on a recognized shared-guard source."""
+    if _before_rooted_read(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in ROOTED_READ["original_to_current"]:
+        return source
+    if _engine_marker_missing(directory, "def read_reviewed("):
+        raise ValueError(
+            "Rooted read requires release_control.py with read_reviewed support"
+        )
+    _, result = receipts.transform(source, name, ROOTED_READ)
     return result
 
 
@@ -725,6 +774,7 @@ def render(directory: Path) -> dict[str, str]:
             _, result = receipts.transform(result, name, NAME_LIMIT)
             result = _after_path_guards(result, name)
             result = _after_shared_root_guard(result, name, directory)
+            result = _after_rooted_read(result, name, directory)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             # Preserve a fix already present; this mode does not install it.
             _, result = receipts.transform(result, name, NOTES_PROVENANCE)
