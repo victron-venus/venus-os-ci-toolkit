@@ -91,7 +91,9 @@ def validate(result: object, repository: str, commit: str) -> None:
         )
         not in REVIEWED_BUILDS
     ):
-        raise ValueError("Scorecard version changed; revalidate the completeness contract")
+        raise ValueError(
+            "Scorecard version changed; revalidate the completeness contract"
+        )
     checks = result.get("checks")
     if not isinstance(checks, list):
         raise TypeError("Scorecard checks are missing")
