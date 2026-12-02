@@ -52,6 +52,7 @@ NAME_LIMIT = {
 
 # Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
 # Fold the version-input guard into the shared reviewed-path helper.
+SHARED_GUARD_SIGNATURE = "    roots: Sequence[Path] | None = None,"
 SHARED_ROOT_GUARD = {
     "hunks": [
         {
@@ -655,13 +656,30 @@ def _after_path_guards(source: str, name: str) -> str:
     return result
 
 
-def _after_shared_root_guard(source: str, name: str) -> str:
+def _shared_guard_conflict(directory: Path) -> bool:
+    """Refuse a vendored engine that cannot accept the shared guard's roots."""
+    try:
+        control = receipts.read_local(directory, "scripts/release_control.py")
+    except FileNotFoundError:
+        # Without the engine, version_plan cannot import either shape, so a
+        # synthetic inventory-only checkout has nothing to make inconsistent.
+        return False
+    except ValueError:
+        return True
+    return "def reviewed_path(" not in control or SHARED_GUARD_SIGNATURE not in control
+
+
+def _after_shared_root_guard(source: str, name: str, directory: Path) -> str:
     """Install the shared reviewed-root guard on a recognized pre-guard source."""
     if _before_shared_root_guard(source) != source:
         return source
     body = source.replace(receipts.HEADER, "", 1)
     if receipts.digest(body) not in SHARED_ROOT_GUARD["original_to_current"]:
         return source
+    if _shared_guard_conflict(directory):
+        raise ValueError(
+            "Shared root guard requires release_control.py with reviewed_path roots support"
+        )
     _, result = receipts.transform(source, name, SHARED_ROOT_GUARD)
     return result
 
@@ -706,7 +724,7 @@ def render(directory: Path) -> dict[str, str]:
             _, result = receipts.transform(result, name, CASEFOLD)
             _, result = receipts.transform(result, name, NAME_LIMIT)
             result = _after_path_guards(result, name)
-            result = _after_shared_root_guard(result, name)
+            result = _after_shared_root_guard(result, name, directory)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             # Preserve a fix already present; this mode does not install it.
             _, result = receipts.transform(result, name, NOTES_PROVENANCE)
