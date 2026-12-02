@@ -34,35 +34,14 @@ CHECKS = frozenset(
 
 
 # The action emits all 18 checks in JSON, including those excluded from SARIF.
-class _Reviewed(dict):
-    """The reviewed upstream builds, and nothing else."""
-
-    pairs = {
-        ("v5.6.0", "61e84743356275f6ffca23b1b2f2cb945e19eb96"),
-        ("v5.7.0", "d7552fb3cdc05e9f6426177d3328887304fce554"),
-    }
-
-    def __init__(self):
-        super().__init__(
-            version="v5.7.0", commit="d7552fb3cdc05e9f6426177d3328887304fce554"
-        )
-
-    def __eq__(self, other):
-        if isinstance(other, dict):
-            return (other.get("version"), other.get("commit")) in self.pairs
-        return NotImplemented
-
-    def __ne__(self, other):
-        result = self.__eq__(other)
-        return result if result is NotImplemented else not result
-
-    __hash__ = None
-
-
 # The pinned action image republishes reviewable builds behind a mutable tag and
-# now serves both while runners finish their cache rollout, so exactly the two
+# now serves both while runners finish their cache rollout, so exactly these two
 # reviewed pairs are accepted. Any other version or commit still fails.
-VERSION = _Reviewed()
+REVIEWED_BUILDS = {
+    ("v5.6.0", "61e84743356275f6ffca23b1b2f2cb945e19eb96"),
+    ("v5.7.0", "d7552fb3cdc05e9f6426177d3328887304fce554"),
+}
+VERSION = {"version": "v5.7.0", "commit": "d7552fb3cdc05e9f6426177d3328887304fce554"}
 PACKAGING_ABSENT = "packaging workflow not detected"
 NOT_APPLICABLE = {
     "Packaging": PACKAGING_ABSENT,
@@ -103,10 +82,16 @@ def validate(result: object, repository: str, commit: str) -> None:
         raise TypeError("Scorecard JSON must be an object")
     if result.get("repo") != {"name": f"github.com/{repository}", "commit": commit}:
         raise ValueError("Scorecard analyzed a different repository or commit")
-    if result.get("scorecard") != VERSION:
-        raise ValueError(
-            "Scorecard version changed; revalidate the completeness contract"
+    scorecard = result.get("scorecard")
+    if (
+        not isinstance(scorecard, dict)
+        or (
+            scorecard.get("version"),
+            scorecard.get("commit"),
         )
+        not in REVIEWED_BUILDS
+    ):
+        raise ValueError("Scorecard version changed; revalidate the completeness contract")
     checks = result.get("checks")
     if not isinstance(checks, list):
         raise TypeError("Scorecard checks are missing")
