@@ -55,6 +55,11 @@ class ManifestInputGuardTests(GuardTestCase):
             rc.ReleaseError,
         )
 
+    def test_manifest_is_read_through_the_reviewed_descriptor(self):
+        with patch.object(rc, "read_reviewed", wraps=rc.read_reviewed) as reader:
+            self.assertEqual(rc.read_manifest_input(self.manifest), b"{}")
+        reader.assert_called_once_with(self.manifest, "Manifest", max_bytes=2_000_000)
+
     def test_rejects_hardlinked_manifests_and_git_directories(self):
         hardlink = self.root / "hard.json"
         os.link(self.manifest, hardlink)
@@ -107,7 +112,9 @@ class SharedRootGuardTests(GuardTestCase):
         manifest.write_text("{}")
         with patch.object(rc, "reviewed_path", wraps=rc.reviewed_path) as guard:
             self.assertEqual(rc.read_manifest_input(manifest), b"{}")
-        guard.assert_called_once_with(manifest, "Manifest", must_exist=True)
+        guard.assert_called_once_with(
+            manifest, "Manifest", must_exist=True, roots=None,
+            scope="the checkout or the runner temp directory")
 
     def test_closed_destination_uses_the_shared_guard(self):
         destination = self.root / "context"
@@ -147,6 +154,45 @@ class SharedRootGuardTests(GuardTestCase):
         self.assertEqual(target.read_text(), "keep")
 
 
+class ReviewedDescriptorTests(GuardTestCase):
+    """Reviewed reads keep the checked inode instead of reopening the name."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}))
+        self.target = self.root / "target.json"
+        self.target.write_text('{"verified":true}')
+
+    def test_descriptor_reads_the_reviewed_inode_after_the_name_is_replaced(self):
+        descriptor = rc.open_reviewed(self.target, "Probe", max_bytes=1024)
+        os.rename(self.target, self.root / "moved.json")
+        self.target.symlink_to(OUTSIDE_FILE)
+        with os.fdopen(descriptor, "rb") as source:
+            self.assertEqual(source.read(), b'{"verified":true}')
+        self.assertEqual(self.target.resolve(), OUTSIDE_FILE.resolve())
+
+    def test_rejects_symlinks_hardlinks_and_oversized_inputs(self):
+        alias = self.root / "alias.json"
+        alias.symlink_to(self.target)
+        original = self.root / "original.json"
+        original.write_text("{}")
+        hardlink = self.root / "hard.json"
+        os.link(original, hardlink)
+        self.assert_rejects(
+            lambda path: rc.open_reviewed(path, "Probe", max_bytes=1024),
+            (alias, hardlink, OUTSIDE_FILE),
+            rc.ReleaseError,
+        )
+        with self.assertRaisesRegex(rc.ReleaseError, "unreasonably large"):
+            rc.open_reviewed(self.target, "Probe", max_bytes=1)
+
+    def test_rejection_closes_the_descriptor(self):
+        with patch.object(rc.os, "close", wraps=os.close) as closer, \
+                self.assertRaisesRegex(rc.ReleaseError, "unreasonably large"):
+            rc.open_reviewed(self.target, "Probe", max_bytes=1)
+        closer.assert_called_once()
+
+
 class VersionInputGuardTests(GuardTestCase):
     """`--plan` and `--policy` may only read files inside the resolved root."""
 
@@ -158,14 +204,14 @@ class VersionInputGuardTests(GuardTestCase):
 
     def test_accepts_a_relative_input_inside_the_root(self):
         self.assert_accepts(
-            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            lambda path: version._rooted_bytes(self.checkout.resolve(), path, "plan", 1024),
             Path("plan.json"),
-            (self.checkout / "plan.json").resolve(),
+            b"{}",
         )
 
     def test_rejects_traversal_and_inputs_outside_the_root(self):
         self.assert_rejects(
-            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            lambda path: version._rooted_bytes(self.checkout.resolve(), path, "plan", 1024),
             (Path("../plan.json"), OUTSIDE_FILE),
             version.VersionError,
         )
@@ -174,7 +220,7 @@ class VersionInputGuardTests(GuardTestCase):
         sibling = self.root / "sibling.json"
         sibling.write_text("{}")
         self.assert_rejects(
-            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            lambda path: version._rooted_bytes(self.checkout.resolve(), path, "plan", 1024),
             (sibling,),
             version.VersionError,
         )
@@ -183,7 +229,7 @@ class VersionInputGuardTests(GuardTestCase):
         alias = self.checkout / "alias.json"
         alias.symlink_to(self.checkout / "plan.json")
         self.assert_rejects(
-            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            lambda path: version._rooted_bytes(self.checkout.resolve(), path, "plan", 1024),
             (alias,),
             version.VersionError,
         )
@@ -195,7 +241,7 @@ class VersionInputGuardTests(GuardTestCase):
         git_directory.mkdir()
         (git_directory / "plan.json").write_text("{}")
         self.assert_rejects(
-            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            lambda path: version._rooted_bytes(self.checkout.resolve(), path, "plan", 1024),
             (hardlink, git_directory / "plan.json"),
             version.VersionError,
         )
