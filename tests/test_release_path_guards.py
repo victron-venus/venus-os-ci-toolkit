@@ -125,6 +125,24 @@ class VersionInputGuardTests(GuardTestCase):
             version.VersionError,
         )
 
+    def test_explicit_roots_replace_the_default_temp_directory(self):
+        sibling = self.root / "sibling.json"
+        sibling.write_text("{}")
+        self.assert_rejects(
+            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            (sibling,),
+            version.VersionError,
+        )
+
+    def test_rejects_a_symlinked_input_even_inside_the_root(self):
+        alias = self.checkout / "alias.json"
+        alias.symlink_to(self.checkout / "plan.json")
+        self.assert_rejects(
+            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            (alias,),
+            version.VersionError,
+        )
+
 
 class CiDirectoryNameTests(GuardTestCase):
     """CI mode only stages inside a literal `victron-go-tools-<component>` path."""

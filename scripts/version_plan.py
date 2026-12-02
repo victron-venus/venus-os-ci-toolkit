@@ -32,9 +32,9 @@ from pathlib import Path, PurePosixPath
 
 import tomllib
 if __package__:
-    from .release_control import atomic_write_bytes
+    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path
 else:
-    from release_control import atomic_write_bytes
+    from release_control import ReleaseError, atomic_write_bytes, reviewed_path
 
 BASE = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z", re.ASCII)
 SHA = re.compile(r"[0-9a-f]{40}\Z", re.ASCII)
@@ -1795,11 +1795,15 @@ def _write_input_evidence(root, output_path, policy, plan, result):
 
 def _rooted_input(root: Path, path: Path, label: str) -> Path:
     """Confine a caller-supplied version input file to the resolved checkout."""
-    require(".." not in path.parts, f"Version plan {label} cannot contain parent traversal")
-    candidate = path if path.is_absolute() else root / path
-    resolved = candidate.resolve(strict=True)
+    try:
+        resolved = reviewed_path(
+            path, f"Version plan {label}", must_exist=True, roots=[root],
+            scope="the repository",
+        )
+    except ReleaseError as error:
+        raise VersionError(str(error)) from error
     require(
-        resolved.is_relative_to(root) and resolved.is_file(),
+        resolved.is_file(),
         f"Version plan {label} must be a regular file inside the repository",
     )
     return resolved
