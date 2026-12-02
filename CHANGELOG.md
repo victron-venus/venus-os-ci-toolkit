@@ -4,6 +4,9 @@
 
 ### Changed
 
+- browser: remove a slow preferred Ubuntu archive mirror from any recognized regional endpoint, not only
+  `azure.archive.ubuntu.com` and `us-east-2.ec2.archive.ubuntu.com`, so a hosted runner provisioned in
+  another region also keeps only the image-provided HTTPS fallback for the WebKit dependency install.
 - workflows: refuse the configuration shapes the strict reader rejects (#551): a plain or quoted
   value that continues on its own line, a sequence item at its key's column, a sequence item
   holding only an anchor or alias, and a multiline flow collection.
