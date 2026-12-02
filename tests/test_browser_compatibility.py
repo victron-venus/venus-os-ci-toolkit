@@ -1650,7 +1650,7 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
                                  if step.get("name") == "Install hosted Linux WebKit system dependencies")
         linux_webkit_browser = next(step for step in steps
                                     if step.get("name") == "Install hosted Linux WebKit browser")
-        self.assertEqual(linux_webkit_deps["timeout-minutes"], "10")
+        self.assertEqual(linux_webkit_deps["timeout-minutes"], "20")
         self.assertEqual(linux_webkit_deps["run"], 'node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps webkit')
         self.assertEqual(linux_webkit_browser["timeout-minutes"], "5")
         self.assertEqual(linux_webkit_browser["run"], 'node "$CI_PLAYWRIGHT_MODULE/cli.js" install webkit')
