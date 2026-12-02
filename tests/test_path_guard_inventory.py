@@ -31,6 +31,30 @@ def output(root, value):
     return Path(value).resolve().is_relative_to(root)
 """
 
+CONDITIONAL_GUARD = """\
+from pathlib import Path
+
+if True:
+    def conditional(root, value):
+        if ".." in Path(value).parts:
+            raise ValueError("traversal")
+        return Path(value).resolve().is_relative_to(root)
+"""
+
+METHOD_GUARD = """\
+from pathlib import Path
+
+
+class Guarded:
+    def method(self, root, value):
+        try:
+            if ".." in Path(value).parts:
+                raise ValueError("traversal")
+            return Path(value).resolve().is_relative_to(root)
+        except ValueError:
+            raise
+"""
+
 QUOTED_ENGINE = """\
 ENGINE = '''
 def confined(root, value):
@@ -112,6 +136,20 @@ class PathGuardInventoryTests(unittest.TestCase):
             self.root, {"scripts/guard.py:removed": "reviewed local guard"})
         self.assertEqual(status, 1)
         self.assertIn("no longer carries a local reviewed_path copy", stderr)
+
+    def test_guard_inside_a_module_level_block_is_rejected(self):
+        module = self.write("scripts/guard.py", CONDITIONAL_GUARD)
+        self.declare(module)
+        status, stdout, stderr = run_main(self.root, {})
+        self.assertEqual(status, 1)
+        self.assertIn("scripts/guard.py:conditional", stderr)
+
+    def test_guard_inside_a_method_block_is_rejected(self):
+        module = self.write("scripts/guard.py", METHOD_GUARD)
+        self.declare(module)
+        status, stdout, stderr = run_main(self.root, {})
+        self.assertEqual(status, 1)
+        self.assertIn("scripts/guard.py:Guarded.method", stderr)
 
     def test_quoted_engine_source_is_not_a_copy(self):
         module = self.write("scripts/migration.py", QUOTED_ENGINE)

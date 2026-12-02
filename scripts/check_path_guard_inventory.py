@@ -138,6 +138,10 @@ def _functions(tree):
                 pending.append((name + ".", child))
             elif isinstance(child, ast.ClassDef):
                 pending.append((prefix + child.name + ".", child))
+            else:
+                # An if, try, with, for or while block is not a scope of its own:
+                # keep the current prefix so definitions inside it are scanned.
+                pending.append((prefix, child))
 
 
 def guards(root, modules):
