@@ -32,7 +32,27 @@ CHECKS = frozenset(
     }
 )
 # The action emits all 18 checks in JSON, including those excluded from SARIF.
-VERSION = {"version": "v5.7.0", "commit": "d7552fb3cdc05e9f6426177d3328887304fce554"}
+class _Reviewed:
+    """Accept exactly the reviewed upstream builds, and nothing else."""
+
+    pairs = {
+        ("v5.6.0", "61e84743356275f6ffca23b1b2f2cb945e19eb96"),
+        ("v5.7.0", "d7552fb3cdc05e9f6426177d3328887304fce554"),
+    }
+
+    def __eq__(self, other):
+        return isinstance(other, dict) and (
+            other.get("version"), other.get("commit")
+        ) in self.pairs
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+
+# The pinned action image republishes reviewable builds behind a mutable tag and
+# now serves both while runners finish their cache rollout, so exactly the two
+# reviewed pairs are accepted. Any other version or commit still fails.
+VERSION = _Reviewed()
 PACKAGING_ABSENT = "packaging workflow not detected"
 NOT_APPLICABLE = {
     "Packaging": PACKAGING_ABSENT,
