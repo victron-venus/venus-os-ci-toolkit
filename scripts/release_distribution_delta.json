@@ -790,6 +790,21 @@
               "after": "def reviewed_path(path: Path, label: str, *, must_exist: bool) -> Path:\n    \"\"\"Confine a caller-supplied path to the checkout or the runner temp directory.\"\"\"\n    require(\"..\" not in path.parts, f\"{label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else Path.cwd() / path\n    require(not candidate.is_symlink(), f\"{label} cannot be a symlink\")\n    resolved = candidate.resolve(strict=must_exist)\n    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]\n    runner_temp = os.environ.get(\"RUNNER_TEMP\")\n    if runner_temp:\n        roots.append(Path(runner_temp).resolve())\n    require(any(resolved.is_relative_to(root) for root in roots),\n            f\"{label} must be inside the checkout or the runner temp directory\")\n    return resolved\n\n\ndef read_manifest_input(path: Path) -> bytes:\n    \"\"\"Read a caller-supplied manifest only from a reviewed writable root.\"\"\"\n    resolved = reviewed_path(path, \"Manifest\", must_exist=True)\n    require(resolved.is_file(), \"Manifest must be a regular file\")\n    data = resolved.read_bytes()\n    require(len(data) <= 2_000_000, \"Manifest is unreasonably large\")\n    return data\n"
             }
           ]
+        },
+        {
+          "before_sha256": "575c5b6ea5e51c8f70c8d462e39ab3650c6df591a4cb20b6d3386ce2af0058fd",
+          "after_sha256": "c52c88e6e1512da13e78401ce8a75a16271d256fec7f1c4ed6af1c0147de64c2",
+          "canonical_source_before_sha256": "21760c87495da74af176c4ae849dba2349f3c69a94aea31d3d1bdace6495e77d",
+          "canonical_source_sha256": "6972c265580c461a91fb273b1cd6e2ab0ce24537dac7359ff6a5968a184073b4",
+          "canonical_fragments": [
+            "    roots: Sequence[Path] | None = None,"
+          ],
+          "hunks": [
+            {
+              "before": "def reviewed_path(path: Path, label: str, *, must_exist: bool) -> Path:\n    \"\"\"Confine a caller-supplied path to the checkout or the runner temp directory.\"\"\"\n    require(\"..\" not in path.parts, f\"{label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else Path.cwd() / path\n    require(not candidate.is_symlink(), f\"{label} cannot be a symlink\")\n    resolved = candidate.resolve(strict=must_exist)\n    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]\n    runner_temp = os.environ.get(\"RUNNER_TEMP\")\n    if runner_temp:\n        roots.append(Path(runner_temp).resolve())\n    require(any(resolved.is_relative_to(root) for root in roots),\n            f\"{label} must be inside the checkout or the runner temp directory\")\n    return resolved\n",
+              "after": "def reviewed_path(\n    path: Path,\n    label: str,\n    *,\n    must_exist: bool,\n    roots: Sequence[Path] | None = None,\n    scope: str = \"the checkout or the runner temp directory\",\n) -> Path:\n    \"\"\"Confine a caller-supplied path to the trusted roots that own it.\n\n    Relative paths resolve against the first trusted root. An explicit ``roots``\n    list replaces the default checkout, system temporary directory and\n    ``RUNNER_TEMP`` set; ``scope`` names those roots in the refusal message.\n    \"\"\"\n    require(\"..\" not in path.parts, f\"{label} cannot contain parent traversal\")\n    if roots is None:\n        trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]\n        runner_temp = os.environ.get(\"RUNNER_TEMP\")\n        if runner_temp:\n            trusted.append(Path(runner_temp).resolve())\n        base = Path.cwd()\n    else:\n        require(bool(roots), \"At least one trusted root is required\")\n        trusted = [root.resolve() for root in roots]\n        base = trusted[0]\n    candidate = path if path.is_absolute() else base / path\n    require(not candidate.is_symlink(), f\"{label} cannot be a symlink\")\n    resolved = candidate.resolve(strict=must_exist)\n    require(any(resolved.is_relative_to(root) for root in trusted),\n            f\"{label} must be inside {scope}\")\n    return resolved\n"
+            }
+          ]
         }
       ],
       "previous_after_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973"

@@ -51,6 +51,29 @@ NAME_LIMIT = {
 
 
 # Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
+# Fold the version-input guard into the shared reviewed-path helper.
+SHARED_GUARD_SIGNATURE = "    roots: Sequence[Path] | None = None,"
+SHARED_ROOT_GUARD = {
+    "hunks": [
+        {
+            "before": "if __package__:\n    from .release_control import atomic_write_bytes\nelse:\n    from release_control import atomic_write_bytes\n",
+            "after": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, reviewed_path\n",
+        },
+        {
+            "before": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    require(\"..\" not in path.parts, f\"Version plan {label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else root / path\n    resolved = candidate.resolve(strict=True)\n    require(\n        resolved.is_relative_to(root) and resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+            "after": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    try:\n        resolved = reviewed_path(\n            path, f\"Version plan {label}\", must_exist=True, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n    require(\n        resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+        },
+    ],
+    "original_to_current": {
+        "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d": "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf"
+    },
+    "current": [
+        "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf"
+    ]
+}
+
+
+# Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
 PATH_GUARDS = {
     "hunks": [
         {
@@ -612,9 +635,14 @@ def _apply_publisher_execution_boundary(source: str) -> str:
     return body.replace(SHEBANG, prefix, 1) if vendored else body
 
 
+def _before_shared_root_guard(source: str) -> str:
+    """Return the exact accepted pre-shared-guard source when recognized."""
+    return _before_layer(source, SHARED_ROOT_GUARD, "Shared root guard")
+
+
 def _before_path_guards(source: str) -> str:
     """Return the exact accepted pre-path-guard source when recognized."""
-    return _before_layer(source, PATH_GUARDS, "Path guards")
+    return _before_layer(_before_shared_root_guard(source), PATH_GUARDS, "Path guards")
 
 
 def _after_path_guards(source: str, name: str) -> str:
@@ -625,6 +653,34 @@ def _after_path_guards(source: str, name: str) -> str:
     if receipts.digest(body) not in PATH_GUARDS["original_to_current"]:
         return source
     _, result = receipts.transform(source, name, PATH_GUARDS)
+    return result
+
+
+def _shared_guard_conflict(directory: Path) -> bool:
+    """Refuse a vendored engine that cannot accept the shared guard's roots."""
+    try:
+        control = receipts.read_local(directory, "scripts/release_control.py")
+    except FileNotFoundError:
+        # Without the engine, version_plan cannot import either shape, so a
+        # synthetic inventory-only checkout has nothing to make inconsistent.
+        return False
+    except ValueError:
+        return True
+    return "def reviewed_path(" not in control or SHARED_GUARD_SIGNATURE not in control
+
+
+def _after_shared_root_guard(source: str, name: str, directory: Path) -> str:
+    """Install the shared reviewed-root guard on a recognized pre-guard source."""
+    if _before_shared_root_guard(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in SHARED_ROOT_GUARD["original_to_current"]:
+        return source
+    if _shared_guard_conflict(directory):
+        raise ValueError(
+            "Shared root guard requires release_control.py with reviewed_path roots support"
+        )
+    _, result = receipts.transform(source, name, SHARED_ROOT_GUARD)
     return result
 
 
@@ -668,6 +724,7 @@ def render(directory: Path) -> dict[str, str]:
             _, result = receipts.transform(result, name, CASEFOLD)
             _, result = receipts.transform(result, name, NAME_LIMIT)
             result = _after_path_guards(result, name)
+            result = _after_shared_root_guard(result, name, directory)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             # Preserve a fix already present; this mode does not install it.
             _, result = receipts.transform(result, name, NOTES_PROVENANCE)
