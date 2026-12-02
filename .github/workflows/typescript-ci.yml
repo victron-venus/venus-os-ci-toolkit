@@ -473,7 +473,9 @@ jobs:
           NODE
       - name: Install hosted Linux WebKit system dependencies
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
-        timeout-minutes: 10
+        # The image-provisioned HTTPS fallback can spend several minutes on a
+        # slow mirror before apt finishes; a ten-minute budget aborted real runs.
+        timeout-minutes: 20
         run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps webkit
       - name: Install hosted Linux WebKit browser
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
