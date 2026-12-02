@@ -32,21 +32,27 @@ CHECKS = frozenset(
     }
 )
 # The action emits all 18 checks in JSON, including those excluded from SARIF.
-class _Reviewed:
-    """Accept exactly the reviewed upstream builds, and nothing else."""
+class _Reviewed(dict):
+    """The reviewed upstream builds, and nothing else."""
 
     pairs = {
         ("v5.6.0", "61e84743356275f6ffca23b1b2f2cb945e19eb96"),
         ("v5.7.0", "d7552fb3cdc05e9f6426177d3328887304fce554"),
     }
 
+    def __init__(self):
+        super().__init__(version="v5.7.0", commit="d7552fb3cdc05e9f6426177d3328887304fce554")
+
     def __eq__(self, other):
-        return isinstance(other, dict) and (
-            other.get("version"), other.get("commit")
-        ) in self.pairs
+        if isinstance(other, dict):
+            return (other.get("version"), other.get("commit")) in self.pairs
+        return NotImplemented
 
     def __ne__(self, other):
-        return not self.__eq__(other)
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    __hash__ = None
 
 
 # The pinned action image republishes reviewable builds behind a mutable tag and
