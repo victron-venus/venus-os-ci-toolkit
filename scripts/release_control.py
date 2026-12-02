@@ -3351,18 +3351,36 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
-def reviewed_path(path: Path, label: str, *, must_exist: bool) -> Path:
-    """Confine a caller-supplied path to the checkout or the runner temp directory."""
+def reviewed_path(
+    path: Path,
+    label: str,
+    *,
+    must_exist: bool,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> Path:
+    """Confine a caller-supplied path to the trusted roots that own it.
+
+    Relative paths resolve against the first trusted root. An explicit ``roots``
+    list replaces the default checkout, system temporary directory and
+    ``RUNNER_TEMP`` set; ``scope`` names those roots in the refusal message.
+    """
     require(".." not in path.parts, f"{label} cannot contain parent traversal")
-    candidate = path if path.is_absolute() else Path.cwd() / path
+    if roots is None:
+        trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        if runner_temp:
+            trusted.append(Path(runner_temp).resolve())
+        base = Path.cwd()
+    else:
+        require(bool(roots), "At least one trusted root is required")
+        trusted = [root.resolve() for root in roots]
+        base = trusted[0]
+    candidate = path if path.is_absolute() else base / path
     require(not candidate.is_symlink(), f"{label} cannot be a symlink")
     resolved = candidate.resolve(strict=must_exist)
-    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
-    runner_temp = os.environ.get("RUNNER_TEMP")
-    if runner_temp:
-        roots.append(Path(runner_temp).resolve())
-    require(any(resolved.is_relative_to(root) for root in roots),
-            f"{label} must be inside the checkout or the runner temp directory")
+    require(any(resolved.is_relative_to(root) for root in trusted),
+            f"{label} must be inside {scope}")
     return resolved
 
 
