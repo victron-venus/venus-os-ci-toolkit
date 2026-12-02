@@ -84,9 +84,15 @@ def layout_violations(source):
         if match is None:
             continue
         indent = len(match.group(1))
-        following = next((item for item in lines[index + 1:] if item.strip()), "")
-        if following.startswith(" " * indent + "- "):
+        following = next(
+            ((number, item) for number, item in enumerate(lines[index + 1:], start=index + 2)
+             if item.strip()),
+            (0, ""),
+        )
+        if following[1].startswith(" " * indent + "- "):
             found.add((index + 1, "sequence item shares its key's column"))
+        if re.match(r"^\s*[\[{]", following[1]):
+            found.add((following[0], "flow collection starts on the line after its key"))
     for number, line in enumerate(lines, start=1):
         if re.match(r"^\s*-\s+[&*]\S+\s*$", line):
             found.add((number, "sequence item holds only an anchor or alias"))
