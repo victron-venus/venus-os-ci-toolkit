@@ -3351,6 +3351,11 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
+def _names_git_directory(path: Path) -> bool:
+    """Report a Git directory component, including case-insensitive aliases."""
+    return any(part.casefold() == ".git" for part in path.parts)
+
+
 def reviewed_path(
     path: Path,
     label: str,
@@ -3363,9 +3368,12 @@ def reviewed_path(
 
     Relative paths resolve against the first trusted root. An explicit ``roots``
     list replaces the default checkout, system temporary directory and
-    ``RUNNER_TEMP`` set; ``scope`` names those roots in the refusal message.
+    ``RUNNER_TEMP`` set; every root must be an existing directory and ``scope``
+    names them in the refusal message. No component may name a Git directory, and
+    an existing input must be a regular file with a single link.
     """
     require(".." not in path.parts, f"{label} cannot contain parent traversal")
+    require(not _names_git_directory(path), f"{label} cannot name a Git directory")
     if roots is None:
         trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
         runner_temp = os.environ.get("RUNNER_TEMP")
@@ -3376,11 +3384,16 @@ def reviewed_path(
         require(bool(roots), "At least one trusted root is required")
         trusted = [root.resolve() for root in roots]
         base = trusted[0]
+    require(all(root.is_dir() for root in trusted),
+            f"{label} trusted roots must be existing directories")
     candidate = path if path.is_absolute() else base / path
     require(not candidate.is_symlink(), f"{label} cannot be a symlink")
     resolved = candidate.resolve(strict=must_exist)
     require(any(resolved.is_relative_to(root) for root in trusted),
             f"{label} must be inside {scope}")
+    require(not _names_git_directory(resolved), f"{label} cannot name a Git directory")
+    if must_exist and resolved.is_file():
+        require(resolved.stat().st_nlink == 1, f"{label} cannot be a hard link")
     return resolved
 
 

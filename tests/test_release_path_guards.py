@@ -55,6 +55,21 @@ class ManifestInputGuardTests(GuardTestCase):
             rc.ReleaseError,
         )
 
+    def test_rejects_hardlinked_manifests_and_git_directories(self):
+        hardlink = self.root / "hard.json"
+        os.link(self.manifest, hardlink)
+        git_directory = self.root / ".git"
+        git_directory.mkdir()
+        (git_directory / "config").write_text("{}")
+        alias = self.root / "alias-directory"
+        alias.symlink_to(git_directory, target_is_directory=True)
+        self.assert_rejects(
+            rc.read_manifest_input,
+            (hardlink, git_directory / "config", alias / "config",
+             Path("nested/.GIT/config")),
+            rc.ReleaseError,
+        )
+
 
 class DestinationGuardTests(GuardTestCase):
     """A public context destination may only be created inside a writable root."""
@@ -101,6 +116,36 @@ class SharedRootGuardTests(GuardTestCase):
         guard.assert_called_once_with(
             destination, "Public release destination", must_exist=False)
 
+    def test_rejects_hardlinks_git_components_and_missing_roots(self):
+        target = self.root / "target.json"
+        target.write_text("{}")
+        hardlink = self.root / "alias.json"
+        os.link(target, hardlink)
+        git_directory = self.root / ".git"
+        git_directory.mkdir()
+        (git_directory / "config").write_text("{}")
+        self.assert_rejects(
+            lambda path: rc.reviewed_path(path, "Probe", must_exist=True),
+            (hardlink, git_directory / "config", Path("sub/.git/config"),
+             Path("sub/.GIT/config")),
+            rc.ReleaseError,
+        )
+        for root in (self.root / "missing", target):
+            with self.subTest(root=str(root)), self.assertRaises(rc.ReleaseError):
+                rc.reviewed_path(target, "Probe", must_exist=True, roots=[root])
+
+    def test_destination_may_still_name_an_existing_hardlink(self):
+        target = self.root / "target.json"
+        target.write_text("keep")
+        hardlink = self.root / "destination"
+        os.link(target, hardlink)
+        self.assert_accepts(
+            lambda path: rc.reviewed_path(path, "Probe", must_exist=False),
+            hardlink,
+            hardlink.resolve(),
+        )
+        self.assertEqual(target.read_text(), "keep")
+
 
 class VersionInputGuardTests(GuardTestCase):
     """`--plan` and `--policy` may only read files inside the resolved root."""
@@ -140,6 +185,18 @@ class VersionInputGuardTests(GuardTestCase):
         self.assert_rejects(
             lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
             (alias,),
+            version.VersionError,
+        )
+
+    def test_rejects_hardlinked_plans_and_git_directories(self):
+        hardlink = self.checkout / "hard.json"
+        os.link(self.checkout / "plan.json", hardlink)
+        git_directory = self.checkout / ".git"
+        git_directory.mkdir()
+        (git_directory / "plan.json").write_text("{}")
+        self.assert_rejects(
+            lambda path: version._rooted_input(self.checkout.resolve(), path, "plan"),
+            (hardlink, git_directory / "plan.json"),
             version.VersionError,
         )
 
