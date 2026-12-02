@@ -4,6 +4,11 @@
 
 ### Changed
 
+- workflows: refuse the configuration shapes the strict reader rejects (#551): a plain or quoted
+  value that continues on its own line, a sequence item at its key's column, a sequence item
+  holding only an anchor or alias, and a multiline flow collection.
+- workflows: refuse a flow collection that starts on the line after its key, which the strict
+  reader reports as `expected key` (#556).
 - release: treat a docker credential helper that answers valid JSON without a credential object as a missing login instead of crashing publication with `AttributeError`.
 - release: stream release assets verbatim from the qualified `gh` (`--allow-escape-sequences`), so a text-like body no longer takes the buffering copy; the exact-size and SHA-256 checks still gate the staged file.
 - release: reject an automatic push admission whose `prepare` job does not republish `build` from `steps.metadata.outputs.build`, which left the build and release gate reading an absent job output.
