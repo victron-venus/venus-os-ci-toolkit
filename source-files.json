@@ -463,7 +463,7 @@
   "tests/fixtures/python_action_smoke/test_calculator.py",
   "tests/fixtures/release_distribution/ottplay-foss-7677cfb.json",
   "tests/fixtures/release_distribution/ottplay-foss-7677cfb.tar.gz",
-  "tests/fixtures/scorecard-v5.6.0.json",
+  "tests/fixtures/scorecard-v5.7.0.json",
   "tests/fixtures/signing/README.md",
   "tests/fixtures/signing/ed448-synthetic.asc",
   "tests/fixtures/terraform-minimal/main.tf",
