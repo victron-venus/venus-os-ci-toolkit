@@ -31,8 +31,8 @@
   },
   {
     "packageName": "step-security/harden-runner",
-    "version": "v2.23.0",
-    "digest": "aebdcf6156ab6691adf63218240e476564a1ed4c"
+    "version": "v2.24.0",
+    "digest": "a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
   },
   {
     "packageName": "sigstore/cosign-installer",
