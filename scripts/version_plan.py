@@ -32,9 +32,9 @@ from pathlib import Path, PurePosixPath
 
 import tomllib
 if __package__:
-    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path
+    from .release_control import ReleaseError, atomic_write_bytes, read_reviewed
 else:
-    from release_control import ReleaseError, atomic_write_bytes, reviewed_path
+    from release_control import ReleaseError, atomic_write_bytes, read_reviewed
 
 BASE = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z", re.ASCII)
 SHA = re.compile(r"[0-9a-f]{40}\Z", re.ASCII)
@@ -1793,20 +1793,15 @@ def _write_input_evidence(root, output_path, policy, plan, result):
     )
 
 
-def _rooted_input(root: Path, path: Path, label: str) -> Path:
-    """Confine a caller-supplied version input file to the resolved checkout."""
+def _rooted_bytes(root: Path, path: Path, label: str, max_bytes: int) -> bytes:
+    """Read a reviewed version input from the descriptor that was checked."""
     try:
-        resolved = reviewed_path(
-            path, f"Version plan {label}", must_exist=True, roots=[root],
+        return read_reviewed(
+            path, f"Version plan {label}", max_bytes=max_bytes, roots=[root],
             scope="the repository",
         )
     except ReleaseError as error:
         raise VersionError(str(error)) from error
-    require(
-        resolved.is_file(),
-        f"Version plan {label} must be a regular file inside the repository",
-    )
-    return resolved
 
 
 def main(argv=None):  # pylint: disable=too-many-locals
@@ -1832,11 +1827,11 @@ def main(argv=None):  # pylint: disable=too-many-locals
     options = parser.parse_args(args)
     try:
         root = options.root.resolve(strict=True)
-        policy = json.loads(_rooted_input(root, options.policy, "policy").read_bytes())
+        policy = json.loads(_rooted_bytes(root, options.policy, "policy", MAX_METADATA))
         if options.command == "check-base":
             result = check_base_versions(root, policy, options.version)
         else:
-            plan = json.loads(_rooted_input(root, options.plan, "plan").read_bytes())
+            plan = json.loads(_rooted_bytes(root, options.plan, "plan", MAX_METADATA))
             validate_plan(plan, policy)
             verify_checkout(root, policy, plan)
             result = sync_versions(root, policy, plan, check=options.check)

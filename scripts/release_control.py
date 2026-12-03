@@ -3397,13 +3397,52 @@ def reviewed_path(
     return resolved
 
 
+def open_reviewed(
+    path: Path,
+    label: str,
+    *,
+    max_bytes: int,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> int:
+    """Open one reviewed regular file without following a final symbolic link.
+
+    The descriptor names the exact inode that was reviewed, so replacing the
+    path afterwards cannot redirect a later read or hash.
+    """
+    resolved = reviewed_path(path, label, must_exist=True, roots=roots, scope=scope)
+    descriptor = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        metadata = os.fstat(descriptor)
+        require(stat.S_ISREG(metadata.st_mode), f"{label} must be a regular file")
+        require(metadata.st_nlink == 1, f"{label} cannot be a hard link")
+        require(metadata.st_size <= max_bytes, f"{label} is unreasonably large")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def read_reviewed(
+    path: Path,
+    label: str,
+    *,
+    max_bytes: int,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> bytes:
+    """Read one reviewed file from its descriptor and recheck the bound."""
+    descriptor = open_reviewed(
+        path, label, max_bytes=max_bytes, roots=roots, scope=scope)
+    with os.fdopen(descriptor, "rb") as source:
+        data = source.read(max_bytes + 1)
+    require(len(data) <= max_bytes, f"{label} is unreasonably large")
+    return data
+
+
 def read_manifest_input(path: Path) -> bytes:
     """Read a caller-supplied manifest only from a reviewed writable root."""
-    resolved = reviewed_path(path, "Manifest", must_exist=True)
-    require(resolved.is_file(), "Manifest must be a regular file")
-    data = resolved.read_bytes()
-    require(len(data) <= 2_000_000, "Manifest is unreasonably large")
-    return data
+    return read_reviewed(path, "Manifest", max_bytes=2_000_000)
 
 
 # pylint: disable-next=too-many-locals

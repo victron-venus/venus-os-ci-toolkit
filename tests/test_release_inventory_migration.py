@@ -334,6 +334,8 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
             "def reviewed_path(\n    path: Path,\n    label: str,\n    *,\n    must_exist: bool,\n"
             "    roots: Sequence[Path] | None = None,\n) -> Path:\n"
             "    raise NotImplementedError\n"
+            "def read_reviewed(\n    path: Path,\n    label: str,\n) -> bytes:\n"
+            "    raise NotImplementedError\n"
         )
         changes = migration.render(self.root)
         self.assertIn(migration.PLAN, changes)
