@@ -86,7 +86,7 @@ HEADER_REVIEW_EXTENSION_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 3, "Unexpected header review batch count")
+    headers.need(len(batches) == 4, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -110,6 +110,21 @@ def validate_new_header_review(review, policy, inventories):
     validate_header_batch(review, nofix,
                           {cve: review["records"][cve]["files"]
                            for cve in nofix["finding_ids"]}, 720, policy, inventories)
+    extension = batches[3]
+    headers.need(extension["finding_count"] == 155
+                 and len(extension["finding_ids"]) == 155
+                 and extension["finding_ids"] == sorted(set(extension["finding_ids"]))
+                 and not set(extension["finding_ids"]) & set(nofix["finding_ids"])
+                 and not set(extension["finding_ids"]) & set(batches[0]["finding_ids"])
+                 and not set(extension["finding_ids"]) & set(batches[1]["finding_ids"])
+                 and extension["severity_counts"] == {"CRITICAL": 13, "HIGH": 142}
+                 and extension["referenced_stable_patch_count"] == 973
+                 and extension["exported_uapi_patch_hits"] == []
+                 and extension["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64",
+                 "Unfixed kernel advisory extension review batch changed")
+    validate_header_batch(review, extension,
+                          {cve: review["records"][cve]["files"]
+                           for cve in extension["finding_ids"]}, 973, policy, inventories)
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):

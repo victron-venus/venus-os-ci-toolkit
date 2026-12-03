@@ -206,8 +206,8 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 538 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension and a
-106-ID extension)
+set of 693 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+106-ID extension and a 155-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -405,6 +405,19 @@ directly referenced stable patch files were fetched, hashed and checked for
 exported UAPI changes. No record names a packaged exported header and no patch
 touches `include/uapi` or an architecture UAPI path, so the third review batch
 adds these 106 finite dispositions with no other policy change.
+
+A later Ubuntu scanner database refresh added 155 further HIGH/CRITICAL kernel
+advisories to the same `6.8.0-151.151` package, none of them with a published
+fixed version and none of them covered by the three earlier batches. Ubuntu 24.04
+`noble-updates` and `noble-security` still publish `6.8.0-151.151` as the newest
+`linux-libc-dev`, so no package pin can clear them. Their CVEProject CNA records
+were fetched and SHA-256 bound, every programFile was compared with both locked
+package inventories, and all 973 unique directly referenced stable patch files
+were fetched, hashed and checked for exported UAPI changes. No record names a
+packaged exported header and no patch touches `include/uapi` or an architecture
+UAPI path, so the fourth review batch adds these 155 finite dispositions, bound
+to the hosted gate artifacts of OCI native Trivy run 47008848273 on commit
+`56c4606`, with no other policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
