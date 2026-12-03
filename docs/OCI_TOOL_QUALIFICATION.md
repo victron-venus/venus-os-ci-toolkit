@@ -275,7 +275,8 @@ action including partial progress on failure. There is no recursive repair,
 ownership change, or permission exception in the final verification.
 
 After explicit policy review, each matching finding can receive a separate
-`not_affected` assessment. Raw Trivy JSON, severity counts and CycloneDX inputs
+`not_affected` assessment. A finding that later reports a non-empty
+`FixedVersion` is not exempted and stays blocking until it is reviewed again. Raw Trivy JSON, severity counts and CycloneDX inputs
 remain intact. Unknown CVEs, package/version/source/architecture drift, changed
 bytes, missing receipts, and HIGH/CRITICAL findings on other native packages or
 on binaries remain blocking. The exact package inventory must be in the finding's

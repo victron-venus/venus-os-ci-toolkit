@@ -367,6 +367,7 @@ def classify(data, policy, binding, receipt, policy_sha, reviewed_severities):
                     and finding.get("PkgID") == binding["name"] + "@" + binding["version"]
                     and finding.get("InstalledVersion") == binding["version"]
                     and finding.get("DataSource", {}).get("ID") == "ubuntu"
+                    and not finding.get("FixedVersion")
                     and finding.get("VulnerabilityID") in policy["cve_ids"]
                     and finding.get("Severity") == reviewed_severities.get(finding["VulnerabilityID"])):
                 allowed.append({"id": finding["VulnerabilityID"], "package": binding["name"],

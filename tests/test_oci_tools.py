@@ -82,6 +82,79 @@ HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99317": ["include/sound/hwdep.h", "sound/core/hwdep.c"],
 }
 
+# Fourth batch: the 42 advisories published after the 155-ID review.
+UNFIXED_HEADER_REVIEW_FILES = {
+    "CVE-2026-139770": ["fs/dlm/lock.c"],
+    "CVE-2026-139775": ["arch/microblaze/kernel/ptrace.c"],
+    "CVE-2026-139782": ["drivers/comedi/drivers/addi_apci_3xxx.c"],
+    "CVE-2026-139786": [
+        "Documentation/mm/process_addrs.rst",
+        "include/linux/mm_types.h",
+        "include/linux/mmap_lock.h",
+        "mm/mmap_lock.c",
+        "tools/testing/vma/include/dup.h",
+        "tools/testing/vma/shared.c",
+    ],
+    "CVE-2026-139788": [
+        "include/net/cipso_ipv4.h",
+        "include/net/netlabel.h",
+        "net/ipv4/cipso_ipv4.c",
+        "net/netlabel/netlabel_kapi.c",
+        "security/selinux/netlabel.c",
+        "security/smack/smack_lsm.c",
+    ],
+    "CVE-2026-139792": ["sound/core/pcm.c", "sound/core/pcm_local.h", "sound/core/pcm_native.c"],
+    "CVE-2026-139795": [
+        "drivers/net/ethernet/microsoft/mana/gdma_main.c",
+        "drivers/net/ethernet/microsoft/mana/hw_channel.c",
+        "drivers/net/ethernet/microsoft/mana/mana_en.c",
+        "drivers/net/ethernet/microsoft/mana/mana_ethtool.c",
+        "include/net/mana/gdma.h",
+        "include/net/mana/mana.h",
+    ],
+    "CVE-2026-139801": ["arch/x86/kvm/svm/nested.c", "arch/x86/kvm/svm/svm.c", "arch/x86/kvm/svm/svm.h"],
+    "CVE-2026-99812": ["fs/ntfs3/attrib.c"],
+    "CVE-2026-99813": ["fs/ntfs3/inode.c"],
+    "CVE-2026-99814": ["fs/ntfs3/fsntfs.c"],
+    "CVE-2026-99815": ["fs/ntfs3/xattr.c"],
+    "CVE-2026-99816": ["fs/ntfs3/frecord.c"],
+    "CVE-2026-99819": ["fs/ntfs3/inode.c"],
+    "CVE-2026-99820": ["fs/ocfs2/alloc.c"],
+    "CVE-2026-99821": ["fs/ceph/inode.c"],
+    "CVE-2026-99822": ["net/sctp/socket.c"],
+    "CVE-2026-99835": ["net/packet/af_packet.c"],
+    "CVE-2026-99851": ["drivers/nvme/target/auth.c", "drivers/nvme/target/fabrics-cmd-auth.c"],
+    "CVE-2026-99852": ["drivers/nvme/target/io-cmd-bdev.c"],
+    "CVE-2026-99854": ["drivers/nvme/target/fc.c"],
+    "CVE-2026-99857": ["drivers/nvme/target/fc.c"],
+    "CVE-2026-99858": ["drivers/nvme/target/rdma.c"],
+    "CVE-2026-99860": [
+        "include/net/inet_frag.h",
+        "include/net/xfrm.h",
+        "net/ipv4/inet_fragment.c",
+        "net/ipv4/ip_fragment.c",
+        "net/ipv6/reassembly.c",
+    ],
+    "CVE-2026-99861": ["fs/ntfs3/fslog.c"],
+    "CVE-2026-99862": ["fs/ntfs3/fslog.c"],
+    "CVE-2026-99863": ["fs/ntfs3/fslog.c"],
+    "CVE-2026-99889": ["fs/ceph/xattr.c"],
+    "CVE-2026-99890": ["fs/ceph/mds_client.c"],
+    "CVE-2026-99891": ["fs/ceph/mdsmap.c"],
+    "CVE-2026-99894": ["net/ceph/osdmap.c"],
+    "CVE-2026-99895": ["net/ceph/osdmap.c"],
+    "CVE-2026-99896": ["fs/ceph/mds_client.c"],
+    "CVE-2026-99901": ["net/ceph/osd_client.c"],
+    "CVE-2026-99902": ["net/ceph/osd_client.c"],
+    "CVE-2026-99904": ["fs/ceph/crypto.c"],
+    "CVE-2026-99915": ["mm/page_vma_mapped.c"],
+    "CVE-2026-99943": ["net/ipv4/ipmr.c"],
+    "CVE-2026-99950": ["kernel/ucount.c"],
+    "CVE-2026-99957": ["drivers/net/wwan/iosm/iosm_ipc_protocol_ops.c"],
+    "CVE-2026-99979": ["net/ipv6/addrconf.c"],
+    "CVE-2026-99990": ["sound/synth/emux/emux.c", "sound/synth/emux/soundfont.c"],
+}
+
 
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
@@ -138,9 +211,9 @@ def validate_new_header_review(review, policy, inventories):
                  and unfixed["exported_uapi_patch_hits"] == []
                  and unfixed["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64",
                  "Unfixed kernel advisory review batch changed")
-    validate_header_batch(review, unfixed,
-                          {cve: review["records"][cve]["files"]
-                           for cve in unfixed["finding_ids"]}, 290, policy, inventories)
+    headers.need(set(unfixed["finding_ids"]) == set(UNFIXED_HEADER_REVIEW_FILES),
+                 "Unfixed kernel advisory extension review batch changed")
+    validate_header_batch(review, unfixed, UNFIXED_HEADER_REVIEW_FILES, 290, policy, inventories)
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):
@@ -1069,6 +1142,17 @@ class HeaderApplicabilityTests(unittest.TestCase):
                          [finding])
         self.assertEqual(data, original)
 
+    def test_newly_published_fix_stays_blocking(self):
+        policy, data, receipt = self.disposition_fixture()
+        finding = data["Results"][0]["Vulnerabilities"][0]
+        finding["FixedVersion"] = self.binding["version"].rsplit("-", 1)[0] + "-152"
+        original = copy.deepcopy(data)
+        dispositions = self.classify(policy, data, receipt)
+        self.assertEqual(dispositions, [])
+        self.assertEqual(headers.remaining_findings(data, dispositions)["Results"][0]["Vulnerabilities"],
+                         [finding])
+        self.assertEqual(data, original)
+
     def test_changed_scanner_severity_in_either_direction_stays_blocking(self):
         policy, data, receipt = self.disposition_fixture()
         critical_id = next(cve for cve, severity in self.reviewed_severities.items()
@@ -1258,6 +1342,14 @@ class HeaderApplicabilityTests(unittest.TestCase):
             changed_paths["records"]["CVE-2026-99287"]["patches"][0]["paths"] = paths
             with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, message):
                 validate_new_header_review(changed_paths, self.policy, inventories)
+
+        # The fourth batch is checked against its own frozen path map, so an
+        # extra unreviewed path cannot pass by being compared with itself.
+        cve = next(iter(UNFIXED_HEADER_REVIEW_FILES))
+        changed_unfixed = copy.deepcopy(review)
+        changed_unfixed["records"][cve]["files"].append("drivers/unknown/unreviewed.c")
+        with self.assertRaisesRegex(ValueError, "Unknown or changed Linux CNA affected path"):
+            validate_new_header_review(changed_unfixed, self.policy, inventories)
 
     def test_installed_exact_bytes_pass_and_changes_fail(self):
         path, files, owned, dirs = self.installed_fixture()
