@@ -46,7 +46,7 @@
     }
   },
   "go_version": "go1.27.4",
-  "header_disposition_sha256": "6a7c96e65d78c0ca59998b49cff164d42461e2d67c8136824c0702c7d70905eb",
+  "header_disposition_sha256": "e5c88427983361563cbaa2628859f3ce6255201f805b8c396545cbd242c92813",
   "locks_reviewed": true,
   "native_locks": {
     "amd64": "95cc0a3074df51b97995cb2a4e69807454d4e56f0092f0a0526b655569c631f9",
