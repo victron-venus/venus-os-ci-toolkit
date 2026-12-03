@@ -236,9 +236,11 @@ either locked inventory, and no referenced patch changes `include/uapi` or
 userspace component. The batch binds its own hosted gate artifacts, and any later
 CNA, patch or package drift requires a fresh review.
 
-One case, `CVE-2026-80668`, does touch an exported UAPI path. Its
+One case, `CVE-2026-80668`, does touch an exported UAPI path. All five of its
+pinned stable references have hashed patch entries, including the
 [upstream patch](https://github.com/torvalds/linux/commit/b8b09dc2bf35a00d4e0556b5d6308c7b917ebda2)
-and [stable patch](https://github.com/gregkh/linux/commit/61ca26e1a45965590f7e477c4d6f711162642e1c)
+and the [stable patch](https://github.com/gregkh/linux/commit/61ca26e1a45965590f7e477c4d6f711162642e1c);
+each changes the same nine source paths and enumerates them in the evidence. They
 add `NF_CT_EXPECT_DEAD` inside an existing `__KERNEL__` branch, alongside the actual
 kernel timer/refcount/garbage-collection fix. The exported 4,588-byte header in
 both locked packages has SHA-256
@@ -414,9 +416,10 @@ fixed version and none of them covered by the three earlier batches. Ubuntu 24.0
 were fetched and SHA-256 bound, every programFile was compared with both locked
 package inventories, and all 973 unique directly referenced stable patch files
 were fetched, hashed and checked for exported UAPI changes. Each of those patches
-enumerates at least one normal source path (1210 path entries in total), and the
-batch validator rejects a patch with an empty, repeated or non-normal path list
-instead of passing the UAPI check vacuously. No record names a packaged exported
+enumerates at least one normal source path (1210 path entries in total). The
+production evidence loader rejects any patch with a missing, empty, repeated or
+non-normal path list before a finding can be classified, and the batch validator
+then applies the UAPI check. No record names a packaged exported
 header and no patch touches `include/uapi` or an architecture UAPI path, so the
 fourth review batch adds these 155 finite dispositions, bound to the hosted
 gate artifacts of OCI native Trivy run 47008848273 on commit `56c4606`, with no

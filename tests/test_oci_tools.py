@@ -1171,6 +1171,40 @@ class HeaderApplicabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported reviewed severity"):
             headers.load_policy(target, headers.sha256(policy_path), "amd64", self.packages)
 
+    def test_per_id_evidence_requires_non_empty_normal_patch_paths(self):
+        target = self.root / "invalid-patch-paths"
+        shutil.copytree(build.INPUTS, target)
+        review_path = target / "header-cve-evidence.json"
+        policy_path = target / "header-disposition.json"
+        review = json.loads(review_path.read_text())
+        policy = json.loads(policy_path.read_text())
+        cases = (("no enumerated source path", lambda entry: entry.pop("paths")),
+                 ("no enumerated source path", lambda entry: entry.update(paths=[])),
+                 ("Non-normal", lambda entry: entry.update(
+                     paths=["../drivers/net/xen-netback/netback.c"])),
+                 ("Non-normal", lambda entry: entry.update(
+                     paths=["/usr/include/linux/example.h"])),
+                 ("repeats", lambda entry: entry.update(paths=[entry["paths"][0]] * 2)))
+        for message, mutate in cases:
+            changed = copy.deepcopy(review)
+            mutate(changed["records"]["CVE-2026-100016"]["patches"][0])
+            review_path.write_text(json.dumps(changed, indent=2, sort_keys=True) + "\n")
+            changed_policy = copy.deepcopy(policy)
+            changed_policy["review_evidence"] = headers.sha256(review_path)
+            policy_path.write_text(json.dumps(changed_policy, indent=2, sort_keys=True) + "\n")
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                headers.load_policy(target, headers.sha256(policy_path), "amd64", self.packages)
+
+    def test_unbatched_uapi_case_binds_every_stable_patch_and_its_paths(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        record = review["records"]["CVE-2026-80668"]
+        references = {reference.rsplit("/", 1)[-1] for reference in record["references"]}
+        patches = {entry["url"].rsplit("/", 1)[-1].removesuffix(".patch")
+                   for entry in record["patches"]}
+        self.assertEqual(patches, references)
+        for entry in record["patches"]:
+            self.assertEqual(entry["paths"], record["files"])
+
     def test_new_cna_batch_is_exact_and_absent_from_both_arch_header_inventories(self):
         review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
         inventories = {

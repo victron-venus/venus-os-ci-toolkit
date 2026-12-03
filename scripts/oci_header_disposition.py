@@ -185,6 +185,18 @@ def load_policy(inputs, expected_sha, arch, packages):
         need(isinstance(record, dict) and record.get("severity") in ("HIGH", "CRITICAL"),
              "Per-CVE evidence contains an unsupported reviewed severity")
         severities[cve] = record["severity"]
+        patches = record.get("patches", [])
+        need(isinstance(patches, list), "Per-CVE evidence has malformed patch provenance")
+        for patch_entry in patches:
+            need(isinstance(patch_entry, dict), "Per-CVE evidence has malformed patch provenance")
+            paths = patch_entry.get("paths")
+            need(isinstance(paths, list) and paths
+                 and all(isinstance(source_path, str) for source_path in paths),
+                 "Referenced stable patch has no enumerated source path")
+            need(len(paths) == len(set(paths)),
+                 "Referenced stable patch repeats an enumerated source path")
+            for source_path in paths:
+                normal_path(source_path)
     return policy, binding, files, severities
 
 
