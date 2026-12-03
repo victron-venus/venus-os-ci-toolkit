@@ -413,11 +413,14 @@ fixed version and none of them covered by the three earlier batches. Ubuntu 24.0
 `linux-libc-dev`, so no package pin can clear them. Their CVEProject CNA records
 were fetched and SHA-256 bound, every programFile was compared with both locked
 package inventories, and all 973 unique directly referenced stable patch files
-were fetched, hashed and checked for exported UAPI changes. No record names a
-packaged exported header and no patch touches `include/uapi` or an architecture
-UAPI path, so the fourth review batch adds these 155 finite dispositions, bound
-to the hosted gate artifacts of OCI native Trivy run 47008848273 on commit
-`56c4606`, with no other policy change.
+were fetched, hashed and checked for exported UAPI changes. Each of those patches
+enumerates at least one normal source path (1210 path entries in total), and the
+batch validator rejects a patch with an empty, repeated or non-normal path list
+instead of passing the UAPI check vacuously. No record names a packaged exported
+header and no patch touches `include/uapi` or an architecture UAPI path, so the
+fourth review batch adds these 155 finite dispositions, bound to the hosted
+gate artifacts of OCI native Trivy run 47008848273 on commit `56c4606`, with no
+other policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.

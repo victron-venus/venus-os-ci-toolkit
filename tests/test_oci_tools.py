@@ -175,10 +175,17 @@ def validate_header_batch(review, batch, expected_files, patch_count, policy, in
             headers.need(reference_commits == patch_commits,
                          "Referenced stable patch set is incomplete or unknown")
             for patch_entry in record["patches"]:
+                paths = patch_entry["paths"]
+                headers.need(isinstance(paths, list) and paths,
+                             "Referenced stable patch has no enumerated source path")
+                headers.need(len(paths) == len(set(paths)),
+                             "Referenced stable patch repeats an enumerated source path")
+                for source_path in paths:
+                    headers.normal_path(source_path)
                 headers.need(re.fullmatch(r"[0-9a-f]{64}", patch_entry["sha256"]) is not None
                              and patch_entry["url"].startswith("https://github.com/gregkh/linux/commit/")
                              and patch_entry["url"].endswith(".patch")
-                             and all("/uapi/" not in f"/{p}/" for p in patch_entry["paths"]),
+                             and all("/uapi/" not in f"/{p}/" for p in paths),
                              "Unknown or UAPI-changing referenced stable patch")
 
 
@@ -1191,6 +1198,16 @@ class HeaderApplicabilityTests(unittest.TestCase):
             "include/uapi/linux/example.h")
         with self.assertRaisesRegex(ValueError, "UAPI-changing"):
             validate_new_header_review(changed_patch, self.policy, inventories)
+
+        # Every referenced patch must enumerate at least one normal source path;
+        # an empty or malformed list cannot pass the UAPI test vacuously.
+        for paths, message in (([], "no enumerated source path"),
+                               (["../drivers/net/xen-netback/netback.c"], "Non-normal"),
+                               (["drivers/net/xen-netback/netback.c"] * 2, "repeats")):
+            changed_paths = copy.deepcopy(review)
+            changed_paths["records"]["CVE-2026-99287"]["patches"][0]["paths"] = paths
+            with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, message):
+                validate_new_header_review(changed_paths, self.policy, inventories)
 
     def test_installed_exact_bytes_pass_and_changes_fail(self):
         path, files, owned, dirs = self.installed_fixture()
