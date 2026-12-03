@@ -86,7 +86,7 @@ HEADER_REVIEW_EXTENSION_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 4, "Unexpected header review batch count")
+    headers.need(len(batches) == 5, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -125,6 +125,22 @@ def validate_new_header_review(review, policy, inventories):
     validate_header_batch(review, extension,
                           {cve: review["records"][cve]["files"]
                            for cve in extension["finding_ids"]}, 973, policy, inventories)
+    unfixed = batches[4]
+    headers.need(unfixed["finding_count"] == 42
+                 and len(unfixed["finding_ids"]) == 42
+                 and unfixed["finding_ids"] == sorted(set(unfixed["finding_ids"]))
+                 and not set(unfixed["finding_ids"]) & set(extension["finding_ids"])
+                 and not set(unfixed["finding_ids"]) & set(nofix["finding_ids"])
+                 and not set(unfixed["finding_ids"]) & set(batches[0]["finding_ids"])
+                 and not set(unfixed["finding_ids"]) & set(batches[1]["finding_ids"])
+                 and unfixed["severity_counts"] == {"CRITICAL": 4, "HIGH": 38}
+                 and unfixed["referenced_stable_patch_count"] == 290
+                 and unfixed["exported_uapi_patch_hits"] == []
+                 and unfixed["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64",
+                 "Unfixed kernel advisory review batch changed")
+    validate_header_batch(review, unfixed,
+                          {cve: review["records"][cve]["files"]
+                           for cve in unfixed["finding_ids"]}, 290, policy, inventories)
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):
