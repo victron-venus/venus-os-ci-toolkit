@@ -259,6 +259,37 @@ steps:
             with self.assertRaises(ValueError):
                 CONTRACTS.validate_generator_pins(root, {"other.yml": workflow})
 
+    def test_scheduled_review_guards_cannot_be_skipped(self):
+        """Neither `if:` nor `continue-on-error:` may silence a review deadline.
+
+        The schedule check in test_oci_tools.py keeps the cadence and both
+        guard steps, but it reads the workflow with the standard library alone
+        and cannot tell a running step from one that is skipped or allowed to
+        fail; a job-level override takes its steps with it either way.
+        """
+
+        def gated(entry):
+            """Whether this step or job can be skipped, or fail without failing the run."""
+            allowed = str(entry.get("continue-on-error", "false")).lower()
+            return "if" in entry or allowed != "false"
+
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/disposition-expiry.yml").read_text(),
+            Loader=CONTRACTS.UniqueKeyLoader,  # nosec B506 - BaseLoader subclass, no object construction
+        )
+        for command in ("python3 scripts/check_trivy_ignore_expiry.py",
+                        "python3 scripts/build_oci_tools.py validate"):
+            with self.subTest(command=command):
+                carriers = [(job, step) for job in workflow["jobs"].values()
+                            for step in job.get("steps") or ()
+                            if command in str(step.get("run", "")).splitlines()]
+                self.assertTrue(carriers, f"no step runs {command} any more")
+                self.assertTrue([pair for pair in carriers
+                                 if not gated(pair[0]) and not gated(pair[1])],
+                                f"every step running {command} is skipped by `if:` or"
+                                " allowed to fail, on the step or its job, so the deadline"
+                                " goes unreported")
+
 
 if __name__ == "__main__":
     unittest.main()
