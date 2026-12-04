@@ -149,6 +149,80 @@ extra steps even if it happens to commit files with the same names.
 | `.github/workflows/auto-merge.yml` | `auto-merge.yml` | Auto-merge when checks pass |
 | Existing legacy caller | `nightly.yml` | Retired; use the generated per-repository schedule |
 
+### Workflow YAML that the hosted config check accepts
+
+A pin update renders the toolkit workflows, but it never rewrites files the
+consumer owns: `.github/workflows/release-build.yml`, a native adapter such as
+`.github/workflows/native-container-check.yml`, and any hand-written caller.
+Those files still have to pass the same `workflow-contracts` job, whose
+`python3 scripts/workflow_contracts.py --workflow-layout` step reads every
+`.github/workflows/*.y*ml` in the consumer checkout. Migrate them in the same
+change as the pin update, or the job fails with the exact file and line.
+
+GitHub accepts four constructs that the hosted `run-cloud / config` check
+refuses, so actionlint and a YAML loader stay silent while that check keeps
+failing on every pull request:
+
+| Construct | Reported as |
+|---|---|
+| block sequence item written at its key's column | `sequence item shares its key's column` |
+| plain or quoted scalar continued on the next line | `plain value continues on a continuation line` / `quoted value continues on a continuation line` |
+| flow collection (`[..]`, `{..}`) spread over several lines | `flow collection continues on a continuation line` / `flow collection starts on the line after its key` |
+| anchor or alias | `sequence item holds only an anchor or alias` |
+
+Re-indent the sequence and its children without changing the item order:
+
+```yaml
+# rejected
+    steps:
+    - name: Harden the runner
+      uses: step-security/harden-runner@<sha> # v2.23.0
+
+# accepted
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@<sha> # v2.23.0
+```
+
+Keep a folded value's parsed value identical. `>` joins lines with spaces and
+`|` keeps the newlines, so choose the one that reproduces what the step already
+receives, and re-check that value with its own tooling:
+
+```yaml
+# rejected: a single-quoted scalar continued on the next line
+          labels: 'org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}'
+
+# accepted
+          labels: >-
+            org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}
+```
+
+A long expression that was wrapped inside `${{ ... }}` moves back onto one
+line; the generator already writes its own values without wrapping. Consumer
+tests that build a workflow fixture and call `scripts/workflow_contracts.validate()`
+need the same treatment: the layout check runs before the pin and graph checks,
+so an old-style fixture reports an indentation error instead of the message the
+test asserts. Search `.github/workflow-tests`, `.github/release-tests` and
+`tests` for `validate(` and inline `steps:` fixtures.
+
+Verify in the consumer checkout before pushing:
+
+```sh
+python3 scripts/workflow_contracts.py --workflow-layout   # shipped and generated workflows
+python3 scripts/workflow_contracts.py --actions-only      # native adapter with a custom CI graph
+python3 scripts/workflow_contracts.py                     # standard single-entry graph
+python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
+```
+
+The release engine that the pin also brings in reads through
+`scripts/async_process.py`, which needs Python 3.12 or newer on Linux and 3.13
+or newer on macOS. Run any job that executes `.github/release-tests` on a
+supported interpreter, and keep that helper in the consumer's own source
+distribution list when it ships one.
+
 ### Composite Actions
 
 | Action | Description |
