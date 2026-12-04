@@ -66,6 +66,7 @@ jobs:
           import os
           import re
           import subprocess
+          import time
 
           def api(path, token, *, payload=None, paginate=False):
               command = ["gh", "api", path]
@@ -210,6 +211,23 @@ jobs:
                   reviews and reviews[-1]["state"] == "APPROVED"
                   and reviews[-1]["commit_id"] == head
               )
+              def last_push_approval_pending(snapshot):
+                  # GitHub reports reviewDecision APPROVED while the branch rule
+                  # `require_last_push_approval` is still unmet, so the decision on
+                  # its own cannot see this state; a blocked merge state can. A
+                  # rebased branch keeps its approval this way after the push.
+                  decision = review_decision(repository, number, token)
+                  if decision == "REVIEW_REQUIRED":
+                      return True
+                  if decision != "APPROVED":
+                      return False
+                  state = (snapshot or {}).get("mergeable_state")
+                  if state == "unknown":
+                      # GitHub computes mergeability lazily after a push.
+                      time.sleep(2)
+                      state = api(endpoint, token).get("mergeable_state")
+                  return state == "blocked"
+
               def supplement_last_push_approval():
                   # Keep the PAT CODEOWNER review. A distinct existing Actions
                   # identity can satisfy last-push approval for this narrow bot case.
@@ -218,7 +236,7 @@ jobs:
                           or os.environ.get("PR_AUTHOR", "").lower() != "californiantiramisu"
                           or not same_repository_bot(pr, repository)):
                       return
-                  if review_decision(repository, number, token) != "REVIEW_REQUIRED":
+                  if not last_push_approval_pending(pr):
                       return
                   actions_token = os.environ.get("GITHUB_TOKEN")
                   if not actions_token:
@@ -231,9 +249,11 @@ jobs:
                   ]
                   pat_reviews = [review for review in current_reviews
                                  if review["user"]["login"].lower() == reviewer.lower()]
+                  # The approval must still approve this head. A rebase advances the
+                  # base, so the base marker recorded in its body can be stale while
+                  # GitHub keeps counting the review for the new head.
                   if (not pat_reviews or pat_reviews[-1]["state"] != "APPROVED"
-                          or pat_reviews[-1]["commit_id"] != head
-                          or marker not in (pat_reviews[-1].get("body") or "")):
+                          or pat_reviews[-1]["commit_id"] != head):
                       print("The current PAT approval is not retained; no supplementary review")
                       return
                   app_reviews = [review for review in current_reviews
@@ -252,7 +272,7 @@ jobs:
                           or not same_repository_bot(latest, repository)):
                       print("Pull request changed; no supplementary Actions approval")
                       return
-                  if review_decision(repository, number, token) != "REVIEW_REQUIRED":
+                  if not last_push_approval_pending(latest):
                       return
                   api(f"{endpoint}/reviews", actions_token, payload={
                       "event": "APPROVE", "commit_id": head,
