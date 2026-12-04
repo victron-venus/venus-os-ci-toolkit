@@ -60,6 +60,28 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertIn("1 reviewed Trivy dispositions", stdout)
 
+    def test_far_future_expiration_is_refused(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2099-01-01")
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn("beyond the 730-day maximum", stderr)
+        self.assertNotIn("keep at least", stdout)
+
+    def test_expiration_cap_is_configurable_and_can_be_disabled(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2028-12-31")
+        status, _stdout, stderr = run_main(self.root, "--max-days", "365")
+        self.assertEqual(status, 1)
+        self.assertIn("beyond the 365-day maximum", stderr)
+        status, _stdout, stderr = run_main(self.root, "--max-days", "0")
+        self.assertEqual(status, 0, stderr)
+
+    def test_cap_below_the_window_is_refused(self):
+        with self.assertRaises(SystemExit) as raised:
+            check.main(
+                ["--root", str(self.root), "--min-days", "30", "--max-days", "10"]
+            )
+        self.assertEqual(raised.exception.code, 2)
+
     def test_expiry_inside_the_window_fails(self):
         path = self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-17")
         status, stdout, stderr = run_main(self.root)
