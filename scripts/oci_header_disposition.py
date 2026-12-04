@@ -16,6 +16,13 @@ import tarfile
 
 CONNTRACK_HEADER = "usr/include/linux/netfilter/nf_conntrack_common.h"
 
+# The single CNA affected path allowed to name a packaged header. That record's
+# referenced patches only add NF_CT_EXPECT_DEAD inside an existing __KERNEL__
+# branch, and verify_exported_conntrack checks the exact exported bytes.
+EXPORTED_PATH_EXCEPTIONS = {
+    "CVE-2026-80668": frozenset({"include/uapi/linux/netfilter/nf_conntrack_common.h"}),
+}
+
 
 def need(condition, message):
     if not condition:
@@ -44,6 +51,12 @@ def normal_path(value, root=False):
          and path.as_posix() == value and value != ".",
          "Non-normal header file path")
     return path
+
+
+def exported_path_hit(source_path, inventories):
+    """Report a CNA affected path that names an exported UAPI or packaged header."""
+    return ("/uapi/" in f"/{source_path}/"
+            or any(source_path in paths for paths in inventories.values()))
 
 
 def tar_inventory(payload):
@@ -174,17 +187,52 @@ def load_policy(inputs, expected_sha, arch, packages):
     }, "Exported conntrack evidence differs from inventory")
     need(sha256(inputs / f"linux-libc-dev-archive-{arch}.json") == binding["archive_inventory_sha256"],
          "Header archive inventory changed")
+    # Both inventories are policy-bound; the hosted lane only needs its own
+    # architecture for installation, but every CNA path is checked against both.
+    exported = {}
+    for inventory_arch in ("amd64", "arm64"):
+        inventory_path = inputs / f"linux-libc-dev-files-{inventory_arch}.json"
+        need(sha256(inventory_path) == policy["packages"][inventory_arch]["files_sha256"],
+             "Header file inventory changed")
+        exported[inventory_arch] = {entry["path"] for entry in json.loads(inventory_path.read_text())}
     review_path = inputs / "header-cve-evidence.json"
     need(sha256(review_path) == policy["review_evidence"], "Per-CVE evidence changed")
     review = json.loads(review_path.read_text())
     records = review.get("records")
     need(isinstance(records, dict) and sorted(records) == ids,
          "Per-CVE evidence does not cover exact finding set")
+    base_review = review.get("base_review")
+    batches = review.get("review_batches")
+    need(isinstance(base_review, dict) and isinstance(batches, list) and batches,
+         "Header evidence lacks its declared review units")
+    covered = []
+    for unit in (base_review, *batches):
+        need(isinstance(unit, dict), "Header evidence has a malformed review unit")
+        finding_ids = unit.get("finding_ids")
+        need(isinstance(finding_ids, list) and finding_ids
+             and all(isinstance(value, str) for value in finding_ids)
+             and finding_ids == sorted(set(finding_ids)),
+             "Header review unit requires a finite unique finding list")
+        need(unit.get("finding_count") == len(finding_ids),
+             "Header review unit finding count differs from its list")
+        need(set(finding_ids) <= set(ids), "Header review unit names an unreviewed finding")
+        covered.extend(finding_ids)
+    need(sorted(covered) == ids,
+         "Per-CVE evidence records are not partitioned across reviewed units")
     severities = {}
     for cve, record in records.items():
         need(isinstance(record, dict) and record.get("severity") in ("HIGH", "CRITICAL"),
              "Per-CVE evidence contains an unsupported reviewed severity")
         severities[cve] = record["severity"]
+        record_files = record.get("files")
+        need(isinstance(record_files, list) and record_files
+             and all(isinstance(source_path, str) for source_path in record_files),
+             "Per-CVE evidence has no enumerated affected source path")
+        for source_path in record_files:
+            normal_path(source_path)
+            need(not exported_path_hit(source_path, exported)
+                 or source_path in EXPORTED_PATH_EXCEPTIONS.get(cve, frozenset()),
+                 "Linux CNA affected path intersects an exported header")
         patches = record.get("patches", [])
         need(isinstance(patches, list), "Per-CVE evidence has malformed patch provenance")
         for patch_entry in patches:

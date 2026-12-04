@@ -928,10 +928,10 @@
     "finding_count": 42,
     "id": "oci-native-trivy-header-applicability-47209702777",
     "package_scope": "linux-libc-dev 6.8.0-151.151, amd64 and arm64; exact package and inventory bindings remain in packages.",
-    "review_evidence_sha256": "7b65f4d8160d1cb1f36cc05c07499bb337265722d69ad28e4611820b26ce839f",
+    "review_evidence_sha256": "15a222becf1d1895139f0a66853b170010461f3a59b223e6db38f90506393616",
     "source_commit": "b6f10c48f1ab324c1452a0098dbb1b562e99eb8b"
   },
-  "review_evidence": "7b65f4d8160d1cb1f36cc05c07499bb337265722d69ad28e4611820b26ce839f",
+  "review_evidence": "15a222becf1d1895139f0a66853b170010461f3a59b223e6db38f90506393616",
   "reviewed": true,
   "schema": 1
 }

@@ -1351,6 +1351,107 @@ class HeaderApplicabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown or changed Linux CNA affected path"):
             validate_new_header_review(changed_unfixed, self.policy, inventories)
 
+    def mutated_inputs(self, name, mutate):
+        target = self.root / name
+        shutil.copytree(build.INPUTS, target)
+        review_path = target / "header-cve-evidence.json"
+        policy_path = target / "header-disposition.json"
+        review = json.loads(review_path.read_text())
+        mutate(review)
+        review_path.write_text(json.dumps(review, indent=2, sort_keys=True) + "\n")
+        policy = json.loads(policy_path.read_text())
+        policy["review_evidence"] = headers.sha256(review_path)
+        policy_path.write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n")
+        return target, headers.sha256(policy_path)
+
+    def both_inventories(self):
+        return {arch: {item["path"] for item in json.loads(
+            (build.INPUTS / f"linux-libc-dev-files-{arch}.json").read_text())}
+            for arch in ("amd64", "arm64")}
+
+    def test_base_review_declares_the_original_385_findings(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        base = review["base_review"]
+        batched = {cve for batch in review["review_batches"] for cve in batch["finding_ids"]}
+        self.assertEqual(base["finding_count"], 385)
+        self.assertEqual(base["finding_ids"], sorted(set(review["records"]) - batched))
+        self.assertFalse(set(base["finding_ids"]) & batched)
+        self.assertEqual(base["severity_counts"], {"CRITICAL": 15, "HIGH": 370})
+        self.assertEqual(base["review_receipt_sha256"], review["review_receipt_sha256"])
+        self.assertIsNone(base["gate_artifacts"])
+
+    def test_each_evidence_record_belongs_to_exactly_one_reviewed_unit(self):
+        target, policy_sha = self.mutated_inputs("partition", lambda review: None)
+        headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+        def drop(review):
+            base = review["base_review"]
+            base["finding_ids"].pop()
+            base["finding_count"] -= 1
+
+        def duplicate(review):
+            base = review["base_review"]
+            base["finding_ids"] = sorted(base["finding_ids"]
+                                          + [review["review_batches"][0]["finding_ids"][0]])
+            base["finding_count"] += 1
+
+        def unreviewed(review):
+            base = review["base_review"]
+            base["finding_ids"] = sorted(base["finding_ids"] + ["CVE-2999-12345"])
+            base["finding_count"] += 1
+
+        def miscount(review):
+            review["base_review"]["finding_count"] += 1
+
+        for name, mutate, message in (("missing", drop, "not partitioned"),
+                                      ("duplicate", duplicate, "not partitioned"),
+                                      ("unreviewed", unreviewed, "unreviewed finding"),
+                                      ("miscount", miscount, "finding count")):
+            with self.subTest(name=name):
+                target, policy_sha = self.mutated_inputs("partition-" + name, mutate)
+                with self.assertRaisesRegex(ValueError, message):
+                    headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+    def test_every_record_file_is_checked_against_both_arch_inventories(self):
+        inventories = self.both_inventories()
+        arm64_only = sorted(inventories["arm64"] - inventories["amd64"])[0]
+        cases = (("amd64", sorted(inventories["amd64"])[0], "intersects an exported header"),
+                 ("arm64", arm64_only, "intersects an exported header"),
+                 ("uapi", "include/uapi/linux/example.h", "intersects an exported header"),
+                 ("empty", (), "no enumerated affected source path"),
+                 ("non-normal", "../drivers/net/example.c", "Non-normal"))
+        for name, path, message in cases:
+            def mutate(review, path=path):
+                files = review["records"]["CVE-2022-50240"]["files"]
+                review["records"]["CVE-2022-50240"]["files"] = list(path) if not path \
+                    else files + [path]
+            with self.subTest(name=name):
+                target, policy_sha = self.mutated_inputs("files-" + name, mutate)
+                with self.assertRaisesRegex(ValueError, message):
+                    headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+        # The reviewed exception is scoped to one CVE and one exact path.
+        target, policy_sha = self.mutated_inputs(
+            "files-exception-scope",
+            lambda review: review["records"]["CVE-2026-80668"]["files"].append(
+                "include/uapi/linux/example.h"))
+        with self.assertRaisesRegex(ValueError, "intersects an exported header"):
+            headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+    def test_only_one_exported_path_exception_is_reviewed(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        inventories = self.both_inventories()
+        self.assertEqual(headers.EXPORTED_PATH_EXCEPTIONS, {"CVE-2026-80668": frozenset(
+            {"include/uapi/linux/netfilter/nf_conntrack_common.h"})})
+        cve, paths = next(iter(headers.EXPORTED_PATH_EXCEPTIONS.items()))
+        self.assertEqual(set(paths), {"include/uapi/linux/netfilter/nf_conntrack_common.h"})
+        self.assertIn(next(iter(paths)), review["records"][cve]["files"])
+        self.assertEqual(
+            sorted(name for name, record in review["records"].items()
+                   if any(headers.exported_path_hit(path, inventories)
+                          for path in record["files"])),
+            [cve])
+
     def test_installed_exact_bytes_pass_and_changes_fail(self):
         path, files, owned, dirs = self.installed_fixture()
         result = headers.verify_installed(self.root, files, owned, dirs)
