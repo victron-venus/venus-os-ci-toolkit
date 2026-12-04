@@ -186,7 +186,10 @@ PYTHON
 
     # Literal blocks keep the embedded code reviewable and byte-equivalent.
     class Dumper(yaml.SafeDumper):
-        pass
+        def increase_indent(self, flow=False, indentless=False):
+            # A strict config reader rejects sequence items that share their key's
+            # column, so entries stay indented under steps: and jobs:.
+            return super().increase_indent(flow, indentless=False)
 
     def string(dumper, value):
         return dumper.represent_scalar(

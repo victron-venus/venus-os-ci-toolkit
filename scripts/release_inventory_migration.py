@@ -50,6 +50,83 @@ NAME_LIMIT = {
 }
 
 
+# Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
+# Fold the version-input guard into the shared reviewed-path helper.
+SHARED_GUARD_SIGNATURE = "    roots: Sequence[Path] | None = None,"
+SHARED_ROOT_GUARD = {
+    "hunks": [
+        {
+            "before": "if __package__:\n    from .release_control import atomic_write_bytes\nelse:\n    from release_control import atomic_write_bytes\n",
+            "after": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, reviewed_path\n",
+        },
+        {
+            "before": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    require(\"..\" not in path.parts, f\"Version plan {label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else root / path\n    resolved = candidate.resolve(strict=True)\n    require(\n        resolved.is_relative_to(root) and resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+            "after": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    try:\n        resolved = reviewed_path(\n            path, f\"Version plan {label}\", must_exist=True, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n    require(\n        resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+        },
+    ],
+    "original_to_current": {
+        "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d": "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf"
+    },
+    "current": [
+        "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf"
+    ]
+}
+
+
+# Descriptor reads replace path-based input reads after the check.
+ROOTED_READ = {
+    "hunks": [
+        {
+            "before": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, reviewed_path\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, reviewed_path\n",
+            "after": "if __package__:\n    from .release_control import ReleaseError, atomic_write_bytes, read_reviewed\nelse:\n    from release_control import ReleaseError, atomic_write_bytes, read_reviewed\n",
+        },
+        {
+            "before": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    try:\n        resolved = reviewed_path(\n            path, f\"Version plan {label}\", must_exist=True, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n    require(\n        resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n",
+            "after": "def _rooted_bytes(root: Path, path: Path, label: str, max_bytes: int) -> bytes:\n    \"\"\"Read a reviewed version input from the descriptor that was checked.\"\"\"\n    try:\n        return read_reviewed(\n            path, f\"Version plan {label}\", max_bytes=max_bytes, roots=[root],\n            scope=\"the repository\",\n        )\n    except ReleaseError as error:\n        raise VersionError(str(error)) from error\n",
+        },
+        {
+            "before": "        policy = json.loads(_rooted_input(root, options.policy, \"policy\").read_bytes())",
+            "after": "        policy = json.loads(_rooted_bytes(root, options.policy, \"policy\", MAX_METADATA))",
+        },
+        {
+            "before": "            plan = json.loads(_rooted_input(root, options.plan, \"plan\").read_bytes())",
+            "after": "            plan = json.loads(_rooted_bytes(root, options.plan, \"plan\", MAX_METADATA))",
+        },
+    ],
+    "original_to_current": {
+        "f8f30b6aeb8b9379003ea1c2742db676b91b7632748b8a96d3555470862779cf": "8b8f3c1698ec783086626249f51136f701ab4819f8abe8b2bba14b645f8a3650"
+    },
+    "current": [
+        "8b8f3c1698ec783086626249f51136f701ab4819f8abe8b2bba14b645f8a3650"
+    ]
+}
+
+
+# Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
+PATH_GUARDS = {
+    "hunks": [
+        {
+            "before": "def main(argv=None):  # pylint: disable=too-many-locals",
+            "after": "def _rooted_input(root: Path, path: Path, label: str) -> Path:\n    \"\"\"Confine a caller-supplied version input file to the resolved checkout.\"\"\"\n    require(\"..\" not in path.parts, f\"Version plan {label} cannot contain parent traversal\")\n    candidate = path if path.is_absolute() else root / path\n    resolved = candidate.resolve(strict=True)\n    require(\n        resolved.is_relative_to(root) and resolved.is_file(),\n        f\"Version plan {label} must be a regular file inside the repository\",\n    )\n    return resolved\n\n\ndef main(argv=None):  # pylint: disable=too-many-locals"
+        },
+        {
+            "before": "        root = options.root.resolve(strict=True)\n        policy_path = (\n            options.policy if options.policy.is_absolute() else root / options.policy\n        )\n        policy = json.loads(policy_path.read_bytes())",
+            "after": "        root = options.root.resolve(strict=True)\n        policy = json.loads(_rooted_input(root, options.policy, \"policy\").read_bytes())"
+        },
+        {
+            "before": "            plan_path = (\n                options.plan if options.plan.is_absolute() else root / options.plan\n            )\n            plan = json.loads(plan_path.read_bytes())",
+            "after": "            plan = json.loads(_rooted_input(root, options.plan, \"plan\").read_bytes())"
+        }
+    ],
+    "original_to_current": {
+        "039cd5827ab5c56c6e9453b46a86ce10a3b2e2552f8e9a653bdfb915a0a2139a": "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d"
+    },
+    "current": [
+        "ee0cce1d64ecb7cadc05771265ed1f20c8f263b8e645f1f7c2ed98844b1c9c4d"
+    ]
+}
+
+
 # Preserve the exact pre-digestless release verifier source for older renderers.
 DIGESTLESS_METADATA = {
     "hunks": [
@@ -587,9 +664,78 @@ def _apply_publisher_execution_boundary(source: str) -> str:
     return body.replace(SHEBANG, prefix, 1) if vendored else body
 
 
+def _before_rooted_read(source: str) -> str:
+    """Return the exact accepted pre-descriptor-read source when recognized."""
+    return _before_layer(source, ROOTED_READ, "Rooted read")
+
+
+def _before_shared_root_guard(source: str) -> str:
+    """Return the exact accepted pre-shared-guard source when recognized."""
+    return _before_layer(_before_rooted_read(source), SHARED_ROOT_GUARD, "Shared root guard")
+
+
+def _before_path_guards(source: str) -> str:
+    """Return the exact accepted pre-path-guard source when recognized."""
+    return _before_layer(_before_shared_root_guard(source), PATH_GUARDS, "Path guards")
+
+
+def _after_path_guards(source: str, name: str) -> str:
+    """Install the reviewed path-input guards on a recognized pre-guard source."""
+    if _before_path_guards(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in PATH_GUARDS["original_to_current"]:
+        return source
+    _, result = receipts.transform(source, name, PATH_GUARDS)
+    return result
+
+
+def _engine_marker_missing(directory: Path, marker: str) -> bool:
+    """Refuse a vendored engine that cannot provide one required helper."""
+    try:
+        control = receipts.read_local(directory, "scripts/release_control.py")
+    except FileNotFoundError:
+        # Without the engine, version_plan cannot import either shape, so a
+        # synthetic inventory-only checkout has nothing to make inconsistent.
+        return False
+    except ValueError:
+        return True
+    return marker not in control
+
+
+def _after_shared_root_guard(source: str, name: str, directory: Path) -> str:
+    """Install the shared reviewed-root guard on a recognized pre-guard source."""
+    if _before_shared_root_guard(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in SHARED_ROOT_GUARD["original_to_current"]:
+        return source
+    if _engine_marker_missing(directory, SHARED_GUARD_SIGNATURE):
+        raise ValueError(
+            "Shared root guard requires release_control.py with reviewed_path roots support"
+        )
+    _, result = receipts.transform(source, name, SHARED_ROOT_GUARD)
+    return result
+
+
+def _after_rooted_read(source: str, name: str, directory: Path) -> str:
+    """Install descriptor reads on a recognized shared-guard source."""
+    if _before_rooted_read(source) != source:
+        return source
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in ROOTED_READ["original_to_current"]:
+        return source
+    if _engine_marker_missing(directory, "def read_reviewed("):
+        raise ValueError(
+            "Rooted read requires release_control.py with read_reviewed support"
+        )
+    _, result = receipts.transform(source, name, ROOTED_READ)
+    return result
+
+
 def _before_name_limit(source: str) -> str:
     """Return the exact accepted pre-length-limit source when recognized."""
-    return _before_layer(source, NAME_LIMIT, "Receipt name limit")
+    return _before_layer(_before_path_guards(source), NAME_LIMIT, "Receipt name limit")
 
 
 def _before_casefold(source: str) -> str:
@@ -626,6 +772,9 @@ def render(directory: Path) -> dict[str, str]:
         if name == PLAN:
             _, result = receipts.transform(result, name, CASEFOLD)
             _, result = receipts.transform(result, name, NAME_LIMIT)
+            result = _after_path_guards(result, name)
+            result = _after_shared_root_guard(result, name, directory)
+            result = _after_rooted_read(result, name, directory)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             # Preserve a fix already present; this mode does not install it.
             _, result = receipts.transform(result, name, NOTES_PROVENANCE)

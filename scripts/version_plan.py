@@ -32,9 +32,9 @@ from pathlib import Path, PurePosixPath
 
 import tomllib
 if __package__:
-    from .release_control import atomic_write_bytes
+    from .release_control import ReleaseError, atomic_write_bytes, read_reviewed
 else:
-    from release_control import atomic_write_bytes
+    from release_control import ReleaseError, atomic_write_bytes, read_reviewed
 
 BASE = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z", re.ASCII)
 SHA = re.compile(r"[0-9a-f]{40}\Z", re.ASCII)
@@ -1793,6 +1793,17 @@ def _write_input_evidence(root, output_path, policy, plan, result):
     )
 
 
+def _rooted_bytes(root: Path, path: Path, label: str, max_bytes: int) -> bytes:
+    """Read a reviewed version input from the descriptor that was checked."""
+    try:
+        return read_reviewed(
+            path, f"Version plan {label}", max_bytes=max_bytes, roots=[root],
+            scope="the repository",
+        )
+    except ReleaseError as error:
+        raise VersionError(str(error)) from error
+
+
 def main(argv=None):  # pylint: disable=too-many-locals
     """Apply or check a frozen plan without allocating release identity."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -1816,17 +1827,11 @@ def main(argv=None):  # pylint: disable=too-many-locals
     options = parser.parse_args(args)
     try:
         root = options.root.resolve(strict=True)
-        policy_path = (
-            options.policy if options.policy.is_absolute() else root / options.policy
-        )
-        policy = json.loads(policy_path.read_bytes())
+        policy = json.loads(_rooted_bytes(root, options.policy, "policy", MAX_METADATA))
         if options.command == "check-base":
             result = check_base_versions(root, policy, options.version)
         else:
-            plan_path = (
-                options.plan if options.plan.is_absolute() else root / options.plan
-            )
-            plan = json.loads(plan_path.read_bytes())
+            plan = json.loads(_rooted_bytes(root, options.plan, "plan", MAX_METADATA))
             validate_plan(plan, policy)
             verify_checkout(root, policy, plan)
             result = sync_versions(root, policy, plan, check=options.check)
