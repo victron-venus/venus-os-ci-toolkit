@@ -60,6 +60,10 @@ SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
 # Warn this long before the review deadline, so a renewal can be scheduled
 # instead of arriving as the hard failure on the deadline itself.
 SCANNER_DB_REVIEW_LEAD = timedelta(days=3)
+SCANNER_DB_RENEWAL = (
+    "re-review the upstream database and update trivy_db as described in "
+    "docs/OCI_TOOL_QUALIFICATION.md"
+)
 NATIVE_PACKAGE_ARCHIVES = {
     "amd64": "https://archive.ubuntu.com/ubuntu/",
     "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
@@ -225,11 +229,6 @@ def scanner_database_time(value):
     return datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
 
 
-def review_deadline(value):
-    """Name a review deadline in the messages an operator acts on."""
-    return value.strftime("%Y-%m-%dT%H:%MZ")
-
-
 def validate_scanner_database(manifest):
     """The vulnerability database is a reviewed input, not the current ``:2`` tag."""
     spec = manifest.get("trivy_db")
@@ -247,11 +246,10 @@ def validate_scanner_database(manifest):
             "Scanner database timestamps must be UTC RFC 3339")
     updated = scanner_database_time(spec["updated_at"])
     next_update = scanner_database_time(spec["next_update"])
-    require(updated < next_update, "Scanner database NextUpdate must follow UpdatedAt")
-    require(next_update - updated <= SCANNER_DB_METADATA_WINDOW,
-            "Scanner database NextUpdate is more than "
-            f"{SCANNER_DB_METADATA_WINDOW.days} days after UpdatedAt; the lock no longer "
-            "describes one published database")
+    require(timedelta(0) < next_update - updated <= SCANNER_DB_METADATA_WINDOW,
+            "Scanner database lock must describe one published database: NextUpdate "
+            "must follow UpdatedAt and trail it by no more than "
+            f"{SCANNER_DB_METADATA_WINDOW.days} days")
     now = scanner_database_now()
     require(updated <= now + SCANNER_DB_CLOCK_TOLERANCE,
             "Scanner database UpdatedAt is in the future")
@@ -259,13 +257,11 @@ def validate_scanner_database(manifest):
     remaining = deadline - now
     require(remaining >= timedelta(0),
             "Pinned scanner database is overdue for scheduled review: NextUpdate "
-            f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days old; "
-            f"the review was due by {review_deadline(deadline)}; re-review the upstream "
-            "database and update trivy_db as described in docs/OCI_TOOL_QUALIFICATION.md")
+            f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days "
+            f"old; the review was due by {deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
     if remaining <= SCANNER_DB_REVIEW_LEAD:
         print("::warning::Pinned scanner database reaches its scheduled review on "
-              f"{review_deadline(deadline)}; re-review the upstream database and "
-              "update trivy_db as described in docs/OCI_TOOL_QUALIFICATION.md")
+              f"{deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
 
 
 def validate_locks(manifest):

@@ -201,10 +201,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.min_days < 0:
         parser.error("--min-days must not be negative")
-    if args.max_days < 0:
-        parser.error("--max-days must not be negative")
-    if args.max_days and args.max_days < args.min_days:
-        parser.error("--max-days must not be smaller than --min-days")
+    if args.max_days < 0 or 0 < args.max_days < args.min_days:
+        parser.error("--max-days must be 0 (no cap) or at least --min-days")
     today = args.today or datetime.datetime.now(datetime.timezone.utc).date()
     try:
         problems, reviewed = problems_in(
