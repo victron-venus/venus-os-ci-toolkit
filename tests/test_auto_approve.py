@@ -370,6 +370,31 @@ class AutoApproveContract(unittest.TestCase):
         self.configure_bot_actions_fallback()
         self.test_bot_author_uses_independent_fallback()
 
+    def test_stale_approval_pat_does_not_block_bot_fallback(self):
+        """A configured but invalid second secret cannot fail an approvable PR."""
+        self.configure_bot_actions_fallback()
+        self.environment["APPROVAL_PAT"] = "test-stale-token"
+        original_process = self.api_process
+
+        def reject_stale_token(command, **kwargs):
+            if kwargs["env"]["GH_TOKEN"] == "test-stale-token":
+                raise subprocess.CalledProcessError(
+                    1, command, stderr="Bad credentials"
+                )
+            return original_process(command, **kwargs)
+
+        with patch.object(self, "api_process", side_effect=reject_stale_token):
+            self.execute()
+        self.assert_posts(1)
+        self.assertEqual(
+            [
+                kwargs["env"]["GH_TOKEN"]
+                for command, kwargs in self.calls
+                if command[2] == f"{ENDPOINT}/reviews"
+            ],
+            ["test-actions-token"],
+        )
+
     def test_actions_fallback_rejects_fork_or_unknown_repository(self):
         """Never expand the bot fallback beyond a verified same-repository head."""
         for repository in (None, {}, {"full_name": "fork/project"}):

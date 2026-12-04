@@ -158,16 +158,37 @@ jobs:
               reviewer = "github-actions[bot]" if dependabot else api("user", token)["login"]
               bot_owns_pr = (token == os.environ.get("BOT_PAT")
                              and reviewer.lower() == pr["user"]["login"].lower())
-              fallback = None if dependabot else os.environ.get("APPROVAL_PAT")
-              if reviewer.lower() == pr["user"]["login"].lower() and fallback and fallback != token:
-                  token = fallback
-                  reviewer = api("user", token)["login"]
-              actions_fallback = (
+              # Resolve the installation-token fallback before probing APPROVAL_PAT:
+              # a configured but stale second secret must not turn an approvable
+              # same-repository bot PR into a credential error.
+              actions_fallback_eligible = (
                   not recovery and bot_owns_pr
                   and reviewer.lower() == pr["user"]["login"].lower()
                   and os.environ.get("PR_AUTHOR", "").lower() == "californiantiramisu"
                   and same_repository_bot(pr, repository)
                   and bool(os.environ.get("GITHUB_TOKEN"))
+              )
+              fallback = None if dependabot else os.environ.get("APPROVAL_PAT")
+              fallback_reviewer = None
+              if (reviewer.lower() == pr["user"]["login"].lower()
+                      and fallback and fallback != token):
+                  try:
+                      fallback_reviewer = api("user", fallback)["login"]
+                  except RuntimeError as error:
+                      if not actions_fallback_eligible:
+                          raise
+                      # The Actions identity can still review this bot PR.
+                      print(f"Ignoring unusable APPROVAL_PAT: {error}")
+                      fallback_reviewer = None
+                  if (fallback_reviewer
+                          and fallback_reviewer.lower() != pr["user"]["login"].lower()):
+                      # A working second reviewer keeps its PAT review, which
+                      # CODEOWNERS may require.
+                      token = fallback
+                      reviewer = fallback_reviewer
+              actions_fallback = (
+                  actions_fallback_eligible
+                  and reviewer.lower() == pr["user"]["login"].lower()
               )
               if actions_fallback:
                   token = os.environ["GITHUB_TOKEN"]
