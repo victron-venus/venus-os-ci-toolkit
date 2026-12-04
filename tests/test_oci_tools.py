@@ -1190,30 +1190,66 @@ class QualificationTests(unittest.TestCase):
                 self.assertTrue(any("trivy_db" in line for line in lines), lines)
 
     def test_every_review_deadline_is_reported_on_a_schedule(self):
-        """A run only helps if it lands inside the window and actually checks.
+        """Both guards must run often enough to reach their deadlines.
 
         Nothing else ties the workflow to the guards. The database guard warns
-        while the deadline is at most one lead away, so a gap longer than the
-        lead lets a deadline pass silently and surface as the hard failure; and
-        a guard whose step disappears stops reporting altogether.
+        only while the deadline is at most one lead away, so a gap longer than
+        the lead lets a deadline pass silently and surface as the hard failure;
+        and a guard whose step disappears stops reporting altogether. The day
+        of month and the month stay unrestricted, so the weekday list alone
+        decides how often a deadline is seen. Whether a guard step can be
+        skipped with `if:` or `continue-on-error:` is checked with real YAML in
+        test_workflow_yaml_contracts.py; on top of that, neither key may appear
+        anywhere in this workflow, so a gated guard fails here too.
+
+        The workflow is read as text, not through PyYAML: the OCI qualification
+        job runs this file with the interpreter's standard library only, and
+        YAML 1.1 would read the `on:` key as a boolean. Block steps are handled
+        because that is how the other workflows in this repository spell them.
         """
         workflow = (ROOT / ".github/workflows/disposition-expiry.yml").read_text()
-        crons = re.findall(r"^[ ]*- cron: '([^']+)'", workflow, re.MULTILINE)
-        self.assertEqual(len(crons), 1, crons)
-        fields = crons[0].split()
-        self.assertEqual(len(fields), 5, crons[0])
-        self.assertRegex(fields[4], r"^[0-7](,[0-7])*$")
-        weekdays = sorted({int(day) % 7 for day in fields[4].split(",")})
+        crons = re.findall(r"^[ ]*- cron: ['\"]?([^'\"\n]+)", workflow, re.MULTILINE)
+        self.assertTrue(crons, "the workflow no longer runs on a schedule")
+        weekdays = set()
+        for cron in crons:
+            fields = cron.strip().split()
+            self.assertEqual(len(fields), 5, cron)
+            self.assertEqual(fields[2:4], ["*", "*"],
+                             f"{cron}: express the cadence by weekday only")
+            days = fields[4].split(",")
+            supported = days == ["*"] or all(day.isdigit() for day in days)
+            self.assertTrue(supported, f"{cron}: unreadable day-of-week field, extend this check")
+            weekdays.update(range(7) if days == ["*"] else (int(day) % 7 for day in days))
+        ordered = sorted(weekdays)
         gaps = [later - earlier
-                for earlier, later in zip(weekdays, weekdays[1:] + [weekdays[0] + 7])]
+                for earlier, later in zip(ordered, ordered[1:] + [ordered[0] + 7])]
         self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
-                             f"{crons[0]} runs at most {max(gaps)} days apart")
-        commands = {" ".join(step.split()) for step in
-                    re.findall(r"^[ ]*(?:-[ ]*)?run:[ ]*(.+)$", workflow, re.MULTILINE)}
+                             f"{', '.join(crons)} runs at most {max(gaps)} days apart")
+        commands = set()
+        lines = workflow.splitlines()
+        for index, line in enumerate(lines):
+            step = re.match(r"^([ ]*)(?:- )?run:[ ]?(.*)$", line)
+            if step is None:
+                continue
+            indent, value = len(step.group(1)), step.group(2)
+            if not value.strip().startswith(("|", ">")):
+                commands.add(" ".join(value.split()))
+                continue
+            for body in lines[index + 1:]:
+                if body.strip() and len(body) - len(body.lstrip()) <= indent:
+                    break
+                if body.strip():
+                    commands.add(" ".join(body.split()))
         for command in ("python3 scripts/check_trivy_ignore_expiry.py",
                         "python3 scripts/build_oci_tools.py validate"):
             with self.subTest(command=command):
                 self.assertIn(command, commands)
+
+        gated = [line.strip() for line in lines
+                 if not line.lstrip().startswith("#")
+                 and re.match(r"^[ ]*(?:- )?(?:if|continue-on-error)\s*:", line)]
+        self.assertEqual(gated, [], "a review guard must not be gated, but this"
+                         " workflow carries: " + ", ".join(gated))
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
