@@ -1,6 +1,7 @@
 """Local adversarial tests; no network, Go compilation, root or daemons."""
 
 import copy
+from datetime import timedelta
 import hashlib
 import io
 import json
@@ -552,6 +553,13 @@ class QualificationTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.hosted = {"GITHUB_ACTIONS": "true", "RUNNER_OS": "Linux",
                        "RUNNER_ARCH": "X64", "RUNNER_ENVIRONMENT": "github-hosted"}
+        # The freshness guard is wall-clock bound; keep the suite deterministic
+        # by reading manifests as of the database's own build time.
+        reviewed = build.scanner_database_time(
+            json.loads(build.MANIFEST.read_text())["trivy_db"]["updated_at"])
+        clock = patch.object(build, "scanner_database_now", return_value=reviewed)
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def test_negative_add_needs_confinement_diagnostic_not_echoed_fixture_name(self):
         for diagnostic in ("invalid archive path: ../sentinel",
@@ -908,6 +916,144 @@ class QualificationTests(unittest.TestCase):
                 self.assertIsNone(spec["vendor_sha256"])
             self.assertEqual(spec["locked_files"]["modules.json"],
                              build.digest(build.INPUTS / name / "modules.json"))
+
+    def test_scanner_database_lock_rejects_tags_drift_and_extra_fields(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        build.validate_locks(manifest)
+        self.assertEqual(manifest["trivy_db"]["repository"], build.SCANNER_DB_REPOSITORY)
+        corruptions = {
+            "tag": ("digest", "2"),
+            "repository": ("repository", "ghcr.io/attacker/trivy-db"),
+            "content": ("db_sha256", "0" * 63),
+            "schema": ("version", 1),
+            "updated_at": ("updated_at", "2026-12-03"),
+            "next_update": ("next_update", "2026-12-04"),
+            "extra": ("tag", "2"),
+        }
+        for case, (key, value) in corruptions.items():
+            with self.subTest(case=case):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"][key] = value
+                with self.assertRaises(ValueError):
+                    build.validate_locks(candidate)
+        missing = copy.deepcopy(manifest)
+        del missing["trivy_db"]["db_sha256"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(missing)
+        absent = copy.deepcopy(manifest)
+        del absent["trivy_db"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(absent)
+
+    def test_scanner_database_download_must_match_the_reviewed_lock(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        spec = manifest["trivy_db"]
+        stage = self.root / "stage"
+        cache = stage / "trivy-cache/db"
+        cache.mkdir(parents=True)
+        database = cache / "trivy.db"
+        database.write_bytes(b"reviewed database")
+        manifest["trivy_db"]["db_sha256"] = build.digest(database)
+        build.write_json(cache / "metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["updated_at"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+
+        def fake_run(args, **kwargs):
+            return ""
+
+        with patch.object(build, "run", side_effect=fake_run) as run:
+            self.assertEqual(build.install_database(stage, Path("/trivy"), manifest,
+                                                    self.root / "download.log"),
+                             stage / "trivy-cache")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--download-db-only", command)
+        self.assertEqual(command[command.index("--db-repository") + 1],
+                         build.database_reference(spec))
+
+        database.write_bytes(b"substituted database")
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "content differs"):
+            build.install_database(stage, Path("/trivy"), manifest, self.root / "download.log")
+
+        other = self.root / "other"
+        (other / "trivy-cache/db").mkdir(parents=True)
+        (other / "trivy-cache/db/trivy.db").write_bytes(b"reviewed database")
+        build.write_json(other / "trivy-cache/db/metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["next_update"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "metadata differs"):
+            build.install_database(other, Path("/trivy"), manifest, self.root / "download.log")
+
+    def test_scanner_database_must_be_reviewed_before_the_horizon(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        horizon = build.SCANNER_DB_REVIEW_HORIZON
+        self.assertGreater(horizon, timedelta(0))
+        next_update = build.scanner_database_time(manifest["trivy_db"]["next_update"])
+        for offset in (timedelta(0), horizon):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=next_update + offset):
+                build.validate_locks(manifest)
+        with patch.object(build, "scanner_database_now",
+                          return_value=next_update + horizon + timedelta(seconds=1)):
+            with self.assertRaisesRegex(ValueError, "overdue for scheduled review") as caught:
+                build.validate_locks(manifest)
+        self.assertIn("trivy_db", str(caught.exception))
+        self.assertIn((next_update + horizon).strftime("%Y-%m-%dT%H:%MZ"),
+                      str(caught.exception))
+
+    def test_scanner_database_lock_must_describe_one_published_database(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        checked = build.scanner_database_time(manifest["trivy_db"]["updated_at"])
+        cases = {
+            "NextUpdate must follow UpdatedAt": (checked, checked),
+            "one published database": (checked, checked + timedelta(days=3)),
+            "UpdatedAt is in the future": (checked + timedelta(days=2),
+                                           checked + timedelta(days=2, hours=1)),
+        }
+        for expected, (updated, next_update) in cases.items():
+            with self.subTest(expected=expected):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"]["updated_at"] = updated.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                candidate["trivy_db"]["next_update"] = next_update.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                with self.assertRaisesRegex(ValueError, expected):
+                    build.validate_locks(candidate)
+
+    def test_scanner_database_warns_before_the_review_deadline(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
+                    + build.SCANNER_DB_REVIEW_HORIZON)
+        lead = build.SCANNER_DB_REVIEW_LEAD
+        self.assertGreater(lead, timedelta(0))
+        self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
+        # The scheduled run is twice a week; a shorter window could pass between
+        # two runs, so the deadline would arrive without a warning.
+        self.assertGreaterEqual(lead, timedelta(days=4))
+        for offset, warned in ((lead + timedelta(hours=1), False),
+                               (lead - timedelta(hours=1), True)):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=deadline - offset), \
+                    patch("builtins.print") as printed:
+                build.validate_locks(manifest)
+            lines = [str(call) for call in printed.call_args_list]
+            self.assertEqual(any("::warning::" in line for line in lines), warned, lines)
+            if warned:
+                self.assertTrue(any(deadline.strftime("%Y-%m-%dT%H:%MZ") in line
+                                    for line in lines), lines)
+                self.assertTrue(any("trivy_db" in line for line in lines), lines)
+
+    def test_scanner_runs_never_update_the_database(self):
+        with patch.object(build, "run") as run:
+            build.trivy_scan(Path("/trivy"), self.root / "cache", self.root / "target",
+                             self.root / "scan.log", "--format", "json")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--skip-db-update", command)
+        self.assertNotIn(":2", command)
+        self.assertEqual(command[-1], str(self.root / "target"))
 
     def test_native_inputs_are_architecture_specific_and_hash_pinned(self):
         for arch in ("amd64", "arm64"):
@@ -1350,6 +1496,107 @@ class HeaderApplicabilityTests(unittest.TestCase):
         changed_unfixed["records"][cve]["files"].append("drivers/unknown/unreviewed.c")
         with self.assertRaisesRegex(ValueError, "Unknown or changed Linux CNA affected path"):
             validate_new_header_review(changed_unfixed, self.policy, inventories)
+
+    def mutated_inputs(self, name, mutate):
+        target = self.root / name
+        shutil.copytree(build.INPUTS, target)
+        review_path = target / "header-cve-evidence.json"
+        policy_path = target / "header-disposition.json"
+        review = json.loads(review_path.read_text())
+        mutate(review)
+        review_path.write_text(json.dumps(review, indent=2, sort_keys=True) + "\n")
+        policy = json.loads(policy_path.read_text())
+        policy["review_evidence"] = headers.sha256(review_path)
+        policy_path.write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n")
+        return target, headers.sha256(policy_path)
+
+    def both_inventories(self):
+        return {arch: {item["path"] for item in json.loads(
+            (build.INPUTS / f"linux-libc-dev-files-{arch}.json").read_text())}
+            for arch in ("amd64", "arm64")}
+
+    def test_base_review_declares_the_original_385_findings(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        base = review["base_review"]
+        batched = {cve for batch in review["review_batches"] for cve in batch["finding_ids"]}
+        self.assertEqual(base["finding_count"], 385)
+        self.assertEqual(base["finding_ids"], sorted(set(review["records"]) - batched))
+        self.assertFalse(set(base["finding_ids"]) & batched)
+        self.assertEqual(base["severity_counts"], {"CRITICAL": 15, "HIGH": 370})
+        self.assertEqual(base["review_receipt_sha256"], review["review_receipt_sha256"])
+        self.assertIsNone(base["gate_artifacts"])
+
+    def test_each_evidence_record_belongs_to_exactly_one_reviewed_unit(self):
+        target, policy_sha = self.mutated_inputs("partition", lambda review: None)
+        headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+        def drop(review):
+            base = review["base_review"]
+            base["finding_ids"].pop()
+            base["finding_count"] -= 1
+
+        def duplicate(review):
+            base = review["base_review"]
+            base["finding_ids"] = sorted(base["finding_ids"]
+                                          + [review["review_batches"][0]["finding_ids"][0]])
+            base["finding_count"] += 1
+
+        def unreviewed(review):
+            base = review["base_review"]
+            base["finding_ids"] = sorted(base["finding_ids"] + ["CVE-2999-12345"])
+            base["finding_count"] += 1
+
+        def miscount(review):
+            review["base_review"]["finding_count"] += 1
+
+        for name, mutate, message in (("missing", drop, "not partitioned"),
+                                      ("duplicate", duplicate, "not partitioned"),
+                                      ("unreviewed", unreviewed, "unreviewed finding"),
+                                      ("miscount", miscount, "finding count")):
+            with self.subTest(name=name):
+                target, policy_sha = self.mutated_inputs("partition-" + name, mutate)
+                with self.assertRaisesRegex(ValueError, message):
+                    headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+    def test_every_record_file_is_checked_against_both_arch_inventories(self):
+        inventories = self.both_inventories()
+        arm64_only = sorted(inventories["arm64"] - inventories["amd64"])[0]
+        cases = (("amd64", sorted(inventories["amd64"])[0], "intersects an exported header"),
+                 ("arm64", arm64_only, "intersects an exported header"),
+                 ("uapi", "include/uapi/linux/example.h", "intersects an exported header"),
+                 ("empty", (), "no enumerated affected source path"),
+                 ("non-normal", "../drivers/net/example.c", "Non-normal"))
+        for name, path, message in cases:
+            def mutate(review, path=path):
+                files = review["records"]["CVE-2022-50240"]["files"]
+                review["records"]["CVE-2022-50240"]["files"] = list(path) if not path \
+                    else files + [path]
+            with self.subTest(name=name):
+                target, policy_sha = self.mutated_inputs("files-" + name, mutate)
+                with self.assertRaisesRegex(ValueError, message):
+                    headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+        # The reviewed exception is scoped to one CVE and one exact path.
+        target, policy_sha = self.mutated_inputs(
+            "files-exception-scope",
+            lambda review: review["records"]["CVE-2026-80668"]["files"].append(
+                "include/uapi/linux/example.h"))
+        with self.assertRaisesRegex(ValueError, "intersects an exported header"):
+            headers.load_policy(target, policy_sha, "amd64", self.packages)
+
+    def test_only_one_exported_path_exception_is_reviewed(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        inventories = self.both_inventories()
+        self.assertEqual(headers.EXPORTED_PATH_EXCEPTIONS, {"CVE-2026-80668": frozenset(
+            {"include/uapi/linux/netfilter/nf_conntrack_common.h"})})
+        cve, paths = next(iter(headers.EXPORTED_PATH_EXCEPTIONS.items()))
+        self.assertEqual(set(paths), {"include/uapi/linux/netfilter/nf_conntrack_common.h"})
+        self.assertIn(next(iter(paths)), review["records"][cve]["files"])
+        self.assertEqual(
+            sorted(name for name, record in review["records"].items()
+                   if any(headers.exported_path_hit(path, inventories)
+                          for path in record["files"])),
+            [cve])
 
     def test_installed_exact_bytes_pass_and_changes_fail(self):
         path, files, owned, dirs = self.installed_fixture()

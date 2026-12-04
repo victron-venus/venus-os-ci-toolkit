@@ -223,6 +223,15 @@ published affected-component metadata and reviewed patches; it is not a new audi
 of all kernel code. The older [Canonical explanation](https://lists.ubuntu.com/archives/kernel-team/2024-February/148886.html)
 provides context, not the verdict for newer CVEs.
 
+The original 385 findings are declared as an explicit `base_review` unit beside
+the extension batches, and the production loader now requires every record to
+belong to exactly one reviewed unit, so an entry cannot be added without a
+declared review basis. Every record must also enumerate at least one normal
+affected path, and no such path may be an exported UAPI path or a packaged
+header. `CVE-2026-80668` is the single reviewed exception: its patch only adds
+`NF_CT_EXPECT_DEAD` inside an existing `__KERNEL__` branch, and the exact
+exported header bytes are verified by the installed-file check.
+
 The second extension reviewed the two HIGH advisories that reached the Ubuntu scanner
 database after the 45-ID batch: `CVE-2026-99312`
 ([KVM x86 INIT MMU reset](https://www.cve.org/CVERecord?id=CVE-2026-99312), affected
@@ -441,6 +450,55 @@ policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
+
+## Pinned scanner database
+
+Trivy publishes its vulnerability database under the moving `:2` tag about every
+six hours. Ubuntu keeps `linux-libc-dev` at `6.8.0-151.151` as the newest
+`noble-security` package, so every refresh that adds advisories to that exact
+version used to turn the native gate red on an unrelated commit and demand
+another reviewed batch. The database is therefore a reviewed input like the
+toolchain and the native packages: `trivy_db` in
+[sources.json](../.github/oci-tools/sources.json) names one manifest digest, the
+SHA-256 of `trivy.db`, and the exact database `Version`, `UpdatedAt` and
+`NextUpdate` metadata.
+
+The scan downloads only that digest and runs with `--skip-db-update`; a changed
+tag, a substituted blob or metadata drift fails before any report is produced.
+The pinned identity and the observed metadata are retained with the scan
+evidence in `trivy-db-lock.json`.
+
+A refresh is a deliberate, reviewed change. To keep the pin from freezing
+silently, every action refuses a lock whose `NextUpdate` is more than seven days
+past (`SCANNER_DB_REVIEW_HORIZON` in `scripts/build_oci_tools.py`) with a message
+that the database is overdue for scheduled review and names the deadline that was
+missed. Treat that failure as the review trigger, not as an outage: pick up the
+current upstream database and record the new evidence in the same change.
+Four days before the deadline the validation prints a workflow warning for the
+same date, so a renewal can be scheduled rather than discovered late; that is as
+long as the gap between the twice-weekly scheduled runs, so no deadline passes
+unannounced.
+
+The lock is also checked as one coherent record: `UpdatedAt` must precede
+`NextUpdate`, the two may be at most two days apart (upstream publishes every few
+hours and sets `NextUpdate` about a day ahead), and `UpdatedAt` may not be in the
+future. Without those bounds a mistyped timestamp could describe a database that
+was never published and postpone this review indefinitely.
+
+Resolve the digest that the `:2` tag currently addresses, download it, and
+record what it adds before editing the lock:
+
+```console
+$ digest=$(gh api '/users/aquasecurity/packages/container/trivy-db/versions?per_page=20' \
+    -q '[.[] | select(.metadata.container.tags | index("2"))][0].name')
+$ rm -rf /tmp/trivy-db && trivy image --cache-dir /tmp/trivy-db --download-db-only \
+    --db-repository "ghcr.io/aquasecurity/trivy-db@$digest"
+$ sha256sum /tmp/trivy-db/db/trivy.db && cat /tmp/trivy-db/db/metadata.json
+```
+
+Then run the native lane with the new database, review every new HIGH/CRITICAL
+finding as another batch, and update `trivy_db` together with that evidence. A
+database bump is not a reason to exempt findings or to relax `--skip-db-update`.
 
 ## Updating inputs and diagnosing failures
 

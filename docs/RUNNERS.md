@@ -37,6 +37,25 @@ malformed JSON also fails. Neither case guesses a private pool or silently sends
 the job back to GitHub. Existing explicit `runner`/`runner-labels` inputs retain
 their behavior for private callers and override shared routing when provided.
 
+`runner-labels` is declared as a `string` that carries the JSON array in text
+form. Pass a literal such as `runner-labels: '["runcloud-standard-4"]'`, or a
+expression that produces one string, for example
+`format('["{0}"]', vars.CI_POOL)` for a single-label pool. Passing an array, as
+in `runner-labels: ${{ fromJSON(vars.CI_POOL) }}`, makes the caller invalid: the
+run fails at startup with a workflow validation error before any job is queued,
+so it does not silently fall back to a hosted runner.
+
+## GitHub CLI requirement for metadata jobs
+
+The approval, merge and CodeRabbit metadata workflows read paginated REST
+responses with `gh api --paginate --slurp`. A self-hosted pool must provide a
+GitHub CLI that supports `--slurp`: the Ubuntu 24.04 package is 2.45 and rejects
+the flag, so a pool host that inherits that CLI fails metadata jobs with
+`unknown flag: --slurp`. GitHub-hosted images and this toolkit's private image,
+which installs the pinned 2.106.0, satisfy the requirement; see
+[private ephemeral runners](PRIVATE_EPHEMERAL_RUNNERS.md) for the image check
+that enforces it.
+
 Set organization variables for the selected projects to switch centrally;
 repository variables can override them. Organization variables do not configure
 personal-account repositories such as `4alvit/*`. Runner visibility and group
