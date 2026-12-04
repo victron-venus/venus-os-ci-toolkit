@@ -317,6 +317,23 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 4, 8, 16])
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_custom_retry_schedule_is_honored(self):
+        with patch.object(build.urllib.request, "urlopen",
+                          side_effect=[self.http_error(503), self.http_error(502),
+                                       self.http_error(503)]) as fetch, \
+                patch.object(build.time, "sleep") as sleep:
+            with self.assertRaises(urllib.error.HTTPError):
+                build.download(self.url, self.target, self.sha, len(self.payload),
+                               delays=(1, 2, None))
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    def test_invalid_retry_schedule_is_refused(self):
+        for delays in ((), (2, 4), (2, None, 4), (2, "4", None)):
+            with self.subTest(delays=delays), self.assertRaisesRegex(ValueError, "retry schedule"):
+                build.download(self.url, self.target, self.sha, len(self.payload),
+                               delays=delays)
+
     def test_permanent_http_and_transport_errors_are_not_retried(self):
         for error in [self.http_error(code) for code in (400, 401, 403, 404, 429)] + [
                 urllib.error.URLError("certificate verify failed")]:
@@ -412,6 +429,7 @@ class NativePackageDownloadTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args, (spec["base_url"] + item["filename"], target,
                                                item["sha256"], item["size"]))
         self.assertTrue(callable(fetch.call_args.kwargs["opener"]))
+        self.assertEqual(fetch.call_args.kwargs["delays"], build.NATIVE_DOWNLOAD_DELAYS)
 
     def test_security_identity_and_permanent_errors_never_switch_origins(self):
         errors = [self.failure(code) for code in (401, 403, 404, 429)] + [

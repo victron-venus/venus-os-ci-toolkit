@@ -48,9 +48,12 @@ Verified `.deb` files are staged under canonical apt cache names in an isolated
 archive directory. This lets `--no-download` install the reviewed files without
 consulting the host's shared archive cache.
 
-Downloads retry only HTTP 500/502/503/504, up to five attempts per origin with
-2/4/8/16-second backoff. The existing socket timeout and CI job deadline still
-apply. The snapshot named by the lock is the only native package origin. The
+Downloads retry only HTTP 500/502/503/504. Source and scanner downloads make five
+attempts per origin with 2/4/8/16-second backoff. Native packages have one origin,
+so they use a wider schedule (nine attempts over roughly four minutes) to ride
+out the transient 5xx the snapshot service answers before returning the same
+object. The existing socket timeout and CI job deadline still apply. The snapshot
+named by the lock is the only native package origin. The
 official Ubuntu archive is not an alternate origin: it retains only the current
 revision of each package, so a reviewed pin that has since been superseded either
 returns 404 there or resolves to different bytes than the reviewed lock. An

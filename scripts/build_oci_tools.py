@@ -43,6 +43,11 @@ UNIT_PACKAGES = {
 }
 OPENPGP = "golang.org/x/crypto/openpgp"
 TRANSIENT_HTTP_ERRORS = (500, 502, 503, 504)
+# The snapshot service answers a noticeable share of requests with a transient
+# 5xx before the same object succeeds. Because the snapshot is the only native
+# package origin, a short upstream outage must be ridden out rather than fail
+# the installation.
+NATIVE_DOWNLOAD_DELAYS = (2, 4, 8, 16, 30, 45, 60, 60, None)
 SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
 SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
 SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
@@ -139,11 +144,14 @@ def run(args, *, cwd=None, env=None, log=None, timeout=1200, allowed=(0,)):
     return result.stdout
 
 
-def download(url, target, sha256, size=None, *, opener=None):
+def download(url, target, sha256, size=None, *, opener=None, delays=(2, 4, 8, 16, None)):
     """Retry transient HTTP responses; publish only complete, verified bytes."""
     require(url.startswith("https://"), "HTTPS download required")
+    require(bool(delays) and delays[-1] is None
+            and all(isinstance(delay, int) for delay in delays[:-1]),
+            "Invalid retry schedule")
     opener = urllib.request.urlopen if opener is None else opener
-    for attempt, delay in enumerate((2, 4, 8, 16, None), start=1):
+    for attempt, delay in enumerate(delays, start=1):
         try:
             # Keep a failed transfer separate from the final name. Linking the
             # verified file preserves exclusive creation even across a race.
@@ -163,8 +171,8 @@ def download(url, target, sha256, size=None, *, opener=None):
             error.close()
             if error.code not in TRANSIENT_HTTP_ERRORS or delay is None:
                 raise
-            print(f"Transient HTTP {error.code}; download retry {attempt + 1}/5 in {delay}s",
-                  flush=True)
+            print(f"Transient HTTP {error.code}; download retry {attempt + 1}/{len(delays)} "
+                  f"in {delay}s", flush=True)
             time.sleep(delay)
 
 
@@ -200,7 +208,8 @@ def download_native_package(spec, item, target):
     print(f"Fetching locked native package {target.name}", flush=True)
     try:
         download(expected + filename, target, item["sha256"], item["size"],
-                 opener=urllib.request.build_opener(NativeArchiveRedirect()).open)
+                 opener=urllib.request.build_opener(NativeArchiveRedirect()).open,
+                 delays=NATIVE_DOWNLOAD_DELAYS)
     except urllib.error.HTTPError as error:
         if error.code in TRANSIENT_HTTP_ERRORS:
             print(f"Snapshot retries exhausted for {target.name}; the reviewed "
