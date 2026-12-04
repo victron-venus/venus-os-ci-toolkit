@@ -115,6 +115,41 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("(20 days left, minimum 30)", stderr)
 
+    def ignore_file(self, *lines, name=".trivyignore"):
+        path = self.root / name
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+    def test_ignore_file_entries_must_be_dated_and_in_the_window(self):
+        self.ignore_file(
+            "# Accept the risk",
+            "",
+            "CVE-2024-0001 exp:2026-12-10",
+            "CVE-2024-0002",
+        )
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn(".trivyignore:3: CVE-2024-0001 expires", stderr)
+        self.assertIn(".trivyignore:4: CVE-2024-0002 has no exp:", stderr)
+        self.assertNotIn("keep at least", stdout)
+
+    def test_ignore_file_with_headroom_passes(self):
+        self.ignore_file("CVE-2024-0001 exp:2027-01-01")
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 0, stderr)
+        self.assertIn("1 reviewed Trivy dispositions", stdout)
+
+    def test_yaml_ignore_file_is_refused(self):
+        self.ignore_file(
+            "misconfigurations:",
+            "  - id: DS-0002",
+            "    expired_at: 2027-01-01",
+            name=".trivyignore.yaml",
+        )
+        status, _stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn("is not expiry-checked", stderr)
+
     def test_negative_window_is_refused(self):
         with self.assertRaises(SystemExit) as raised:
             check.main(["--root", str(self.root), "--min-days", "-1"])
