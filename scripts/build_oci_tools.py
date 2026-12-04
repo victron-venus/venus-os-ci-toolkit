@@ -66,12 +66,6 @@ SCANNER_DB_RENEWAL = (
     "re-review the upstream database and update trivy_db as described in "
     "docs/OCI_TOOL_QUALIFICATION.md"
 )
-NATIVE_PACKAGE_ARCHIVES = {
-    "amd64": "https://archive.ubuntu.com/ubuntu/",
-    "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
-}
-
-
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
@@ -184,14 +178,19 @@ class NativeArchiveRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download_native_package(spec, item, target, *, archive_selected=False):
-    """Return an install-local preference only after verified archive success."""
+def download_native_package(spec, item, target):
+    """Fetch a locked ``.deb`` from the single snapshot origin named by the lock.
+
+    The official Ubuntu archive is not an alternate origin: it retains only the
+    current revision of each package, so a reviewed pin that has since been
+    superseded either 404s there or resolves to different bytes than the lock.
+    A transient snapshot outage therefore fails closed instead of changing the
+    provenance of the remaining installation.
+    """
     arch = spec["architecture"]
-    archive = NATIVE_PACKAGE_ARCHIVES.get(arch)
     snapshot = spec["snapshot"]
     expected = f"https://snapshot.ubuntu.com/ubuntu/{snapshot}/"
-    require(type(archive_selected) is bool and archive is not None
-            and spec["distribution"] == "ubuntu:24.04"
+    require(arch in ("amd64", "arm64") and spec["distribution"] == "ubuntu:24.04"
             and isinstance(snapshot, str) and re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", snapshot)
             and spec["base_url"] == expected, "Unreviewed native package origin")
     filename = item["filename"]
@@ -199,17 +198,14 @@ def download_native_package(spec, item, target, *, archive_selected=False):
             and all(part not in ("", ".", "..") for part in filename.split("/"))
             and item["architecture"] in (arch, "all"), "Invalid native package path")
     print(f"Fetching locked native package {target.name}", flush=True)
-    open_native = urllib.request.build_opener(NativeArchiveRedirect()).open
-    origin = archive if archive_selected else expected
     try:
-        download(origin + filename, target, item["sha256"], item["size"], opener=open_native)
-        return archive_selected
+        download(expected + filename, target, item["sha256"], item["size"],
+                 opener=urllib.request.build_opener(NativeArchiveRedirect()).open)
     except urllib.error.HTTPError as error:
-        if archive_selected or error.code not in TRANSIENT_HTTP_ERRORS:
-            raise
-        print(f"Snapshot retries exhausted; official archive fallback for {target.name}", flush=True)
-        download(archive + filename, target, item["sha256"], item["size"], opener=open_native)
-        return True
+        if error.code in TRANSIENT_HTTP_ERRORS:
+            print(f"Snapshot retries exhausted for {target.name}; the reviewed "
+                  "snapshot is the only native package origin", flush=True)
+        raise
 
 
 def database_reference(spec):
@@ -346,7 +342,6 @@ def install_native(stage, arch, manifest):
     debs = stage / "debs"
     debs.mkdir(exist_ok=False)
     packages = []
-    archive_selected = False
     for item in spec["packages"]:
         require(item["architecture"] in (arch, "all") and item["filename"].startswith("pool/")
                 and ".." not in Path(item["filename"]).parts, "Invalid package input")
@@ -355,8 +350,7 @@ def install_native(stage, arch, manifest):
         # that flag disables. apt's cache name preserves and quotes the epoch.
         version = item["version"].replace(":", "%3a")
         target = debs / f"{item['name']}_{version}_{item['architecture']}.deb"
-        archive_selected = download_native_package(
-            spec, item, target, archive_selected=archive_selected)
+        download_native_package(spec, item, target)
         if item["name"] == "linux-libc-dev":
             header_archive = header_review.verify_archive(target, binding, files, INPUTS)
         packages.append(target)

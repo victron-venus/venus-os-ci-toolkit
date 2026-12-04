@@ -388,25 +388,26 @@ class NativePackageDownloadTests(unittest.TestCase):
         return urllib.error.HTTPError("https://snapshot.ubuntu.com/", code,
                                       "fixture", {}, io.BytesIO(b"error"))
 
-    def test_each_architecture_falls_back_with_exact_locked_identity(self):
-        for arch, archive in (("amd64", "https://archive.ubuntu.com/ubuntu/"),
-                              ("arm64", "https://ports.ubuntu.com/ubuntu-ports/")):
+    def test_exhausted_snapshot_fails_closed_without_another_origin(self):
+        for arch in ("amd64", "arm64"):
             for status in (500, 502, 503, 504):
                 with self.subTest(arch=arch, status=status):
                     spec, item, target = self.inputs(arch)
-                    with patch.object(build, "download", side_effect=[self.failure(status), None]) as fetch:
-                        self.assertTrue(build.download_native_package(spec, item, target))
-                    self.assertTrue(callable(fetch.call_args_list[0].kwargs["opener"]))
-                    self.assertEqual(fetch.call_args_list[0].kwargs, fetch.call_args_list[1].kwargs)
-                    self.assertEqual([call.args for call in fetch.call_args_list], [
-                        (spec["base_url"] + item["filename"], target, item["sha256"], item["size"]),
-                        (archive + item["filename"], target, item["sha256"], item["size"]),
-                    ])
+                    with patch.object(build, "download", side_effect=self.failure(status)) as fetch, \
+                            patch("builtins.print") as output:
+                        with self.assertRaises(urllib.error.HTTPError):
+                            build.download_native_package(spec, item, target)
+                    fetch.assert_called_once()
+                    self.assertEqual(fetch.call_args.args,
+                                     (spec["base_url"] + item["filename"], target,
+                                      item["sha256"], item["size"]))
+                    self.assertTrue(any("only native package origin" in str(call.args[0])
+                                        for call in output.call_args_list))
 
-    def test_available_snapshot_needs_no_archive(self):
+    def test_available_snapshot_is_the_only_origin(self):
         spec, item, target = self.inputs()
         with patch.object(build, "download") as fetch:
-            self.assertFalse(build.download_native_package(spec, item, target))
+            self.assertIsNone(build.download_native_package(spec, item, target))
         fetch.assert_called_once()
         self.assertEqual(fetch.call_args.args, (spec["base_url"] + item["filename"], target,
                                                item["sha256"], item["size"]))
@@ -447,20 +448,20 @@ class NativePackageDownloadTests(unittest.TestCase):
                     build.download_native_package(spec, dict(item, filename=path), target)
                 fetch.assert_not_called()
 
-    def test_archive_failure_is_final(self):
+    def test_integrity_failure_is_final(self):
         spec, item, target = self.inputs()
-        for error in (self.failure(503), ValueError("Download identity mismatch")):
-            with self.subTest(error=error), \
-                    patch.object(build, "download", side_effect=[self.failure(502), error]) as fetch:
-                with self.assertRaises(type(error)):
-                    build.download_native_package(spec, item, target)
-                self.assertEqual(fetch.call_count, 2)
+        with patch.object(build, "download",
+                          side_effect=ValueError("Download identity mismatch")) as fetch:
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                build.download_native_package(spec, item, target)
+        fetch.assert_called_once()
 
     def test_diagnostics_include_basename_without_urls(self):
         spec, item, target = self.inputs()
-        with patch.object(build, "download", side_effect=[self.failure(503), None]), \
+        with patch.object(build, "download", side_effect=self.failure(503)), \
                 patch("builtins.print") as output:
-            build.download_native_package(spec, item, target)
+            with self.assertRaises(urllib.error.HTTPError):
+                build.download_native_package(spec, item, target)
         messages = [call.args[0] for call in output.call_args_list]
         self.assertTrue(all(target.name in message for message in messages))
         self.assertTrue(all("https://" not in message and str(self.root) not in message
@@ -491,41 +492,7 @@ class NativePackageDownloadTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "HTTPS origin"):
                 build.NativeArchiveRedirect().redirect_request(request, None, 302, "Found", {}, target)
 
-    def test_verified_fallback_is_reused_for_remaining_packages(self):
-        spec, _, _ = self.inputs()
-        selected = False
-        with patch.object(build, "download", side_effect=[self.failure(503), None, None, None]) as fetch:
-            for item in spec["packages"][:3]:
-                target = self.root / Path(item["filename"]).name
-                selected = build.download_native_package(spec, item, target, archive_selected=selected)
-                self.assertTrue(selected)
-        first, second, third = spec["packages"][:3]
-        self.assertEqual([call.args[0] for call in fetch.call_args_list], [
-            spec["base_url"] + first["filename"],
-            "https://archive.ubuntu.com/ubuntu/" + first["filename"],
-            "https://archive.ubuntu.com/ubuntu/" + second["filename"],
-            "https://archive.ubuntu.com/ubuntu/" + third["filename"],
-        ])
-
-    def test_failed_fallback_does_not_persist_a_preference(self):
-        spec, item, target = self.inputs()
-        with patch.object(build, "download", side_effect=[self.failure(502), ValueError("bad hash")]):
-            with self.assertRaisesRegex(ValueError, "bad hash"):
-                build.download_native_package(spec, item, target)
-        with patch.object(build, "download") as fetch:
-            self.assertFalse(build.download_native_package(spec, item, target))
-        self.assertEqual(fetch.call_args.args[0], spec["base_url"] + item["filename"])
-
-    def test_selected_archive_failure_never_switches_back(self):
-        spec, item, target = self.inputs()
-        with patch.object(build, "download", side_effect=self.failure(503)) as fetch:
-            with self.assertRaises(urllib.error.HTTPError):
-                build.download_native_package(spec, item, target, archive_selected=True)
-        fetch.assert_called_once()
-        self.assertEqual(fetch.call_args.args[0],
-                         "https://archive.ubuntu.com/ubuntu/" + item["filename"])
-
-    def test_fresh_native_install_resets_the_preference(self):
+    def test_native_install_has_one_origin_and_no_sticky_state(self):
         original_read = Path.read_text
         def read_text(path, *args, **kwargs):
             if str(path) == "/etc/os-release":
@@ -536,14 +503,14 @@ class NativePackageDownloadTests(unittest.TestCase):
             stage = self.root / str(number)
             stage.mkdir()
             with patch.object(Path, "read_text", autospec=True, side_effect=read_text), \
-                    patch.object(build, "download_native_package", return_value=True) as fetch, \
+                    patch.object(build, "download_native_package") as fetch, \
                     patch.object(headers, "verify_archive", return_value={}), \
                     patch.object(build, "run", side_effect=RuntimeError("stop before apt")):
                 with self.assertRaisesRegex(RuntimeError, "stop before apt"):
                     build.install_native(stage, "amd64", manifest)
-            selected = [call.kwargs["archive_selected"] for call in fetch.call_args_list]
-            self.assertEqual(selected, [False] + [True] * (len(selected) - 1))
-            self.assertGreater(len(selected), 1)
+            self.assertGreater(len(fetch.call_args_list), 1)
+            for call in fetch.call_args_list:
+                self.assertEqual(call.kwargs, {})
 
 
 class QualificationTests(unittest.TestCase):
