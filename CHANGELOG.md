@@ -37,7 +37,12 @@
   the locked size and SHA-256. The archive no longer carries a superseded detail revision such as
   `libsframe1 2.42-4ubuntu2.10`, so `Release push` on `main` failed with `HTTP 404` once a single
   snapshot error switched the entire install to the archive; that sticky switch is gone, and an
-  archive 404 now fails closed with the snapshot named as the only remaining origin.
+  archive 404 now fails closed with the snapshot named as the only remaining origin. A package that
+  exhausts both origins is deferred and retried in four backoff rounds (30/60/120/240 seconds) inside
+  one shared 30-minute budget, and a TLS/certificate failure now aborts the install immediately
+  instead of being deferred and retried as if the snapshot were only unavailable. A snapshot that is
+  unreachable at the transport level now also reaches the hash-verified archive, and a reset or
+  truncated response is retried like a transient 5xx instead of aborting the download.
 - approval: resolve the verified `github-actions[bot]` fallback for a same-repository PR owned by `BOT_PAT` before looking up `APPROVAL_PAT`, so a configured but stale second secret is reported and ignored instead of failing an otherwise approvable bot PR with `Bad credentials`; a working `APPROVAL_PAT` is still used first and bot-authored PRs outside the fallback still require it.
 - docs: state that `runner-labels` is a JSON array passed as a `string` and that a self-hosted metadata pool needs `gh api --slurp`, which the Ubuntu 2.45 package lacks.
 

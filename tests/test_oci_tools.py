@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -370,6 +371,18 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [self.target])
         sleep.assert_not_called()
 
+    def test_transport_reset_is_retried_then_reported_as_an_outage(self):
+        reset = ConnectionResetError(54, "Connection reset by peer")
+        with patch.object(build.urllib.request, "urlopen", side_effect=reset) as fetch, \
+                patch.object(build.time, "sleep") as sleep:
+            with self.assertRaises(urllib.error.URLError) as raised:
+                build.download(self.url, self.target, self.sha, len(self.payload),
+                               delays=(1, None))
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(1,)])
+        self.assertIs(raised.exception.reason, reset)
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_partial_stream_error_removes_temporary_bytes(self):
         class Interrupted(io.BytesIO):
             def read(inner, size=-1):
@@ -423,6 +436,23 @@ class NativePackageDownloadTests(unittest.TestCase):
                     self.assertEqual(archive.kwargs["delays"], build.NATIVE_ARCHIVE_DELAYS)
                     self.assertTrue(any("official archive" in str(call.args[0])
                                         for call in output.call_args_list))
+
+    def test_unreachable_snapshot_uses_the_hash_verified_archive(self):
+        for reason in ("connection refused", "Name or service not known",
+                       "Connection reset by peer"):
+            with self.subTest(reason=reason):
+                spec, item, target = self.inputs()
+                with patch.object(build, "download",
+                                  side_effect=[urllib.error.URLError(reason), None]) as fetch, \
+                        patch("builtins.print") as output:
+                    build.download_native_package(spec, item, target)
+                snapshot, archive = fetch.call_args_list
+                self.assertEqual(snapshot.args[0], spec["base_url"] + item["filename"])
+                self.assertEqual(archive.args[0],
+                                 build.NATIVE_PACKAGE_ARCHIVES["amd64"] + item["filename"])
+                self.assertEqual(archive.args[2:], (item["sha256"], item["size"]))
+                self.assertTrue(any("official archive" in str(call.args[0])
+                                    for call in output.call_args_list))
 
     def test_superseded_pin_missing_from_the_archive_keeps_the_snapshot_error(self):
         spec, item, target = self.inputs()
@@ -546,44 +576,112 @@ class NativePackageDownloadTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "HTTPS origin"):
                 build.NativeArchiveRedirect().redirect_request(request, None, 302, "Found", {}, target)
 
-    def test_native_install_defers_a_transient_failure_until_after_the_rest(self):
-        original_read = Path.read_text
+    def read_os_release(self):
+        original = Path.read_text
         def read_text(path, *args, **kwargs):
             if str(path) == "/etc/os-release":
                 return 'ID=ubuntu\nVERSION_ID="24.04"\n'
-            return original_read(path, *args, **kwargs)
+            return original(path, *args, **kwargs)
+        return patch.object(Path, "read_text", autospec=True, side_effect=read_text)
+
+    def snapshot_failure(self):
+        return urllib.error.HTTPError("https://snapshot.ubuntu.com/", 503, "fixture", {},
+                                      io.BytesIO(b""))
+
+    def install_native(self, name, fetch):
+        """Run install_native up to apt with a package fetch fixture."""
         manifest = json.loads(build.MANIFEST.read_text())
+        stage = self.root / name
+        stage.mkdir()
+        with self.read_os_release(), \
+                patch.object(build, "download_native_package", side_effect=fetch), \
+                patch.object(headers, "verify_archive", return_value={}), \
+                patch.object(build.time, "sleep") as sleep, \
+                patch.object(build, "run", side_effect=RuntimeError("stop before apt")):
+            with self.assertRaises(Exception) as raised:
+                build.install_native(stage, "amd64", manifest)
+        return raised.exception, sleep
+
+    def test_native_install_defers_a_transient_failure_until_after_the_rest(self):
         spec = json.loads((build.INPUTS / "native-amd64.json").read_text())
         first = spec["packages"][0]["name"]
         attempts = []
         def fetch(_spec, item, _target):
             attempts.append(item["name"])
             if item["name"] == first and attempts.count(first) == 1:
-                raise urllib.error.HTTPError("https://snapshot.ubuntu.com/", 503,
-                                             "fixture", {}, io.BytesIO(b""))
-        stage = self.root / "deferred"
-        stage.mkdir()
-        with patch.object(Path, "read_text", autospec=True, side_effect=read_text), \
-                patch.object(build, "download_native_package", side_effect=fetch), \
-                patch.object(headers, "verify_archive", return_value={}), \
-                patch.object(build, "run", side_effect=RuntimeError("stop before apt")):
-            with self.assertRaisesRegex(RuntimeError, "stop before apt"):
-                build.install_native(stage, "amd64", manifest)
+                raise self.snapshot_failure()
+        error, sleep = self.install_native("deferred", fetch)
+        self.assertIsInstance(error, RuntimeError)
         self.assertEqual(attempts[0], first)
         self.assertEqual(attempts[-1], first)
         self.assertEqual(attempts.count(first), 2)
+        self.assertEqual(sleep.call_args_list[0].args, (build.NATIVE_DEFER_DELAYS[0],))
+
+    def test_native_install_retries_a_deferred_package_across_rounds(self):
+        spec = json.loads((build.INPUTS / "native-amd64.json").read_text())
+        first = spec["packages"][0]["name"]
+        attempts = []
+        def fetch(_spec, item, _target):
+            if item["name"] != first:
+                return
+            attempts.append(item["name"])
+            if len(attempts) < 4:
+                raise self.snapshot_failure()
+        error, sleep = self.install_native("rounds", fetch)
+        self.assertIsInstance(error, RuntimeError)
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual([call.args for call in sleep.call_args_list],
+                         [(pause,) for pause in build.NATIVE_DEFER_DELAYS[:3]])
+
+    def test_native_install_stops_retrying_when_the_shared_budget_is_spent(self):
+        spec = json.loads((build.INPUTS / "native-amd64.json").read_text())
+        first = spec["packages"][0]["name"]
+        attempts = []
+        def fetch(_spec, item, _target):
+            attempts.append(item["name"])
+            if item["name"] == first:
+                raise self.snapshot_failure()
+        with patch.object(build, "NATIVE_RETRY_BUDGET", 0), patch("builtins.print"):
+            error, sleep = self.install_native("budget", fetch)
+        self.assertIsInstance(error, urllib.error.HTTPError)
+        self.assertEqual(error.code, 503)
+        self.assertEqual(attempts.count(first), 1)
+        sleep.assert_not_called()
+
+    def test_native_install_fails_immediately_on_a_tls_failure(self):
+        spec = json.loads((build.INPUTS / "native-amd64.json").read_text())
+        first = spec["packages"][0]["name"]
+        attempts = []
+        def fetch(_spec, item, _target):
+            attempts.append(item["name"])
+            if item["name"] == first:
+                raise urllib.error.URLError(
+                    ssl.SSLCertVerificationError(1, "certificate verify failed"))
+        error, sleep = self.install_native("tls", fetch)
+        self.assertIsInstance(error, urllib.error.URLError)
+        self.assertEqual(attempts, [first])
+        sleep.assert_not_called()
+
+    def test_only_availability_failures_are_deferred(self):
+        retryable = [self.failure(code) for code in (500, 502, 503, 504)] + [
+            urllib.error.URLError("connection reset")]
+        final = [self.failure(code) for code in (400, 401, 403, 404, 429)] + [
+            urllib.error.URLError(ssl.SSLError("wrong version number")),
+            urllib.error.URLError("certificate verify failed"),
+            ValueError("Download identity mismatch")]
+        for error in retryable:
+            with self.subTest(error=error):
+                self.assertTrue(build.retryable_native_error(error))
+        for error in final:
+            with self.subTest(error=error):
+                self.assertFalse(build.retryable_native_error(error))
 
     def test_native_install_passes_only_the_locked_inputs(self):
-        original_read = Path.read_text
-        def read_text(path, *args, **kwargs):
-            if str(path) == "/etc/os-release":
-                return 'ID=ubuntu\nVERSION_ID="24.04"\n'
-            return original_read(path, *args, **kwargs)
         manifest = json.loads(build.MANIFEST.read_text())
         for number in range(2):
             stage = self.root / str(number)
             stage.mkdir()
-            with patch.object(Path, "read_text", autospec=True, side_effect=read_text), \
+            with self.read_os_release(), \
                     patch.object(build, "download_native_package") as fetch, \
                     patch.object(headers, "verify_archive", return_value={}), \
                     patch.object(build, "run", side_effect=RuntimeError("stop before apt")):
