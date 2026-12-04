@@ -262,10 +262,12 @@ steps:
     def test_scheduled_review_guards_cannot_be_skipped(self):
         """Neither `if:` nor `continue-on-error:` may silence a review deadline.
 
-        The schedule check in test_oci_tools.py keeps the cadence and both
-        guard steps, but it reads the workflow with the standard library alone
-        and cannot tell a running step from one that is skipped or allowed to
-        fail; a job-level override takes its steps with it either way.
+        The schedule check in test_oci_tools.py keeps the cadence, both guard
+        steps and bans these two keys anywhere in the file, but it reads the
+        workflow with the standard library alone and cannot tell a gated step
+        from an unrelated one. This test reads real YAML and checks the exact
+        step and its job; a job-level override takes its steps with it either
+        way.
 
         This file is vendored to consumers as `.github/workflow-tests/`, and
         only the toolkit schedules these guards, so the test skips there.

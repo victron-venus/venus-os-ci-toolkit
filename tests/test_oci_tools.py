@@ -1199,7 +1199,8 @@ class QualificationTests(unittest.TestCase):
         of month and the month stay unrestricted, so the weekday list alone
         decides how often a deadline is seen. Whether a guard step can be
         skipped with `if:` or `continue-on-error:` is checked with real YAML in
-        test_workflow_yaml_contracts.py; this test only needs the step to exist.
+        test_workflow_yaml_contracts.py; on top of that, neither key may appear
+        anywhere in this workflow, so a gated guard fails here too.
 
         The workflow is read as text, not through PyYAML: the OCI qualification
         job runs this file with the interpreter's standard library only, and
@@ -1243,6 +1244,12 @@ class QualificationTests(unittest.TestCase):
                         "python3 scripts/build_oci_tools.py validate"):
             with self.subTest(command=command):
                 self.assertIn(command, commands)
+
+        gated = [line.strip() for line in lines
+                 if not line.lstrip().startswith("#")
+                 and re.match(r"^[ ]*(?:- )?(?:if|continue-on-error)\s*:", line)]
+        self.assertEqual(gated, [], "a review guard must not be gated, but this"
+                         " workflow carries: " + ", ".join(gated))
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
