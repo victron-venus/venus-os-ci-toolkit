@@ -49,16 +49,20 @@ archive directory. This lets `--no-download` install the reviewed files without
 consulting the host's shared archive cache.
 
 Downloads retry only HTTP 500/502/503/504. Source and scanner downloads make five
-attempts per origin with 2/4/8/16-second backoff. Native packages have one origin,
-so they use a wider schedule (nine attempts over roughly four minutes) to ride
-out the transient 5xx the snapshot service answers before returning the same
-object. The existing socket timeout and CI job deadline still apply. The snapshot
-named by the lock is the only native package origin. The
-official Ubuntu archive is not an alternate origin: it retains only the current
-revision of each package, so a reviewed pin that has since been superseded either
-returns 404 there or resolves to different bytes than the reviewed lock. An
-exhausted snapshot retry or a missing file therefore fails closed instead of
-switching origin. Native requests validate the canonical snapshot and package path
+attempts per origin with 2/4/8/16-second backoff. The existing socket timeout and
+CI job deadline still apply. The snapshot named by the lock is the reviewed native
+package origin. When it keeps answering with a transient 5xx, the official Ubuntu
+archive may serve the same package as a transport-only fallback:
+`archive.ubuntu.com/ubuntu` for amd64 or `ports.ubuntu.com/ubuntu-ports` for arm64.
+The locked filename, size and SHA-256 still gate that download, so a different
+revision is refused rather than installed and the fallback cannot change what the
+build consumes. The archive retains only the current revision of each package, so
+a superseded pin returns 404 there and the install fails closed with the snapshot
+named as its only remaining origin. The fallback is chosen per package and is
+never remembered, so a later package always tries the reviewed snapshot first.
+A package that exhausts both origins is deferred and retried once after the rest
+of the closure, so a short outage does not abort the install at its first file;
+if it still cannot be fetched, the install fails closed with that package named. Native requests validate the canonical snapshot and package path
 before connecting; redirects must retain the same HTTPS origin. Authentication,
 TLS, rate-limit, missing-file and integrity errors stop immediately. Source and
 scanner downloads likewise have one origin. Each attempt stages private temporary

@@ -32,12 +32,12 @@
 
 ### Fixed
 
-- native OCI: fetch hash-pinned `.deb` files only from the lock's Ubuntu snapshot. The official
-  archive keeps only the current revision of each package, so a single transient snapshot 5xx
-  switched the rest of the installation to an origin that returned 404 for `libsframe1
-  2.42-4ubuntu2.10`; an exhausted snapshot retry now fails closed instead of changing origin,
-  and native downloads use a wider retry schedule to ride out the snapshot service's
-  transient 5xx responses.
+- native OCI: keep the lock's Ubuntu snapshot as the reviewed `.deb` origin and use the official
+  archive only as a per-package transport fallback after a transient snapshot 5xx, still gated by
+  the locked size and SHA-256. The archive no longer carries a superseded detail revision such as
+  `libsframe1 2.42-4ubuntu2.10`, so `Release push` on `main` failed with `HTTP 404` once a single
+  snapshot error switched the entire install to the archive; that sticky switch is gone, and an
+  archive 404 now fails closed with the snapshot named as the only remaining origin.
 - approval: resolve the verified `github-actions[bot]` fallback for a same-repository PR owned by `BOT_PAT` before looking up `APPROVAL_PAT`, so a configured but stale second secret is reported and ignored instead of failing an otherwise approvable bot PR with `Bad credentials`; a working `APPROVAL_PAT` is still used first and bot-authored PRs outside the fallback still require it.
 - docs: state that `runner-labels` is a JSON array passed as a `string` and that a self-hosted metadata pool needs `gh api --slurp`, which the Ubuntu 2.45 package lacks.
 

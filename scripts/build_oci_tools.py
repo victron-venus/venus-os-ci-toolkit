@@ -44,10 +44,17 @@ UNIT_PACKAGES = {
 OPENPGP = "golang.org/x/crypto/openpgp"
 TRANSIENT_HTTP_ERRORS = (500, 502, 503, 504)
 # The snapshot service answers a noticeable share of requests with a transient
-# 5xx before the same object succeeds. Because the snapshot is the only native
-# package origin, a short upstream outage must be ridden out rather than fail
-# the installation.
-NATIVE_DOWNLOAD_DELAYS = (2, 4, 8, 16, 30, 45, 60, 60, None)
+# 5xx before the same object succeeds, so short outages are retried in place.
+NATIVE_DOWNLOAD_DELAYS = (2, 4, 8, 16, None)
+# The official Ubuntu archive publishes the same bytes as the snapshot, so it can
+# serve as a transport-only fallback: every download must still match the locked
+# size and SHA-256, and a different revision is refused rather than installed.
+# The archive drops superseded revisions, so its absence is final for those pins.
+NATIVE_PACKAGE_ARCHIVES = {
+    "amd64": "https://archive.ubuntu.com/ubuntu/",
+    "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
+}
+NATIVE_ARCHIVE_DELAYS = (2, 4, 8, None)
 SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
 SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
 SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
@@ -187,13 +194,14 @@ class NativeArchiveRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def download_native_package(spec, item, target):
-    """Fetch a locked ``.deb`` from the single snapshot origin named by the lock.
+    """Fetch a locked ``.deb``, preferring the reviewed snapshot.
 
-    The official Ubuntu archive is not an alternate origin: it retains only the
-    current revision of each package, so a reviewed pin that has since been
-    superseded either 404s there or resolves to different bytes than the lock.
-    A transient snapshot outage therefore fails closed instead of changing the
-    provenance of the remaining installation.
+    The snapshot named by the lock is the reviewed origin. The official archive
+    is used only when the snapshot keeps answering with a transient 5xx, and
+    only for identical bytes: ``download`` still requires the locked size and
+    SHA-256, so a different revision is refused instead of installed. The
+    archive retains only current revisions, so a superseded pin fails closed
+    there with the snapshot named as its only remaining origin.
     """
     arch = spec["architecture"]
     snapshot = spec["snapshot"]
@@ -206,14 +214,27 @@ def download_native_package(spec, item, target):
             and all(part not in ("", ".", "..") for part in filename.split("/"))
             and item["architecture"] in (arch, "all"), "Invalid native package path")
     print(f"Fetching locked native package {target.name}", flush=True)
+    opener = urllib.request.build_opener(NativeArchiveRedirect()).open
     try:
         download(expected + filename, target, item["sha256"], item["size"],
-                 opener=urllib.request.build_opener(NativeArchiveRedirect()).open,
-                 delays=NATIVE_DOWNLOAD_DELAYS)
+                 opener=opener, delays=NATIVE_DOWNLOAD_DELAYS)
+        return
     except urllib.error.HTTPError as error:
-        if error.code in TRANSIENT_HTTP_ERRORS:
-            print(f"Snapshot retries exhausted for {target.name}; the reviewed "
-                  "snapshot is the only native package origin", flush=True)
+        if error.code not in TRANSIENT_HTTP_ERRORS:
+            raise
+        # The except target is deleted when the block ends, so keep the error
+        # under a separate name for the archive-missing path below.
+        snapshot_error = error
+        print(f"Snapshot unavailable for {target.name}; trying the official archive "
+              "with the locked size and SHA-256", flush=True)
+    try:
+        download(NATIVE_PACKAGE_ARCHIVES[arch] + filename, target, item["sha256"],
+                 item["size"], opener=opener, delays=NATIVE_ARCHIVE_DELAYS)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            print(f"Official archive no longer carries {target.name}; the reviewed "
+                  "snapshot is its only remaining origin", flush=True)
+            raise snapshot_error from error
         raise
 
 
@@ -351,6 +372,7 @@ def install_native(stage, arch, manifest):
     debs = stage / "debs"
     debs.mkdir(exist_ok=False)
     packages = []
+    deferred = []
     for item in spec["packages"]:
         require(item["architecture"] in (arch, "all") and item["filename"].startswith("pool/")
                 and ".." not in Path(item["filename"]).parts, "Invalid package input")
@@ -359,6 +381,23 @@ def install_native(stage, arch, manifest):
         # that flag disables. apt's cache name preserves and quotes the epoch.
         version = item["version"].replace(":", "%3a")
         target = debs / f"{item['name']}_{version}_{item['architecture']}.deb"
+        try:
+            download_native_package(spec, item, target)
+        except urllib.error.URLError as error:
+            # A snapshot outage or an archive gap is transient for this package;
+            # the other packages can still be fetched while it clears. Integrity
+            # and path errors are ValueError and stop the install immediately.
+            if isinstance(error, urllib.error.HTTPError) \
+                    and error.code not in TRANSIENT_HTTP_ERRORS:
+                raise
+            print(f"Deferring {target.name} until the other packages are fetched",
+                  flush=True)
+            deferred.append((item, target))
+            continue
+        if item["name"] == "linux-libc-dev":
+            header_archive = header_review.verify_archive(target, binding, files, INPUTS)
+        packages.append(target)
+    for item, target in deferred:
         download_native_package(spec, item, target)
         if item["name"] == "linux-libc-dev":
             header_archive = header_review.verify_archive(target, binding, files, INPUTS)

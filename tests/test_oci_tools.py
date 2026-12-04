@@ -405,21 +405,57 @@ class NativePackageDownloadTests(unittest.TestCase):
         return urllib.error.HTTPError("https://snapshot.ubuntu.com/", code,
                                       "fixture", {}, io.BytesIO(b"error"))
 
-    def test_exhausted_snapshot_fails_closed_without_another_origin(self):
+    def test_exhausted_snapshot_uses_the_hash_verified_archive(self):
         for arch in ("amd64", "arm64"):
             for status in (500, 502, 503, 504):
                 with self.subTest(arch=arch, status=status):
                     spec, item, target = self.inputs(arch)
-                    with patch.object(build, "download", side_effect=self.failure(status)) as fetch, \
+                    with patch.object(build, "download",
+                                      side_effect=[self.failure(status), None]) as fetch, \
                             patch("builtins.print") as output:
-                        with self.assertRaises(urllib.error.HTTPError):
-                            build.download_native_package(spec, item, target)
-                    fetch.assert_called_once()
-                    self.assertEqual(fetch.call_args.args,
-                                     (spec["base_url"] + item["filename"], target,
-                                      item["sha256"], item["size"]))
-                    self.assertTrue(any("only native package origin" in str(call.args[0])
+                        build.download_native_package(spec, item, target)
+                    snapshot, archive = fetch.call_args_list
+                    self.assertEqual(snapshot.args, (spec["base_url"] + item["filename"],
+                                                     target, item["sha256"], item["size"]))
+                    self.assertEqual(archive.args,
+                                     (build.NATIVE_PACKAGE_ARCHIVES[arch] + item["filename"],
+                                      target, item["sha256"], item["size"]))
+                    self.assertEqual(archive.kwargs["delays"], build.NATIVE_ARCHIVE_DELAYS)
+                    self.assertTrue(any("official archive" in str(call.args[0])
                                         for call in output.call_args_list))
+
+    def test_superseded_pin_missing_from_the_archive_keeps_the_snapshot_error(self):
+        spec, item, target = self.inputs()
+        with patch.object(build, "download",
+                          side_effect=[self.failure(503), self.failure(404)]) as fetch, \
+                patch("builtins.print") as output:
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                build.download_native_package(spec, item, target)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(raised.exception.code, 503)
+        self.assertTrue(any("no longer carries" in str(call.args[0])
+                            for call in output.call_args_list))
+
+    def test_archive_transient_failure_is_final(self):
+        spec, item, target = self.inputs()
+        with patch.object(build, "download",
+                          side_effect=[self.failure(503), self.failure(502)]) as fetch:
+            with self.assertRaises(urllib.error.HTTPError):
+                build.download_native_package(spec, item, target)
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_fallback_preference_is_not_sticky(self):
+        spec, _, _ = self.inputs()
+        first, second = spec["packages"][:2]
+        targets = [self.root / Path(item["filename"]).name for item in (first, second)]
+        with patch.object(build, "download", side_effect=[self.failure(503), None, None]) as fetch:
+            build.download_native_package(spec, first, targets[0])
+            build.download_native_package(spec, second, targets[1])
+        self.assertEqual([call.args[0] for call in fetch.call_args_list], [
+            spec["base_url"] + first["filename"],
+            build.NATIVE_PACKAGE_ARCHIVES["amd64"] + first["filename"],
+            spec["base_url"] + second["filename"],
+        ])
 
     def test_available_snapshot_is_the_only_origin(self):
         spec, item, target = self.inputs()
@@ -510,7 +546,34 @@ class NativePackageDownloadTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "HTTPS origin"):
                 build.NativeArchiveRedirect().redirect_request(request, None, 302, "Found", {}, target)
 
-    def test_native_install_has_one_origin_and_no_sticky_state(self):
+    def test_native_install_defers_a_transient_failure_until_after_the_rest(self):
+        original_read = Path.read_text
+        def read_text(path, *args, **kwargs):
+            if str(path) == "/etc/os-release":
+                return 'ID=ubuntu\nVERSION_ID="24.04"\n'
+            return original_read(path, *args, **kwargs)
+        manifest = json.loads(build.MANIFEST.read_text())
+        spec = json.loads((build.INPUTS / "native-amd64.json").read_text())
+        first = spec["packages"][0]["name"]
+        attempts = []
+        def fetch(_spec, item, _target):
+            attempts.append(item["name"])
+            if item["name"] == first and attempts.count(first) == 1:
+                raise urllib.error.HTTPError("https://snapshot.ubuntu.com/", 503,
+                                             "fixture", {}, io.BytesIO(b""))
+        stage = self.root / "deferred"
+        stage.mkdir()
+        with patch.object(Path, "read_text", autospec=True, side_effect=read_text), \
+                patch.object(build, "download_native_package", side_effect=fetch), \
+                patch.object(headers, "verify_archive", return_value={}), \
+                patch.object(build, "run", side_effect=RuntimeError("stop before apt")):
+            with self.assertRaisesRegex(RuntimeError, "stop before apt"):
+                build.install_native(stage, "amd64", manifest)
+        self.assertEqual(attempts[0], first)
+        self.assertEqual(attempts[-1], first)
+        self.assertEqual(attempts.count(first), 2)
+
+    def test_native_install_passes_only_the_locked_inputs(self):
         original_read = Path.read_text
         def read_text(path, *args, **kwargs):
             if str(path) == "/etc/os-release":
