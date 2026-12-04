@@ -7,6 +7,7 @@ qualifier is opt-in and must be reviewed before its first privileged execution.
 
 import argparse
 import copy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -42,6 +43,29 @@ UNIT_PACKAGES = {
 }
 OPENPGP = "golang.org/x/crypto/openpgp"
 TRANSIENT_HTTP_ERRORS = (500, 502, 503, 504)
+SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
+SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
+SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
+# A pin may trail its own NextUpdate by a week before the gate demands a
+# scheduled review; that bounds how stale a silently forgotten lock can get.
+SCANNER_DB_REVIEW_HORIZON = timedelta(days=7)
+# Upstream publishes every few hours and sets NextUpdate about a day ahead, so a
+# wider gap between the recorded timestamps means the lock no longer describes
+# one published database (and a far-future NextUpdate would postpone the review
+# indefinitely).
+SCANNER_DB_METADATA_WINDOW = timedelta(days=2)
+# A lock may not claim to have been built in the future; allow only for a clock
+# that trails the publisher.
+SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
+# Warn this long before the review deadline, so a renewal can be scheduled
+# instead of arriving as the hard failure on the deadline itself. The scheduled
+# check runs twice a week, so the window must span the four days between those
+# runs; a shorter lead lets a deadline pass without a warning being reported.
+SCANNER_DB_REVIEW_LEAD = timedelta(days=4)
+SCANNER_DB_RENEWAL = (
+    "re-review the upstream database and update trivy_db as described in "
+    "docs/OCI_TOOL_QUALIFICATION.md"
+)
 NATIVE_PACKAGE_ARCHIVES = {
     "amd64": "https://archive.ubuntu.com/ubuntu/",
     "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
@@ -188,11 +212,66 @@ def download_native_package(spec, item, target, *, archive_selected=False):
         return True
 
 
+def database_reference(spec):
+    return spec["repository"] + "@" + spec["digest"]
+
+
+def scanner_database_now():
+    """Wall clock for the freshness guard; tests pin it to the reviewed lock."""
+    return datetime.now(timezone.utc)
+
+
+def scanner_database_time(value):
+    """Parse the UTC RFC 3339 timestamps recorded in the lock.
+
+    Upstream records nanoseconds, while ``fromisoformat`` accepts at most six
+    fractional digits; the guard only needs microsecond precision.
+    """
+    trimmed = re.sub(r"(\.[0-9]{6})[0-9]+Z$", r"\1Z", value)
+    return datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
+
+
+def validate_scanner_database(manifest):
+    """The vulnerability database is a reviewed input, not the current ``:2`` tag."""
+    spec = manifest.get("trivy_db")
+    require(isinstance(spec, dict) and set(spec) == SCANNER_DB_FIELDS,
+            "Scanner database lock must name exactly the reviewed fields")
+    require(spec["repository"] == SCANNER_DB_REPOSITORY, "Unexpected scanner database repository")
+    require(bool(re.fullmatch(r"sha256:[0-9a-f]{64}", spec["digest"])),
+            "Scanner database digest must pin one manifest by SHA-256")
+    require(bool(re.fullmatch(r"[0-9a-f]{64}", spec["db_sha256"])),
+            "Scanner database content digest required")
+    require(type(spec["version"]) is int and spec["version"] == 2,
+            "Unsupported scanner database schema")
+    require(all(isinstance(spec[key], str) and SCANNER_DB_TIME.fullmatch(spec[key])
+                for key in ("updated_at", "next_update")),
+            "Scanner database timestamps must be UTC RFC 3339")
+    updated = scanner_database_time(spec["updated_at"])
+    next_update = scanner_database_time(spec["next_update"])
+    require(timedelta(0) < next_update - updated <= SCANNER_DB_METADATA_WINDOW,
+            "Scanner database lock must describe one published database: NextUpdate "
+            "must follow UpdatedAt and trail it by no more than "
+            f"{SCANNER_DB_METADATA_WINDOW.days} days")
+    now = scanner_database_now()
+    require(updated <= now + SCANNER_DB_CLOCK_TOLERANCE,
+            "Scanner database UpdatedAt is in the future")
+    deadline = next_update + SCANNER_DB_REVIEW_HORIZON
+    remaining = deadline - now
+    require(remaining >= timedelta(0),
+            "Pinned scanner database is overdue for scheduled review: NextUpdate "
+            f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days "
+            f"old; the review was due by {deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
+    if remaining <= SCANNER_DB_REVIEW_LEAD:
+        print("::warning::Pinned scanner database reaches its scheduled review on "
+              f"{deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
+
+
 def validate_locks(manifest):
     require(manifest["schema"] == 1 and manifest["go_version"] == "go1.27.4",
             "Unexpected recipe schema/toolchain")
     require(set(manifest["components"]) == {"buildkit", "runc"}, "Unexpected component set")
     require(type(manifest["locks_reviewed"]) is bool, "Explicit lock review status required")
+    validate_scanner_database(manifest)
     for arch in ("amd64", "arm64"):
         require(digest(INPUTS / f"native-{arch}.json") == manifest["native_locks"][arch],
                 "Native input lock changed")
@@ -495,6 +574,30 @@ def install_scanner(stage, arch, manifest):
     return target
 
 
+def install_database(stage, scanner, manifest, log):
+    """Download the reviewed database manifest; a moving tag is never consulted."""
+    spec = manifest["trivy_db"]
+    cache = stage / "trivy-cache"
+    (cache / "db").mkdir(parents=True, exist_ok=True)
+    run([scanner, "image", "--cache-dir", cache, "--download-db-only", "--no-progress",
+         "--db-repository", database_reference(spec)], log=log)
+    database = cache / "db/trivy.db"
+    require(database.is_file() and digest(database) == spec["db_sha256"],
+            "Pinned scanner database content differs from the reviewed lock")
+    metadata = json.loads((cache / "db/metadata.json").read_text())
+    require(metadata.get("Version") == spec["version"]
+            and metadata.get("UpdatedAt") == spec["updated_at"]
+            and metadata.get("NextUpdate") == spec["next_update"],
+            "Pinned scanner database metadata differs from the reviewed lock")
+    return cache
+
+
+def trivy_scan(scanner, cache, target, log, *options):
+    """Scan offline against the reviewed database; no update or tag lookup."""
+    run([scanner, "rootfs", "--cache-dir", cache, "--scanners", "vuln", "--skip-db-update",
+         *options, target], log=log)
+
+
 def trivy_failures(data, label, expected_packages=None):
     results = data.get("Results", [])
     if label == "binaries":
@@ -527,6 +630,7 @@ def scan(stage, arch, manifest):
     scanner = install_scanner(stage, arch, manifest)
     evidence = stage / "output/evidence/security"
     evidence.mkdir(parents=True, exist_ok=False)
+    cache = install_database(stage, scanner, manifest, evidence / "trivy-db-download.log")
     failures = []
     not_affected = []
     for name in manifest["components"]:
@@ -551,11 +655,10 @@ def scan(stage, arch, manifest):
                     require(assessed["passed"], f"{tool} {kind}: vulnerability evidence requires action/review")
                 except ValueError as error:
                     failures.append(str(error))
-    cache = stage / "trivy-cache"
     for label, target in (("binaries", stage / "output/bin"), ("native", stage / "native-scan")):
         report = evidence / (label + "-trivy.json")
-        run([scanner, "rootfs", "--cache-dir", cache, "--scanners", "vuln", "--list-all-pkgs",
-             "--format", "json", "--output", report, target], log=evidence / (label + "-trivy.log"))
+        trivy_scan(scanner, cache, target, evidence / (label + "-trivy.log"),
+                   "--list-all-pkgs", "--format", "json", "--output", report)
         data = json.loads(report.read_text())
         try:
             expected = (json.loads((INPUTS / f"native-{arch}.json").read_text())["packages"]
@@ -579,15 +682,22 @@ def scan(stage, arch, manifest):
             # Keep scanner identities and an explicit failed gate even when the
             # scanner output lacks a usable inventory.
             failures.append(str(error))
-        run([scanner, "rootfs", "--cache-dir", cache, "--scanners", "vuln", "--format", "cyclonedx",
-             "--output", evidence / (label + "-sbom.cdx.json"), target],
-            log=evidence / (label + "-sbom.log"))
+        trivy_scan(scanner, cache, target, evidence / (label + "-sbom.log"),
+                   "--format", "cyclonedx", "--output", evidence / (label + "-sbom.cdx.json"))
     run([scanner, "--version"], log=evidence / "trivy-version.txt")
-    if (cache / "db/metadata.json").exists():
-        shutil.copyfile(cache / "db/metadata.json", evidence / "trivy-db-metadata.json")
+    metadata = json.loads((cache / "db/metadata.json").read_text())
+    shutil.copyfile(cache / "db/metadata.json", evidence / "trivy-db-metadata.json")
+    write_json(evidence / "trivy-db-lock.json", {
+        "repository": manifest["trivy_db"]["repository"],
+        "digest": manifest["trivy_db"]["digest"],
+        "db_sha256": manifest["trivy_db"]["db_sha256"],
+        "metadata": metadata,
+    })
     write_json(evidence / "scanner-identities.json", {
         "trivy": digest(scanner), "govulncheck": digest(Path(shutil.which("govulncheck"))),
         "go": run(["go", "version"]).strip(),
+        "database": {"digest": manifest["trivy_db"]["digest"],
+                     "db_sha256": manifest["trivy_db"]["db_sha256"]},
     })
     write_json(evidence / "gate.json", {"passed": not failures, "failures": failures,
                                        "suppressed_findings": [], "reviewed_not_affected": not_affected})
