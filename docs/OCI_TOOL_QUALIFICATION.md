@@ -462,9 +462,17 @@ evidence in `trivy-db-lock.json`.
 A refresh is a deliberate, reviewed change. To keep the pin from freezing
 silently, every action refuses a lock whose `NextUpdate` is more than seven days
 past (`SCANNER_DB_REVIEW_HORIZON` in `scripts/build_oci_tools.py`) with a message
-that the database is overdue for scheduled review. Treat that failure as the
-review trigger, not as an outage: pick up the current upstream database and
-record the new evidence in the same change.
+that the database is overdue for scheduled review and names the deadline that was
+missed. Treat that failure as the review trigger, not as an outage: pick up the
+current upstream database and record the new evidence in the same change.
+Three days before the deadline the validation prints a workflow warning for the
+same date, so a renewal can be scheduled rather than discovered late.
+
+The lock is also checked as one coherent record: `UpdatedAt` must precede
+`NextUpdate`, the two may be at most two days apart (upstream publishes every few
+hours and sets `NextUpdate` about a day ahead), and `UpdatedAt` may not be in the
+future. Without those bounds a mistyped timestamp could describe a database that
+was never published and postpone this review indefinitely.
 
 Resolve the digest that the `:2` tag currently addresses, download it, and
 record what it adds before editing the lock:

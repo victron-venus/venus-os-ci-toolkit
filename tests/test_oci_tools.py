@@ -1000,6 +1000,48 @@ class QualificationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "overdue for scheduled review") as caught:
                 build.validate_locks(manifest)
         self.assertIn("trivy_db", str(caught.exception))
+        self.assertIn((next_update + horizon).strftime("%Y-%m-%dT%H:%MZ"),
+                      str(caught.exception))
+
+    def test_scanner_database_lock_must_describe_one_published_database(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        checked = build.scanner_database_time(manifest["trivy_db"]["updated_at"])
+        cases = {
+            "NextUpdate must follow UpdatedAt": (checked, checked),
+            "one published database": (checked, checked + timedelta(days=3)),
+            "UpdatedAt is in the future": (checked + timedelta(days=2),
+                                           checked + timedelta(days=2, hours=1)),
+        }
+        for expected, (updated, next_update) in cases.items():
+            with self.subTest(expected=expected):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"]["updated_at"] = updated.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                candidate["trivy_db"]["next_update"] = next_update.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                with self.assertRaisesRegex(ValueError, expected):
+                    build.validate_locks(candidate)
+
+    def test_scanner_database_warns_before_the_review_deadline(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
+                    + build.SCANNER_DB_REVIEW_HORIZON)
+        lead = build.SCANNER_DB_REVIEW_LEAD
+        self.assertGreater(lead, timedelta(0))
+        self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
+        for offset, warned in ((lead + timedelta(hours=1), False),
+                               (lead - timedelta(hours=1), True)):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=deadline - offset), \
+                    patch("builtins.print") as printed:
+                build.validate_locks(manifest)
+            lines = [str(call) for call in printed.call_args_list]
+            self.assertEqual(any("::warning::" in line for line in lines), warned, lines)
+            if warned:
+                self.assertTrue(any(deadline.strftime("%Y-%m-%dT%H:%MZ") in line
+                                    for line in lines), lines)
+                self.assertTrue(any("trivy_db" in line for line in lines), lines)
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:

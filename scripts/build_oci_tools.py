@@ -49,6 +49,17 @@ SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9
 # A pin may trail its own NextUpdate by a week before the gate demands a
 # scheduled review; that bounds how stale a silently forgotten lock can get.
 SCANNER_DB_REVIEW_HORIZON = timedelta(days=7)
+# Upstream publishes every few hours and sets NextUpdate about a day ahead, so a
+# wider gap between the recorded timestamps means the lock no longer describes
+# one published database (and a far-future NextUpdate would postpone the review
+# indefinitely).
+SCANNER_DB_METADATA_WINDOW = timedelta(days=2)
+# A lock may not claim to have been built in the future; allow only for a clock
+# that trails the publisher.
+SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
+# Warn this long before the review deadline, so a renewal can be scheduled
+# instead of arriving as the hard failure on the deadline itself.
+SCANNER_DB_REVIEW_LEAD = timedelta(days=3)
 NATIVE_PACKAGE_ARCHIVES = {
     "amd64": "https://archive.ubuntu.com/ubuntu/",
     "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
@@ -205,8 +216,18 @@ def scanner_database_now():
 
 
 def scanner_database_time(value):
-    """Parse the UTC RFC 3339 timestamps recorded in the lock."""
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    """Parse the UTC RFC 3339 timestamps recorded in the lock.
+
+    Upstream records nanoseconds, while ``fromisoformat`` accepts at most six
+    fractional digits; the guard only needs microsecond precision.
+    """
+    trimmed = re.sub(r"(\.[0-9]{6})[0-9]+Z$", r"\1Z", value)
+    return datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
+
+
+def review_deadline(value):
+    """Name a review deadline in the messages an operator acts on."""
+    return value.strftime("%Y-%m-%dT%H:%MZ")
 
 
 def validate_scanner_database(manifest):
@@ -224,12 +245,27 @@ def validate_scanner_database(manifest):
     require(all(isinstance(spec[key], str) and SCANNER_DB_TIME.fullmatch(spec[key])
                 for key in ("updated_at", "next_update")),
             "Scanner database timestamps must be UTC RFC 3339")
-    overdue = scanner_database_now() - scanner_database_time(spec["next_update"])
-    require(overdue <= SCANNER_DB_REVIEW_HORIZON,
+    updated = scanner_database_time(spec["updated_at"])
+    next_update = scanner_database_time(spec["next_update"])
+    require(updated < next_update, "Scanner database NextUpdate must follow UpdatedAt")
+    require(next_update - updated <= SCANNER_DB_METADATA_WINDOW,
+            "Scanner database NextUpdate is more than "
+            f"{SCANNER_DB_METADATA_WINDOW.days} days after UpdatedAt; the lock no longer "
+            "describes one published database")
+    now = scanner_database_now()
+    require(updated <= now + SCANNER_DB_CLOCK_TOLERANCE,
+            "Scanner database UpdatedAt is in the future")
+    deadline = next_update + SCANNER_DB_REVIEW_HORIZON
+    remaining = deadline - now
+    require(remaining >= timedelta(0),
             "Pinned scanner database is overdue for scheduled review: NextUpdate "
             f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days old; "
-            "re-review the upstream database and update trivy_db as described in "
-            "docs/OCI_TOOL_QUALIFICATION.md")
+            f"the review was due by {review_deadline(deadline)}; re-review the upstream "
+            "database and update trivy_db as described in docs/OCI_TOOL_QUALIFICATION.md")
+    if remaining <= SCANNER_DB_REVIEW_LEAD:
+        print("::warning::Pinned scanner database reaches its scheduled review on "
+              f"{review_deadline(deadline)}; re-review the upstream database and "
+              "update trivy_db as described in docs/OCI_TOOL_QUALIFICATION.md")
 
 
 def validate_locks(manifest):
