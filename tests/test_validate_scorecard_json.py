@@ -24,7 +24,7 @@ SHA = "a" * 40
 
 def complete() -> dict[str, Any]:
     """Load actual upstream check results independently of guard constants."""
-    fixture = Path(__file__).parent / "fixtures" / "scorecard-v5.6.0.json"
+    fixture = Path(__file__).parent / "fixtures" / "scorecard-v5.7.0.json"
     result: dict[str, Any] = json.loads(fixture.read_text())
     return result
 
@@ -141,7 +141,7 @@ class ScorecardJSONTests(unittest.TestCase):
             ("repo", {"name": "github.com/other/repo", "commit": SHA}),
             ("repo", {"name": f"github.com/{REPO}", "commit": "b" * 40}),
             ("scorecard", {"version": "v9.0.0", "commit": "b" * 40}),
-            ("scorecard", {"version": "v5.6.0", "commit": "b" * 40}),
+            ("scorecard", {"version": "v5.7.0", "commit": "b" * 40}),
             (
                 "scorecard",
                 {

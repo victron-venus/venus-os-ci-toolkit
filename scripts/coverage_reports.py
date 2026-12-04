@@ -486,22 +486,31 @@ def validate_report(directory, report_file, format_name):
     require(
         directory.is_dir() and not directory.is_symlink(), "Missing report directory"
     )
-    files = []
+    files, entries = [], []
     for path in directory.rglob("*"):
         require(not path.is_symlink(), "Report artifact contains a symlink")
         if path.is_dir():
             continue
         require(path.is_file(), "Report artifact contains a special file")
         files.append(path.relative_to(directory).as_posix())
+        entries.append(path)
     require(
         files == [report_file], "Report artifact must contain exactly the declared file"
     )
-    path = directory / report_file
+    # Read the enumerated entry itself and pin it to the artifact directory, so a
+    # path that appears after the scan cannot redirect the read elsewhere.
+    resolved = entries[0].resolve(strict=True)
     require(
-        0 < path.stat().st_size <= MAX_REPORT_BYTES,
+        resolved.is_relative_to(directory.resolve())
+        and resolved.is_file()
+        and not resolved.is_symlink(),
+        "Coverage report must stay inside the artifact directory",
+    )
+    require(
+        0 < resolved.stat().st_size <= MAX_REPORT_BYTES,
         "Empty or oversized coverage report",
     )
-    raw = path.read_bytes()
+    raw = resolved.read_bytes()
     text = raw.decode("utf-8")
     require("\x00" not in text, "Coverage report contains NUL bytes")
     measured = {"cobertura": cobertura, "go": go_profile, "lcov": lcov}[format_name](
