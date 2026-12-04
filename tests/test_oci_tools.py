@@ -1029,9 +1029,6 @@ class QualificationTests(unittest.TestCase):
         lead = build.SCANNER_DB_REVIEW_LEAD
         self.assertGreater(lead, timedelta(0))
         self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
-        # The scheduled run is twice a week; a shorter window could pass between
-        # two runs, so the deadline would arrive without a warning.
-        self.assertGreaterEqual(lead, timedelta(days=4))
         for offset, warned in ((lead + timedelta(hours=1), False),
                                (lead - timedelta(hours=1), True)):
             with self.subTest(offset=offset), \
@@ -1045,6 +1042,25 @@ class QualificationTests(unittest.TestCase):
                 self.assertTrue(any(deadline.strftime("%Y-%m-%dT%H:%MZ") in line
                                     for line in lines), lines)
                 self.assertTrue(any("trivy_db" in line for line in lines), lines)
+
+    def test_scheduled_runs_are_never_further_apart_than_the_warning_lead(self):
+        """The warning only helps if a run lands inside its window.
+
+        Nothing else ties the workflow's schedule to the lead: the guard warns
+        while the deadline is at most one lead away, so a gap longer than the
+        lead lets a deadline pass silently and surface as the hard failure.
+        """
+        workflow = (ROOT / ".github/workflows/disposition-expiry.yml").read_text()
+        crons = re.findall(r"^[ ]*- cron: '([^']+)'", workflow, re.MULTILINE)
+        self.assertEqual(len(crons), 1, crons)
+        fields = crons[0].split()
+        self.assertEqual(len(fields), 5, crons[0])
+        self.assertRegex(fields[4], r"^[0-7](,[0-7])*$")
+        weekdays = sorted({int(day) % 7 for day in fields[4].split(",")})
+        gaps = [later - earlier
+                for earlier, later in zip(weekdays, weekdays[1:] + [weekdays[0] + 7])]
+        self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
+                             f"{crons[0]} runs at most {max(gaps)} days apart")
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
