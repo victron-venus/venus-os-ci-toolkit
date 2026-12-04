@@ -88,6 +88,8 @@ jobs:
           cache-dependency-path: |-
             .github/requirements-fuzz.txt
             .github/requirements-workflow-contracts.txt
+      - name: Fail before any reviewed Trivy disposition expires
+        run: python3 scripts/check_trivy_ignore_expiry.py
       - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
       - run: python3 scripts/workflow_contracts.py
       - run: python3 scripts/workflow_contracts.py --workflow-layout

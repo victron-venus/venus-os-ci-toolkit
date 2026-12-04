@@ -651,6 +651,12 @@ def workflow_contract_job(directory, policy=None):
         ],
     }
     if is_toolkit:
+        # A reviewed disposition can expire inside any merge window, and the full
+        # suite that also covers it is one of the slowest jobs. Fail here first.
+        job["steps"].insert(2, {
+            "name": "Fail before any reviewed Trivy disposition expires",
+            "run": "python3 scripts/check_trivy_ignore_expiry.py",
+        })
         job["steps"].insert(-1, {
             "name": "Validate the required source package inventory",
             "run": "python3 - <<'PY_INVENTORY'\n"
