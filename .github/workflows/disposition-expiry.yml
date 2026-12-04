@@ -1,10 +1,11 @@
-name: Reviewed waiver expiry
+name: Review deadline expiry
 
-# A time-boxed Trivy disposition must surface while its review can still be
-# scheduled, not on the next pull request that happens to touch the file. The
-# guard that enforces this also runs in the quality gate; this weekly run keeps
-# it running on the default branch when no pull request is open. The check is
-# read-only and uses only the standard library.
+# A time-boxed Trivy disposition, or the pinned Trivy database, must surface
+# while its review can still be scheduled, not on the next pull request that
+# happens to touch the file. The guards that enforce this also run in the
+# quality gate and the OCI qualification; this weekly run keeps them running on
+# the default branch when no pull request is open. Both checks are read-only,
+# offline and use only the standard library.
 on:
   schedule:
     - cron: '23 6 * * 1'
@@ -12,11 +13,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: reviewed-waiver-expiry
+  group: review-deadline-expiry
   cancel-in-progress: false
 jobs:
-  trivy-dispositions:
-    name: Trivy dispositions
+  reviewed-deadlines:
+    name: Reviewed deadlines
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,7 +26,7 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: Check out the default branch
+      - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -37,3 +38,6 @@ jobs:
 
       - name: Fail before any reviewed Trivy disposition expires
         run: python3 scripts/check_trivy_ignore_expiry.py
+
+      - name: Fail before the pinned Trivy database passes its review deadline
+        run: python3 scripts/build_oci_tools.py validate
