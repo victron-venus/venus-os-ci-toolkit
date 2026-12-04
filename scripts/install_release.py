@@ -727,7 +727,9 @@ def release_contract_job(policy, directory):
     job = {
         "name": "Release tooling contracts",
         "runs-on": runner_labels(),
-        "timeout-minutes": 5,
+        # The suite exceeds five minutes on a loaded hosted runner; a budget that
+        # cancels it reports an infrastructure stop as an unfinished validation.
+        "timeout-minutes": 10,
         "steps": [
             {"uses": CHECKOUT, "with": {"persist-credentials": False}},
             {
