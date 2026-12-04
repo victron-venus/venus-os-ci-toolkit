@@ -1333,6 +1333,10 @@ class GitHub:
         command = [
             resolve_executable("gh"), "api", "--hostname", GITHUB_HOSTNAME, "--include",
             "--method", "GET",
+            # gh buffers a non-JSON body whose first bytes do not look binary
+            # before it writes anything; verbatim output streams it instead, so
+            # this sink keeps the only size decision as the bytes arrive.
+            "--allow-escape-sequences",
             "-H", "Accept: application/octet-stream", "--", endpoint,
         ]
         deadline = time.monotonic() + ASSET_DOWNLOAD_TIMEOUT
@@ -3347,6 +3351,100 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
+def _names_git_directory(path: Path) -> bool:
+    """Report a Git directory component, including case-insensitive aliases."""
+    return any(part.casefold() == ".git" for part in path.parts)
+
+
+def reviewed_path(
+    path: Path,
+    label: str,
+    *,
+    must_exist: bool,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> Path:
+    """Confine a caller-supplied path to the trusted roots that own it.
+
+    Relative paths resolve against the first trusted root. An explicit ``roots``
+    list replaces the default checkout, system temporary directory and
+    ``RUNNER_TEMP`` set; every root must be an existing directory and ``scope``
+    names them in the refusal message. No component may name a Git directory, and
+    an existing input must be a regular file with a single link.
+    """
+    require(".." not in path.parts, f"{label} cannot contain parent traversal")
+    require(not _names_git_directory(path), f"{label} cannot name a Git directory")
+    if roots is None:
+        trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        if runner_temp:
+            trusted.append(Path(runner_temp).resolve())
+        base = Path.cwd()
+    else:
+        require(bool(roots), "At least one trusted root is required")
+        trusted = [root.resolve() for root in roots]
+        base = trusted[0]
+    require(all(root.is_dir() for root in trusted),
+            f"{label} trusted roots must be existing directories")
+    candidate = path if path.is_absolute() else base / path
+    require(not candidate.is_symlink(), f"{label} cannot be a symlink")
+    resolved = candidate.resolve(strict=must_exist)
+    require(any(resolved.is_relative_to(root) for root in trusted),
+            f"{label} must be inside {scope}")
+    require(not _names_git_directory(resolved), f"{label} cannot name a Git directory")
+    if must_exist and resolved.is_file():
+        require(resolved.stat().st_nlink == 1, f"{label} cannot be a hard link")
+    return resolved
+
+
+def open_reviewed(
+    path: Path,
+    label: str,
+    *,
+    max_bytes: int,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> int:
+    """Open one reviewed regular file without following a final symbolic link.
+
+    The descriptor names the exact inode that was reviewed, so replacing the
+    path afterwards cannot redirect a later read or hash.
+    """
+    resolved = reviewed_path(path, label, must_exist=True, roots=roots, scope=scope)
+    descriptor = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        metadata = os.fstat(descriptor)
+        require(stat.S_ISREG(metadata.st_mode), f"{label} must be a regular file")
+        require(metadata.st_nlink == 1, f"{label} cannot be a hard link")
+        require(metadata.st_size <= max_bytes, f"{label} is unreasonably large")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def read_reviewed(
+    path: Path,
+    label: str,
+    *,
+    max_bytes: int,
+    roots: Sequence[Path] | None = None,
+    scope: str = "the checkout or the runner temp directory",
+) -> bytes:
+    """Read one reviewed file from its descriptor and recheck the bound."""
+    descriptor = open_reviewed(
+        path, label, max_bytes=max_bytes, roots=roots, scope=scope)
+    with os.fdopen(descriptor, "rb") as source:
+        data = source.read(max_bytes + 1)
+    require(len(data) <= max_bytes, f"{label} is unreasonably large")
+    return data
+
+
+def read_manifest_input(path: Path) -> bytes:
+    """Read a caller-supplied manifest only from a reviewed writable root."""
+    return read_reviewed(path, "Manifest", max_bytes=2_000_000)
+
+
 # pylint: disable-next=too-many-locals
 def validate_manifest(
     raw: bytes, repo: str, rc_tag: str, allow_final: bool = False
@@ -3971,7 +4069,7 @@ def main(argv: list[str] | None = None) -> int:
                 "sequence": next_sequence(GitHub(args.repo), args.version, args.channel)
             }
         else:
-            result = validate_manifest(args.manifest.read_bytes(), args.repo, args.rc)
+            result = validate_manifest(read_manifest_input(args.manifest), args.repo, args.rc)
         emit_result(result)
         return 0
     except (ReleaseError, OSError, KeyError, TypeError) as exc:

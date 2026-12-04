@@ -36,17 +36,22 @@ The following sections retain the earlier input and qualification history.
 
 `deploy/runner-reserve/Dockerfile` pins the multi-platform image digests for:
 
-- Docker 29.9.2, retaining its engine, CLI and the reviewed runc executable.
+- Docker 29.10.1, retaining its engine, CLI and the reviewed runc executable.
   The affected containerd, Buildx and Compose executables are rebuilt separately
   with Go 1.26.10 and the fixed module locks described below.
 - Node 24.22.1, retaining the Node 24 LTS runtime.
-- Actions runner 2.338.1, including .NET 8.0.32 and Pkcs 10.0.13.
+- Actions runner 2.338.2, including .NET 8.0.33 and Pkcs 10.0.13. Its bundled
+  `Microsoft.AspNetCore.WebUtilities` 8.0.25 and `Microsoft.Net.Http.Headers`
+  8.0.25 are replaced by the 8.0.34 servicing assemblies from pinned NuGet
+  packages (source commit `e74b08d77b0c6e9f5d3a99cc2a3807a495f48db3`); the build
+  verifies the package and assembly hashes and rewrites the `deps.json` entries
+  to the reviewed version, package hash and file version.
 - Ubuntu 24.04, with a fresh package index used for the listed package installs.
   This is not an unqualified full-distribution upgrade; the complete resulting
   image still needs its actual package scan.
 
-The existing GitHub CLI 2.103.0 release manifest remains authoritative. Its
-official executables use Go 1.27.3. The Go versions address
+The existing GitHub CLI 2.106.0 release manifest remains authoritative. Its
+official executables use Go 1.27.4. The Go versions address
 [GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809); source version strings alone
 do not replace inspection and scanning of the actual image payloads.
 
@@ -231,6 +236,51 @@ This review does not rewrite or accept the original failed scan. Updated source
 and passing unit tests do not qualify an image, a host kernel or deployment.
 Complete image and runtime qualification remain separate requirements.
 
+### Advisory metadata reassessment (2026-11-28)
+
+The [2026-11-28 advisory review](RUNNER_ADVISORY_REVIEW_2026_11_28.json)
+records the 133 advisory identities behind the 206 blocking findings of run
+46109174349. The 130 kernel advisories published after the previous review are
+bound to their exact CVE documents, the exported header payload and an explicit
+applicability reason. Of the 55 rewritten kernel advisories, 17 have a complete
+`/References` diff, 10 changed again after that review and 28 never had a
+retained projection, so those 38 are re-baselined explicitly rather than
+attributed to a field change they cannot prove. The remaining 13 kernel
+advisories still hash exactly to the stored policy and only carry the
+`6.8.0-151.151` identity re-pin. The gstreamer H.265 backport advisory changed
+its references only; its installed library and ABI evidence are unchanged.
+
+The `apt` and `golang.org/x/net` findings are addressed by dependency pins: the
+recipe upgrades `apt` and `libapt-pkg6.0t64` to 2.8.4ubuntu0.1, Docker to
+29.10.1 and GitHub CLI to 2.106.0, whose `docker-proxy`, `dockerd` and `gh`
+executables import `golang.org/x/net` 0.62.0. The
+`Microsoft.AspNetCore.WebUtilities` 8.0.25 finding is closed by the patched
+ASP.NET Core stage, not a policy record: the recipe downloads the official
+`Microsoft.AspNetCore.WebUtilities` and `Microsoft.Net.Http.Headers` 8.0.34
+NuGet packages, verifies their package and assembly SHA-256 values, replaces
+both bundled assemblies and rewrites `Runner.Worker.deps.json`. A fresh full
+scan is still required to observe the new versions.
+
+This review does not rewrite the original failed scan or its raw counts.
+Complete image and runtime qualification remain separate requirements.
+
+### Advisory metadata reassessment (2026-11-28, run 46190053111)
+
+The [second 2026-11-28 review](RUNNER_ADVISORY_REVIEW_2026_11_28_METADATA.json)
+reassesses the 13 advisory identities that still blocked the applicability gate
+on the `main` merge commit `833ce00`. Twelve projections differ from the
+previous review only in vendor metadata: six changed `/References` only, three
+`/VendorSeverity` only, one both, and the GStreamer H.265 record its references
+only. The thirteenth fingerprint stored in the policy never matched a retained
+projection; both runs produce the same projection, so its applicability is
+re-established without claiming a field diff. No CVE document, description,
+title, CVSS score, vendor-affected status, prerequisite or package identity
+changed, and no advisory is added. The policy is rebound to the projections
+observed in this run, so a later metadata change still fails closed.
+
+This review does not rewrite the failed run or the previous review. Complete
+image and runtime qualification remain separate requirements.
+
 ### Historical retained runc applicability
 
 The current artifact consumer replaces this executable with source-built runc
@@ -355,7 +405,7 @@ shell steps continue to receive the separately maintained global npm.
 
 Relevant upstream releases are [npm 11.21.1](https://github.com/npm/cli/releases/tag/v11.21.1),
 [undici 6.29.1](https://github.com/nodejs/undici/releases/tag/v6.29.1), and
-[Docker 29.9.2](https://docs.docker.com/engine/release-notes/29/#2992).
+[Docker 29.10.1](https://docs.docker.com/engine/release-notes/29/#29101).
 
 ## Build and qualification boundary
 

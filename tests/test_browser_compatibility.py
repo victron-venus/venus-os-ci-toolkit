@@ -1494,7 +1494,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
 class HostedUbuntuMirrorTests(unittest.TestCase):
     STEP_NAME = "Prefer the provisioned Ubuntu archive fallback"
     AZURE = "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
-    AWS = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+    REGIONAL = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
     FALLBACK = "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
 
     def setUp(self):
@@ -1533,10 +1533,10 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
         self.assertEqual(self.mirrors.read_bytes(), expected.encode())
         self.assertIn("leaving APT unchanged", result.stdout)
 
-    def test_only_exact_aws_regional_line_removed_and_other_bytes_and_mode_preserved(self):
+    def test_only_exact_regional_ec2_line_removed_and_other_bytes_and_mode_preserved(self):
         others = ("# Mirrors provisioned by the runner image\n" + self.FALLBACK +
                   "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
-        original = "# Keep this header\n" + self.AWS + others
+        original = "# Keep this header\n" + self.REGIONAL + others
         expected = "# Keep this header\n" + others
         self.mirrors.write_bytes(original.encode())
         self.mirrors.chmod(0o640)
@@ -1548,6 +1548,27 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
         self.assertEqual(self.execute().returncode, 0)
         self.assertEqual(self.mirrors.read_bytes(), expected.encode())
 
+    def test_any_regional_ec2_archive_endpoint_is_removed(self):
+        # The image provisions whichever region it runs in, so no single region
+        # may be the only recognized one.
+        for endpoint in (
+            "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/",
+            "http://eu-west-1.ec2.archive.ubuntu.com/ubuntu/",
+            "http://ap-southeast-3.ec2.archive.ubuntu.com/ubuntu/",
+            "http://us-gov-west-1.ec2.archive.ubuntu.com/ubuntu/",
+        ):
+            with self.subTest(endpoint=endpoint):
+                preferred = endpoint + "\tpriority:1\n"
+                others = ("# Mirrors provisioned by the runner image\n" + self.FALLBACK +
+                          "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+                expected = "# Keep this header\n" + others
+                self.mirrors.write_bytes(("# Keep this header\n" + preferred + others).encode())
+                result = self.execute()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.mirrors.read_bytes(), expected.encode())
+                self.assertIn("Removed the recognized preferred Ubuntu mirror", result.stdout)
+                self.assertIn(endpoint, result.stdout)
+
     def test_whitespace_and_crlf_preserved(self):
         azure = " \t" + self.AZURE.rstrip("\n") + "  \r\n"
         fallback = "  " + self.FALLBACK.rstrip("\n") + " \r\n"
@@ -1557,33 +1578,42 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.mirrors.read_bytes(), expected.encode())
 
-    def test_no_azure_and_lookalike_uris_are_untouched(self):
-        original = ("# " + self.AZURE + "http://azure.archive.ubuntu.com/ubuntu-other/ priority:1\n" +
-                    "http://azure.archive.ubuntu.com.example.invalid/ubuntu/ priority:1\n" +
-                    "http://us-east-2.ec2.archive.ubuntu.com.example.invalid/ubuntu/ priority:1\n" +
-                    "http://us-east-2.ec2.archive.ubuntu.com/ubuntu-other/ priority:1\n" +
-                    "https://us-east-2.ec2.archive.ubuntu.com/ubuntu/ priority:1\n" +
-                    "https://azure.archive.ubuntu.com/ubuntu/ priority:1\n" + self.FALLBACK)
-        self.mirrors.write_bytes(original.encode())
-        result = self.execute()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.mirrors.read_bytes(), original.encode())
+    def test_lookalike_archive_uris_are_untouched(self):
+        for lookalike in (
+            "http://azure.archive.ubuntu.com/ubuntu-other/ priority:1\n",
+            "http://azure.archive.ubuntu.com.example.invalid/ubuntu/ priority:1\n",
+            "http://us-east-2.ec2.archive.ubuntu.com.example.invalid/ubuntu/ priority:1\n",
+            "http://us-east-2.ec2.archive.ubuntu.com/ubuntu-other/ priority:1\n",
+            "https://us-east-2.ec2.archive.ubuntu.com/ubuntu/ priority:1\n",
+            "https://azure.archive.ubuntu.com/ubuntu/ priority:1\n",
+            "http://ec2.archive.ubuntu.com/ubuntu/ priority:1\n",
+            "http://a.b.ec2.archive.ubuntu.com/ubuntu/ priority:1\n",
+            "http://us_east_2.ec2.archive.ubuntu.com/ubuntu/ priority:1\n",
+            "http://us-east-2.ec2.archive.ubuntu.com./ubuntu/ priority:1\n",
+        ):
+            with self.subTest(lookalike=lookalike):
+                original = "# untouched header\n" + lookalike + self.FALLBACK
+                self.mirrors.write_bytes(original.encode())
+                result = self.execute()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.mirrors.read_bytes(), original.encode())
+                self.assertIn("No recognized slow Ubuntu mirror is configured", result.stdout)
 
     def test_unrecognized_source_shapes_warn_without_any_write(self):
         for original in (
-            self.AZURE, self.AWS, self.AZURE + self.FALLBACK.replace("https:", "http:"),
-            self.AWS + self.FALLBACK.replace("https:", "http:"),
+            self.AZURE, self.REGIONAL, self.AZURE + self.FALLBACK.replace("https:", "http:"),
+            self.REGIONAL + self.FALLBACK.replace("https:", "http:"),
             self.AZURE + self.FALLBACK.replace("priority:2", "priority:1"),
-            self.AWS + self.FALLBACK.replace("priority:2", "priority:1"),
+            self.REGIONAL + self.FALLBACK.replace("priority:2", "priority:1"),
             self.AZURE.replace("priority:1", "priority:2") + self.FALLBACK,
-            self.AWS.replace("priority:1", "priority:2") + self.FALLBACK,
+            self.REGIONAL.replace("priority:1", "priority:2") + self.FALLBACK,
             self.AZURE + self.FALLBACK.replace("priority:2", "priority:2 arch:amd64"),
-            self.AWS + self.FALLBACK.replace("priority:2", "priority:2 arch:amd64"),
+            self.REGIONAL + self.FALLBACK.replace("priority:2", "priority:2 arch:amd64"),
             self.AZURE.replace("priority:1", "priority:1 arch:amd64") + self.FALLBACK,
-            self.AWS.replace("priority:1", "priority:1 arch:amd64") + self.FALLBACK,
+            self.REGIONAL.replace("priority:1", "priority:1 arch:amd64") + self.FALLBACK,
             self.AZURE * 2 + self.FALLBACK, self.AZURE + self.FALLBACK * 2,
-            self.AWS * 2 + self.FALLBACK, self.AWS + self.FALLBACK * 2,
-            self.AZURE + self.AWS + self.FALLBACK, self.AWS + self.AZURE + self.FALLBACK,
+            self.REGIONAL * 2 + self.FALLBACK, self.REGIONAL + self.FALLBACK * 2,
+            self.AZURE + self.REGIONAL + self.FALLBACK, self.REGIONAL + self.AZURE + self.FALLBACK,
             self.AZURE.replace("priority:1", "priority:2") + self.FALLBACK.replace("priority:2", "priority:1"),
             self.AZURE + self.FALLBACK.rstrip("\n") + " # official fallback\n",
         ):
@@ -1650,7 +1680,7 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
                                  if step.get("name") == "Install hosted Linux WebKit system dependencies")
         linux_webkit_browser = next(step for step in steps
                                     if step.get("name") == "Install hosted Linux WebKit browser")
-        self.assertEqual(linux_webkit_deps["timeout-minutes"], "10")
+        self.assertEqual(linux_webkit_deps["timeout-minutes"], "20")
         self.assertEqual(linux_webkit_deps["run"], 'node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps webkit')
         self.assertEqual(linux_webkit_browser["timeout-minutes"], "5")
         self.assertEqual(linux_webkit_browser["run"], 'node "$CI_PLAYWRIGHT_MODULE/cli.js" install webkit')

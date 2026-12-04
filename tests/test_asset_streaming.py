@@ -50,6 +50,9 @@ class AssetStreamingTests(unittest.TestCase):
                 )
             command, sink = stream.call_args.args
             self.assertIn("Accept: application/octet-stream", command)
+            # gh buffers a text-like body under its guarded copy; verbatim
+            # output streams every non-JSON body into the bounded sink.
+            self.assertIn("--allow-escape-sequences", command)
             self.assertEqual(command[-2:], ["--", f"repos/{REPO}/releases/assets/21"])
             self.assertIsInstance(sink, rc._AssetWriter)
             self.assertEqual(rc.ASSET_DOWNLOAD_TIMEOUT, 900)

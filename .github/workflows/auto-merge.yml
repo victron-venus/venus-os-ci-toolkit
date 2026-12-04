@@ -61,7 +61,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -97,7 +97,27 @@ jobs:
 
 
             def gh(*args):
-                return subprocess.check_output(['gh', *args], text=True).strip()
+                return subprocess.check_output(
+                    ['gh', *args], text=True, stderr=subprocess.PIPE).strip()
+
+
+            def gh_api_optional(path):
+                """Read an API resource, treating a purged resource as absent.
+
+                GitHub deletes workflow runs and jobs on retention while their
+                check-run URLs stay on pull requests. A 404 for such a URL means
+                the check is no longer ours, not that the whole run must fail.
+                Every other API error stays fatal.
+                """
+                try:
+                    return json.loads(gh('api', path))
+                except subprocess.CalledProcessError as error:
+                    stderr = error.stderr or ''
+                    if isinstance(stderr, bytes):
+                        stderr = stderr.decode('utf-8', 'replace')
+                    if re.search(r'\b404\b', stderr) or 'Not Found' in stderr:
+                        return None
+                    raise
 
 
             def merge_author_email():
@@ -594,8 +614,11 @@ jobs:
                         return False
                     candidate_id, job_id = match.groups()
                     if candidate_id not in run_cache:
-                        run_cache[candidate_id] = json.loads(gh('api', f'repos/{repo}/actions/runs/{candidate_id}'))
+                        run_cache[candidate_id] = gh_api_optional(
+                            f'repos/{repo}/actions/runs/{candidate_id}')
                     candidate = run_cache[candidate_id]
+                    if candidate is None:
+                        return False
                     if ((candidate.get('repository') or {}).get('full_name') != repo
                             or candidate.get('id') != int(candidate_id)
                             or candidate.get('workflow_id') != workflow_id):
@@ -604,8 +627,11 @@ jobs:
                     # Resolve the actual Actions job and require exactly one matching
                     # GitHub Actions check on this head, with that job's check ID.
                     if job_id not in job_cache:
-                        job_cache[job_id] = json.loads(gh('api', f'repos/{repo}/actions/jobs/{job_id}'))
+                        job_cache[job_id] = gh_api_optional(
+                            f'repos/{repo}/actions/jobs/{job_id}')
                     job = job_cache[job_id]
+                    if job is None:
+                        return False
                     if (job.get('id') != int(job_id) or job.get('run_id') != int(candidate_id)
                             or job.get('name') != name):
                         return False

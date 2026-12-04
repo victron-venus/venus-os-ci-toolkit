@@ -4,6 +4,17 @@
 
 ### Changed
 
+- browser: remove a slow preferred Ubuntu archive mirror from any recognized regional endpoint, not only
+  `azure.archive.ubuntu.com` and `us-east-2.ec2.archive.ubuntu.com`, so a hosted runner provisioned in
+  another region also keeps only the image-provided HTTPS fallback for the WebKit dependency install.
+- workflows: refuse the configuration shapes the strict reader rejects (#551): a plain or quoted
+  value that continues on its own line, a sequence item at its key's column, a sequence item
+  holding only an anchor or alias, and a multiline flow collection.
+- workflows: refuse a flow collection that starts on the line after its key, which the strict
+  reader reports as `expected key` (#556).
+- release: treat a docker credential helper that answers valid JSON without a credential object as a missing login instead of crashing publication with `AttributeError`.
+- release: stream release assets verbatim from the qualified `gh` (`--allow-escape-sequences`), so a text-like body no longer takes the buffering copy; the exact-size and SHA-256 checks still gate the staged file.
+- release: reject an automatic push admission whose `prepare` job does not republish `build` from `steps.metadata.outputs.build`, which left the build and release gate reading an absent job output.
 - tests: report an incomplete local test environment once with the hash-locked install command instead of one import error per module, warn when `python3` is older than 3.12 or the release-process contracts will skip, read pinned CA constraints through the host's openssl (including LibreSSL), and skip the release-process contracts on runtimes without the supervised runner.
 - release: clear an owned process group when Darwin refuses the group signal for a group whose only remaining member is the exited leader, instead of reporting escaped descendants.
 - dependency updates: hold fleet Python runtime images at their pinned interpreter in the shared preset, so only digest and patch refreshes of that interpreter arrive automatically and moving the interpreter stays a reviewed project change.

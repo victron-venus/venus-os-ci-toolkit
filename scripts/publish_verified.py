@@ -374,6 +374,10 @@ def docker_helper_credentials(
         credential = json.loads(result.stdout)
     except ValueError:
         return None
+    if not isinstance(credential, dict):
+        # A helper that answers valid JSON with a list, number or null has no
+        # login to hand over; report it through the missing-credential path.
+        return None
     username = credential.get("Username")
     secret = credential.get("Secret")
     if not isinstance(username, str) or not isinstance(secret, str) or not secret:

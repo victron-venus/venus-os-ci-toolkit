@@ -146,18 +146,18 @@
           "mode": "100644"
         },
         ".github/gh/release.json": {
-          "sha256": "be670a249569c4c552c6e1f4dd1c3f2c6292ba6d21bed6f4ebd83019f56f361c",
+          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
           "bytes": 1392,
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile": {
-          "sha256": "2e62cc3c5f3ebed6f728f87b3169ee41c018b1410efc7c77d30dbee70b30587b",
-          "bytes": 15921,
+          "sha256": "7fd45aed9822154daec9bd74fcb556f9aec8bf2a6b0fc50c083ccd1bf41f3a97",
+          "bytes": 17769,
           "mode": "100644"
         },
         "deploy/runner-reserve/Dockerfile.dockerignore": {
-          "sha256": "990cad8fc1f4ab5f83e59a239f644292eafb41ddca20674f7ba4af76fcb433fc",
-          "bytes": 2009,
+          "sha256": "3f8d675c54c0ca48ca9d114ebaee97a0e844de432d9292622ab5bce6221fcbd4",
+          "bytes": 2135,
           "mode": "100644"
         },
         "deploy/runner-reserve/qualify-browsers.cjs": {
@@ -196,8 +196,8 @@
           "mode": "100644"
         },
         "scripts/build_runner_go_tools.py": {
-          "sha256": "620c319140920f2dde90fb4a2795e3b3c73e153274ffab35fe82036003771fec",
-          "bytes": 31293,
+          "sha256": "dc07d40ea20d7996a414fc2a489cd1cbfda637d1a2668533c0fa0462203d3831",
+          "bytes": 31623,
           "mode": "100644"
         },
         "scripts/build_runner_gstreamer.py": {
@@ -229,6 +229,21 @@
           "sha256": "2ca99945af65790ba43e2fa5569f446e5ac887f1d89f30e9d37d22861355c26e",
           "bytes": 2104,
           "mode": "100644"
+        },
+        ".github/containers/runner-webutilities.json": {
+          "sha256": "4e8934ed57a12336f8cbcb9871900b2df39b292dfe25e481f06b0f1640835c20",
+          "bytes": 1527,
+          "mode": "100644"
+        },
+        "scripts/patch_runner_webutilities.py": {
+          "sha256": "3ade25c42d7ee9de53a52664a1e5793875252c4d0a43df0aa9b2f60b0226559d",
+          "bytes": 5123,
+          "mode": "100644"
+        },
+        "scripts/patch_runner_webutilities_deps.py": {
+          "sha256": "c851ad65596db4a2538acf9ce666b2a7639e580b3be8288693889dfad4c41c71",
+          "bytes": 3576,
+          "mode": "100644"
         }
       }
     },
@@ -236,12 +251,12 @@
       "recipe": "deploy/arc-private/Dockerfile",
       "files": {
         ".github/gh/release.json": {
-          "sha256": "be670a249569c4c552c6e1f4dd1c3f2c6292ba6d21bed6f4ebd83019f56f361c",
+          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
           "bytes": 1392,
           "mode": "100644"
         },
         "deploy/arc-private/Dockerfile": {
-          "sha256": "c9850be2ae0d7acf73afcfe2f32fd80824dbbb73dd7e309420e66e9524b8873e",
+          "sha256": "e979b572cd68ddc66a07f4d31c5a945073f398d3bddaee5665f8696725b5eb73",
           "bytes": 3481,
           "mode": "100644"
         },
