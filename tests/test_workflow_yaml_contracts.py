@@ -266,7 +266,13 @@ steps:
         guard steps, but it reads the workflow with the standard library alone
         and cannot tell a running step from one that is skipped or allowed to
         fail; a job-level override takes its steps with it either way.
+
+        This file is vendored to consumers as `.github/workflow-tests/`, and
+        only the toolkit schedules these guards, so the test skips there.
         """
+        path = ROOT / ".github/workflows/disposition-expiry.yml"
+        if not path.exists():
+            self.skipTest("this repository does not schedule the review-deadline guards")
 
         def gated(entry):
             """Whether this step or job can be skipped, or fail without failing the run."""
@@ -274,7 +280,7 @@ steps:
             return "if" in entry or allowed != "false"
 
         workflow = yaml.load(
-            (ROOT / ".github/workflows/disposition-expiry.yml").read_text(),
+            path.read_text(),
             Loader=CONTRACTS.UniqueKeyLoader,  # nosec B506 - BaseLoader subclass, no object construction
         )
         for command in ("python3 scripts/check_trivy_ignore_expiry.py",
