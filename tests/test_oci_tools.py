@@ -1,6 +1,7 @@
 """Local adversarial tests; no network, Go compilation, root or daemons."""
 
 import copy
+from datetime import timedelta
 import hashlib
 import io
 import json
@@ -552,6 +553,13 @@ class QualificationTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.hosted = {"GITHUB_ACTIONS": "true", "RUNNER_OS": "Linux",
                        "RUNNER_ARCH": "X64", "RUNNER_ENVIRONMENT": "github-hosted"}
+        # The freshness guard is wall-clock bound; keep the suite deterministic
+        # by reading manifests as of the database's own build time.
+        reviewed = build.scanner_database_time(
+            json.loads(build.MANIFEST.read_text())["trivy_db"]["updated_at"])
+        clock = patch.object(build, "scanner_database_now", return_value=reviewed)
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def test_negative_add_needs_confinement_diagnostic_not_echoed_fixture_name(self):
         for diagnostic in ("invalid archive path: ../sentinel",
@@ -976,6 +984,22 @@ class QualificationTests(unittest.TestCase):
         with patch.object(build, "run", side_effect=fake_run), \
                 self.assertRaisesRegex(ValueError, "metadata differs"):
             build.install_database(other, Path("/trivy"), manifest, self.root / "download.log")
+
+    def test_scanner_database_must_be_reviewed_before_the_horizon(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        horizon = build.SCANNER_DB_REVIEW_HORIZON
+        self.assertGreater(horizon, timedelta(0))
+        next_update = build.scanner_database_time(manifest["trivy_db"]["next_update"])
+        for offset in (timedelta(0), horizon):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=next_update + offset):
+                build.validate_locks(manifest)
+        with patch.object(build, "scanner_database_now",
+                          return_value=next_update + horizon + timedelta(seconds=1)):
+            with self.assertRaisesRegex(ValueError, "overdue for scheduled review") as caught:
+                build.validate_locks(manifest)
+        self.assertIn("trivy_db", str(caught.exception))
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:

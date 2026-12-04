@@ -7,6 +7,7 @@ qualifier is opt-in and must be reviewed before its first privileged execution.
 
 import argparse
 import copy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -45,6 +46,9 @@ TRANSIENT_HTTP_ERRORS = (500, 502, 503, 504)
 SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
 SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
 SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
+# A pin may trail its own NextUpdate by a week before the gate demands a
+# scheduled review; that bounds how stale a silently forgotten lock can get.
+SCANNER_DB_REVIEW_HORIZON = timedelta(days=7)
 NATIVE_PACKAGE_ARCHIVES = {
     "amd64": "https://archive.ubuntu.com/ubuntu/",
     "arm64": "https://ports.ubuntu.com/ubuntu-ports/",
@@ -195,6 +199,16 @@ def database_reference(spec):
     return spec["repository"] + "@" + spec["digest"]
 
 
+def scanner_database_now():
+    """Wall clock for the freshness guard; tests pin it to the reviewed lock."""
+    return datetime.now(timezone.utc)
+
+
+def scanner_database_time(value):
+    """Parse the UTC RFC 3339 timestamps recorded in the lock."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def validate_scanner_database(manifest):
     """The vulnerability database is a reviewed input, not the current ``:2`` tag."""
     spec = manifest.get("trivy_db")
@@ -210,6 +224,12 @@ def validate_scanner_database(manifest):
     require(all(isinstance(spec[key], str) and SCANNER_DB_TIME.fullmatch(spec[key])
                 for key in ("updated_at", "next_update")),
             "Scanner database timestamps must be UTC RFC 3339")
+    overdue = scanner_database_now() - scanner_database_time(spec["next_update"])
+    require(overdue <= SCANNER_DB_REVIEW_HORIZON,
+            "Pinned scanner database is overdue for scheduled review: NextUpdate "
+            f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days old; "
+            "re-review the upstream database and update trivy_db as described in "
+            "docs/OCI_TOOL_QUALIFICATION.md")
 
 
 def validate_locks(manifest):

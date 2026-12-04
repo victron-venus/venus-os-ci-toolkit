@@ -459,9 +459,15 @@ tag, a substituted blob or metadata drift fails before any report is produced.
 The pinned identity and the observed metadata are retained with the scan
 evidence in `trivy-db-lock.json`.
 
-A refresh is a deliberate, reviewed change. Resolve the digest that the `:2` tag
-currently addresses, download it, and record what it adds before editing the
-lock:
+A refresh is a deliberate, reviewed change. To keep the pin from freezing
+silently, every action refuses a lock whose `NextUpdate` is more than seven days
+past (`SCANNER_DB_REVIEW_HORIZON` in `scripts/build_oci_tools.py`) with a message
+that the database is overdue for scheduled review. Treat that failure as the
+review trigger, not as an outage: pick up the current upstream database and
+record the new evidence in the same change.
+
+Resolve the digest that the `:2` tag currently addresses, download it, and
+record what it adds before editing the lock:
 
 ```console
 $ digest=$(gh api '/users/aquasecurity/packages/container/trivy-db/versions?per_page=20' \
