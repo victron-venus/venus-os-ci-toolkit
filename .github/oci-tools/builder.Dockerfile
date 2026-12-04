@@ -6,7 +6,8 @@ COPY --chmod=0755 bin/runc /usr/bin/buildkit-runc
 COPY --chmod=0755 bin/oci-cgroup-reader /usr/bin/oci-cgroup-reader
 COPY licenses/ /usr/share/licenses/oci-tools/
 # Accepted only for disposable hosted qualification; see docs/OCI_TOOL_PROMOTION.md.
-# trivy:ignore:DS-0002:exp:2026-12-04
+# Renewed 2026-12-04 until the builder-image publication decision (2027-03-31).
+# trivy:ignore:DS-0002:exp:2027-03-31
 USER 0:0
 ENV PATH=/usr/bin
 VOLUME ["/var/lib/buildkit"]
