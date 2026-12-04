@@ -192,7 +192,7 @@ RootlessKit, bootstrap and cgroup behaviour described above and no current
 local-context consumer requires it. The renewal runs until the publication or
 adoption decision for this builder image, which is its review boundary.
 `scripts/check_trivy_ignore_expiry.py` fails once any inline or `.trivyignore`
-disposition has less than 14 days left, so the next review is scheduled instead of arriving as
+disposition has less than 14 days left or carries no `exp:` at all, so the next review is scheduled instead of arriving as
 a red gate on an unrelated change. It also refuses a disposition dated more than two years
 away, because a waiver that far out would never come back for review; `--max-days 0` lifts that
 cap for a deliberate exception. All other checks and Dockerfiles remain in

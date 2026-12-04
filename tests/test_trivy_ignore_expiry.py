@@ -114,11 +114,12 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
                     f"invalid expiration '{expiration}'", stderr
                 )
 
-    def test_directive_without_expiry_is_not_reviewed_here(self):
+    def test_undated_directive_is_refused(self):
         self.dockerfile("trivy:ignore:DS-0002")
         status, stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 0, stderr)
-        self.assertIn("0 reviewed Trivy dispositions", stdout)
+        self.assertEqual(status, 1)
+        self.assertIn("DS-0002 has no exp:<yyyy-mm-dd>", stderr)
+        self.assertNotIn("keep at least", stdout)
 
     def test_every_directive_on_one_line_is_checked(self):
         self.dockerfile(
@@ -127,7 +128,7 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         status, stdout, stderr = run_main(self.root)
         self.assertEqual(status, 1)
         self.assertIn("DS-0002 expires on 2026-12-10", stderr)
-        self.assertNotIn("DS-0001", stderr)
+        self.assertIn("DS-0001 has no exp:<yyyy-mm-dd>", stderr)
 
     def test_window_is_configurable(self):
         self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-24")

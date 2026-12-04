@@ -16,13 +16,14 @@ cap) is refused as well.
 Sources and tests that merely quote a directive are not scanned, so this check
 cannot fail on its own documentation. Reporting early keeps the renewal a
 scheduled review instead of a merge-window surprise under pressure to merge past
-it. Inline directives without `exp:` are not reviewed here.
+it. Every directive must carry `exp:`: an undated one suppresses its finding
+forever and would never come back for review.
 
-Every entry in a tracked `.trivyignore` must carry `exp:`: one line there
-suppresses a finding in every scanned file, so an undated entry would never come
-back for review. Any other Trivy ignore file is refused rather than left
-unchecked, because the YAML `expired_at` format needs a parser this check cannot
-assume before dependencies are installed; refusing keeps that gap visible.
+Every entry in a tracked `.trivyignore` must carry `exp:` too: one line there
+suppresses a finding in every scanned file. Any other Trivy ignore file is
+refused rather than left unchecked, because the YAML `expired_at` format needs a
+parser this check cannot assume before dependencies are installed; refusing
+keeps that gap visible.
 
 Exit status is 0 when every disposition keeps enough headroom, 1 when one is
 expired, inside the window, malformed, or of an ignore-file format this check
@@ -139,11 +140,10 @@ def problems_in(root, today, min_days, max_days=DEFAULT_MAX_DAYS):
         for number, check, expiration in entries:
             where = f"{relative}:{number}"
             if expiration is None:
-                if ignore_file:
-                    problems.append(
-                        f"{where}: {check} has no exp:<yyyy-mm-dd>; an ignore "
-                        "file entry suppresses a finding in every scanned file"
-                    )
+                problems.append(
+                    f"{where}: {check} has no exp:<yyyy-mm-dd>; an undated "
+                    "disposition would never come back for review"
+                )
                 continue
             reviewed += 1
             try:
