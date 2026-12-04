@@ -193,7 +193,7 @@ local-context consumer requires it. The renewal runs until the publication or
 adoption decision for this builder image, which is its review boundary.
 `scripts/check_trivy_ignore_expiry.py` fails once any inline or `.trivyignore`
 disposition has less than 14 days left or carries no `exp:` at all, so the next review is scheduled instead of arriving as
-a red gate on an unrelated change. A weekly scheduled run on the default branch
+a red gate on an unrelated change. A twice-weekly scheduled run on the default branch
 (`.github/workflows/disposition-expiry.yml`) surfaces an expiry, and the pinned Trivy
 database passing its scheduled review, even when no pull request is open. It also refuses a disposition dated more than two years
 away, because a waiver that far out would never come back for review; `--max-days 0` lifts that

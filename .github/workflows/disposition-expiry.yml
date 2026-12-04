@@ -3,12 +3,17 @@ name: Review deadline expiry
 # A time-boxed Trivy disposition, or the pinned Trivy database, must surface
 # while its review can still be scheduled, not on the next pull request that
 # happens to touch the file. The guards that enforce this also run in the
-# quality gate and the OCI qualification; this weekly run keeps them running on
-# the default branch when no pull request is open. Both checks are read-only,
+# quality gate and the OCI qualification; this run keeps them running on the
+# default branch when no pull request is open. Both checks are read-only,
 # offline and use only the standard library.
+#
+# Two runs a week: the scanner-database guard only warns inside the last three
+# days before its deadline, so a seven-day period let the deadline arrive as a
+# failure first. Monday and Thursday cut the longest gap to four days, which is
+# the tightest a twice-weekly schedule gets.
 on:
   schedule:
-    - cron: '23 6 * * 1'
+    - cron: '23 6 * * 1,4'
   workflow_dispatch: {}
 permissions:
   contents: read
