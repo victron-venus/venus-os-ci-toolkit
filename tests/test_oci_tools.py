@@ -1197,7 +1197,9 @@ class QualificationTests(unittest.TestCase):
         the lead lets a deadline pass silently and surface as the hard failure;
         and a guard whose step disappears stops reporting altogether. The day
         of month and the month stay unrestricted, so the weekday list alone
-        decides how often a deadline is seen.
+        decides how often a deadline is seen. A step that is skipped by `if:` or
+        allowed to fail by `continue-on-error:` reports nothing either, so the
+        keys of the step that runs each guard are read as well.
 
         The workflow is read as text, not through PyYAML: the OCI qualification
         job runs this file with the interpreter's standard library only, and
@@ -1222,25 +1224,58 @@ class QualificationTests(unittest.TestCase):
                 for earlier, later in zip(ordered, ordered[1:] + [ordered[0] + 7])]
         self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
                              f"{', '.join(crons)} runs at most {max(gaps)} days apart")
-        commands = set()
-        lines = workflow.splitlines()
-        for index, line in enumerate(lines):
-            step = re.match(r"^([ ]*)(?:- )?run:[ ]?(.*)$", line)
-            if step is None:
-                continue
-            indent, value = len(step.group(1)), step.group(2)
-            if not value.strip().startswith(("|", ">")):
-                commands.add(" ".join(value.split()))
-                continue
-            for body in lines[index + 1:]:
-                if body.strip() and len(body) - len(body.lstrip()) <= indent:
-                    break
-                if body.strip():
-                    commands.add(" ".join(body.split()))
+        def parse_steps(lines):
+            """Return one (keys, commands) pair per step, in file order."""
+            steps = []
+            for start, line in enumerate(lines):
+                if not re.match(r"^[ ]*- ", line):
+                    continue
+                depth = len(line) - len(line.lstrip())
+                body = [re.sub(r"^[ ]*- +", lambda match: " " * len(match.group(0)), line)]
+                for following in lines[start + 1:]:
+                    if following.strip() and len(following) - len(following.lstrip()) <= depth:
+                        break
+                    body.append(following)
+                indent = min(len(entry) - len(entry.lstrip()) for entry in body if entry.strip())
+                keys, commands, index = {}, [], 0
+                while index < len(body):
+                    entry = body[index]
+                    index += 1
+                    if not entry.strip() or len(entry) - len(entry.lstrip()) != indent:
+                        continue
+                    key = re.match(r"([A-Za-z_-]+):(?:[ ](.*))?$", entry.strip())
+                    if key is None:
+                        continue
+                    name, value = key.group(1), (key.group(2) or "").strip()
+                    if name != "run":
+                        keys[name] = value
+                    elif value.startswith(("|", ">")):
+                        block = []
+                        while index < len(body) and (
+                                not body[index].strip()
+                                or len(body[index]) - len(body[index].lstrip()) > indent):
+                            block.append(body[index])
+                            index += 1
+                        commands.append(" ".join(" ".join(block).split()))
+                    else:
+                        commands.append(" ".join(value.split()))
+                steps.append((keys, commands))
+            return steps
+
+        def gated(keys):
+            """Whether the step can be skipped or fail without failing the run."""
+            allowed = str(keys.get("continue-on-error", "false")).strip("\"'").lower()
+            return "if" in keys or allowed != "false"
+
+        steps = parse_steps(workflow.splitlines())
         for command in ("python3 scripts/check_trivy_ignore_expiry.py",
                         "python3 scripts/build_oci_tools.py validate"):
             with self.subTest(command=command):
-                self.assertIn(command, commands)
+                owners = [keys for keys, commands in steps if command in commands]
+                self.assertTrue(owners, f"no step runs {command} any more")
+                self.assertTrue([keys for keys in owners if not gated(keys)],
+                                f"every step running {command} can be skipped by `if:`"
+                                " or is allowed to fail, so the deadline goes unreported")
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
