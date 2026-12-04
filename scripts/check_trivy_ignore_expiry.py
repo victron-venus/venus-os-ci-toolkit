@@ -16,10 +16,10 @@ cap) is refused as well.
 Sources and tests that merely quote a directive are not scanned, so this check
 cannot fail on its own documentation. Reporting early keeps the renewal a
 scheduled review instead of a merge-window surprise under pressure to merge past
-it. Every directive must carry `exp:`: an undated one suppresses its finding
-forever and would never come back for review.
+it. An undated directive is refused as well: it would suppress its finding
+forever and never come back for review.
 
-Every entry in a tracked `.trivyignore` must carry `exp:` too: one line there
+A tracked `.trivyignore` is read the same way, except that one line there
 suppresses a finding in every scanned file. Any other Trivy ignore file is
 refused rather than left unchecked, because the YAML `expired_at` format needs a
 parser this check cannot assume before dependencies are installed; refusing
