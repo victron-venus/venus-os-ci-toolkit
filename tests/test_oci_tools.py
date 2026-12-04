@@ -1198,8 +1198,9 @@ class QualificationTests(unittest.TestCase):
         and a guard whose step disappears stops reporting altogether. The day
         of month and the month stay unrestricted, so the weekday list alone
         decides how often a deadline is seen. A step that is skipped by `if:` or
-        allowed to fail by `continue-on-error:` reports nothing either, so the
-        keys of the step that runs each guard are read as well.
+        allowed to fail by `continue-on-error:` reports nothing either, and a job
+        that is skipped or allowed to fail takes its steps with it, so the keys
+        of the guard step and of the blocks above it are read as well.
 
         The workflow is read as text, not through PyYAML: the OCI qualification
         job runs this file with the interpreter's standard library only, and
@@ -1224,18 +1225,53 @@ class QualificationTests(unittest.TestCase):
                 for earlier, later in zip(ordered, ordered[1:] + [ordered[0] + 7])]
         self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
                              f"{', '.join(crons)} runs at most {max(gaps)} days apart")
+        def ends(lines, start):
+            """Index of the line that closes the block opened by lines[start]."""
+            depth = len(lines[start]) - len(lines[start].lstrip())
+            for index in range(start + 1, len(lines)):
+                line = lines[index]
+                if line.strip() and len(line) - len(line.lstrip()) <= depth:
+                    return index
+            return len(lines)
+
+        def keys_of(lines, start):
+            """The mapping keys of the block opened by lines[start], at its own indentation."""
+            block = [line for line in lines[start + 1:ends(lines, start)] if line.strip()]
+            if not block:
+                return {}
+            indent = min(len(line) - len(line.lstrip()) for line in block)
+            keys = {}
+            for line in block:
+                if len(line) - len(line.lstrip()) != indent:
+                    continue
+                key = re.match(r"([A-Za-z_-]+):(?:[ ](.*))?$", line.strip())
+                if key is not None:
+                    keys[key.group(1)] = (key.group(2) or "").strip()
+            return keys
+
+        def parents_of(lines, start, depth):
+            """The keys of every block above a step: its job, then the jobs mapping."""
+            keys, position, level = {}, start, depth
+            while True:
+                above = [index for index in range(position - 1, -1, -1)
+                         if lines[index].strip()
+                         and len(lines[index]) - len(lines[index].lstrip()) < level]
+                if not above:
+                    return keys
+                position = above[0]
+                level = len(lines[position]) - len(lines[position].lstrip())
+                if re.match(r"[A-Za-z_-]+:[ ]*$", lines[position].strip()):
+                    keys.update(keys_of(lines, position))
+
         def parse_steps(lines):
-            """Return one (keys, commands) pair per step, in file order."""
+            """Return one (keys, commands, enclosing keys) triple per step, in file order."""
             steps = []
             for start, line in enumerate(lines):
                 if not re.match(r"^[ ]*- ", line):
                     continue
                 depth = len(line) - len(line.lstrip())
                 body = [re.sub(r"^[ ]*- +", lambda match: " " * len(match.group(0)), line)]
-                for following in lines[start + 1:]:
-                    if following.strip() and len(following) - len(following.lstrip()) <= depth:
-                        break
-                    body.append(following)
+                body.extend(lines[start + 1:ends(lines, start)])
                 indent = min(len(entry) - len(entry.lstrip()) for entry in body if entry.strip())
                 keys, commands, index = {}, [], 0
                 while index < len(body):
@@ -1259,11 +1295,11 @@ class QualificationTests(unittest.TestCase):
                         commands.append(" ".join(" ".join(block).split()))
                     else:
                         commands.append(" ".join(value.split()))
-                steps.append((keys, commands))
+                steps.append((keys, commands, parents_of(lines, start, depth)))
             return steps
 
         def gated(keys):
-            """Whether the step can be skipped or fail without failing the run."""
+            """Whether a step or its job can be skipped, or fail without failing the run."""
             allowed = str(keys.get("continue-on-error", "false")).strip("\"'").lower()
             return "if" in keys or allowed != "false"
 
@@ -1271,11 +1307,14 @@ class QualificationTests(unittest.TestCase):
         for command in ("python3 scripts/check_trivy_ignore_expiry.py",
                         "python3 scripts/build_oci_tools.py validate"):
             with self.subTest(command=command):
-                owners = [keys for keys, commands in steps if command in commands]
+                owners = [(keys, parents) for keys, commands, parents in steps
+                          if command in commands]
                 self.assertTrue(owners, f"no step runs {command} any more")
-                self.assertTrue([keys for keys in owners if not gated(keys)],
-                                f"every step running {command} can be skipped by `if:`"
-                                " or is allowed to fail, so the deadline goes unreported")
+                self.assertTrue([owner for owner in owners
+                                 if not gated(owner[0]) and not gated(owner[1])],
+                                f"every step running {command} is skipped by `if:` or"
+                                " allowed to fail, on the step or its job, so the deadline"
+                                " goes unreported")
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
