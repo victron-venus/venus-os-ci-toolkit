@@ -442,6 +442,39 @@ policy change.
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
 
+## Pinned scanner database
+
+Trivy publishes its vulnerability database under the moving `:2` tag about every
+six hours. Ubuntu keeps `linux-libc-dev` at `6.8.0-151.151` as the newest
+`noble-security` package, so every refresh that adds advisories to that exact
+version used to turn the native gate red on an unrelated commit and demand
+another reviewed batch. The database is therefore a reviewed input like the
+toolchain and the native packages: `trivy_db` in
+[sources.json](../.github/oci-tools/sources.json) names one manifest digest, the
+SHA-256 of `trivy.db`, and the exact database `Version`, `UpdatedAt` and
+`NextUpdate` metadata.
+
+The scan downloads only that digest and runs with `--skip-db-update`; a changed
+tag, a substituted blob or metadata drift fails before any report is produced.
+The pinned identity and the observed metadata are retained with the scan
+evidence in `trivy-db-lock.json`.
+
+A refresh is a deliberate, reviewed change. Resolve the digest that the `:2` tag
+currently addresses, download it, and record what it adds before editing the
+lock:
+
+```console
+$ digest=$(gh api '/users/aquasecurity/packages/container/trivy-db/versions?per_page=20' \
+    -q '[.[] | select(.metadata.container.tags | index("2"))][0].name')
+$ rm -rf /tmp/trivy-db && trivy image --cache-dir /tmp/trivy-db --download-db-only \
+    --db-repository "ghcr.io/aquasecurity/trivy-db@$digest"
+$ sha256sum /tmp/trivy-db/db/trivy.db && cat /tmp/trivy-db/db/metadata.json
+```
+
+Then run the native lane with the new database, review every new HIGH/CRITICAL
+finding as another batch, and update `trivy_db` together with that evidence. A
+database bump is not a reason to exempt findings or to relax `--skip-db-update`.
+
 ## Updating inputs and diagnosing failures
 
 Prepare changes in a disposable source directory, outside primary repositories:

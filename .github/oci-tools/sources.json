@@ -64,5 +64,13 @@
       "url": "https://github.com/aquasecurity/trivy/releases/download/v0.74.0/trivy_0.74.0_Linux-ARM64.tar.gz",
       "version": "0.74.0"
     }
+  },
+  "trivy_db": {
+    "db_sha256": "fb32b91ba3c223f4feb2137f001900e37edc285acb9a8717259a898497a3cceb",
+    "digest": "sha256:339ae1474bf38f216628bd3caabd35122ea66ae1fbd97101df1b4c6df3e36aac",
+    "next_update": "2026-12-04T19:06:34.901916753Z",
+    "repository": "ghcr.io/aquasecurity/trivy-db",
+    "updated_at": "2026-12-03T19:06:34.901916873Z",
+    "version": 2
   }
 }

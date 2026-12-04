@@ -909,6 +909,83 @@ class QualificationTests(unittest.TestCase):
             self.assertEqual(spec["locked_files"]["modules.json"],
                              build.digest(build.INPUTS / name / "modules.json"))
 
+    def test_scanner_database_lock_rejects_tags_drift_and_extra_fields(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        build.validate_locks(manifest)
+        self.assertEqual(manifest["trivy_db"]["repository"], build.SCANNER_DB_REPOSITORY)
+        corruptions = {
+            "tag": ("digest", "2"),
+            "repository": ("repository", "ghcr.io/attacker/trivy-db"),
+            "content": ("db_sha256", "0" * 63),
+            "schema": ("version", 1),
+            "updated_at": ("updated_at", "2026-12-03"),
+            "next_update": ("next_update", "2026-12-04"),
+            "extra": ("tag", "2"),
+        }
+        for case, (key, value) in corruptions.items():
+            with self.subTest(case=case):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"][key] = value
+                with self.assertRaises(ValueError):
+                    build.validate_locks(candidate)
+        missing = copy.deepcopy(manifest)
+        del missing["trivy_db"]["db_sha256"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(missing)
+        absent = copy.deepcopy(manifest)
+        del absent["trivy_db"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(absent)
+
+    def test_scanner_database_download_must_match_the_reviewed_lock(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        spec = manifest["trivy_db"]
+        stage = self.root / "stage"
+        cache = stage / "trivy-cache/db"
+        cache.mkdir(parents=True)
+        database = cache / "trivy.db"
+        database.write_bytes(b"reviewed database")
+        manifest["trivy_db"]["db_sha256"] = build.digest(database)
+        build.write_json(cache / "metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["updated_at"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+
+        def fake_run(args, **kwargs):
+            return ""
+
+        with patch.object(build, "run", side_effect=fake_run) as run:
+            self.assertEqual(build.install_database(stage, Path("/trivy"), manifest,
+                                                    self.root / "download.log"),
+                             stage / "trivy-cache")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--download-db-only", command)
+        self.assertEqual(command[command.index("--db-repository") + 1],
+                         build.database_reference(spec))
+
+        database.write_bytes(b"substituted database")
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "content differs"):
+            build.install_database(stage, Path("/trivy"), manifest, self.root / "download.log")
+
+        other = self.root / "other"
+        (other / "trivy-cache/db").mkdir(parents=True)
+        (other / "trivy-cache/db/trivy.db").write_bytes(b"reviewed database")
+        build.write_json(other / "trivy-cache/db/metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["next_update"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "metadata differs"):
+            build.install_database(other, Path("/trivy"), manifest, self.root / "download.log")
+
+    def test_scanner_runs_never_update_the_database(self):
+        with patch.object(build, "run") as run:
+            build.trivy_scan(Path("/trivy"), self.root / "cache", self.root / "target",
+                             self.root / "scan.log", "--format", "json")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--skip-db-update", command)
+        self.assertNotIn(":2", command)
+        self.assertEqual(command[-1], str(self.root / "target"))
+
     def test_native_inputs_are_architecture_specific_and_hash_pinned(self):
         for arch in ("amd64", "arm64"):
             data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
