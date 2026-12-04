@@ -161,16 +161,18 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertIn("1 reviewed Trivy dispositions", stdout)
 
-    def test_yaml_ignore_file_is_refused(self):
-        self.ignore_file(
-            "misconfigurations:",
-            "  - id: DS-0002",
-            "    expired_at: 2027-01-01",
-            name=".trivyignore.yaml",
-        )
-        status, _stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 1)
-        self.assertIn("is not expiry-checked", stderr)
+    def test_yaml_and_other_ignore_file_formats_are_refused(self):
+        for name in (".trivyignore.yaml", ".trivyignore.yml", ".trivyignore.json"):
+            with self.subTest(name=name):
+                self.ignore_file(
+                    "misconfigurations:",
+                    "  - id: DS-0002",
+                    "    expired_at: 2027-01-01",
+                    name=name,
+                )
+                status, _stdout, stderr = run_main(self.root)
+                self.assertEqual(status, 1)
+                self.assertIn("is refused rather than left unchecked", stderr)
 
     def test_negative_window_is_refused(self):
         with self.assertRaises(SystemExit) as raised:

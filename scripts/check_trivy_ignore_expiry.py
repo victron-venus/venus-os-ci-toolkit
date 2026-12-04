@@ -18,16 +18,15 @@ cannot fail on its own documentation. Reporting early keeps the renewal a
 scheduled review instead of a merge-window surprise under pressure to merge past
 it. Inline directives without `exp:` are not reviewed here.
 
-A tracked `.trivyignore` is read the same way, except that every entry must carry
-`exp:`: one line there suppresses a finding in every scanned file, so an entry
-without a date would never come back for review. The `.trivyignore.yaml` format
-is refused rather than skipped, because its `expired_at` field cannot be read
-without a YAML parser in a check that must run before dependencies are installed;
-refusing it keeps that gap visible instead of silent.
+Every entry in a tracked `.trivyignore` must carry `exp:`: one line there
+suppresses a finding in every scanned file, so an undated entry would never come
+back for review. Any other Trivy ignore file is refused rather than left
+unchecked, because the YAML `expired_at` format needs a parser this check cannot
+assume before dependencies are installed; refusing keeps that gap visible.
 
 Exit status is 0 when every disposition keeps enough headroom, 1 when one is
-expired, inside the window, malformed, or unreadable as YAML, and 2 when the
-checkout itself is unreadable.
+expired, inside the window, malformed, or of an ignore-file format this check
+does not read, and 2 when the checkout itself is unreadable.
 """
 
 from __future__ import annotations
@@ -42,7 +41,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTIVE = "trivy:ignore:"
 IGNORE_FILE = ".trivyignore"
-IGNORE_YAML_FILES = {".trivyignore.yml", ".trivyignore.yaml"}
 SKIP_DIRECTORIES = {".git", ".venv", "node_modules", "__pycache__"}
 INLINE_SUFFIXES = {".tf", ".yaml", ".yml", ".tpl"}
 MAX_BYTES = 1024 * 1024
@@ -118,15 +116,16 @@ def problems_in(root, today, min_days, max_days=DEFAULT_MAX_DAYS):
     reviewed = 0
     for path in tracked_files(root):
         relative = path.relative_to(root).as_posix()
-        if path.name in IGNORE_YAML_FILES:
+        ignore_file = path.name == IGNORE_FILE
+        if not ignore_file and path.name.startswith(IGNORE_FILE):
             problems.append(
-                f"{relative}: a YAML Trivy ignore file is not expiry-checked; "
-                "keep the disposition inline or in a .trivyignore entry with "
-                "exp:<yyyy-mm-dd>"
+                f"{relative}: only a plain .trivyignore is expiry-checked; a "
+                "YAML or other Trivy ignore file is refused rather than left "
+                "unchecked. Keep the disposition inline or as `.trivyignore` "
+                "entries with exp:<yyyy-mm-dd>"
             )
             continue
-        flat = path.name == IGNORE_FILE
-        if not flat and not candidate(path):
+        if not ignore_file and not candidate(path):
             continue
         try:
             data = path.read_bytes()
@@ -136,16 +135,11 @@ def problems_in(root, today, min_days, max_days=DEFAULT_MAX_DAYS):
         if len(data) > MAX_BYTES or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", "replace")
-        if flat:
-            entries = ignore_file_entries(text)
-        elif DIRECTIVE in text:
-            entries = directives(text)
-        else:
-            continue
+        entries = ignore_file_entries(text) if ignore_file else directives(text)
         for number, check, expiration in entries:
             where = f"{relative}:{number}"
             if expiration is None:
-                if flat:
+                if ignore_file:
                     problems.append(
                         f"{where}: {check} has no exp:<yyyy-mm-dd>; an ignore "
                         "file entry suppresses a finding in every scanned file"
