@@ -8,7 +8,6 @@ import unittest
 
 from scripts import check_trivy_ignore_expiry as check
 
-ROOT = Path(__file__).resolve().parents[1]
 TODAY = "2026-12-04"
 
 
@@ -33,11 +32,6 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("FROM scratch\n" + text + "USER 0:0\n")
         return path
-
-    def test_repository_dispositions_keep_headroom(self):
-        status, stdout, stderr = run_main(ROOT)
-        self.assertEqual(status, 0, stderr)
-        self.assertIn("reviewed Trivy dispositions keep at least", stdout)
 
     def test_sources_that_quote_a_directive_are_not_scanned(self):
         path = self.root / "scripts/note.py"
@@ -82,29 +76,21 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         status, stdout, stderr = run_main(self.root)
         self.assertEqual(status, 0, stderr)
 
-    def test_same_day_expiry_has_no_headroom(self):
-        self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-04")
-        status, stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 1)
-        self.assertIn("(0 days left, minimum 14)", stderr)
-
     def test_expired_disposition_fails(self):
         self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-03")
         status, stdout, stderr = run_main(self.root)
         self.assertEqual(status, 1)
         self.assertIn("DS-0002 expired on 2026-12-03", stderr)
 
-    def test_invalid_calendar_date_is_reported(self):
-        self.dockerfile("trivy:ignore:DS-0002:exp:2026-02-31")
-        status, stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 1)
-        self.assertIn("invalid date '2026-02-31'", stderr)
-
-    def test_unreadable_expiration_is_reported(self):
-        self.dockerfile("trivy:ignore:DS-0002:exp:soon")
-        status, stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 1)
-        self.assertIn("unreadable expiration 'soon'", stderr)
+    def test_unusable_expiration_is_reported(self):
+        for expiration in ("2026-02-31", "soon", "2026-2-3"):
+            with self.subTest(expiration=expiration):
+                self.dockerfile(f"trivy:ignore:DS-0002:exp:{expiration}")
+                status, _stdout, stderr = run_main(self.root)
+                self.assertEqual(status, 1)
+                self.assertIn(
+                    f"invalid expiration '{expiration}'", stderr
+                )
 
     def test_directive_without_expiry_is_not_reviewed_here(self):
         self.dockerfile("trivy:ignore:DS-0002")

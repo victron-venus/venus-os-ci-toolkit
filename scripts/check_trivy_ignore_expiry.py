@@ -34,7 +34,6 @@ SKIP_DIRECTORIES = {".git", ".venv", "node_modules", "__pycache__"}
 INLINE_SUFFIXES = {".tf", ".yaml", ".yml", ".tpl"}
 MAX_BYTES = 1024 * 1024
 DEFAULT_MIN_DAYS = 14
-ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def tracked_files(root):
@@ -61,9 +60,10 @@ def tracked_files(root):
 
 def candidate(path):
     """Report whether Trivy honours an inline ignore in this file's format."""
-    if "dockerfile" in path.name.lower():
-        return True
-    return path.suffix.lower() in INLINE_SUFFIXES
+    return (
+        "dockerfile" in path.name.lower()
+        or path.suffix.lower() in INLINE_SUFFIXES
+    )
 
 
 def directives(text):
@@ -95,11 +95,8 @@ def problems_in(root, today, min_days):
         try:
             data = path.read_bytes()
         except OSError as error:
-            problems.append(
-                path.relative_to(root).as_posix()
-                + " could not be read: "
-                + str(error)
-            )
+            relative = path.relative_to(root).as_posix()
+            problems.append(f"{relative} could not be read: {error}")
             continue
         if len(data) > MAX_BYTES or b"\0" in data[:8192]:
             continue
@@ -111,17 +108,15 @@ def problems_in(root, today, min_days):
                 continue
             reviewed += 1
             where = f"{path.relative_to(root).as_posix()}:{number}"
-            if not ISO_DATE.fullmatch(expiration):
-                problems.append(
-                    f"{where}: {check} has an unreadable expiration "
-                    f"{expiration!r}; write exp:<yyyy-mm-dd>"
-                )
-                continue
             try:
                 expires = datetime.date.fromisoformat(expiration)
             except ValueError:
+                expires = None
+            # fromisoformat is lenient ("2026-2-3", "20260203"); Trivy is not.
+            if expires is None or str(expires) != expiration:
                 problems.append(
-                    f"{where}: {check} has an invalid date {expiration!r}"
+                    f"{where}: {check} has an invalid expiration "
+                    f"{expiration!r}; write exp:<yyyy-mm-dd>"
                 )
                 continue
             remaining = (expires - today).days
