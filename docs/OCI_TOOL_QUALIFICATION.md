@@ -223,6 +223,15 @@ published affected-component metadata and reviewed patches; it is not a new audi
 of all kernel code. The older [Canonical explanation](https://lists.ubuntu.com/archives/kernel-team/2024-February/148886.html)
 provides context, not the verdict for newer CVEs.
 
+The original 385 findings are declared as an explicit `base_review` unit beside
+the extension batches, and the production loader now requires every record to
+belong to exactly one reviewed unit, so an entry cannot be added without a
+declared review basis. Every record must also enumerate at least one normal
+affected path, and no such path may be an exported UAPI path or a packaged
+header. `CVE-2026-80668` is the single reviewed exception: its patch only adds
+`NF_CT_EXPECT_DEAD` inside an existing `__KERNEL__` branch, and the exact
+exported header bytes are verified by the installed-file check.
+
 The second extension reviewed the two HIGH advisories that reached the Ubuntu scanner
 database after the 45-ID batch: `CVE-2026-99312`
 ([KVM x86 INIT MMU reset](https://www.cve.org/CVERecord?id=CVE-2026-99312), affected
