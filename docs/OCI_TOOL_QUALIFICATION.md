@@ -465,8 +465,10 @@ past (`SCANNER_DB_REVIEW_HORIZON` in `scripts/build_oci_tools.py`) with a messag
 that the database is overdue for scheduled review and names the deadline that was
 missed. Treat that failure as the review trigger, not as an outage: pick up the
 current upstream database and record the new evidence in the same change.
-Three days before the deadline the validation prints a workflow warning for the
-same date, so a renewal can be scheduled rather than discovered late.
+Four days before the deadline the validation prints a workflow warning for the
+same date, so a renewal can be scheduled rather than discovered late; that is as
+long as the gap between the twice-weekly scheduled runs, so no deadline passes
+unannounced.
 
 The lock is also checked as one coherent record: `UpdatedAt` must precede
 `NextUpdate`, the two may be at most two days apart (upstream publishes every few

@@ -58,8 +58,10 @@ SCANNER_DB_METADATA_WINDOW = timedelta(days=2)
 # that trails the publisher.
 SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
 # Warn this long before the review deadline, so a renewal can be scheduled
-# instead of arriving as the hard failure on the deadline itself.
-SCANNER_DB_REVIEW_LEAD = timedelta(days=3)
+# instead of arriving as the hard failure on the deadline itself. The scheduled
+# check runs twice a week, so the window must span the four days between those
+# runs; a shorter lead lets a deadline pass without a warning being reported.
+SCANNER_DB_REVIEW_LEAD = timedelta(days=4)
 SCANNER_DB_RENEWAL = (
     "re-review the upstream database and update trivy_db as described in "
     "docs/OCI_TOOL_QUALIFICATION.md"

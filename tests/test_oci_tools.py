@@ -1029,6 +1029,9 @@ class QualificationTests(unittest.TestCase):
         lead = build.SCANNER_DB_REVIEW_LEAD
         self.assertGreater(lead, timedelta(0))
         self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
+        # The scheduled run is twice a week; a shorter window could pass between
+        # two runs, so the deadline would arrive without a warning.
+        self.assertGreaterEqual(lead, timedelta(days=4))
         for offset, warned in ((lead + timedelta(hours=1), False),
                                (lead - timedelta(hours=1), True)):
             with self.subTest(offset=offset), \
