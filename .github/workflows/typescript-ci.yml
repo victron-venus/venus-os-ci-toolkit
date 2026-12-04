@@ -140,7 +140,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -149,7 +149,7 @@ jobs:
 
       - name: Setup Node
         if: ${{ inputs.install-dependencies }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
@@ -186,7 +186,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Validate and select the explicit compatibility inventory
@@ -342,7 +342,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
       - name: Validate the isolated lock and actual runner platform
@@ -424,8 +424,9 @@ jobs:
       - name: Install Windows WebKit media dependencies
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Windows' && matrix.engine == 'webkit' }}
         run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps chromium
-      # Azure can serve package archives continuously too slowly to trigger APT's
-      # idle timeout. Use only the HTTPS fallback already provisioned by the image.
+      # A regional package archive mirror (Azure or any regional EC2 archive
+      # endpoint) can serve continuously too slowly to trigger APT's idle timeout.
+      # Use only the HTTPS fallback already provisioned by the image.
       # See https://github.com/actions/runner-images/issues/14823.
       - name: Prefer the provisioned Ubuntu archive fallback
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' }}
@@ -452,10 +453,10 @@ jobs:
           const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
           const entries = lines.map((line, index) => ({index, fields: line.trim().split(/[ \t]+/)}))
             .filter(({fields}) => fields[0] && !fields[0].startsWith('#'));
-          const preferred = entries.filter(({fields}) =>
-            fields[0] === 'http://azure.archive.ubuntu.com/ubuntu/' ||
-            fields[0] === 'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/'
-          );
+          // The image picks its regional archive endpoint, so recognize the Azure
+          // host and any single-label EC2 region rather than one fixed region.
+          const slowArchive = /^http:\/\/(?:azure|[a-z0-9-]+\.ec2)\.archive\.ubuntu\.com\/ubuntu\/$/;
+          const preferred = entries.filter(({fields}) => slowArchive.test(fields[0]));
           if (!preferred.length) {
             console.log('No recognized slow Ubuntu mirror is configured; leaving APT unchanged');
             process.exit(0);
@@ -473,7 +474,9 @@ jobs:
           NODE
       - name: Install hosted Linux WebKit system dependencies
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
-        timeout-minutes: 10
+        # The image-provisioned HTTPS fallback can spend several minutes on a
+        # slow mirror before apt finishes; a ten-minute budget aborted real runs.
+        timeout-minutes: 20
         run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps webkit
       - name: Install hosted Linux WebKit browser
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
@@ -902,7 +905,7 @@ jobs:
     outputs:
       coverage: ${{ steps.verify.outputs.coverage }}
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Require selected browser checks and report omitted platforms
@@ -944,7 +947,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
       - name: Require all browser jobs to succeed
@@ -952,7 +955,7 @@ jobs:
           PLAN_RESULT: ${{ needs.browser-plan.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: test "$PLAN_RESULT" = success && test "$BROWSER_RESULT" = success
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Download qualification evidence from this run and attempt

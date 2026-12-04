@@ -642,7 +642,7 @@ class RunnerGoToolTests(unittest.TestCase):
                                      'RUNNER_TEMP': str(self.root)}):
             source, output = TOOLS.ci_directories('buildx')
             self.assertEqual(source.parent, output.parent)
-            self.assertTrue(source.parent.is_relative_to(self.root))
+            self.assertTrue(source.parent.is_relative_to(self.root.resolve()))
             with self.assertRaises(FileExistsError):
                 TOOLS.ci_directories('buildx')
 

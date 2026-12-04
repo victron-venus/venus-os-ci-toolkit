@@ -593,10 +593,15 @@ def build(name, manifest, build_root=BUILD_ROOT, output=OUTPUT):
 def ci_directories(name):
     require(os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_OS") == "Linux", "CI mode requires a Linux Actions worker")
+    require(isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name) is not None,
+            "CI mode requires a literal component name")
     temporary = Path(os.environ.get("RUNNER_TEMP", ""))
     require(temporary.is_absolute() and temporary.is_dir() and not temporary.is_symlink(),
             "CI mode requires the worker temporary directory")
     stage = temporary / ("victron-go-tools-" + name)
+    require(stage.resolve().is_relative_to(temporary.resolve()),
+            "CI tool directory must stay inside the worker temporary directory")
+    stage = stage.resolve()
     stage.mkdir(mode=0o700, exist_ok=False)
     return stage / "source", stage / "output"
 

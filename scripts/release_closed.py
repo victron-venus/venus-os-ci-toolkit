@@ -119,6 +119,11 @@ def promotion_context(gh: rc.GitHub, info: dict, published: tuple, manifest: dic
     return None
 
 
+def _owned_destination(output: Path) -> Path:
+    """Confine a caller-supplied context destination to a writable review root."""
+    return rc.reviewed_path(output, "Public release destination", must_exist=False)
+
+
 def _resolve_distribution(gh: rc.GitHub, tag: str, raw: bytes, output: Path,
                           info: dict, current_sha: str, current_run_id: int) -> dict:
     """Stage shipped bytes only after the complete retained RC is authenticated."""
@@ -126,6 +131,7 @@ def _resolve_distribution(gh: rc.GitHub, tag: str, raw: bytes, output: Path,
         from .release_distribution import parse_distribution
     else:
         from release_distribution import parse_distribution
+    output = _owned_destination(output)
     compact = parse_distribution(raw, gh.repo, tag)
     rc.require(compact["rc_evidence"]["run_id"] != current_run_id,
                "Public release must come from a different run")
@@ -171,6 +177,7 @@ def resolve(gh: rc.GitHub, tag: str, output: Path, current_sha: str, current_run
     """Verify retained qualification and download exact public bytes atomically."""
     if not TAG.fullmatch(tag) or output.exists() or output.is_symlink():
         raise ValueError("Invalid public release destination")
+    output = _owned_destination(output)
     info = rc.repository_info(gh)
     if info.get("private") is not False:
         raise ValueError("Closed build source must be public")

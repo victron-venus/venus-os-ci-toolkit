@@ -63,7 +63,8 @@ class ReleaseDownloadTests(unittest.TestCase):
             f"counter=pathlib.Path({str(call_index)!r})\n"
             "index=int(counter.read_text()) if counter.exists() else 0\n"
             "counter.write_text(str(index+1))\n"
-            "expected=['api','--hostname','github.com','--include','--method','GET','-H',"
+            "expected=['api','--hostname','github.com','--include','--method','GET',"
+            "'--allow-escape-sequences','-H',"
             "'Accept: application/octet-stream','--','repos/test/repo/releases/assets/1']\n"
             "if sys.argv[1:] != expected: sys.stderr.write(repr(sys.argv[1:])); raise SystemExit(97)\n"
             "if index >= len(programs): sys.stderr.write('unexpected call'); raise SystemExit(98)\n"
@@ -85,7 +86,8 @@ class ReleaseDownloadTests(unittest.TestCase):
             self.assertEqual(Path(command[0]), executable.resolve())
             self.assertTrue(Path(command[0]).is_absolute())
             self.assertEqual(command[1:], (
-                "api", "--hostname", "github.com", "--include", "--method", "GET", "-H",
+                "api", "--hostname", "github.com", "--include", "--method", "GET",
+                "--allow-escape-sequences", "-H",
                 "Accept: application/octet-stream", "--", "repos/test/repo/releases/assets/1",
             ))
             self.assertTrue(all(child.poll() is not None for child in self.children))

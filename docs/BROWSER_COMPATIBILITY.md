@@ -407,14 +407,17 @@ application's actual decoded-playback assertions remain required. This setup
 does not claim support for DRM or additional media codecs.
 
 Hosted Linux bundled-WebKit jobs remove a preferred Ubuntu archive mirror only
-when the image-provided mirror list has the exact Azure endpoint or the exact
-`us-east-2.ec2.archive.ubuntu.com` endpoint at priority 1 and the already
-provisioned `https://archive.ubuntu.com/ubuntu/` fallback at priority 2. The
-workflow preserves that HTTPS fallback and every unrelated mirror entry; an
-ambiguous or unrecognized list is left unchanged and does not qualify the job.
-This narrowly addresses the observed slow regional mirror path and does not
-promise mirror throughput. Linux WebKit dependency installation and browser
-download are separate fatal steps bounded to ten and five minutes respectively
+when the image-provided mirror list has exactly one recognized slow regional
+endpoint at priority 1 — the Azure host `azure.archive.ubuntu.com` or any
+single-label `<region>.ec2.archive.ubuntu.com`, spelled as an exact
+`http://…/ubuntu/` URL — and the already provisioned
+`https://archive.ubuntu.com/ubuntu/` fallback at priority 2. The workflow
+preserves that HTTPS fallback and every unrelated mirror entry; a list with
+several slow endpoints, an unrecognized endpoint or a lookalike host is left
+unchanged and does not qualify the job. This narrowly addresses the observed
+slow regional mirror path and does not promise mirror throughput. Linux WebKit
+dependency installation and browser download are separate fatal steps bounded
+to ten and five minutes respectively
 inside the existing 35-minute browser-job budget. Either timeout fails the
 browser target; runtime identity, application scenarios, evidence and the
 selected-scope/release gates still have to pass.

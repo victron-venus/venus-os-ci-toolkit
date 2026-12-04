@@ -319,6 +319,28 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
         return {name: self.current[name].replace("#!/usr/bin/env python3\n", PREFIX, 1)
                 for name in names}
 
+    def test_stale_engine_blocks_the_shared_guard_layer(self):
+        self.write_state(self.casefold)
+        (self.root / "scripts/release_control.py").write_text(
+            "def reviewed_path(path: Path, label: str, *, must_exist: bool) -> Path:\n"
+            "    raise NotImplementedError\n"
+        )
+        with self.assertRaisesRegex(ValueError, "reviewed_path roots support"):
+            migration.render(self.root)
+
+    def test_current_engine_allows_the_shared_guard_layer(self):
+        self.write_state(self.casefold)
+        (self.root / "scripts/release_control.py").write_text(
+            "def reviewed_path(\n    path: Path,\n    label: str,\n    *,\n    must_exist: bool,\n"
+            "    roots: Sequence[Path] | None = None,\n) -> Path:\n"
+            "    raise NotImplementedError\n"
+            "def read_reviewed(\n    path: Path,\n    label: str,\n) -> bytes:\n"
+            "    raise NotImplementedError\n"
+        )
+        changes = migration.render(self.root)
+        self.assertIn(migration.PLAN, changes)
+        self.assertIn("roots=[root]", changes[migration.PLAN])
+
     def test_pre_inventory_source_upgrades_to_current(self):
         self.write_state(self.original)
         before = self.snapshot()

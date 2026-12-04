@@ -194,7 +194,9 @@ The Ubuntu snapshot `20261118T000000Z` provides `libc6`, `libc6-dev` and
 includes `libc6-i386` at that version because it requires the exact `libc6`
 version. Canonical's signed package indexes match the sizes and SHA-256 values
 of all 87 other package records. The locks retain `linux-libc-dev 6.8.0-149.149`,
-its byte-level evidence and the finite reviewed header policy.
+its byte-level evidence and the finite reviewed header policy; the header package
+was later refreshed to `6.8.0-151.151` from the same snapshot, as described in the
+second header security refresh below.
 [Canonical security notice](https://ubuntu.com/security/notices/USN-9065-1).
 
 Keep `--no-download` and `--no-remove`. Accept the refresh after both hosted
@@ -204,8 +206,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 432 observed CVEs (the original 385, a 45-ID extension and a 2-ID extension)
-to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-149.149`
+set of 735 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+106-ID extension, a 155-ID extension and a 42-ID extension)
+to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
 installed-file hashes. It is **inactive while `reviewed` is false**. It is not a
@@ -233,9 +236,11 @@ either locked inventory, and no referenced patch changes `include/uapi` or
 userspace component. The batch binds its own hosted gate artifacts, and any later
 CNA, patch or package drift requires a fresh review.
 
-One case, `CVE-2026-80668`, does touch an exported UAPI path. Its
+One case, `CVE-2026-80668`, does touch an exported UAPI path. All five of its
+pinned stable references have hashed patch entries, including the
 [upstream patch](https://github.com/torvalds/linux/commit/b8b09dc2bf35a00d4e0556b5d6308c7b917ebda2)
-and [stable patch](https://github.com/gregkh/linux/commit/61ca26e1a45965590f7e477c4d6f711162642e1c)
+and the [stable patch](https://github.com/gregkh/linux/commit/61ca26e1a45965590f7e477c4d6f711162642e1c);
+each changes the same nine source paths and enumerates them in the evidence. They
 add `NF_CT_EXPECT_DEAD` inside an existing `__KERNEL__` branch, alongside the actual
 kernel timer/refcount/garbage-collection fix. The exported 4,588-byte header in
 both locked packages has SHA-256
@@ -270,7 +275,8 @@ action including partial progress on failure. There is no recursive repair,
 ownership change, or permission exception in the final verification.
 
 After explicit policy review, each matching finding can receive a separate
-`not_affected` assessment. Raw Trivy JSON, severity counts and CycloneDX inputs
+`not_affected` assessment. A finding that later reports a non-empty
+`FixedVersion` is not exempted and stays blocking until it is reviewed again. Raw Trivy JSON, severity counts and CycloneDX inputs
 remain intact. Unknown CVEs, package/version/source/architecture drift, changed
 bytes, missing receipts, and HIGH/CRITICAL findings on other native packages or
 on binaries remain blocking. The exact package inventory must be in the finding's
@@ -372,6 +378,69 @@ Its provenance binds that fresh cache to the native-input manifest hash.
 `setup-go` cache restoration remains disabled; ambient compiled Cgo objects from
 an older header/library closure cannot qualify the new input. This does not
 change the separate module checksum/verification requirements.
+
+## Second header security refresh: 6.8.0-151.151
+
+The native closure now pins published Ubuntu `linux-libc-dev` 6.8.0-151.151 on both
+AMD64 and ARM64 from the unchanged snapshot `20261118T000000Z`. The previous exact
+source scan reported 137 HIGH/CRITICAL findings on `linux-libc-dev 6.8.0-149.149`
+whose published fixed version is `6.8.0-151.151`; every other native finding is an
+unfixed kernel advisory already covered by the finite reviewed policy. The package
+files exist at both the snapshot and the official archive with identical checksums,
+so the downloader, its origins and its fallback rules are unchanged.
+
+Both common exported-header deltas (`usr/include/linux/nexthop.h`,
+`usr/include/linux/pci_regs.h`) were reviewed as declarations, structs/unions,
+enums/constants, comments and include order, with no added kernel implementation or
+inline function bodies; the changelog file also changed. The full package file and
+archive inventories were regenerated from the verified `.deb` inputs and the 432
+finite CNA records, their reasons and the exact exported conntrack boundary are
+retained byte-for-byte. The reviewed bindings, archive hashes and per-CVE review
+batches now name the new package; no vulnerability was suppressed and no new
+non-applicability entry was added. This changes compiler input packages, not the
+booted host kernel, and makes no claim that a host kernel was patched.
+
+After that pin, the remaining blocking report was the 106 HIGH/CRITICAL kernel
+advisories with no published fix, none of which the previous finite policy had
+reviewed. Their CVEProject CNA records were fetched and SHA-256 bound, every
+programFile was compared with both locked package inventories, and all 720
+directly referenced stable patch files were fetched, hashed and checked for
+exported UAPI changes. No record names a packaged exported header and no patch
+touches `include/uapi` or an architecture UAPI path, so the third review batch
+adds these 106 finite dispositions with no other policy change.
+
+A later Ubuntu scanner database refresh added 155 further HIGH/CRITICAL kernel
+advisories to the same `6.8.0-151.151` package, none of them with a published
+fixed version and none of them covered by the three earlier batches. Ubuntu 24.04
+`noble-updates` and `noble-security` still publish `6.8.0-151.151` as the newest
+`linux-libc-dev`, so no package pin can clear them. Their CVEProject CNA records
+were fetched and SHA-256 bound, every programFile was compared with both locked
+package inventories, and all 973 unique directly referenced stable patch files
+were fetched, hashed and checked for exported UAPI changes. Each of those patches
+enumerates at least one normal source path (1210 path entries in total). The
+production evidence loader rejects any patch with a missing, empty, repeated or
+non-normal path list before a finding can be classified, and the batch validator
+then applies the UAPI check. No record names a packaged exported
+header and no patch touches `include/uapi` or an architecture UAPI path, so the
+fourth review batch adds these 155 finite dispositions, bound to the hosted
+gate artifacts of OCI native Trivy run 47008848273 on commit `56c4606`, with no
+other policy change.
+
+Another scanner database refresh added 42 further HIGH/CRITICAL kernel advisories
+(4 CRITICAL, 38 HIGH) to the same `6.8.0-151.151` package, published on
+2026-11-30, again with no fixed version: 37 are still `needs-triage` and 5 are
+`needed` in the Ubuntu tracker, and `noble-updates`/`noble-security` publish no
+newer `linux-libc-dev`, so no package pin can clear them. Their CVEProject CNA
+records were fetched and SHA-256 bound, every programFile was compared with both
+locked package inventories, and all 290 unique directly referenced stable patch
+files were fetched, hashed and checked for exported UAPI changes. No record names
+a packaged exported header and no patch touches `include/uapi` or an architecture
+UAPI path, so the fifth review batch adds these 42 finite dispositions, bound to
+the hosted gate artifacts of OCI native Trivy run 47209702777, with no other
+policy change.
+
+Fresh hosted native installation, compilation, binary/source/native scans and
+runtime qualification remain required for the new input closure.
 
 ## Updating inputs and diagnosing failures
 

@@ -167,6 +167,9 @@ def render(directory: Path) -> dict[str, str]:
                 raise ValueError("Invalid compact migration addition: " + name)
             previous = entry["after_sha256"]
             accepted = _copied_successor_hashes(copy_layers, previous, name)
+            addition_previous = entry.get("previous_after_sha256")
+            if addition_previous is not None and addition_previous not in accepted:
+                raise ValueError("Invalid compact migration previous generation: " + name)
             if identity is None:
                 additions.setdefault(addition_group, []).append(False)
                 source_bytes = canonical_copy(entry)
@@ -180,6 +183,12 @@ def render(directory: Path) -> dict[str, str]:
                 raise ValueError("Unknown compact migration preimage: " + name)
             generation = accepted.index(identity)
             additions.setdefault(addition_group, []).append(generation == len(copy_layers))
+            if addition_previous is not None:
+                # An addition that gains a copy successor next round sits the
+                # round out only while it is already at its latest generation.
+                successor_states.add(generation == len(copy_layers))
+            elif copy_layers and generation != len(copy_layers):
+                successor_states.add(False)
             if generation == len(copy_layers):
                 continue
             after = canonical_copy(entry)
@@ -197,6 +206,11 @@ def render(directory: Path) -> dict[str, str]:
         if (not isinstance(test_layers, list) or not isinstance(test_overlays, list) or
                 ((test_layers or test_overlays) and name != ".github/release-tests/test_release_control.py")):
             raise ValueError("Invalid independent compact test successor layers: " + name)
+        previous_generation = entry.get("previous_after_sha256")
+        if previous_generation is not None and (
+                not isinstance(previous_generation, str) or len(previous_generation) != 64 or
+                any(char not in "0123456789abcdef" for char in previous_generation)):
+            raise ValueError("Invalid compact migration previous generation: " + name)
         prior_layer_digest = entry["after_sha256"]
         production_digests = [prior_layer_digest]
         for layer in layers:
@@ -209,6 +223,8 @@ def render(directory: Path) -> dict[str, str]:
                 raise ValueError("Invalid compact migration successor chain: " + name)
             prior_layer_digest = layer["after_sha256"]
             production_digests.append(prior_layer_digest)
+        if previous_generation is not None and previous_generation not in production_digests:
+            raise ValueError("Invalid compact migration previous generation: " + name)
         overlay_groups = []
         for layer in test_layers:
             if (not isinstance(layer, dict) or
@@ -298,10 +314,14 @@ def render(directory: Path) -> dict[str, str]:
                 raise ValueError("Unknown compact migration preimage: " + name)
             generation = accepted.index(identity)
             states.add("current")
-            if copy_layers:
+            addition_previous = entry.get("previous_after_sha256")
+            if addition_previous is not None:
+                if addition_previous not in accepted:
+                    raise ValueError("Invalid compact migration previous generation: " + name)
                 successor_states.add(generation == len(accepted) - 1)
-            elif addition_layers:
-                successor_states.add(generation == len(accepted) - 1)
+            elif copy_layers or addition_layers:
+                if generation != len(accepted) - 1:
+                    successor_states.add(False)
             if generation == len(accepted) - 1:
                 continue
             source_bytes = canonical_copy(entry)
@@ -337,8 +357,13 @@ def render(directory: Path) -> dict[str, str]:
             if generation is None:
                 raise ValueError("Unknown compact migration preimage: " + name)
             states.add("current")
-            if layers:
+            if previous_generation is not None:
+                # This file advances in the current round. Files that did not
+                # gain a layer stay at their latest generation and sit the
+                # round out, so only the files that must move are compared.
                 successor_states.add(generation == len(layers))
+            elif layers and generation != len(layers):
+                successor_states.add(False)
             source = before.decode("utf-8")
             start_layer = generation
             if digest(before) != (entry["after_sha256"] if generation == 0 else layers[generation - 1]["after_sha256"]):
@@ -384,7 +409,10 @@ def render(directory: Path) -> dict[str, str]:
         if any(generations) != all(generations):
             raise ValueError("Partially migrated compact bundle requires explicit review")
         if group == "default" and generations and generations[0]:
-            if states != {"current"} or successor_states != {True}:
+            # The helpers are installed; only a bundle that mixes original and
+            # current files is inconsistent, while a bundle one round behind is
+            # exactly the merge-base consumer this delta advances.
+            if states != {"current"}:
                 raise ValueError("Partially migrated compact bundle requires explicit review")
         elif (group == "default" and generations and states == {"current"}
               and successor_states == {True}):

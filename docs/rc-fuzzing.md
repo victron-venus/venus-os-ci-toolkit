@@ -114,8 +114,12 @@ Example manifest:
 manifests must select an explicit installed compiler, such as `clang-18`, and
 build host-only targets with libFuzzer and address/undefined sanitizers. `setup` contains
 reviewed argument arrays for dependency installation and compilation, never shell
-fragments. Pin dependencies; for Python use a dedicated `.fuzz-venv` and a
-hash-locked requirements file. Rust targets should build with pinned cargo-fuzz
+fragments. Every argument must be a single literal token: whitespace, control
+characters, `;`, `&`, `|`, `<`, `>`, backtick, backslash and `#` are rejected before
+launch, so quote nothing and inline no shell program. Quotes, braces, `$` and the
+regex characters anchored Go selectors need (`-run=^$`, `-fuzz=^FuzzParse$`) stay
+literal and are passed through unchanged. Pin dependencies; for Python use a
+dedicated `.fuzz-venv` and a hash-locked requirements file. Rust targets should build with pinned cargo-fuzz
 and `nightly-2026-10-12`, then execute the compiled libFuzzer binary directly.
 
 JVM targets use Temurin JDK 17 and the `libfuzzer` engine with the official

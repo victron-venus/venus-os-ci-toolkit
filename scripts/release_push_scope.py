@@ -67,7 +67,7 @@ def reject_shell_override(workflow, jobs):
 
 
 def validate_workflow(policy, workflow):
-    """Admission never skips authenticated preparation or changes the forced scope."""
+    """Admission never skips preparation, drops its build output or widens scope."""
     validate_paths(policy["change_scope"]["automatic_release_test_paths"])
     jobs = workflow.get("jobs", {})
     scope = jobs.get("scope", {})
@@ -85,6 +85,15 @@ def validate_workflow(policy, workflow):
     if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:
         raise ValueError("Missing or duplicate automatic push admission")
     reject_shell_override(workflow, [scope, prepare])
+    # The build and release gate read the job output, not the step output; a
+    # prepare job that drops it would reserve a plan the downstream jobs skip.
+    outputs = prepare.get("outputs")
+    if not isinstance(outputs, dict) or outputs.get("build") != (
+        "${{ steps.metadata.outputs.build }}"
+    ):
+        raise ValueError(
+            "Automatic push admission must publish the build job output"
+        )
     expected = receipt_step(receipts[0].get("uses", ""))
     # Workflow contracts use BaseLoader; normalize its scalar representation.
     expected["with"]["include-hidden-files"] = "true"

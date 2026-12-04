@@ -196,8 +196,8 @@
           "mode": "100644"
         },
         "scripts/build_runner_go_tools.py": {
-          "sha256": "620c319140920f2dde90fb4a2795e3b3c73e153274ffab35fe82036003771fec",
-          "bytes": 31293,
+          "sha256": "dc07d40ea20d7996a414fc2a489cd1cbfda637d1a2668533c0fa0462203d3831",
+          "bytes": 31623,
           "mode": "100644"
         },
         "scripts/build_runner_gstreamer.py": {
