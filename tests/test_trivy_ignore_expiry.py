@@ -60,6 +60,27 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertIn("1 reviewed Trivy dispositions", stdout)
 
+    def test_far_future_expiration_is_refused(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2099-01-01")
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn("beyond the 730-day maximum", stderr)
+        self.assertNotIn("keep at least", stdout)
+
+    def test_expiration_cap_is_configurable_and_can_be_disabled(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2028-12-31")
+        status, _stdout, stderr = run_main(self.root, "--max-days", "365")
+        self.assertEqual(status, 1)
+        self.assertIn("beyond the 365-day maximum", stderr)
+        status, _stdout, stderr = run_main(self.root, "--max-days", "0")
+        self.assertEqual(status, 0, stderr)
+
+    def test_cap_outside_the_contract_is_refused(self):
+        for extra in (("--min-days", "30", "--max-days", "10"), ("--max-days", "-5")):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit) as raised:
+                check.main(["--root", str(self.root), *extra])
+            self.assertEqual(raised.exception.code, 2)
+
     def test_expiry_inside_the_window_fails(self):
         path = self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-17")
         status, stdout, stderr = run_main(self.root)
@@ -92,11 +113,12 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
                     f"invalid expiration '{expiration}'", stderr
                 )
 
-    def test_directive_without_expiry_is_not_reviewed_here(self):
+    def test_undated_directive_is_refused(self):
         self.dockerfile("trivy:ignore:DS-0002")
         status, stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 0, stderr)
-        self.assertIn("0 reviewed Trivy dispositions", stdout)
+        self.assertEqual(status, 1)
+        self.assertIn("DS-0002 has no exp:<yyyy-mm-dd>", stderr)
+        self.assertNotIn("keep at least", stdout)
 
     def test_every_directive_on_one_line_is_checked(self):
         self.dockerfile(
@@ -105,7 +127,7 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         status, stdout, stderr = run_main(self.root)
         self.assertEqual(status, 1)
         self.assertIn("DS-0002 expires on 2026-12-10", stderr)
-        self.assertNotIn("DS-0001", stderr)
+        self.assertIn("DS-0001 has no exp:<yyyy-mm-dd>", stderr)
 
     def test_window_is_configurable(self):
         self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-24")
@@ -139,16 +161,18 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertIn("1 reviewed Trivy dispositions", stdout)
 
-    def test_yaml_ignore_file_is_refused(self):
-        self.ignore_file(
-            "misconfigurations:",
-            "  - id: DS-0002",
-            "    expired_at: 2027-01-01",
-            name=".trivyignore.yaml",
-        )
-        status, _stdout, stderr = run_main(self.root)
-        self.assertEqual(status, 1)
-        self.assertIn("is not expiry-checked", stderr)
+    def test_yaml_and_other_ignore_file_formats_are_refused(self):
+        for name in (".trivyignore.yaml", ".trivyignore.yml", ".trivyignore.json"):
+            with self.subTest(name=name):
+                self.ignore_file(
+                    "misconfigurations:",
+                    "  - id: DS-0002",
+                    "    expired_at: 2027-01-01",
+                    name=name,
+                )
+                status, _stdout, stderr = run_main(self.root)
+                self.assertEqual(status, 1)
+                self.assertIn("is refused rather than left unchecked", stderr)
 
     def test_negative_window_is_refused(self):
         with self.assertRaises(SystemExit) as raised:

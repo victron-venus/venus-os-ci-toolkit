@@ -9,22 +9,25 @@ next. That is a repository-wide outage, not a finding.
 
 This read-only check reads the tracked files where Trivy honours an inline
 comment (a Dockerfile, a Terraform file, or a YAML/template file) and fails when
-a directive expires within `--min-days` days (14 by default) or already has.
+a directive expires within `--min-days` days (14 by default) or already has. An
+acceptance dated decades away is a permanent waiver with a date attached, so an
+expiration further out than `--max-days` days (730 by default, `0` disables the
+cap) is refused as well.
 Sources and tests that merely quote a directive are not scanned, so this check
 cannot fail on its own documentation. Reporting early keeps the renewal a
 scheduled review instead of a merge-window surprise under pressure to merge past
-it. Inline directives without `exp:` are not reviewed here.
+it. An undated directive is refused as well: it would suppress its finding
+forever and never come back for review.
 
-A tracked `.trivyignore` is read the same way, except that every entry must carry
-`exp:`: one line there suppresses a finding in every scanned file, so an entry
-without a date would never come back for review. The `.trivyignore.yaml` format
-is refused rather than skipped, because its `expired_at` field cannot be read
-without a YAML parser in a check that must run before dependencies are installed;
-refusing it keeps that gap visible instead of silent.
+A tracked `.trivyignore` is read the same way, except that one line there
+suppresses a finding in every scanned file. Any other Trivy ignore file is
+refused rather than left unchecked, because the YAML `expired_at` format needs a
+parser this check cannot assume before dependencies are installed; refusing
+keeps that gap visible.
 
 Exit status is 0 when every disposition keeps enough headroom, 1 when one is
-expired, inside the window, malformed, or unreadable as YAML, and 2 when the
-checkout itself is unreadable.
+expired, inside the window, malformed, or of an ignore-file format this check
+does not read, and 2 when the checkout itself is unreadable.
 """
 
 from __future__ import annotations
@@ -39,11 +42,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTIVE = "trivy:ignore:"
 IGNORE_FILE = ".trivyignore"
-IGNORE_YAML_FILES = {".trivyignore.yml", ".trivyignore.yaml"}
 SKIP_DIRECTORIES = {".git", ".venv", "node_modules", "__pycache__"}
 INLINE_SUFFIXES = {".tf", ".yaml", ".yml", ".tpl"}
 MAX_BYTES = 1024 * 1024
 DEFAULT_MIN_DAYS = 14
+DEFAULT_MAX_DAYS = 730
 
 
 def tracked_files(root):
@@ -108,21 +111,22 @@ def ignore_file_entries(text):
         yield number, fields[0], expiration
 
 
-def problems_in(root, today, min_days):
-    """Return one message per disposition that is expired or nearly expired."""
+def problems_in(root, today, min_days, max_days=DEFAULT_MAX_DAYS):
+    """Return one message per disposition that is expired, near or far out."""
     problems = []
     reviewed = 0
     for path in tracked_files(root):
         relative = path.relative_to(root).as_posix()
-        if path.name in IGNORE_YAML_FILES:
+        ignore_file = path.name == IGNORE_FILE
+        if not ignore_file and path.name.startswith(IGNORE_FILE):
             problems.append(
-                f"{relative}: a YAML Trivy ignore file is not expiry-checked; "
-                "keep the disposition inline or in a .trivyignore entry with "
-                "exp:<yyyy-mm-dd>"
+                f"{relative}: only a plain .trivyignore is expiry-checked; a "
+                "YAML or other Trivy ignore file is refused rather than left "
+                "unchecked. Keep the disposition inline or as `.trivyignore` "
+                "entries with exp:<yyyy-mm-dd>"
             )
             continue
-        flat = path.name == IGNORE_FILE
-        if not flat and not candidate(path):
+        if not ignore_file and not candidate(path):
             continue
         try:
             data = path.read_bytes()
@@ -132,20 +136,14 @@ def problems_in(root, today, min_days):
         if len(data) > MAX_BYTES or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", "replace")
-        if flat:
-            entries = ignore_file_entries(text)
-        elif DIRECTIVE in text:
-            entries = directives(text)
-        else:
-            continue
+        entries = ignore_file_entries(text) if ignore_file else directives(text)
         for number, check, expiration in entries:
             where = f"{relative}:{number}"
             if expiration is None:
-                if flat:
-                    problems.append(
-                        f"{where}: {check} has no exp:<yyyy-mm-dd>; an ignore "
-                        "file entry suppresses a finding in every scanned file"
-                    )
+                problems.append(
+                    f"{where}: {check} has no exp:<yyyy-mm-dd>; an undated "
+                    "disposition would never come back for review"
+                )
                 continue
             reviewed += 1
             try:
@@ -165,6 +163,12 @@ def problems_in(root, today, min_days):
                 problems.append(
                     f"{where}: {check} {state} on {expiration} "
                     f"({remaining} days left, minimum {min_days})"
+                )
+            elif max_days and remaining > max_days:
+                problems.append(
+                    f"{where}: {check} is accepted until {expiration}, "
+                    f"{remaining} days away, beyond the {max_days}-day maximum; "
+                    "a dated acceptance must return for review sooner"
                 )
     return problems, reviewed
 
@@ -188,13 +192,21 @@ def main(argv=None):
         default=DEFAULT_MIN_DAYS,
         help="required days between review and expiry (default: 14)",
     )
+    parser.add_argument(
+        "--max-days",
+        type=int,
+        default=DEFAULT_MAX_DAYS,
+        help="refuse an expiry further out than this (default: 730, 0 disables)",
+    )
     args = parser.parse_args(argv)
     if args.min_days < 0:
         parser.error("--min-days must not be negative")
+    if args.max_days < 0 or 0 < args.max_days < args.min_days:
+        parser.error("--max-days must be 0 (no cap) or at least --min-days")
     today = args.today or datetime.datetime.now(datetime.timezone.utc).date()
     try:
         problems, reviewed = problems_in(
-            args.root.resolve(), today, args.min_days
+            args.root.resolve(), today, args.min_days, args.max_days
         )
     except OSError as error:
         print(

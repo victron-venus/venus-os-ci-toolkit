@@ -1,6 +1,7 @@
 """Local adversarial tests; no network, Go compilation, root or daemons."""
 
 import copy
+from datetime import timedelta
 import hashlib
 import io
 import json
@@ -552,6 +553,13 @@ class QualificationTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.hosted = {"GITHUB_ACTIONS": "true", "RUNNER_OS": "Linux",
                        "RUNNER_ARCH": "X64", "RUNNER_ENVIRONMENT": "github-hosted"}
+        # The freshness guard is wall-clock bound; keep the suite deterministic
+        # by reading manifests as of the database's own build time.
+        reviewed = build.scanner_database_time(
+            json.loads(build.MANIFEST.read_text())["trivy_db"]["updated_at"])
+        clock = patch.object(build, "scanner_database_now", return_value=reviewed)
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def test_negative_add_needs_confinement_diagnostic_not_echoed_fixture_name(self):
         for diagnostic in ("invalid archive path: ../sentinel",
@@ -908,6 +916,144 @@ class QualificationTests(unittest.TestCase):
                 self.assertIsNone(spec["vendor_sha256"])
             self.assertEqual(spec["locked_files"]["modules.json"],
                              build.digest(build.INPUTS / name / "modules.json"))
+
+    def test_scanner_database_lock_rejects_tags_drift_and_extra_fields(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        build.validate_locks(manifest)
+        self.assertEqual(manifest["trivy_db"]["repository"], build.SCANNER_DB_REPOSITORY)
+        corruptions = {
+            "tag": ("digest", "2"),
+            "repository": ("repository", "ghcr.io/attacker/trivy-db"),
+            "content": ("db_sha256", "0" * 63),
+            "schema": ("version", 1),
+            "updated_at": ("updated_at", "2026-12-03"),
+            "next_update": ("next_update", "2026-12-04"),
+            "extra": ("tag", "2"),
+        }
+        for case, (key, value) in corruptions.items():
+            with self.subTest(case=case):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"][key] = value
+                with self.assertRaises(ValueError):
+                    build.validate_locks(candidate)
+        missing = copy.deepcopy(manifest)
+        del missing["trivy_db"]["db_sha256"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(missing)
+        absent = copy.deepcopy(manifest)
+        del absent["trivy_db"]
+        with self.assertRaisesRegex(ValueError, "exactly the reviewed fields"):
+            build.validate_locks(absent)
+
+    def test_scanner_database_download_must_match_the_reviewed_lock(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        spec = manifest["trivy_db"]
+        stage = self.root / "stage"
+        cache = stage / "trivy-cache/db"
+        cache.mkdir(parents=True)
+        database = cache / "trivy.db"
+        database.write_bytes(b"reviewed database")
+        manifest["trivy_db"]["db_sha256"] = build.digest(database)
+        build.write_json(cache / "metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["updated_at"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+
+        def fake_run(args, **kwargs):
+            return ""
+
+        with patch.object(build, "run", side_effect=fake_run) as run:
+            self.assertEqual(build.install_database(stage, Path("/trivy"), manifest,
+                                                    self.root / "download.log"),
+                             stage / "trivy-cache")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--download-db-only", command)
+        self.assertEqual(command[command.index("--db-repository") + 1],
+                         build.database_reference(spec))
+
+        database.write_bytes(b"substituted database")
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "content differs"):
+            build.install_database(stage, Path("/trivy"), manifest, self.root / "download.log")
+
+        other = self.root / "other"
+        (other / "trivy-cache/db").mkdir(parents=True)
+        (other / "trivy-cache/db/trivy.db").write_bytes(b"reviewed database")
+        build.write_json(other / "trivy-cache/db/metadata.json", {
+            "Version": spec["version"], "UpdatedAt": spec["next_update"],
+            "NextUpdate": spec["next_update"], "DownloadedAt": "2026-12-04T00:00:00Z"})
+        with patch.object(build, "run", side_effect=fake_run), \
+                self.assertRaisesRegex(ValueError, "metadata differs"):
+            build.install_database(other, Path("/trivy"), manifest, self.root / "download.log")
+
+    def test_scanner_database_must_be_reviewed_before_the_horizon(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        horizon = build.SCANNER_DB_REVIEW_HORIZON
+        self.assertGreater(horizon, timedelta(0))
+        next_update = build.scanner_database_time(manifest["trivy_db"]["next_update"])
+        for offset in (timedelta(0), horizon):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=next_update + offset):
+                build.validate_locks(manifest)
+        with patch.object(build, "scanner_database_now",
+                          return_value=next_update + horizon + timedelta(seconds=1)):
+            with self.assertRaisesRegex(ValueError, "overdue for scheduled review") as caught:
+                build.validate_locks(manifest)
+        self.assertIn("trivy_db", str(caught.exception))
+        self.assertIn((next_update + horizon).strftime("%Y-%m-%dT%H:%MZ"),
+                      str(caught.exception))
+
+    def test_scanner_database_lock_must_describe_one_published_database(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        checked = build.scanner_database_time(manifest["trivy_db"]["updated_at"])
+        cases = {
+            "NextUpdate must follow UpdatedAt": (checked, checked),
+            "one published database": (checked, checked + timedelta(days=3)),
+            "UpdatedAt is in the future": (checked + timedelta(days=2),
+                                           checked + timedelta(days=2, hours=1)),
+        }
+        for expected, (updated, next_update) in cases.items():
+            with self.subTest(expected=expected):
+                candidate = copy.deepcopy(manifest)
+                candidate["trivy_db"]["updated_at"] = updated.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                candidate["trivy_db"]["next_update"] = next_update.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%fZ")
+                with self.assertRaisesRegex(ValueError, expected):
+                    build.validate_locks(candidate)
+
+    def test_scanner_database_warns_before_the_review_deadline(self):
+        manifest = json.loads(build.MANIFEST.read_text())
+        deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
+                    + build.SCANNER_DB_REVIEW_HORIZON)
+        lead = build.SCANNER_DB_REVIEW_LEAD
+        self.assertGreater(lead, timedelta(0))
+        self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
+        # The scheduled run is twice a week; a shorter window could pass between
+        # two runs, so the deadline would arrive without a warning.
+        self.assertGreaterEqual(lead, timedelta(days=4))
+        for offset, warned in ((lead + timedelta(hours=1), False),
+                               (lead - timedelta(hours=1), True)):
+            with self.subTest(offset=offset), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=deadline - offset), \
+                    patch("builtins.print") as printed:
+                build.validate_locks(manifest)
+            lines = [str(call) for call in printed.call_args_list]
+            self.assertEqual(any("::warning::" in line for line in lines), warned, lines)
+            if warned:
+                self.assertTrue(any(deadline.strftime("%Y-%m-%dT%H:%MZ") in line
+                                    for line in lines), lines)
+                self.assertTrue(any("trivy_db" in line for line in lines), lines)
+
+    def test_scanner_runs_never_update_the_database(self):
+        with patch.object(build, "run") as run:
+            build.trivy_scan(Path("/trivy"), self.root / "cache", self.root / "target",
+                             self.root / "scan.log", "--format", "json")
+        command = [str(value) for value in run.call_args.args[0]]
+        self.assertIn("--skip-db-update", command)
+        self.assertNotIn(":2", command)
+        self.assertEqual(command[-1], str(self.root / "target"))
 
     def test_native_inputs_are_architecture_specific_and_hash_pinned(self):
         for arch in ("amd64", "arm64"):
