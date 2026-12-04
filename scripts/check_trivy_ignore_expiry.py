@@ -7,10 +7,13 @@ dependent gate red at once: `main` and every open pull request fail on the same
 unchanged file, and the failure looks like whichever change happens to run
 next. That is a repository-wide outage, not a finding.
 
-This read-only check reads the tracked text files and fails when a directive
-expires within `--min-days` days (14 by default) or already has. Reporting early
-keeps the renewal a scheduled review instead of a merge-window surprise under
-pressure to merge past it. Directives without `exp:` are not reviewed here.
+This read-only check reads the tracked files where Trivy honours an inline
+comment (a Dockerfile, a Terraform file, or a YAML/template file) and fails when
+a directive expires within `--min-days` days (14 by default) or already has.
+Sources and tests that merely quote a directive are not scanned, so this check
+cannot fail on its own documentation. Reporting early keeps the renewal a
+scheduled review instead of a merge-window surprise under pressure to merge past
+it. Directives without `exp:` are not reviewed here.
 
 Exit status is 0 when every disposition keeps enough headroom, 1 when one is
 expired, inside the window, or malformed, and 2 when the checkout is unreadable.
@@ -28,6 +31,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTIVE = "trivy:ignore:"
 SKIP_DIRECTORIES = {".git", ".venv", "node_modules", "__pycache__"}
+INLINE_SUFFIXES = {".tf", ".yaml", ".yml", ".tpl"}
 MAX_BYTES = 1024 * 1024
 DEFAULT_MIN_DAYS = 14
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -55,6 +59,13 @@ def tracked_files(root):
     return [root / name for name in names if name]
 
 
+def candidate(path):
+    """Report whether Trivy honours an inline ignore in this file's format."""
+    if "dockerfile" in path.name.lower():
+        return True
+    return path.suffix.lower() in INLINE_SUFFIXES
+
+
 def directives(text):
     """Yield (line number, check id, expiration) for each inline directive."""
     for number, line in enumerate(text.splitlines(), 1):
@@ -79,6 +90,8 @@ def problems_in(root, today, min_days):
     problems = []
     reviewed = 0
     for path in tracked_files(root):
+        if not candidate(path):
+            continue
         try:
             data = path.read_bytes()
         except OSError as error:

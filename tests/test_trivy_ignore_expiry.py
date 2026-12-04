@@ -39,6 +39,27 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 0, stderr)
         self.assertIn("reviewed Trivy dispositions keep at least", stdout)
 
+    def test_sources_that_quote_a_directive_are_not_scanned(self):
+        path = self.root / "scripts/note.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('"""Quotes # trivy:ignore:DS-0002:exp:soon."""\n')
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 0, stderr)
+        self.assertIn("0 reviewed Trivy dispositions", stdout)
+
+    def test_yaml_and_terraform_files_are_scanned(self):
+        (self.root / "charts").mkdir(parents=True)
+        (self.root / "charts/values.yaml").write_text(
+            "# trivy:ignore:DS-0002:exp:2026-12-10\n"
+        )
+        (self.root / "main.tf").write_text(
+            "# trivy:ignore:AWS-0089:exp:2027-01-01\n"
+        )
+        status, stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn("charts/values.yaml:1: DS-0002 expires", stderr)
+        self.assertNotIn("AWS-0089", stderr)
+
     def test_distant_expiry_passes(self):
         self.dockerfile("trivy:ignore:DS-0002:exp:2027-03-31")
         status, stdout, stderr = run_main(self.root)
