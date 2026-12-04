@@ -1043,12 +1043,13 @@ class QualificationTests(unittest.TestCase):
                                     for line in lines), lines)
                 self.assertTrue(any("trivy_db" in line for line in lines), lines)
 
-    def test_scheduled_runs_are_never_further_apart_than_the_warning_lead(self):
-        """The warning only helps if a run lands inside its window.
+    def test_every_review_deadline_is_reported_on_a_schedule(self):
+        """A run only helps if it lands inside the window and actually checks.
 
-        Nothing else ties the workflow's schedule to the lead: the guard warns
+        Nothing else ties the workflow to the guards. The database guard warns
         while the deadline is at most one lead away, so a gap longer than the
-        lead lets a deadline pass silently and surface as the hard failure.
+        lead lets a deadline pass silently and surface as the hard failure; and
+        a guard whose step disappears stops reporting altogether.
         """
         workflow = (ROOT / ".github/workflows/disposition-expiry.yml").read_text()
         crons = re.findall(r"^[ ]*- cron: '([^']+)'", workflow, re.MULTILINE)
@@ -1061,6 +1062,12 @@ class QualificationTests(unittest.TestCase):
                 for earlier, later in zip(weekdays, weekdays[1:] + [weekdays[0] + 7])]
         self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
                              f"{crons[0]} runs at most {max(gaps)} days apart")
+        commands = {" ".join(step.split()) for step in
+                    re.findall(r"^[ ]*(?:-[ ]*)?run:[ ]*(.+)$", workflow, re.MULTILINE)}
+        for command in ("python3 scripts/check_trivy_ignore_expiry.py",
+                        "python3 scripts/build_oci_tools.py validate"):
+            with self.subTest(command=command):
+                self.assertIn(command, commands)
 
     def test_scanner_runs_never_update_the_database(self):
         with patch.object(build, "run") as run:
