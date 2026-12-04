@@ -651,6 +651,12 @@ def workflow_contract_job(directory, policy=None):
         ],
     }
     if is_toolkit:
+        # A reviewed disposition can expire inside any merge window, and the full
+        # suite that also covers it is one of the slowest jobs. Fail here first.
+        job["steps"].insert(2, {
+            "name": "Fail before any reviewed Trivy disposition expires",
+            "run": "python3 scripts/check_trivy_ignore_expiry.py",
+        })
         job["steps"].insert(-1, {
             "name": "Validate the required source package inventory",
             "run": "python3 - <<'PY_INVENTORY'\n"
@@ -721,7 +727,9 @@ def release_contract_job(policy, directory):
     job = {
         "name": "Release tooling contracts",
         "runs-on": runner_labels(),
-        "timeout-minutes": 5,
+        # The suite exceeds five minutes on a loaded hosted runner; a budget that
+        # cancels it reports an infrastructure stop as an unfinished validation.
+        "timeout-minutes": 10,
         "steps": [
             {"uses": CHECKOUT, "with": {"persist-credentials": False}},
             {
