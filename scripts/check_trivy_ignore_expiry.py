@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Fail before a reviewed inline Trivy disposition lapses.
+
+A `# trivy:ignore:<check>:exp:<yyyy-mm-dd>` comment is a time-boxed acceptance.
+Trivy stops honouring it on that date, so an expired directive turns every
+dependent gate red at once: `main` and every open pull request fail on the same
+unchanged file, and the failure looks like whichever change happens to run
+next. That is a repository-wide outage, not a finding.
+
+This read-only check reads the tracked files where Trivy honours an inline
+comment (a Dockerfile, a Terraform file, or a YAML/template file) and fails when
+a directive expires within `--min-days` days (14 by default) or already has.
+Sources and tests that merely quote a directive are not scanned, so this check
+cannot fail on its own documentation. Reporting early keeps the renewal a
+scheduled review instead of a merge-window surprise under pressure to merge past
+it. Inline directives without `exp:` are not reviewed here.
+
+A tracked `.trivyignore` is read the same way, except that every entry must carry
+`exp:`: one line there suppresses a finding in every scanned file, so an entry
+without a date would never come back for review. The `.trivyignore.yaml` format
+is refused rather than skipped, because its `expired_at` field cannot be read
+without a YAML parser in a check that must run before dependencies are installed;
+refusing it keeps that gap visible instead of silent.
+
+Exit status is 0 when every disposition keeps enough headroom, 1 when one is
+expired, inside the window, malformed, or unreadable as YAML, and 2 when the
+checkout itself is unreadable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+DIRECTIVE = "trivy:ignore:"
+IGNORE_FILE = ".trivyignore"
+IGNORE_YAML_FILES = {".trivyignore.yml", ".trivyignore.yaml"}
+SKIP_DIRECTORIES = {".git", ".venv", "node_modules", "__pycache__"}
+INLINE_SUFFIXES = {".tf", ".yaml", ".yml", ".tpl"}
+MAX_BYTES = 1024 * 1024
+DEFAULT_MIN_DAYS = 14
+
+
+def tracked_files(root):
+    """Return candidate files: the Git index when present, otherwise a walk."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return sorted(
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and not SKIP_DIRECTORIES.intersection(
+                path.relative_to(root).parts
+            )
+        )
+    names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return [root / name for name in names if name]
+
+
+def candidate(path):
+    """Report whether Trivy honours an inline ignore in this file's format."""
+    return (
+        "dockerfile" in path.name.lower()
+        or path.suffix.lower() in INLINE_SUFFIXES
+    )
+
+
+def directives(text):
+    """Yield (line number, check id, expiration) for each inline directive."""
+    for number, line in enumerate(text.splitlines(), 1):
+        position = 0
+        while True:
+            index = line.find(DIRECTIVE, position)
+            if index < 0:
+                break
+            position = index + len(DIRECTIVE)
+            tokens = re.split(r"\s", line[position:], maxsplit=1)[0].split(":")
+            if not tokens[0]:
+                continue
+            expiration = None
+            for offset, token in enumerate(tokens[1:], 1):
+                if token == "exp" and offset + 1 < len(tokens):
+                    expiration = tokens[offset + 1]
+            yield number, tokens[0], expiration
+
+
+def ignore_file_entries(text):
+    """Yield (line number, identifier, expiration) from a .trivyignore."""
+    for number, line in enumerate(text.splitlines(), 1):
+        fields = line.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        expiration = next(
+            (field[4:] for field in fields[1:] if field.startswith("exp:")),
+            None,
+        )
+        yield number, fields[0], expiration
+
+
+def problems_in(root, today, min_days):
+    """Return one message per disposition that is expired or nearly expired."""
+    problems = []
+    reviewed = 0
+    for path in tracked_files(root):
+        relative = path.relative_to(root).as_posix()
+        if path.name in IGNORE_YAML_FILES:
+            problems.append(
+                f"{relative}: a YAML Trivy ignore file is not expiry-checked; "
+                "keep the disposition inline or in a .trivyignore entry with "
+                "exp:<yyyy-mm-dd>"
+            )
+            continue
+        flat = path.name == IGNORE_FILE
+        if not flat and not candidate(path):
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            problems.append(f"{relative} could not be read: {error}")
+            continue
+        if len(data) > MAX_BYTES or b"\0" in data[:8192]:
+            continue
+        text = data.decode("utf-8", "replace")
+        if flat:
+            entries = ignore_file_entries(text)
+        elif DIRECTIVE in text:
+            entries = directives(text)
+        else:
+            continue
+        for number, check, expiration in entries:
+            where = f"{relative}:{number}"
+            if expiration is None:
+                if flat:
+                    problems.append(
+                        f"{where}: {check} has no exp:<yyyy-mm-dd>; an ignore "
+                        "file entry suppresses a finding in every scanned file"
+                    )
+                continue
+            reviewed += 1
+            try:
+                expires = datetime.date.fromisoformat(expiration)
+            except ValueError:
+                expires = None
+            # fromisoformat is lenient ("2026-2-3", "20260203"); Trivy is not.
+            if expires is None or str(expires) != expiration:
+                problems.append(
+                    f"{where}: {check} has an invalid expiration "
+                    f"{expiration!r}; write exp:<yyyy-mm-dd>"
+                )
+                continue
+            remaining = (expires - today).days
+            if remaining < min_days:
+                state = "expired" if remaining < 0 else "expires"
+                problems.append(
+                    f"{where}: {check} {state} on {expiration} "
+                    f"({remaining} days left, minimum {min_days})"
+                )
+    return problems, reviewed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--root", type=Path, default=ROOT, help="checkout to inspect"
+    )
+    parser.add_argument(
+        "--today",
+        type=datetime.date.fromisoformat,
+        default=None,
+        help="evaluation date in yyyy-mm-dd (default: today, UTC)",
+    )
+    parser.add_argument(
+        "--min-days",
+        type=int,
+        default=DEFAULT_MIN_DAYS,
+        help="required days between review and expiry (default: 14)",
+    )
+    args = parser.parse_args(argv)
+    if args.min_days < 0:
+        parser.error("--min-days must not be negative")
+    today = args.today or datetime.datetime.now(datetime.timezone.utc).date()
+    try:
+        problems, reviewed = problems_in(
+            args.root.resolve(), today, args.min_days
+        )
+    except OSError as error:
+        print(
+            "trivy dispositions could not be read: " + str(error),
+            file=sys.stderr,
+        )
+        return 2
+    for problem in problems:
+        print("trivy ignore expiry: " + problem, file=sys.stderr)
+    if problems:
+        print(
+            "Renew or remove each disposition above in review; never extend it "
+            "without recording why the accepted risk is unchanged.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"{reviewed} reviewed Trivy dispositions keep at least "
+        f"{args.min_days} days of headroom."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

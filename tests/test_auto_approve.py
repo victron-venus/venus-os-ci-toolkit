@@ -819,6 +819,46 @@ class LastPushApprovalTests(unittest.TestCase):
         self.harness.execute()
         self.assertEqual(self.post_tokens(), ["test-actions-token"])
 
+    def blocked_head(self, state="blocked"):
+        """Model a branch rule that still needs approval of the last push."""
+        self.harness.pr["mergeable_state"] = state
+        self.harness.current["mergeable_state"] = state
+
+    def test_approved_head_behind_a_blocked_merge_gets_the_actions_approval(self):
+        """reviewDecision stays APPROVED while last-push approval is missing."""
+        self.retained_pat()
+        self.blocked_head()
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_rebased_approval_with_a_stale_base_marker_is_still_supplemented(self):
+        """A rebase advances the base while the approval keeps covering the head."""
+        review = self.harness.review()
+        review["body"] = "<!-- toolkit-approval-base:old-base:pr-base:old-base -->"
+        self.harness.pages = [[review]]
+        self.blocked_head()
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_unknown_merge_state_is_rechecked_before_supplementing(self):
+        """GitHub computes mergeability lazily after a push."""
+        self.retained_pat()
+        self.harness.pr["mergeable_state"] = "unknown"
+        self.harness.current["mergeable_state"] = "blocked"
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_mergeable_head_does_not_get_a_second_approval(self):
+        """An approved head that is not blocked needs no supplementary review."""
+        self.retained_pat()
+        self.blocked_head("clean")
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
     def test_current_head_base_actions_approval_is_idempotent(self):
         self.retained_pat()
         review = self.harness.review(user="github-actions[bot]")
