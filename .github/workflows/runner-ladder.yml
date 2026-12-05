@@ -100,7 +100,7 @@ permissions:
 
 jobs:
   ladder-runcloud:
-    name: ${{ inputs.gate-name }} (runcloud)
+    name: ${{ format('{0} (runcloud)', inputs.gate-name) }}
     if: vars.CI_RUNNER_CLOUD_LABELS != ''
     runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -139,7 +139,7 @@ jobs:
           fi
 
   ladder-github-hosted:
-    name: ${{ inputs.gate-name }} (github-hosted)
+    name: ${{ format('{0} (github-hosted)', inputs.gate-name) }}
     needs: [ladder-runcloud]
     # Nothing depends on a queued job, so a refusal at startup (an exhausted
     # included-minutes quota, for example) leaves this tier queued and harmless:
@@ -183,7 +183,7 @@ jobs:
   # only for organizations, and the label resolves only where its app is
   # installed on that organization.
   ladder-blacksmith:
-    name: ${{ inputs.gate-name }} (blacksmith)
+    name: ${{ format('{0} (blacksmith)', inputs.gate-name) }}
     needs: [ladder-runcloud]
     if: >-
       !cancelled() &&
@@ -223,7 +223,7 @@ jobs:
           fi
 
   ladder-self-hosted:
-    name: ${{ inputs.gate-name }} (self-hosted)
+    name: ${{ format('{0} (self-hosted)', inputs.gate-name) }}
     needs:
       - ladder-runcloud
       - ladder-blacksmith
@@ -452,7 +452,7 @@ jobs:
   # needed: `queued` jobs never end on their own, and the run cannot close while
   # one exists. Cancelling here is what keeps a stuck tier from holding the run.
   ladder-run-closer:
-    name: ${{ inputs.gate-name }} (run closer)
+    name: ${{ format('{0} (run closer)', inputs.gate-name) }}
     needs: [ladder-gate]
     if: always()
     runs-on: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' && fromJSON(vars.CI_RUNNER_CLOUD_LABELS) || 'ubuntu-24.04' }}
