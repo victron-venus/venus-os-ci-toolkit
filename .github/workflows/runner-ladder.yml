@@ -60,11 +60,24 @@ on:
         required: true
       setup-command:
         description: >-
-          Shell command that prepares the toolchain the suite needs (for example
-          installing uv or a compiler). It runs unchanged on whichever tier
-          wins, exactly like the suite, so a retry elsewhere never redefines
-          preparation. Leave empty when the runner image already provides
-          everything the suite uses.
+          Shell command that prepares anything the suite needs beyond the
+          pinned toolchains below (a compiler, a system package, a package
+          manager). It runs unchanged on whichever tier wins, exactly like the
+          suite, so a retry elsewhere never redefines preparation.
+        type: string
+        default: ''
+      python-version:
+        description: >-
+          CPython installed with the pinned setup action before the suite. Leave
+          empty when the runner image interpreter is the one the suite expects.
+        type: string
+        default: ''
+      node-version:
+        description: Node.js installed with the pinned setup action. Empty skips it.
+        type: string
+        default: ''
+      go-version:
+        description: Go toolchain installed with the pinned setup action. Empty skips it.
         type: string
         default: ''
       suite-working-directory:
@@ -121,6 +134,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Set up Python (runcloud)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (runcloud)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (runcloud)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
       - name: Prepare the suite environment (runcloud)
         if: inputs.setup-command != ''
         shell: bash
@@ -173,6 +202,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Set up Python (github-hosted)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (github-hosted)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (github-hosted)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
       - name: Prepare the suite environment (github-hosted)
         if: inputs.setup-command != ''
         shell: bash
@@ -224,6 +269,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Set up Python (blacksmith)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (blacksmith)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (blacksmith)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
       - name: Prepare the suite environment (blacksmith)
         if: inputs.setup-command != ''
         shell: bash
@@ -357,6 +418,22 @@ jobs:
                   break
               time.sleep(float(os.environ.get("POLL_SECONDS", "20")))
           PY_PRIORITY
+      - name: Set up Python (self-hosted)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (self-hosted)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (self-hosted)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
       - name: Prepare the suite environment (self-hosted)
         if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
         shell: bash
