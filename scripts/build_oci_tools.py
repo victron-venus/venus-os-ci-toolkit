@@ -84,11 +84,14 @@ SCANNER_DB_METADATA_WINDOW = timedelta(days=2)
 # A lock may not claim to have been built in the future; allow only for a clock
 # that trails the publisher.
 SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
-# Warn this long before the review deadline, so a renewal can be scheduled
-# instead of arriving as the hard failure on the deadline itself. The scheduled
-# check runs twice a week, so the window must span the four days between those
-# runs; a shorter lead lets a deadline pass without a warning being reported.
+# Fail this long before the review deadline, so the scheduled runs cannot let a
+# deadline arrive as a non-blocking message and report it only afterwards. The
+# scheduled check runs twice a week, so the window must span the four days
+# between those runs; a shorter lead lets the last run before the deadline pass.
 SCANNER_DB_REVIEW_LEAD = timedelta(days=4)
+# Report the review one day earlier still, so a run that lands just outside the
+# failure window can schedule the renewal before the next run fails hard.
+SCANNER_DB_REVIEW_WARNING = SCANNER_DB_REVIEW_LEAD + timedelta(days=1)
 SCANNER_DB_RENEWAL = (
     "re-review the upstream database and update trivy_db as described in "
     "docs/OCI_TOOL_QUALIFICATION.md"
@@ -312,7 +315,12 @@ def scanner_database_time(value):
 
 
 def validate_scanner_database(manifest):
-    """The vulnerability database is a reviewed input, not the current ``:2`` tag."""
+    """Fail inside the review lead; the ``:2`` tag is never the reviewed input.
+
+    A lock whose review deadline is at most ``SCANNER_DB_REVIEW_LEAD`` away is a
+    hard failure, while one a day earlier still warns, so the scheduled runs
+    cannot let the deadline pass as a message nobody acts on.
+    """
     spec = manifest.get("trivy_db")
     require(isinstance(spec, dict) and set(spec) == SCANNER_DB_FIELDS,
             "Scanner database lock must name exactly the reviewed fields")
@@ -341,7 +349,11 @@ def validate_scanner_database(manifest):
             "Pinned scanner database is overdue for scheduled review: NextUpdate "
             f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days "
             f"old; the review was due by {deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
-    if remaining <= SCANNER_DB_REVIEW_LEAD:
+    require(remaining > SCANNER_DB_REVIEW_LEAD,
+            "Pinned scanner database is due for scheduled review: the deadline "
+            f"{deadline:%Y-%m-%dT%H:%MZ} is at most {SCANNER_DB_REVIEW_LEAD.days} days "
+            f"away; " + SCANNER_DB_RENEWAL)
+    if remaining <= SCANNER_DB_REVIEW_WARNING:
         print("::warning::Pinned scanner database reaches its scheduled review on "
               f"{deadline:%Y-%m-%dT%H:%MZ}; " + SCANNER_DB_RENEWAL)
 

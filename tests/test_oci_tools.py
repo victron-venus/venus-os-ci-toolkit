@@ -1131,23 +1131,31 @@ class QualificationTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "metadata differs"):
             build.install_database(other, Path("/trivy"), manifest, self.root / "download.log")
 
-    def test_scanner_database_must_be_reviewed_before_the_horizon(self):
+    def test_scanner_database_fails_inside_the_review_lead(self):
+        """The failure lands while the review can still be scheduled.
+
+        The reachable boundary is the lead, not the horizon: one second outside
+        the window still validates, and a run that lands on it or later fails
+        instead of only printing a warning the scheduled workflow may not act on.
+        """
         manifest = json.loads(build.MANIFEST.read_text())
-        horizon = build.SCANNER_DB_REVIEW_HORIZON
-        self.assertGreater(horizon, timedelta(0))
-        next_update = build.scanner_database_time(manifest["trivy_db"]["next_update"])
-        for offset in (timedelta(0), horizon):
-            with self.subTest(offset=offset), \
-                    patch.object(build, "scanner_database_now",
-                                 return_value=next_update + offset):
-                build.validate_locks(manifest)
+        deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
+                    + build.SCANNER_DB_REVIEW_HORIZON)
+        lead = build.SCANNER_DB_REVIEW_LEAD
+        self.assertGreater(lead, timedelta(0))
+        self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
         with patch.object(build, "scanner_database_now",
-                          return_value=next_update + horizon + timedelta(seconds=1)):
-            with self.assertRaisesRegex(ValueError, "overdue for scheduled review") as caught:
-                build.validate_locks(manifest)
-        self.assertIn("trivy_db", str(caught.exception))
-        self.assertIn((next_update + horizon).strftime("%Y-%m-%dT%H:%MZ"),
-                      str(caught.exception))
+                          return_value=deadline - lead - timedelta(seconds=1)), \
+                patch("builtins.print"):
+            build.validate_locks(manifest)
+        for remaining in (lead, lead - timedelta(days=1), timedelta(0)):
+            with self.subTest(remaining=remaining), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=deadline - remaining):
+                with self.assertRaisesRegex(ValueError, "due for scheduled review") as caught:
+                    build.validate_locks(manifest)
+                self.assertIn("trivy_db", str(caught.exception))
+                self.assertIn(deadline.strftime("%Y-%m-%dT%H:%MZ"), str(caught.exception))
 
     def test_scanner_database_lock_must_describe_one_published_database(self):
         manifest = json.loads(build.MANIFEST.read_text())
@@ -1168,18 +1176,21 @@ class QualificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     build.validate_locks(candidate)
 
-    def test_scanner_database_warns_before_the_review_deadline(self):
+    def test_scanner_database_warns_before_the_failure_window(self):
+        """The warning must stay outside the window that already fails."""
         manifest = json.loads(build.MANIFEST.read_text())
         deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
                     + build.SCANNER_DB_REVIEW_HORIZON)
         lead = build.SCANNER_DB_REVIEW_LEAD
-        self.assertGreater(lead, timedelta(0))
-        self.assertLess(lead, build.SCANNER_DB_REVIEW_HORIZON)
-        for offset, warned in ((lead + timedelta(hours=1), False),
-                               (lead - timedelta(hours=1), True)):
-            with self.subTest(offset=offset), \
+        warning = build.SCANNER_DB_REVIEW_WARNING
+        self.assertEqual(warning, lead + timedelta(days=1))
+        self.assertLess(warning, build.SCANNER_DB_REVIEW_HORIZON)
+        for remaining, warned in ((warning + timedelta(hours=1), False),
+                                  (warning, True),
+                                  (lead + timedelta(seconds=1), True)):
+            with self.subTest(remaining=remaining), \
                     patch.object(build, "scanner_database_now",
-                                 return_value=deadline - offset), \
+                                 return_value=deadline - remaining), \
                     patch("builtins.print") as printed:
                 build.validate_locks(manifest)
             lines = [str(call) for call in printed.call_args_list]
@@ -1192,10 +1203,10 @@ class QualificationTests(unittest.TestCase):
     def test_every_review_deadline_is_reported_on_a_schedule(self):
         """Both guards must run often enough to reach their deadlines.
 
-        Nothing else ties the workflow to the guards. The database guard warns
-        only while the deadline is at most one lead away, so a gap longer than
-        the lead lets a deadline pass silently and surface as the hard failure;
-        and a guard whose step disappears stops reporting altogether. The day
+        Nothing else ties the workflow to the guards. The database guard fails
+        once the deadline is at most one lead away, so a gap longer than the
+        lead lets the last run before a deadline stay green; and a guard whose
+        step disappears stops reporting altogether. The day
         of month and the month stay unrestricted, so the weekday list alone
         decides how often a deadline is seen. Whether a guard step can be
         skipped with `if:` or `continue-on-error:` is checked with real YAML in
