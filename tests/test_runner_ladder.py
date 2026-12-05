@@ -247,6 +247,25 @@ class RunnerLadderTests(unittest.TestCase):
                     if isinstance(value, str) and "inputs.fetch-depth" in value:
                         self.assertIn("fetch-depth", declared)
 
+    def test_every_tier_runs_the_same_security_scan(self):
+        # Trivy is a gate, not a linter: if only the chosen provider scanned,
+        # a retry elsewhere would pass a repository whose scan fails.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            scans = [s for s in steps if str(s.get("uses", "")).startswith("aquasecurity/trivy-action@")]
+            self.assertEqual(len(scans), 1, tier)
+            self.assertEqual(scans[0].get("if"), "inputs.trivy-scan", tier)
+            # BaseLoader already strips the quotes YAML used for the string.
+            self.assertEqual((scans[0].get("with") or {}).get("exit-code"), "1", tier)
+            self.assertEqual((scans[0].get("with") or {}).get("severity"), "HIGH,CRITICAL", tier)
+
+    def test_the_security_scan_runs_before_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            scan = next(i for i, n in enumerate(names) if n.startswith("Block high and critical"))
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            self.assertLess(scan, suite, tier)
+
 
 if __name__ == "__main__":
     unittest.main()
