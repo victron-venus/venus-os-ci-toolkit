@@ -414,7 +414,7 @@ jobs:
               rows = []
               for key, name in TIERS:
                   # Suffix match: a nested call prefixes the caller chain.
-                  job = next((candidate for candidate in jobs.values()
+                  job = next((candidate for candidate in jobs
                               if candidate["name"].endswith(name)), {})
                   rows.append((key, job.get("status") or "missing", job.get("conclusion")))
               return rows

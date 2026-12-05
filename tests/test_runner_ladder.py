@@ -111,6 +111,63 @@ class RunnerLadderTests(unittest.TestCase):
                 continue
             self.assertRegex(reference, r"@[0-9a-f]{40}$", reference)
 
+    def test_gate_script_runs_against_a_nested_run_payload(self):
+        """Execute the gate's lookup against a real nested-call payload shape."""
+        import json as _json
+        import pathlib
+        import subprocess
+        import sys
+        import tempfile
+        import textwrap
+
+        steps = self.workflow["jobs"]["ladder-gate"]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        body = script.split("<<'PY_GATE'\n", 1)[1].split("PY_GATE", 1)[0]
+        body = textwrap.dedent(body)
+
+        # A called workflow prefixes the caller chain; the hosted tier passed
+        # and every other tier was skipped. The gate must pick the success.
+        payload = {"jobs": [
+            {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
+             "conclusion": "success", "steps": []},
+            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (self-hosted)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+        ]}
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = pathlib.Path(directory) / "jobs.json"
+            fixture.write_text(_json.dumps(payload))
+            driver = (
+                "import json, sys, types\n"
+                "payload = json.load(open(sys.argv[1]))\n"
+                "mod = types.ModuleType('urllib.request')\n"
+                "class _Resp:\n"
+                "    def __init__(self, data): self._data = data\n"
+                "    def read(self, *a): return self._data\n"
+                "    def __enter__(self): return self\n"
+                "    def __exit__(self, *a): return False\n"
+                "mod.Request = lambda *a, **k: None\n"
+                "mod.urlopen = lambda *a, **k: _Resp(json.dumps(payload).encode())\n"
+                "urllib = types.ModuleType('urllib'); urllib.request = mod\n"
+                "sys.modules['urllib'] = urllib; sys.modules['urllib.request'] = mod\n"
+                "exec(compile(open(sys.argv[2]).read(), '<gate>', 'exec'))\n"
+            )
+            gate_file = pathlib.Path(directory) / "gate.py"
+            gate_file.write_text(body)
+            script_file = pathlib.Path(directory) / "driver.py"
+            script_file.write_text(driver)
+            result = subprocess.run(
+                [sys.executable, str(script_file), str(fixture), str(gate_file)],
+                env={"PATH": "/usr/bin:/bin", "GATE_NAME": "CI", "REPO": "o/r",
+                     "RUN_ID": "1", "GH_TOKEN": "x",
+                     "HARD_LIMIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "1",
+                     "POLL_SECONDS": "0"},
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+            self.assertIn("succeeded on github-hosted", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()
