@@ -218,8 +218,8 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 735 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
-106-ID extension, a 155-ID extension and a 42-ID extension)
+set of 748 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+106-ID extension, a 155-ID extension, a 42-ID extension and a 13-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -459,6 +459,15 @@ a packaged exported header and no patch touches `include/uapi` or an architectur
 UAPI path, so the fifth review batch adds these 42 finite dispositions, bound to
 the hosted gate artifacts of OCI native Trivy run 47209702777, with no other
 policy change.
+
+A sixth batch reviewed the 13 HIGH advisories published on 2026-12-03 for the
+same `6.8.0-151.151` package, again with no fixed version. Each raw CNA record
+was SHA-256 bound, every programFile was compared with both locked
+inventories, and all 74 referenced stable patches were fetched, hashed and
+checked for exported UAPI changes. No record names a packaged exported header
+and no patch touches `include/uapi` or an architecture UAPI path, so these 13
+finite dispositions are bound to the hosted gate artifacts of OCI native Trivy
+run 47512458631, with no other policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.

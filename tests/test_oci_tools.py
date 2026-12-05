@@ -157,11 +157,28 @@ UNFIXED_HEADER_REVIEW_FILES = {
     "CVE-2026-99990": ["sound/synth/emux/emux.c", "sound/synth/emux/soundfont.c"],
 }
 
+# Sixth batch: the 13 advisories published after the 42-ID review.
+SIXTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-142790": ["fs/smb/client/readdir.c"],
+    "CVE-2026-142808": ["drivers/hid/hid-logitech-dj.c"],
+    "CVE-2026-142815": ["fs/smb/server/connection.c", "fs/smb/server/connection.h", "fs/smb/server/transport_tcp.c"],
+    "CVE-2026-142820": ["kernel/debug/gdbstub.c"],
+    "CVE-2026-142844": ["drivers/net/wireless/mediatek/mt76/mt76x02_mac.c"],
+    "CVE-2026-142870": ["fs/ntfs3/xattr.c"],
+    "CVE-2026-142901": ["drivers/hid/hid-logitech-hidpp.c"],
+    "CVE-2026-142907": ["net/bluetooth/l2cap_core.c"],
+    "CVE-2026-142910": ["sound/core/pcm_native.c"],
+    "CVE-2026-142913": ["sound/core/pcm_native.c"],
+    "CVE-2026-142918": ["drivers/gpu/drm/msm/adreno/a6xx_gpu.c"],
+    "CVE-2026-142924": ["drivers/infiniband/sw/siw/siw_main.c"],
+    "CVE-2026-142930": ["drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c"],
+}
+
 
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 5, "Unexpected header review batch count")
+    headers.need(len(batches) == 6, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -216,6 +233,27 @@ def validate_new_header_review(review, policy, inventories):
     headers.need(set(unfixed["finding_ids"]) == set(UNFIXED_HEADER_REVIEW_FILES),
                  "Unfixed kernel advisory extension review batch changed")
     validate_header_batch(review, unfixed, UNFIXED_HEADER_REVIEW_FILES, 290, policy, inventories)
+
+    sixth = batches[5]
+    headers.need(sixth["finding_count"] == 13
+                 and len(sixth["finding_ids"]) == 13
+                 and sixth["finding_ids"] == sorted(set(sixth["finding_ids"]))
+                 and not set(sixth["finding_ids"]) & set(unfixed["finding_ids"])
+                 and not set(sixth["finding_ids"]) & set(extension["finding_ids"])
+                 and not set(sixth["finding_ids"]) & set(nofix["finding_ids"])
+                 and not set(sixth["finding_ids"]) & set(batches[1]["finding_ids"])
+                 and not set(sixth["finding_ids"]) & set(batches[0]["finding_ids"])
+                 and sixth["severity_counts"] == {"HIGH": 13}
+                 and sixth["referenced_stable_patch_count"] == 74
+                 and sixth["exported_uapi_patch_hits"] == []
+                 and sixth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and sixth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64",
+                 "Thirteen-advisory review batch changed")
+    headers.need(set(sixth["finding_ids"]) == set(SIXTH_HEADER_REVIEW_FILES),
+                 "Thirteen-advisory review batch changed")
+    validate_header_batch(review, sixth,
+                          {cve: review["records"][cve]["files"]
+                           for cve in sixth["finding_ids"]}, 74, policy, inventories)
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):
