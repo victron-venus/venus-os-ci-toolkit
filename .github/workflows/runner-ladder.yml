@@ -89,8 +89,14 @@ on:
         description: Optional token forwarded to the suite as SUITE_TOKEN.
         required: false
 
+# A caller may only grant permissions this workflow declares here: a caller
+# passing `actions: read` to a workflow whose top-level block omits `actions`
+# is rejected before any job starts (`startup_failure`, no jobs listed). The
+# gate reads job conclusions and the closer cancels tiers left without a
+# runner, so `actions` must be declared even though each job narrows it.
 permissions:
   contents: read
+  actions: write
 
 jobs:
   ladder-runcloud:
