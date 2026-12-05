@@ -73,8 +73,11 @@ NATIVE_RETRY_BUDGET = 1800
 SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
 SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
 SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
-# A pin may trail its own NextUpdate by a week before the gate demands a
-# scheduled review; that bounds how stale a silently forgotten lock can get.
+# The scheduled review falls due a week after NextUpdate, and the gate demands
+# it SCANNER_DB_REVIEW_LEAD before that deadline. A pin may therefore trail its
+# own NextUpdate by only two days (the difference between this horizon and the
+# lead) before the hard failure; that bounds how stale a silently forgotten
+# lock can get.
 SCANNER_DB_REVIEW_HORIZON = timedelta(days=7)
 # Upstream publishes every few hours and sets NextUpdate about a day ahead, so a
 # wider gap between the recorded timestamps means the lock no longer describes

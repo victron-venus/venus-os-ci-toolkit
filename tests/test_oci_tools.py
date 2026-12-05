@@ -1157,6 +1157,28 @@ class QualificationTests(unittest.TestCase):
                 self.assertIn("trivy_db", str(caught.exception))
                 self.assertIn(deadline.strftime("%Y-%m-%dT%H:%MZ"), str(caught.exception))
 
+    def test_scanner_database_reports_an_overdue_review(self):
+        """A lock past its deadline keeps the distinct overdue message.
+
+        The lead gate decides pass or fail, but the horizon still reports how
+        stale a forgotten pin is: once the deadline has passed the failure names
+        the missed review and the age of ``NextUpdate`` instead of the lead
+        window, which would describe a deadline that is already behind us.
+        """
+        manifest = json.loads(build.MANIFEST.read_text())
+        deadline = (build.scanner_database_time(manifest["trivy_db"]["next_update"])
+                    + build.SCANNER_DB_REVIEW_HORIZON)
+        for remaining in (-timedelta(seconds=1), -build.SCANNER_DB_REVIEW_HORIZON):
+            with self.subTest(remaining=remaining), \
+                    patch.object(build, "scanner_database_now",
+                                 return_value=deadline - remaining), \
+                    patch("builtins.print"):
+                with self.assertRaisesRegex(ValueError,
+                                            "overdue for scheduled review") as caught:
+                    build.validate_locks(manifest)
+                self.assertIn("trivy_db", str(caught.exception))
+                self.assertIn(deadline.strftime("%Y-%m-%dT%H:%MZ"), str(caught.exception))
+
     def test_scanner_database_lock_must_describe_one_published_database(self):
         manifest = json.loads(build.MANIFEST.read_text())
         checked = build.scanner_database_time(manifest["trivy_db"]["updated_at"])
