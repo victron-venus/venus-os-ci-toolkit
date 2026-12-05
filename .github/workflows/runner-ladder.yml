@@ -84,6 +84,12 @@ on:
         description: Directory the suite and setup commands run in.
         type: string
         default: .
+      fetch-depth:
+        description: >-
+          Checkout depth. Some suites read history or tags, so the default is a
+          full clone rather than the shallow one a plain `checkout` would use.
+        type: number
+        default: 0
       suite-timeout-minutes:
         description: Per-tier timeout for the suite command.
         type: number
@@ -130,10 +136,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (runcloud)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -198,10 +208,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (github-hosted)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -265,10 +279,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (blacksmith)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -336,10 +354,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       # This tier starts as soon as the blacksmith tier settles, which can be
       # before the hosted attempt has a runner. `needs` cannot express "after
       # the hosted verdict" without waiting on a queued job forever, so the wait
