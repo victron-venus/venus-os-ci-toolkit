@@ -158,6 +158,11 @@ UNFIXED_HEADER_REVIEW_FILES = {
 }
 
 # Sixth batch: the 13 advisories published after the 42-ID review.
+# Historical anchors of the 6.8.0-149.149 -> 6.8.0-151.151 input revalidation.
+# A later batch must add to that record, never restate its original evidence.
+ORIGINAL_CNA_EVIDENCE_SHA256 = "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d"
+EXPORTED_HEADER_DIFF_SHA256 = "f8185c86d39d4d2e050acf738bfb2e664ba0fdc24f66a67017219796f8977135"
+
 SIXTH_HEADER_REVIEW_FILES = {
     "CVE-2026-142790": ["fs/smb/client/readdir.c"],
     "CVE-2026-142808": ["drivers/hid/hid-logitech-dj.c"],
@@ -251,9 +256,30 @@ def validate_new_header_review(review, policy, inventories):
                  "Thirteen-advisory review batch changed")
     headers.need(set(sixth["finding_ids"]) == set(SIXTH_HEADER_REVIEW_FILES),
                  "Thirteen-advisory review batch changed")
-    validate_header_batch(review, sixth,
-                          {cve: review["records"][cve]["files"]
-                           for cve in sixth["finding_ids"]}, 74, policy, inventories)
+    # Compare against the frozen path map, not the record with itself, so an
+    # extra unreviewed affected path cannot pass by matching its own record.
+    validate_header_batch(review, sixth, SIXTH_HEADER_REVIEW_FILES, 74, policy, inventories)
+
+    revalidation = policy["input_revalidation"]
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 748,
+                 "Finite CVE counter differs from the reviewed disposition list")
+    headers.need(revalidation["new_findings_count"] == sixth["finding_count"]
+                 and revalidation["new_dispositions"] == sixth["finding_ids"],
+                 "Input revalidation does not describe the reviewed batch")
+    headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
+                 "Original CNA evidence binding was overwritten")
+    headers.need(revalidation["exported_header_diff_sha256"] == EXPORTED_HEADER_DIFF_SHA256
+                 and [h["path"] for h in revalidation["changed_headers"]]
+                 == ["usr/include/linux/nexthop.h", "usr/include/linux/pci_regs.h"],
+                 "Historical exported-header revalidation was overwritten")
+    for arch in ("amd64", "arm64"):
+        locked = {item["path"]: item for item in json.loads(
+            (build.INPUTS / f"linux-libc-dev-files-{arch}.json").read_text())}
+        for header in revalidation["changed_headers"]:
+            entry = locked[header["path"]]
+            headers.need((entry["sha256"], entry["size"])
+                         == (header["after_sha256"], header["after_bytes"]),
+                         "Historical header revalidation does not match the locked inventory")
 
 
 def validate_header_batch(review, batch, expected_files, patch_count, policy, inventories):
