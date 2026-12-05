@@ -22,15 +22,21 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn(tier, jobs)
             self.assertEqual(jobs[tier].get("continue-on-error"), "true", tier)
 
-    def test_tier_names_interpolate_the_gate_name(self):
-        # A job `name:` only interpolates a single expression. Mixing one with
-        # literal text publishes the raw template, so `probe / ${{ inputs... }}`
-        # appears in the UI and the gate never matches a tier it is waiting on.
+    def test_tier_names_are_static(self):
+        # A skipped job keeps the uninterpolated template, so a job name built
+        # from inputs resolves differently per tier. The gate looks tiers up by
+        # name and would wait forever on a name that never appears that way.
         for tier in TIERS + ["ladder-run-closer"]:
             name = self.workflow["jobs"][tier]["name"]
-            self.assertNotIn("}}${{", name.replace(" ", ""), tier)
-            if "(" in name:
-                self.assertIn("format(", name, tier)
+            self.assertNotIn("${{", name, tier)
+            self.assertTrue(name.startswith("Runner ladder"), tier)
+
+    def test_gate_looks_up_the_static_tier_names(self):
+        steps = self.workflow["jobs"]["ladder-gate"]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        for tier in TIERS:
+            name = self.workflow["jobs"][tier]["name"]
+            self.assertIn('"%s"' % name, script, tier)
 
     def test_gate_is_the_only_job_that_owns_the_check_name(self):
         jobs = self.workflow["jobs"]
