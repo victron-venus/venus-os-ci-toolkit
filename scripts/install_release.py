@@ -613,7 +613,11 @@ def validation_job(policy, directory, filename, oidc):
         RELEASE_PIPELINE_NAME,
     }:
         raise ValueError(f"Invalid/recursive validation workflow: {filename}")
-    permissions = {"contents": "read", "actions": "read"}
+    # `write` covers validators that run the shared runner ladder: its gate
+    # reads job conclusions and its closer cancels tiers left without a runner.
+    # A called workflow can never widen what its caller grants, and a job cannot
+    # widen its workflow's top-level block, so the grant has to be exact here.
+    permissions = {"contents": "read", "actions": "write"}
     if filename in oidc:
         permissions["id-token"] = "write"
     if policy.get("visibility") != "private" and (
@@ -977,7 +981,11 @@ def quality(policy, directory=None, *, release_profile=False):
             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
         },
         "on": triggers,
-        "permissions": {"contents": "read"},
+        # A job can only narrow this block, never widen it. Validators that run
+        # the shared runner ladder need `actions: write` there: its gate reads
+        # job conclusions and its closer cancels tiers left without a runner.
+        # Declaring it at the workflow level keeps every validator callable.
+        "permissions": {"contents": "read", "actions": "write"},
         "jobs": jobs,
     }
 
