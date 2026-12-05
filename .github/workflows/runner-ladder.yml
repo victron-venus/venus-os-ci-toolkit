@@ -100,7 +100,7 @@ permissions:
 
 jobs:
   ladder-runcloud:
-    name: ${{ format('{0} (runcloud)', inputs.gate-name) }}
+    name: Runner ladder (runcloud)
     if: vars.CI_RUNNER_CLOUD_LABELS != ''
     runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -139,7 +139,7 @@ jobs:
           fi
 
   ladder-github-hosted:
-    name: ${{ format('{0} (github-hosted)', inputs.gate-name) }}
+    name: Runner ladder (github-hosted)
     needs: [ladder-runcloud]
     # Nothing depends on a queued job, so a refusal at startup (an exhausted
     # included-minutes quota, for example) leaves this tier queued and harmless:
@@ -183,7 +183,7 @@ jobs:
   # only for organizations, and the label resolves only where its app is
   # installed on that organization.
   ladder-blacksmith:
-    name: ${{ format('{0} (blacksmith)', inputs.gate-name) }}
+    name: Runner ladder (blacksmith)
     needs: [ladder-runcloud]
     if: >-
       !cancelled() &&
@@ -223,7 +223,7 @@ jobs:
           fi
 
   ladder-self-hosted:
-    name: ${{ format('{0} (self-hosted)', inputs.gate-name) }}
+    name: Runner ladder (self-hosted)
     needs:
       - ladder-runcloud
       - ladder-blacksmith
@@ -257,7 +257,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-          HOSTED_NAME: ${{ inputs.gate-name }} (github-hosted)
+          HOSTED_NAME: Runner ladder (github-hosted)
           WAIT_MINUTES: ${{ inputs.hosted-priority-minutes }}
           QUEUE_GRACE_MINUTES: '10'
           POLL_SECONDS: '20'
@@ -384,12 +384,15 @@ jobs:
           import json, os, time, urllib.request
 
           gate_name = os.environ["GATE_NAME"]
-          # Chain order: the log names the highest-priority tier that passed.
+          # Static job names, never built from inputs: a skipped job keeps the
+          # uninterpolated template, so a name derived from inputs would differ
+          # between a skipped tier and a started one and the lookup below would
+          # never find it. The gate itself publishes the caller's check name.
           TIERS = [
-              ("runcloud", "%s (runcloud)" % gate_name),
-              ("github-hosted", "%s (github-hosted)" % gate_name),
-              ("blacksmith", "%s (blacksmith)" % gate_name),
-              ("self-hosted", "%s (self-hosted)" % gate_name),
+              ("runcloud", "Runner ladder (runcloud)"),
+              ("github-hosted", "Runner ladder (github-hosted)"),
+              ("blacksmith", "Runner ladder (blacksmith)"),
+              ("self-hosted", "Runner ladder (self-hosted)"),
           ]
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
@@ -452,7 +455,7 @@ jobs:
   # needed: `queued` jobs never end on their own, and the run cannot close while
   # one exists. Cancelling here is what keeps a stuck tier from holding the run.
   ladder-run-closer:
-    name: ${{ format('{0} (run closer)', inputs.gate-name) }}
+    name: Runner ladder (run closer)
     needs: [ladder-gate]
     if: always()
     runs-on: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' && fromJSON(vars.CI_RUNNER_CLOUD_LABELS) || 'ubuntu-24.04' }}
@@ -473,12 +476,11 @@ jobs:
           python3 - <<'PY_CLOSER'
           import json, os, time, urllib.error, urllib.request
 
-          gate_name = os.environ["GATE_NAME"]
           TIERS = [
-              "%s (runcloud)" % gate_name,
-              "%s (github-hosted)" % gate_name,
-              "%s (blacksmith)" % gate_name,
-              "%s (self-hosted)" % gate_name,
+              "Runner ladder (runcloud)",
+              "Runner ladder (github-hosted)",
+              "Runner ladder (blacksmith)",
+              "Runner ladder (self-hosted)",
           ]
           verdict = os.environ.get("GATE") or "unknown"
           print("gate result=%s" % verdict)
