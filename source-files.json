@@ -615,6 +615,7 @@
   "tests/test_runner_guard_bootstrap.py",
   "tests/test_runner_image_artifacts.py",
   "tests/test_runner_image_site.py",
+  "tests/test_runner_ladder.py",
   "tests/test_runner_libbpf.py",
   "tests/test_runner_mode.py",
   "tests/test_runner_npm.py",

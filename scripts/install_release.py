@@ -1144,9 +1144,13 @@ PY
             "if": "${{ needs.prepare.outputs.channel != 'stable' }}",
             "uses": "./.github/workflows/quality-gate.yml",
             "with": {"force-full": True},
+            # The quality gate runs the shared runner ladder, whose gate reads
+            # job conclusions and whose closer cancels tiers left without a
+            # runner. A called workflow can never widen what its caller grants,
+            # so the release caller has to allow `actions: write` as well.
             "permissions": {
                 "contents": "read",
-                "actions": "read",
+                "actions": "write",
                 "security-events": "write",
                 **({"id-token": "write"} if oidc or coverage_policy(policy) else {}),
             },
@@ -2109,7 +2113,7 @@ def consumer_python(source: str) -> str:
 
 
 def coverage_release_caller(directory, policy):
-    """Forward only OIDC through an existing release caller, without upgrading it."""
+    """Forward only OIDC and the ladder's actions cap through an existing caller."""
     if policy.get("mode", "release") != "release":
         return {}
     name = WORKFLOWS + "/release-pipeline.yml"
@@ -2139,8 +2143,21 @@ def coverage_release_caller(directory, policy):
             "Coverage-only adoption needs an unaliased release checks caller "
             "with explicit permissions and the local " + gate_name
         )
-    already_permitted = permissions.get("id-token") == "write"
-    permissions["id-token"] = "write"
+    # The generated gates run the shared runner ladder, whose gate reads job
+    # conclusions and whose closer cancels tiers left without a runner. A
+    # called workflow can never widen what its caller grants, so the caller's
+    # `actions` level has to match the gate's. A caller that omits the scope
+    # entirely is still rejected rather than silently raised from nothing.
+    if permissions.get("actions") not in {"read", "write"}:
+        raise ValueError(
+            "Coverage-only adoption needs an explicit actions permission "
+            "on the release checks caller"
+        )
+    required = {"actions": "write", "id-token": "write"}
+    already_permitted = all(
+        permissions.get(scope) == level for scope, level in required.items()
+    )
+    permissions.update(required)
     gate = release_quality(policy, directory) if channel_validation else quality(policy, directory)
     validate_local_calls(directory, gate, allowed=permissions)
     if already_permitted:
