@@ -188,6 +188,34 @@ class RunnerLadderTests(unittest.TestCase):
             "ladder-run-closer", "PY_CLOSER", self._nested_payload())
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn("Every tier reached a terminal state", result.stdout)
+    def test_every_tier_prepares_the_same_toolchain(self):
+        # A repository's suite needs the interpreter the old ci.yml installed.
+        # If one tier skipped that preparation, the same suite would pass on one
+        # provider and fail on another instead of failing over cleanly.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            names = [step.get("name", "") for step in steps]
+            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go"):
+                matching = [n for n in names if n.startswith(toolchain)]
+                self.assertEqual(len(matching), 1, (tier, toolchain))
+
+    def test_toolchain_steps_use_pinned_actions(self):
+        # The suite depends on exact tool versions; installing them as shell
+        # commands would drop the pin.
+        for tier in TIERS:
+            for step in self.workflow["jobs"][tier]["steps"]:
+                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go")):
+                    self.assertRegex(step["uses"], r"@[0-9a-f]{40}$", (tier, step["name"]))
+
+    def test_toolchain_is_installed_before_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            prepare = next(i for i, n in enumerate(names) if n.startswith("Prepare the suite environment"))
+            python = next(i for i, n in enumerate(names) if n.startswith("Set up Python"))
+            self.assertLess(python, prepare, tier)
+            self.assertLess(prepare, suite, tier)
+
 
 if __name__ == "__main__":
     unittest.main()
