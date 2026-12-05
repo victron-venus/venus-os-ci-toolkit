@@ -489,10 +489,11 @@ pin may trail its own `NextUpdate` by only two days before the gate fails it,
 not a week. Treat that failure as the review trigger, not as an outage: pick up
 the current upstream database and record the new evidence in the same change.
 Six days before the deadline the validation
-prints a workflow warning for the same date instead, so a renewal can be
-scheduled rather than discovered late; the five-day failure window stays wider
-than the four days between the twice-weekly scheduled runs, so no deadline
-passes unannounced.
+prints a workflow warning for the same date instead. That band is only a day
+wide, so a Monday/Thursday run can step over it: treat the warning as an early
+chance to schedule the renewal, not as a guaranteed signal. The five-day
+failure window stays wider than the four days between the twice-weekly
+scheduled runs, so no deadline passes unannounced.
 
 The lock is also checked as one coherent record: `UpdatedAt` must precede
 `NextUpdate`, the two may be at most two days apart (upstream publishes every few
