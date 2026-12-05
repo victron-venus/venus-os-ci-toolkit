@@ -1,6 +1,5 @@
 """Keep the shared runner ladder able to fail over inside one run."""
 
-import re
 import unittest
 from pathlib import Path
 
