@@ -87,6 +87,14 @@ on:
           than whatever the runner image happens to carry.
         type: string
         default: ''
+      trivy-scan:
+        description: >-
+          Set true to run the repository's own filesystem scan with the pinned
+          Trivy action on every tier and fail that tier on findings. It is part
+          of the suite because a security gate that only ran on one provider
+          would pass a retry by skipping itself.
+        type: boolean
+        default: false
       suite-working-directory:
         description: Directory the suite and setup commands run in.
         type: string
@@ -173,6 +181,16 @@ jobs:
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
+      - name: Block high and critical findings (runcloud)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (runcloud)
         if: inputs.setup-command != ''
         shell: bash
@@ -251,6 +269,16 @@ jobs:
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
+      - name: Block high and critical findings (github-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (github-hosted)
         if: inputs.setup-command != ''
         shell: bash
@@ -328,6 +356,16 @@ jobs:
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
+      - name: Block high and critical findings (blacksmith)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (blacksmith)
         if: inputs.setup-command != ''
         shell: bash
@@ -487,6 +525,16 @@ jobs:
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
+      - name: Block high and critical findings (self-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (self-hosted)
         if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
         shell: bash
