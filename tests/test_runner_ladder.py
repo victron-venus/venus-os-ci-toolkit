@@ -111,8 +111,8 @@ class RunnerLadderTests(unittest.TestCase):
                 continue
             self.assertRegex(reference, r"@[0-9a-f]{40}$", reference)
 
-    def test_gate_script_runs_against_a_nested_run_payload(self):
-        """Execute the gate's lookup against a real nested-call payload shape."""
+    def _run_embedded_script(self, job, marker, payload, extra_env=None):
+        """Execute one embedded script against a fixture instead of the network."""
         import json as _json
         import pathlib
         import subprocess
@@ -120,14 +120,51 @@ class RunnerLadderTests(unittest.TestCase):
         import tempfile
         import textwrap
 
-        steps = self.workflow["jobs"]["ladder-gate"]["steps"]
+        steps = self.workflow["jobs"][job]["steps"]
         script = "\n".join(step.get("run", "") for step in steps)
-        body = script.split("<<'PY_GATE'\n", 1)[1].split("PY_GATE", 1)[0]
-        body = textwrap.dedent(body)
+        opening = "<<'%s'\n" % marker
+        body = script[script.index(opening) + len(opening):].split(marker, 1)[0]
 
-        # A called workflow prefixes the caller chain; the hosted tier passed
-        # and every other tier was skipped. The gate must pick the success.
-        payload = {"jobs": [
+        environment = {"PATH": "/usr/bin:/bin", "REPO": "o/r", "RUN_ID": "1",
+                       "GH_TOKEN": "x", "GATE_NAME": "CI", "POLL_SECONDS": "0",
+                       "HARD_LIMIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "1",
+                       "SETTLE_SECONDS": "0", "GATE": "success"}
+        environment.update(extra_env or {})
+        driver = (
+            "import json, sys, types\n"
+            "payload = json.load(open(sys.argv[1]))\n"
+            "mod = types.ModuleType('urllib.request')\n"
+            "class R:\n"
+            "    def __init__(self, d): self._d = d\n"
+            "    def read(self, *a): return self._d\n"
+            "    def __enter__(self): return self\n"
+            "    def __exit__(self, *a): return False\n"
+            "mod.Request = lambda *a, **k: None\n"
+            "mod.urlopen = lambda *a, **k: R(json.dumps(payload).encode())\n"
+            "err = types.ModuleType('urllib.error')\n"
+            "class HTTPError(Exception):\n"
+            "    code = 500\n"
+            "err.HTTPError = HTTPError\n"
+            "urllib = types.ModuleType('urllib'); urllib.request = mod\n"
+            "urllib.error = err; urllib.__path__ = []\n"
+            "sys.modules['urllib'] = urllib; sys.modules['urllib.request'] = mod\n"
+            "sys.modules['urllib.error'] = err\n"
+            "exec(compile(open(sys.argv[2]).read(), '<script>', 'exec'))\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            files = pathlib.Path(directory)
+            (files / "payload.json").write_text(_json.dumps(payload))
+            (files / "body.py").write_text(textwrap.dedent(body))
+            (files / "driver.py").write_text(driver)
+            return subprocess.run(
+                [sys.executable, str(files / "driver.py"),
+                 str(files / "payload.json"), str(files / "body.py")],
+                env=environment, capture_output=True, text=True, timeout=60)
+
+    @staticmethod
+    def _nested_payload():
+        # A called workflow prefixes the caller chain onto every job name.
+        return {"jobs": [
             {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
              "conclusion": "success", "steps": []},
             {"name": "CI / Runner ladder (runcloud)", "status": "completed",
@@ -137,37 +174,20 @@ class RunnerLadderTests(unittest.TestCase):
             {"name": "CI / Runner ladder (self-hosted)", "status": "completed",
              "conclusion": "skipped", "steps": []},
         ]}
-        with tempfile.TemporaryDirectory() as directory:
-            fixture = pathlib.Path(directory) / "jobs.json"
-            fixture.write_text(_json.dumps(payload))
-            driver = (
-                "import json, sys, types\n"
-                "payload = json.load(open(sys.argv[1]))\n"
-                "mod = types.ModuleType('urllib.request')\n"
-                "class _Resp:\n"
-                "    def __init__(self, data): self._data = data\n"
-                "    def read(self, *a): return self._data\n"
-                "    def __enter__(self): return self\n"
-                "    def __exit__(self, *a): return False\n"
-                "mod.Request = lambda *a, **k: None\n"
-                "mod.urlopen = lambda *a, **k: _Resp(json.dumps(payload).encode())\n"
-                "urllib = types.ModuleType('urllib'); urllib.request = mod\n"
-                "sys.modules['urllib'] = urllib; sys.modules['urllib.request'] = mod\n"
-                "exec(compile(open(sys.argv[2]).read(), '<gate>', 'exec'))\n"
-            )
-            gate_file = pathlib.Path(directory) / "gate.py"
-            gate_file.write_text(body)
-            script_file = pathlib.Path(directory) / "driver.py"
-            script_file.write_text(driver)
-            result = subprocess.run(
-                [sys.executable, str(script_file), str(fixture), str(gate_file)],
-                env={"PATH": "/usr/bin:/bin", "GATE_NAME": "CI", "REPO": "o/r",
-                     "RUN_ID": "1", "GH_TOKEN": "x",
-                     "HARD_LIMIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "1",
-                     "POLL_SECONDS": "0"},
-                capture_output=True, text=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stderr[-1500:])
-            self.assertIn("succeeded on github-hosted", result.stdout)
+
+    def test_gate_script_decides_a_nested_run(self):
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", self._nested_payload())
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn("succeeded on github-hosted", result.stdout)
+
+    def test_closer_script_reads_a_nested_run(self):
+        # The closer reads the same job list; reading it as a mapping crashed it
+        # after the gate had already decided the run.
+        result = self._run_embedded_script(
+            "ladder-run-closer", "PY_CLOSER", self._nested_payload())
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn("Every tier reached a terminal state", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

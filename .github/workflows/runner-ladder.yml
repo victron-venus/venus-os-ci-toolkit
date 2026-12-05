@@ -507,7 +507,7 @@ jobs:
           def unfinished():
               with request(run_api + "/jobs?per_page=100") as response:
                   jobs = json.load(response)["jobs"]
-              found = {name: next((job for job in jobs.values()
+              found = {name: next((job for job in jobs
                                    if job["name"].endswith(name)), {})
                        for name in TIERS}
               return [(name, (found.get(name) or {}).get("status") or "missing")
