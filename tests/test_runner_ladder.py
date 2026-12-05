@@ -22,6 +22,16 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn(tier, jobs)
             self.assertEqual(jobs[tier].get("continue-on-error"), "true", tier)
 
+    def test_tier_names_interpolate_the_gate_name(self):
+        # A job `name:` only interpolates a single expression. Mixing one with
+        # literal text publishes the raw template, so `probe / ${{ inputs... }}`
+        # appears in the UI and the gate never matches a tier it is waiting on.
+        for tier in TIERS + ["ladder-run-closer"]:
+            name = self.workflow["jobs"][tier]["name"]
+            self.assertNotIn("}}${{", name.replace(" ", ""), tier)
+            if "(" in name:
+                self.assertIn("format(", name, tier)
+
     def test_gate_is_the_only_job_that_owns_the_check_name(self):
         jobs = self.workflow["jobs"]
         gate = jobs["ladder-gate"]
