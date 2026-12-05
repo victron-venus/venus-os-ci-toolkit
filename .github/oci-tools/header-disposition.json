@@ -755,9 +755,28 @@
     "Name": "24.04"
   },
   "input_revalidation": {
-    "changed_headers": [],
+    "changed_headers": [
+      {
+        "after_bytes": 3000,
+        "after_sha256": "4bf0d99fd5e34c372e67e9f9895c143c971983c12f5dff0d68d1542df3790c25",
+        "before_bytes": 2825,
+        "before_sha256": "33ef52389ece9b5333eef2a397508c004f43e28054c24cbd4c66b187738de800",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 7,
+        "path": "usr/include/linux/nexthop.h"
+      },
+      {
+        "after_bytes": 62030,
+        "after_sha256": "6dc44c8ec769e5e878fae46c14e75fe175727daaffa7f5f4cba5e04381d4ad78",
+        "before_bytes": 61883,
+        "before_sha256": "962bdcab85c2078d01d673ef128d107e9f9ff54971e4ecdf7cbf9df8bdc1beb4",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 6,
+        "path": "usr/include/linux/pci_regs.h"
+      }
+    ],
     "exported_header_diff_sha256": "f8185c86d39d4d2e050acf738bfb2e664ba0fdc24f66a67017219796f8977135",
-    "finite_cve_count_unchanged": 432,
+    "finite_cve_count_unchanged": 748,
     "fresh_native_qualification_required": true,
     "header_paths_and_modes_unchanged": true,
     "host_kernel": "Only userspace compiler input packages change. No booted kernel is installed, measured or declared patched.",
@@ -778,13 +797,13 @@
     ],
     "new_findings_count": 13,
     "new_findings_published_fixed_version": "6.8.0-151.151",
-    "original_cna_evidence_sha256": "15a222becf1d1895139f0a66853b170010461f3a59b223e6db38f90506393616",
+    "original_cna_evidence_sha256": "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d",
     "previous_version": "6.8.0-149.149",
     "published_sources": [
       "https://packages.ubuntu.com/noble-updates/amd64/linux-libc-dev/download",
       "https://packages.ubuntu.com/noble-updates/arm64/linux-libc-dev/download"
     ],
-    "review_scope": "Reviewed both common exported-header deltas (linux/nexthop.h, linux/pci_regs.h) on both architectures: declarations, structs/unions, enums/constants, comments and include order, with no added kernel implementation or inline function bodies. The 432 finite CNA records, their reasons and the exact exported conntrack boundary are retained. This is not byte or ABI equivalence and does not replace actual native/binary/security qualification.",
+    "review_scope": "Reviewed both common exported-header deltas (linux/nexthop.h, linux/pci_regs.h) on both architectures: declarations, structs/unions, enums/constants, comments and include order, with no added kernel implementation or inline function bodies. The 748 finite CNA records, their reasons and the exact exported conntrack boundary are retained. This is not byte or ABI equivalence and does not replace actual native/binary/security qualification.",
     "source_snapshot_unchanged": "20261118T000000Z",
     "version": "6.8.0-151.151"
   },

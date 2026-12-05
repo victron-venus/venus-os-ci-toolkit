@@ -414,7 +414,7 @@ Both common exported-header deltas (`usr/include/linux/nexthop.h`,
 `usr/include/linux/pci_regs.h`) were reviewed as declarations, structs/unions,
 enums/constants, comments and include order, with no added kernel implementation or
 inline function bodies; the changelog file also changed. The full package file and
-archive inventories were regenerated from the verified `.deb` inputs and the 432
+archive inventories were regenerated from the verified `.deb` inputs and the 748
 finite CNA records, their reasons and the exact exported conntrack boundary are
 retained byte-for-byte. The reviewed bindings, archive hashes and per-CVE review
 batches now name the new package; no vulnerability was suppressed and no new
