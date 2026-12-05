@@ -196,7 +196,7 @@ class RunnerLadderTests(unittest.TestCase):
         for tier in TIERS:
             steps = self.workflow["jobs"][tier]["steps"]
             names = [step.get("name", "") for step in steps]
-            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go"):
+            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go", "Set up uv"):
                 matching = [n for n in names if n.startswith(toolchain)]
                 self.assertEqual(len(matching), 1, (tier, toolchain))
 
@@ -205,7 +205,7 @@ class RunnerLadderTests(unittest.TestCase):
         # commands would drop the pin.
         for tier in TIERS:
             for step in self.workflow["jobs"][tier]["steps"]:
-                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go")):
+                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go", "Set up uv")):
                     self.assertRegex(step["uses"], r"@[0-9a-f]{40}$", (tier, step["name"]))
 
     def test_toolchain_is_installed_before_the_suite(self):

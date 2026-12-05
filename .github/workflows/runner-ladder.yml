@@ -80,6 +80,13 @@ on:
         description: Go toolchain installed with the pinned setup action. Empty skips it.
         type: string
         default: ''
+      uv-version:
+        description: >-
+          uv installed with the pinned setup action. Empty skips it. Suites that
+          use uv pin the version, so a tier must install the same one rather
+          than whatever the runner image happens to carry.
+        type: string
+        default: ''
       suite-working-directory:
         description: Directory the suite and setup commands run in.
         type: string
@@ -160,6 +167,12 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (runcloud)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
       - name: Prepare the suite environment (runcloud)
         if: inputs.setup-command != ''
         shell: bash
@@ -232,6 +245,12 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (github-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
       - name: Prepare the suite environment (github-hosted)
         if: inputs.setup-command != ''
         shell: bash
@@ -303,6 +322,12 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (blacksmith)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
       - name: Prepare the suite environment (blacksmith)
         if: inputs.setup-command != ''
         shell: bash
@@ -456,6 +481,12 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (self-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
       - name: Prepare the suite environment (self-hosted)
         if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
         shell: bash
