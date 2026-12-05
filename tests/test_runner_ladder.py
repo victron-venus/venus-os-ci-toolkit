@@ -31,12 +31,17 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertNotIn("${{", name, tier)
             self.assertTrue(name.startswith("Runner ladder"), tier)
 
-    def test_gate_looks_up_the_static_tier_names(self):
+    def test_gate_looks_up_the_static_tier_names_by_suffix(self):
+        # A nested call prefixes the published name with the caller chain
+        # ("CI / Runner ladder (github-hosted)"), so an equality lookup never
+        # matches and the gate waits on a tier that already succeeded.
         steps = self.workflow["jobs"]["ladder-gate"]["steps"]
         script = "\n".join(step.get("run", "") for step in steps)
         for tier in TIERS:
             name = self.workflow["jobs"][tier]["name"]
             self.assertIn('"%s"' % name, script, tier)
+        self.assertIn("endswith", script)
+        self.assertNotIn('jobs.get(name)', script)
 
     def test_gate_is_the_only_job_that_owns_the_check_name(self):
         jobs = self.workflow["jobs"]

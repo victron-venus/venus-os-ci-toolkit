@@ -286,7 +286,10 @@ jobs:
               request = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(request, timeout=30) as response:
                   jobs = json.load(response)["jobs"]
-              return next((job for job in jobs if job["name"] == hosted_name), None)
+              # A nested call prefixes the published name with the caller
+              # chain, so the tier name is a suffix rather than the whole name.
+              return next((job for job in jobs
+                           if job["name"].endswith(hosted_name)), None)
 
           deadline = time.time() + wait_limit
           queued_since = None
@@ -407,10 +410,12 @@ jobs:
           def snapshot():
               request = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(request, timeout=30) as response:
-                  jobs = {job["name"]: job for job in json.load(response)["jobs"]}
+                  jobs = json.load(response)["jobs"]
               rows = []
               for key, name in TIERS:
-                  job = jobs.get(name) or {}
+                  # Suffix match: a nested call prefixes the caller chain.
+                  job = next((candidate for candidate in jobs.values()
+                              if candidate["name"].endswith(name)), {})
                   rows.append((key, job.get("status") or "missing", job.get("conclusion")))
               return rows
 
@@ -501,10 +506,13 @@ jobs:
 
           def unfinished():
               with request(run_api + "/jobs?per_page=100") as response:
-                  jobs = {job["name"]: job for job in json.load(response)["jobs"]}
-              return [(name, (jobs.get(name) or {}).get("status") or "missing")
+                  jobs = json.load(response)["jobs"]
+              found = {name: next((job for job in jobs.values()
+                                   if job["name"].endswith(name)), {})
+                       for name in TIERS}
+              return [(name, (found.get(name) or {}).get("status") or "missing")
                       for name in TIERS
-                      if (jobs.get(name) or {}).get("status") != "completed"]
+                      if (found.get(name) or {}).get("status") != "completed"]
 
           # Give a tier that is already finishing a moment to land on its own.
           deadline = time.time() + float(os.environ.get("SETTLE_SECONDS", "60"))
