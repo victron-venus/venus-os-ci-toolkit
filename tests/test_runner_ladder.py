@@ -72,6 +72,15 @@ class RunnerLadderTests(unittest.TestCase):
                          if not line.lstrip().startswith("#"))
         self.assertNotIn("scripts/ci.sh", body)
 
+    def test_declared_permissions_cover_what_callers_grant_and_the_gate_needs(self):
+        # A caller passing a permission this workflow does not declare is
+        # rejected before any job starts: `startup_failure` with no jobs, which
+        # reads like a broken workflow and is invisible in the caller's logs.
+        declared = self.workflow["permissions"]
+        self.assertEqual(declared["contents"], "read")
+        self.assertIn("actions", declared)
+        self.assertEqual(declared["actions"], "write")
+
     def test_every_action_reference_is_pinned_to_a_full_commit(self):
         # Only job/step keys count: the header comment shows a calling example.
         used = [line.split("uses:", 1)[1].split()[0]
