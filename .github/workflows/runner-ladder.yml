@@ -58,8 +58,17 @@ on:
           on whichever tier wins, so retrying elsewhere never redefines checks.
         type: string
         required: true
+      setup-command:
+        description: >-
+          Shell command that prepares the toolchain the suite needs (for example
+          installing uv or a compiler). It runs unchanged on whichever tier
+          wins, exactly like the suite, so a retry elsewhere never redefines
+          preparation. Leave empty when the runner image already provides
+          everything the suite uses.
+        type: string
+        default: ''
       suite-working-directory:
-        description: Directory the suite command runs in.
+        description: Directory the suite and setup commands run in.
         type: string
         default: .
       suite-timeout-minutes:
@@ -112,6 +121,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Prepare the suite environment (runcloud)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: runcloud
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (runcloud)
         id: suite
         continue-on-error: true
@@ -156,6 +173,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Prepare the suite environment (github-hosted)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: github-hosted
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (github-hosted)
         id: suite
         continue-on-error: true
@@ -199,6 +224,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Prepare the suite environment (blacksmith)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: blacksmith
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (blacksmith)
         id: suite
         continue-on-error: true
@@ -324,6 +357,14 @@ jobs:
                   break
               time.sleep(float(os.environ.get("POLL_SECONDS", "20")))
           PY_PRIORITY
+      - name: Prepare the suite environment (self-hosted)
+        if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: self-hosted
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (self-hosted)
         id: suite
         if: steps.priority.outputs.deferred != 'true'
