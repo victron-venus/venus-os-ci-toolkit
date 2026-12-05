@@ -1205,10 +1205,12 @@ class QualificationTests(unittest.TestCase):
 
         Nothing else ties the workflow to the guards. The database guard fails
         once the deadline is at most one lead away, so a gap longer than the
-        lead lets the last run before a deadline stay green; and a guard whose
-        step disappears stops reporting altogether. The day
-        of month and the month stay unrestricted, so the weekday list alone
-        decides how often a deadline is seen. Whether a guard step can be
+        lead lets the last run before a deadline stay green; the gaps must stay
+        strictly below the lead, so a run delayed inside one still lands in the
+        failure window. A guard whose step disappears stops reporting
+        altogether. The day of month and the month stay unrestricted, so the
+        weekday list alone decides how often a deadline is seen. Whether a
+        guard step can be
         skipped with `if:` or `continue-on-error:` is checked with real YAML in
         test_workflow_yaml_contracts.py; on top of that, neither key may appear
         anywhere in this workflow, so a gated guard fails here too.
@@ -1234,8 +1236,8 @@ class QualificationTests(unittest.TestCase):
         ordered = sorted(weekdays)
         gaps = [later - earlier
                 for earlier, later in zip(ordered, ordered[1:] + [ordered[0] + 7])]
-        self.assertLessEqual(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
-                             f"{', '.join(crons)} runs at most {max(gaps)} days apart")
+        self.assertLess(timedelta(days=max(gaps)), build.SCANNER_DB_REVIEW_LEAD,
+                        f"{', '.join(crons)} runs at most {max(gaps)} days apart")
         commands = set()
         lines = workflow.splitlines()
         for index, line in enumerate(lines):

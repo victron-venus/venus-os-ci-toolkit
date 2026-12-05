@@ -86,9 +86,10 @@ SCANNER_DB_METADATA_WINDOW = timedelta(days=2)
 SCANNER_DB_CLOCK_TOLERANCE = timedelta(days=1)
 # Fail this long before the review deadline, so the scheduled runs cannot let a
 # deadline arrive as a non-blocking message and report it only afterwards. The
-# scheduled check runs twice a week, so the window must span the four days
-# between those runs; a shorter lead lets the last run before the deadline pass.
-SCANNER_DB_REVIEW_LEAD = timedelta(days=4)
+# scheduled check runs twice a week, so the window must stay wider than the four
+# days between those runs: at equality the last run can land exactly on the
+# boundary, and a run delayed past it leaves no reserve.
+SCANNER_DB_REVIEW_LEAD = timedelta(days=5)
 # Report the review one day earlier still, so a run that lands just outside the
 # failure window can schedule the renewal before the next run fails hard.
 SCANNER_DB_REVIEW_WARNING = SCANNER_DB_REVIEW_LEAD + timedelta(days=1)

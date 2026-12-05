@@ -8,9 +8,9 @@ name: Review deadline expiry
 # offline and use only the standard library.
 #
 # Two runs a week: the scanner-database guard fails once the review deadline is
-# at most four days away and warns a day earlier, so a seven-day period let the
+# at most five days away and warns a day earlier, so a seven-day period let the
 # deadline arrive as a warning first. Monday and Thursday cut the longest gap to
-# four days, which keeps every deadline inside the failure window.
+# four days, which stays strictly inside the five-day failure window.
 on:
   schedule:
     - cron: '23 6 * * 1,4'
