@@ -52,6 +52,6 @@
   {
     "packageName": "aquasecurity/trivy-action",
     "version": "v0.36.0",
-    "digest": "475ab18123c21804f6ef7a5d0f5c80d7f136cc78"
+    "digest": "ed142fd0673e97e23eac54620cfb913e5ce36c25"
   }
 ]
