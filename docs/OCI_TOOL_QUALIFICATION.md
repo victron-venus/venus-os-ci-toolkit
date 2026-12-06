@@ -8,9 +8,10 @@ service or include private application sources.
 
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
-package gate remained blocked by 385 findings on the exact Linux header package.
-The finite applicability guard below has been reviewed. Fresh hosted validation
-must still pass the strict installed-file and security gates. No privileged runtime
+package gate observed 385 findings on the exact Linux header package at that
+commit; the reviewed finite applicability guard below now covers all 748 observed
+IDs. Fresh hosted validation must still pass the strict installed-file and
+security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
 candidate; source validation alone does not qualify runtime behavior.
 
