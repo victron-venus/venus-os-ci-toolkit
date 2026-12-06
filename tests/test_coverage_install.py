@@ -132,14 +132,19 @@ jobs:
         self.assertNotEqual(self.cli("--check").returncode, 0)
         self.assertEqual(self.snapshot(), after)
 
-    def test_existing_release_changes_only_oidc_and_preserves_unrelated_files(self):
+    def test_existing_release_grants_oidc_and_ladder_actions_and_rewrites_nothing_else(self):
         self.enable_release()
         before = self.snapshot()
         name = ".github/workflows/release-pipeline.yml"
         original = yaml.load(before[name][0], Loader=yaml.BaseLoader)
         outputs = installer.render_coverage(self.root)
         rewritten = yaml.load(outputs[name], Loader=yaml.BaseLoader)
-        self.assertEqual(rewritten["jobs"]["checks"]["permissions"].pop("id-token"), "write")
+        permissions = rewritten["jobs"]["checks"]["permissions"]
+        self.assertEqual(permissions.pop("id-token"), "write")
+        # The refreshed gate runs the shared runner ladder, so its caller has
+        # to allow `actions: write`; nothing else about the caller may move.
+        self.assertEqual(permissions.pop("actions"), "write")
+        original["jobs"]["checks"]["permissions"].pop("actions")
         self.assertEqual(rewritten, original)
         for line in before[name][0].decode().splitlines():
             if "#" in line or line.lstrip().startswith("echo "):

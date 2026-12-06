@@ -58,10 +58,53 @@ on:
           on whichever tier wins, so retrying elsewhere never redefines checks.
         type: string
         required: true
+      setup-command:
+        description: >-
+          Shell command that prepares anything the suite needs beyond the
+          pinned toolchains below (a compiler, a system package, a package
+          manager). It runs unchanged on whichever tier wins, exactly like the
+          suite, so a retry elsewhere never redefines preparation.
+        type: string
+        default: ''
+      python-version:
+        description: >-
+          CPython installed with the pinned setup action before the suite. Leave
+          empty when the runner image interpreter is the one the suite expects.
+        type: string
+        default: ''
+      node-version:
+        description: Node.js installed with the pinned setup action. Empty skips it.
+        type: string
+        default: ''
+      go-version:
+        description: Go toolchain installed with the pinned setup action. Empty skips it.
+        type: string
+        default: ''
+      uv-version:
+        description: >-
+          uv installed with the pinned setup action. Empty skips it. Suites that
+          use uv pin the version, so a tier must install the same one rather
+          than whatever the runner image happens to carry.
+        type: string
+        default: ''
+      trivy-scan:
+        description: >-
+          Set true to run the repository's own filesystem scan with the pinned
+          Trivy action on every tier and fail that tier on findings. It is part
+          of the suite because a security gate that only ran on one provider
+          would pass a retry by skipping itself.
+        type: boolean
+        default: false
       suite-working-directory:
-        description: Directory the suite command runs in.
+        description: Directory the suite and setup commands run in.
         type: string
         default: .
+      fetch-depth:
+        description: >-
+          Checkout depth. Some suites read history or tags, so the default is a
+          full clone rather than the shallow one a plain `checkout` would use.
+        type: number
+        default: 0
       suite-timeout-minutes:
         description: Per-tier timeout for the suite command.
         type: number
@@ -89,12 +132,18 @@ on:
         description: Optional token forwarded to the suite as SUITE_TOKEN.
         required: false
 
+# A caller may only grant permissions this workflow declares here: a caller
+# passing `actions: read` to a workflow whose top-level block omits `actions`
+# is rejected before any job starts (`startup_failure`, no jobs listed). The
+# gate reads job conclusions and the closer cancels tiers left without a
+# runner, so `actions` must be declared even though each job narrows it.
 permissions:
   contents: read
+  actions: write
 
 jobs:
   ladder-runcloud:
-    name: ${{ inputs.gate-name }} (runcloud)
+    name: Runner ladder (runcloud)
     if: vars.CI_RUNNER_CLOUD_LABELS != ''
     runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -102,10 +151,54 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - name: Set up Python (runcloud)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (runcloud)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (runcloud)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+      - name: Set up uv (runcloud)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (runcloud)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
+      - name: Prepare the suite environment (runcloud)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: runcloud
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (runcloud)
         id: suite
         continue-on-error: true
@@ -133,7 +226,7 @@ jobs:
           fi
 
   ladder-github-hosted:
-    name: ${{ inputs.gate-name }} (github-hosted)
+    name: Runner ladder (github-hosted)
     needs: [ladder-runcloud]
     # Nothing depends on a queued job, so a refusal at startup (an exhausted
     # included-minutes quota, for example) leaves this tier queued and harmless:
@@ -146,10 +239,54 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - name: Set up Python (github-hosted)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (github-hosted)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (github-hosted)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+      - name: Set up uv (github-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (github-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
+      - name: Prepare the suite environment (github-hosted)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: github-hosted
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (github-hosted)
         id: suite
         continue-on-error: true
@@ -177,7 +314,7 @@ jobs:
   # only for organizations, and the label resolves only where its app is
   # installed on that organization.
   ladder-blacksmith:
-    name: ${{ inputs.gate-name }} (blacksmith)
+    name: Runner ladder (blacksmith)
     needs: [ladder-runcloud]
     if: >-
       !cancelled() &&
@@ -189,10 +326,54 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
+      - name: Set up Python (blacksmith)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (blacksmith)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (blacksmith)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+      - name: Set up uv (blacksmith)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (blacksmith)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
+      - name: Prepare the suite environment (blacksmith)
+        if: inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: blacksmith
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (blacksmith)
         id: suite
         continue-on-error: true
@@ -217,7 +398,7 @@ jobs:
           fi
 
   ladder-self-hosted:
-    name: ${{ inputs.gate-name }} (self-hosted)
+    name: Runner ladder (self-hosted)
     needs:
       - ladder-runcloud
       - ladder-blacksmith
@@ -236,10 +417,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       # This tier starts as soon as the blacksmith tier settles, which can be
       # before the hosted attempt has a runner. `needs` cannot express "after
       # the hosted verdict" without waiting on a queued job forever, so the wait
@@ -251,7 +436,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-          HOSTED_NAME: ${{ inputs.gate-name }} (github-hosted)
+          HOSTED_NAME: Runner ladder (github-hosted)
           WAIT_MINUTES: ${{ inputs.hosted-priority-minutes }}
           QUEUE_GRACE_MINUTES: '10'
           POLL_SECONDS: '20'
@@ -280,7 +465,10 @@ jobs:
               request = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(request, timeout=30) as response:
                   jobs = json.load(response)["jobs"]
-              return next((job for job in jobs if job["name"] == hosted_name), None)
+              # A nested call prefixes the published name with the caller
+              # chain, so the tier name is a suffix rather than the whole name.
+              return next((job for job in jobs
+                           if job["name"].endswith(hosted_name)), None)
 
           deadline = time.time() + wait_limit
           queued_since = None
@@ -315,6 +503,46 @@ jobs:
                   break
               time.sleep(float(os.environ.get("POLL_SECONDS", "20")))
           PY_PRIORITY
+      - name: Set up Python (self-hosted)
+        if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Set up Node.js (self-hosted)
+        if: inputs.node-version != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Set up Go (self-hosted)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+      - name: Set up uv (self-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (self-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
+      - name: Prepare the suite environment (self-hosted)
+        if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
+        shell: bash
+        working-directory: ${{ inputs.suite-working-directory }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+          RUNNER_TIER: self-hosted
+        run: bash -euo pipefail -c "$SETUP_COMMAND"
       - name: Run suite (self-hosted)
         id: suite
         if: steps.priority.outputs.deferred != 'true'
@@ -378,12 +606,15 @@ jobs:
           import json, os, time, urllib.request
 
           gate_name = os.environ["GATE_NAME"]
-          # Chain order: the log names the highest-priority tier that passed.
+          # Static job names, never built from inputs: a skipped job keeps the
+          # uninterpolated template, so a name derived from inputs would differ
+          # between a skipped tier and a started one and the lookup below would
+          # never find it. The gate itself publishes the caller's check name.
           TIERS = [
-              ("runcloud", "%s (runcloud)" % gate_name),
-              ("github-hosted", "%s (github-hosted)" % gate_name),
-              ("blacksmith", "%s (blacksmith)" % gate_name),
-              ("self-hosted", "%s (self-hosted)" % gate_name),
+              ("runcloud", "Runner ladder (runcloud)"),
+              ("github-hosted", "Runner ladder (github-hosted)"),
+              ("blacksmith", "Runner ladder (blacksmith)"),
+              ("self-hosted", "Runner ladder (self-hosted)"),
           ]
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
@@ -398,10 +629,12 @@ jobs:
           def snapshot():
               request = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(request, timeout=30) as response:
-                  jobs = {job["name"]: job for job in json.load(response)["jobs"]}
+                  jobs = json.load(response)["jobs"]
               rows = []
               for key, name in TIERS:
-                  job = jobs.get(name) or {}
+                  # Suffix match: a nested call prefixes the caller chain.
+                  job = next((candidate for candidate in jobs
+                              if candidate["name"].endswith(name)), {})
                   rows.append((key, job.get("status") or "missing", job.get("conclusion")))
               return rows
 
@@ -446,7 +679,7 @@ jobs:
   # needed: `queued` jobs never end on their own, and the run cannot close while
   # one exists. Cancelling here is what keeps a stuck tier from holding the run.
   ladder-run-closer:
-    name: ${{ inputs.gate-name }} (run closer)
+    name: Runner ladder (run closer)
     needs: [ladder-gate]
     if: always()
     runs-on: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' && fromJSON(vars.CI_RUNNER_CLOUD_LABELS) || 'ubuntu-24.04' }}
@@ -467,12 +700,11 @@ jobs:
           python3 - <<'PY_CLOSER'
           import json, os, time, urllib.error, urllib.request
 
-          gate_name = os.environ["GATE_NAME"]
           TIERS = [
-              "%s (runcloud)" % gate_name,
-              "%s (github-hosted)" % gate_name,
-              "%s (blacksmith)" % gate_name,
-              "%s (self-hosted)" % gate_name,
+              "Runner ladder (runcloud)",
+              "Runner ladder (github-hosted)",
+              "Runner ladder (blacksmith)",
+              "Runner ladder (self-hosted)",
           ]
           verdict = os.environ.get("GATE") or "unknown"
           print("gate result=%s" % verdict)
@@ -493,10 +725,13 @@ jobs:
 
           def unfinished():
               with request(run_api + "/jobs?per_page=100") as response:
-                  jobs = {job["name"]: job for job in json.load(response)["jobs"]}
-              return [(name, (jobs.get(name) or {}).get("status") or "missing")
+                  jobs = json.load(response)["jobs"]
+              found = {name: next((job for job in jobs
+                                   if job["name"].endswith(name)), {})
+                       for name in TIERS}
+              return [(name, (found.get(name) or {}).get("status") or "missing")
                       for name in TIERS
-                      if (jobs.get(name) or {}).get("status") != "completed"]
+                      if (found.get(name) or {}).get("status") != "completed"]
 
           # Give a tier that is already finishing a moment to land on its own.
           deadline = time.time() + float(os.environ.get("SETTLE_SECONDS", "60"))
