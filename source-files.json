@@ -94,6 +94,7 @@
   ".github/workflows/renovate.yml",
   ".github/workflows/review-policy-reusable.yml",
   ".github/workflows/runner-image-artifacts.yml",
+  ".github/workflows/runner-ladder.yml",
   ".github/workflows/rust-ci.yml",
   ".github/workflows/security-required.yml",
   ".github/workflows/security-scan.yml",
