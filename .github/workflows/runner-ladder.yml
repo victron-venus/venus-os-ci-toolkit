@@ -80,10 +80,31 @@ on:
         description: Go toolchain installed with the pinned setup action. Empty skips it.
         type: string
         default: ''
+      uv-version:
+        description: >-
+          uv installed with the pinned setup action. Empty skips it. Suites that
+          use uv pin the version, so a tier must install the same one rather
+          than whatever the runner image happens to carry.
+        type: string
+        default: ''
+      trivy-scan:
+        description: >-
+          Set true to run the repository's own filesystem scan with the pinned
+          Trivy action on every tier and fail that tier on findings. It is part
+          of the suite because a security gate that only ran on one provider
+          would pass a retry by skipping itself.
+        type: boolean
+        default: false
       suite-working-directory:
         description: Directory the suite and setup commands run in.
         type: string
         default: .
+      fetch-depth:
+        description: >-
+          Checkout depth. Some suites read history or tags, so the default is a
+          full clone rather than the shallow one a plain `checkout` would use.
+        type: number
+        default: 0
       suite-timeout-minutes:
         description: Per-tier timeout for the suite command.
         type: number
@@ -130,10 +151,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (runcloud)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -150,6 +175,22 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (runcloud)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (runcloud)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (runcloud)
         if: inputs.setup-command != ''
         shell: bash
@@ -198,10 +239,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (github-hosted)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -218,6 +263,22 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (github-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (github-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (github-hosted)
         if: inputs.setup-command != ''
         shell: bash
@@ -265,10 +326,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       - name: Set up Python (blacksmith)
         if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -285,6 +350,22 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (blacksmith)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (blacksmith)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (blacksmith)
         if: inputs.setup-command != ''
         shell: bash
@@ -336,10 +417,14 @@ jobs:
     outputs:
       result: ${{ steps.suite.outcome }}
     steps:
+      - name: Harden the runner (audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.fetch-depth }}
       # This tier starts as soon as the blacksmith tier settles, which can be
       # before the hosted attempt has a runner. `needs` cannot express "after
       # the hosted verdict" without waiting on a queued job forever, so the wait
@@ -434,6 +519,22 @@ jobs:
         with:
           go-version: ${{ inputs.go-version }}
           cache: false
+      - name: Set up uv (self-hosted)
+        if: inputs.uv-version != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          enable-cache: false
+      - name: Block high and critical findings (self-hosted)
+        if: inputs.trivy-scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ${{ inputs.suite-working-directory }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          skip-dirs: .git,.venv,.venv-ci,release-dist,dist,build
       - name: Prepare the suite environment (self-hosted)
         if: steps.priority.outputs.deferred != 'true' && inputs.setup-command != ''
         shell: bash

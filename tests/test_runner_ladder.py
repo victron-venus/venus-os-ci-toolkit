@@ -1,6 +1,5 @@
 """Keep the shared runner ladder able to fail over inside one run."""
 
-import re
 import unittest
 from pathlib import Path
 
@@ -188,6 +187,7 @@ class RunnerLadderTests(unittest.TestCase):
             "ladder-run-closer", "PY_CLOSER", self._nested_payload())
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn("Every tier reached a terminal state", result.stdout)
+
     def test_every_tier_prepares_the_same_toolchain(self):
         # A repository's suite needs the interpreter the old ci.yml installed.
         # If one tier skipped that preparation, the same suite would pass on one
@@ -195,7 +195,7 @@ class RunnerLadderTests(unittest.TestCase):
         for tier in TIERS:
             steps = self.workflow["jobs"][tier]["steps"]
             names = [step.get("name", "") for step in steps]
-            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go"):
+            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go", "Set up uv"):
                 matching = [n for n in names if n.startswith(toolchain)]
                 self.assertEqual(len(matching), 1, (tier, toolchain))
 
@@ -204,7 +204,7 @@ class RunnerLadderTests(unittest.TestCase):
         # commands would drop the pin.
         for tier in TIERS:
             for step in self.workflow["jobs"][tier]["steps"]:
-                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go")):
+                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go", "Set up uv")):
                     self.assertRegex(step["uses"], r"@[0-9a-f]{40}$", (tier, step["name"]))
 
     def test_toolchain_is_installed_before_the_suite(self):
@@ -215,6 +215,55 @@ class RunnerLadderTests(unittest.TestCase):
             python = next(i for i, n in enumerate(names) if n.startswith("Set up Python"))
             self.assertLess(python, prepare, tier)
             self.assertLess(prepare, suite, tier)
+
+    def test_every_tier_audits_outbound_calls(self):
+        # The repositories hardened every job with harden-runner. Replacing the
+        # job body with one ladder call would silently drop that audit on all
+        # four providers, so the ladder has to carry it.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            hardened = [s for s in steps if str(s.get("uses", "")).startswith("step-security/harden-runner@")]
+            self.assertEqual(len(hardened), 1, tier)
+            self.assertEqual((hardened[0].get("with") or {}).get("egress-policy"), "audit")
+
+    def test_every_tier_honours_the_requested_checkout_depth(self):
+        # Some suites read history or tags; a hard-coded shallow clone would
+        # fail them on every tier.
+        # BaseLoader keeps every scalar as text, so the default reads as "0".
+        self.assertEqual(self.workflow["on"]["workflow_call"]["inputs"]["fetch-depth"]["default"], "0")
+        for tier in TIERS:
+            checkouts = [s for s in self.workflow["jobs"][tier]["steps"]
+                         if str(s.get("uses", "")).startswith("actions/checkout@")]
+            self.assertEqual(len(checkouts), 1, tier)
+            self.assertEqual((checkouts[0].get("with") or {}).get("fetch-depth"),
+                             "${{ inputs.fetch-depth }}", tier)
+
+    def test_checkout_depth_is_declared_before_use(self):
+        declared = self.workflow["on"]["workflow_call"]["inputs"]
+        for tier in TIERS:
+            for step in self.workflow["jobs"][tier]["steps"]:
+                for value in (step.get("with") or {}).values():
+                    if isinstance(value, str) and "inputs.fetch-depth" in value:
+                        self.assertIn("fetch-depth", declared)
+
+    def test_every_tier_runs_the_same_security_scan(self):
+        # Trivy is a gate, not a linter: if only the chosen provider scanned,
+        # a retry elsewhere would pass a repository whose scan fails.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            scans = [s for s in steps if str(s.get("uses", "")).startswith("aquasecurity/trivy-action@")]
+            self.assertEqual(len(scans), 1, tier)
+            self.assertEqual(scans[0].get("if"), "inputs.trivy-scan", tier)
+            # BaseLoader already strips the quotes YAML used for the string.
+            self.assertEqual((scans[0].get("with") or {}).get("exit-code"), "1", tier)
+            self.assertEqual((scans[0].get("with") or {}).get("severity"), "HIGH,CRITICAL", tier)
+
+    def test_the_security_scan_runs_before_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            scan = next(i for i, n in enumerate(names) if n.startswith("Block high and critical"))
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            self.assertLess(scan, suite, tier)
 
 
 if __name__ == "__main__":
