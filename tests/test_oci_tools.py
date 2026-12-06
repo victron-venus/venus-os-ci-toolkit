@@ -1830,6 +1830,23 @@ class HeaderApplicabilityTests(unittest.TestCase):
         self.assertEqual(base["review_receipt_sha256"], review["review_receipt_sha256"])
         self.assertIsNone(base["gate_artifacts"])
 
+    def test_documentation_names_the_same_observed_cve_count_as_the_policy(self):
+        """A stale count in the doc must fail, not silently disagree with policy."""
+        qualification = re.sub(
+            r"\s+", " ", (ROOT / "docs" / "OCI_TOOL_QUALIFICATION.md").read_text())
+        claims = {int(count) for count in re.findall(r"(\d+) observed (?:CVEs|IDs)", qualification)}
+        # A rewording must not make this check vacuous.
+        self.assertTrue(claims, "Qualification doc no longer states an observed CVE count")
+        self.assertEqual(len(claims), 1, "Qualification doc states conflicting observed CVE counts")
+        documented = claims.pop()
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        counted = sum(unit["finding_count"]
+                      for unit in (review["base_review"], *review["review_batches"]))
+        self.assertEqual(documented, len(self.policy["cve_ids"]),
+                         "Qualification doc observed CVE count differs from the finite policy")
+        self.assertEqual(counted, documented,
+                         "Reviewed base_review and batch counts do not sum to the documented count")
+
     def test_each_evidence_record_belongs_to_exactly_one_reviewed_unit(self):
         target, policy_sha = self.mutated_inputs("partition", lambda review: None)
         headers.load_policy(target, policy_sha, "amd64", self.packages)
