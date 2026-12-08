@@ -401,79 +401,130 @@ def validate_inventory(inventory):
 
 def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', listener_node='mp',
            sandbox_runtime=SHARED_RUNTIME):
+    storage, automation_storage = values_inputs(row, profile, sandbox_image, native_image, sandbox_runtime)
+    result = reserve_values(row, profile, sandbox_image, node_ip, listener_node)
+    labels = result['template']['metadata']['labels']
+    labels[SCOPE_LABEL] = name(row['name'], 'scope')
+    labels[PROFILE_LABEL] = profile
+    spec = result['template']['spec']
+    spec['restartPolicy'] = 'Never'
+    spec['serviceAccountName'] = 'reserve-worker' if profile in SANDBOX_PROFILES else 'private-worker'
+    spec['containers'][0]['resources'] = workload_resources(profile)
+    if profile in SANDBOX_PROFILES:
+        heavy = profile == 'ci' and row.get('ci_resource_class') == 'heavy'
+        sandbox_worker(result, profile, heavy, storage, automation_storage, sandbox_runtime)
+    else:
+        native_worker(result, profile, native_image, arm_node)
+    return result
+
+
+SANDBOX_PROFILES = ('ci', 'automation', 'release')
+
+
+def values_inputs(row, profile, sandbox_image, native_image, sandbox_runtime):
+    """Validate the storage, runtime, profile and pinned images for one worker."""
     storage = validate_ci_storage(row)
     automation_storage = validate_automation_storage(row)
     if (storage != 'disk' or automation_storage != 'disk') and sandbox_runtime != SHARED_RUNTIME:
         raise ValueError('The tmpfs candidate requires the unchanged shared runtime')
     if sandbox_runtime not in SANDBOX_RUNTIMES:
         raise ValueError('Unknown private sandbox runtime')
-    scope = row['name']
     if profile not in row['profiles'] or not all(PINNED.fullmatch(i) for i in (sandbox_image, native_image)):
         raise ValueError('Declared profile and digest-pinned images required')
-    # Reuse the reviewed reserve bootstrap, runtime and worker isolation contract.
+    return storage, automation_storage
+
+
+def reserve_values(row, profile, sandbox_image, node_ip, listener_node):
+    """Reuse the reviewed reserve bootstrap, runtime and worker isolation contract."""
+    scope = row['name']
     fake_inventory = {'organizations': [], 'repositories': [{'name': scope}],
                       'profiles': {profile: name(scope, profile)}}
     result = RESERVE.pool_values(scope, profile, sandbox_image, 'mp', node_ip, fake_inventory)
     result.update({'runnerScaleSetName': name(scope, profile),
                    'scaleSetLabels': [name(scope, profile)],
                    'githubConfigSecret': 'private-runner-app-' + scope.split('/')[0].lower()})
-    listener = result['listenerTemplate']['spec']['containers'][0]
-    result['listenerTemplate']['spec']['securityContext'] = {
-        'seccompProfile': {'type': 'RuntimeDefault'}}
-    result['listenerTemplate']['spec']['nodeSelector'] = {
+    listener_spec = result['listenerTemplate']['spec']
+    listener_spec['securityContext'] = {'seccompProfile': {'type': 'RuntimeDefault'}}
+    listener_spec['nodeSelector'] = {
         HOSTNAME_LABEL: validate_listener_node(row.get('listener_node', listener_node))}
-    listener['resources'] = {'requests': {'cpu': '5m', 'memory': '32Mi'},
-                             'limits': {'cpu': '100m', 'memory': '192Mi'}}
+    listener_spec['containers'][0]['resources'] = {'requests': {'cpu': '5m', 'memory': '32Mi'},
+                                                   'limits': {'cpu': '100m', 'memory': '192Mi'}}
+    return result
+
+
+def workload_resources(profile):
+    """Default worker resources before any profile-specific override."""
+    if profile == 'ci':
+        request_cpu, request_memory, limit_cpu = '1900m', '1Gi', '4'
+    else:
+        request_cpu = '50m'
+        request_memory = '1Gi' if profile == 'automation' else '512Mi'
+        limit_cpu = '1'
+    return {'requests': {'cpu': request_cpu, 'memory': request_memory, 'ephemeral-storage': '1Gi'},
+            'limits': {'cpu': limit_cpu,
+                       'memory': {'ci': '6Gi', 'automation': '4Gi'}.get(profile, '2Gi'),
+                       'ephemeral-storage': '20Gi'}}
+
+
+def sandbox_worker(result, profile, heavy, storage, automation_storage, sandbox_runtime):
+    """Apply the sandbox runtime, Docker scratch and exact tmpfs opt-in mode."""
     spec = result['template']['spec']
-    result['template']['metadata']['labels'][SCOPE_LABEL] = name(scope, 'scope')
-    result['template']['metadata']['labels']['private-runners.github.io/profile'] = profile
-    spec['restartPolicy'] = 'Never'
-    spec['serviceAccountName'] = 'reserve-worker' if profile in ('ci', 'automation', 'release') else 'private-worker'
-    spec['containers'][0]['resources'] = {
-        'requests': {'cpu': '1900m' if profile == 'ci' else '50m',
-                     'memory': '1Gi' if profile in ('ci', 'automation') else '512Mi', 'ephemeral-storage': '1Gi'},
-        'limits': {'cpu': '4' if profile == 'ci' else '1',
-                   'memory': {'ci': '6Gi', 'automation': '4Gi'}.get(profile, '2Gi'),
-                   'ephemeral-storage': '20Gi'}}
-    if profile == 'ci' and row.get('ci_resource_class') == 'heavy':
+    spec['runtimeClassName'] = sandbox_runtime
+    spec['volumes'] = [{'name': 'docker-data', 'emptyDir': {'sizeLimit': DOCKER_SCRATCH_SIZE}}]
+    spec['containers'][0]['volumeMounts'] = [{'name': 'docker-data', 'mountPath': DOCKER_DATA}]
+    if heavy:
         # Covers native build/test suites formerly split between a large runner
         # and Docker sidecar. Namespace limits admit only one heavy worker and
         # reject a concurrent standard worker while it is present.
         spec['containers'][0]['resources'] = {
             'requests': {'cpu': '1500m', 'memory': '13Gi', 'ephemeral-storage': '2Gi'},
             'limits': {'cpu': '3', 'memory': '16Gi', 'ephemeral-storage': '30Gi'}}
-    if profile in ('ci', 'automation', 'release'):
-        spec['runtimeClassName'] = sandbox_runtime
-        spec['volumes'] = [{'name': 'docker-data', 'emptyDir': {'sizeLimit': DOCKER_SCRATCH_SIZE}}]
-        spec['containers'][0]['volumeMounts'] = [{'name': 'docker-data', 'mountPath': DOCKER_DATA}]
-        mode = None
-        runner = spec['containers'][0]
-        if profile == 'ci' and storage == 'tmpfs-2gi':
-            mode = 'ci-tmpfs-2gi'
-            runner['resources']['requests']['memory'] = '3Gi'
-        elif profile == 'ci' and storage == 'tmpfs-6gi-heavy':
-            mode = 'ci-heavy-tmpfs-6gi'
-        elif profile == 'automation' and automation_storage == 'tmpfs-3gi':
-            mode = 'automation-tmpfs-3gi'
-            runner['resources']['requests']['memory'] = '5Gi'
-            runner['resources']['limits']['memory'] = '6Gi'
-        runner['env'].append({'name': 'RUNNER_DOCKER_STORAGE_DRIVER',
-                              'value': 'overlayfs' if mode else 'overlay2'})
-        if mode:
-            runner['env'] += [
-                {'name': 'RUNNER_PRIVATE_DOCKER_STORAGE', 'value': mode},
-                {'name': 'RUNNER_PRIVATE_NAMESPACE', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.namespace'}}},
-                {'name': 'RUNNER_PRIVATE_PROFILE', 'valueFrom': {'fieldRef': {
-                    'fieldPath': "metadata.labels['private-runners.github.io/profile']"}}},
-                *[{'name': 'RUNNER_PRIVATE_MEMORY_' + suffix, 'valueFrom': {'resourceFieldRef': {
-                    'containerName': 'runner', 'resource': resource + '.memory', 'divisor': '1'}}}
-                  for suffix, resource in [('LIMIT', 'limits'), ('REQUEST', 'requests')]],
-            ]
-        return result
-    spec.pop('runtimeClassName')
+    mode = tmpfs_mode(profile, storage, automation_storage)
+    runner = spec['containers'][0]
+    if mode == 'ci-tmpfs-2gi':
+        runner['resources']['requests']['memory'] = '3Gi'
+    elif mode == 'automation-tmpfs-3gi':
+        runner['resources']['requests']['memory'] = '5Gi'
+        runner['resources']['limits']['memory'] = '6Gi'
+    runner['env'].append({'name': 'RUNNER_DOCKER_STORAGE_DRIVER',
+                          'value': 'overlayfs' if mode else 'overlay2'})
+    if mode:
+        runner['env'] += private_storage_env(mode)
+
+
+def tmpfs_mode(profile, storage, automation_storage):
+    """Return the exact private Docker storage mode this worker opts into."""
+    if profile == 'ci' and storage == 'tmpfs-2gi':
+        return 'ci-tmpfs-2gi'
+    if profile == 'ci' and storage == 'tmpfs-6gi-heavy':
+        return 'ci-heavy-tmpfs-6gi'
+    if profile == 'automation' and automation_storage == 'tmpfs-3gi':
+        return 'automation-tmpfs-3gi'
+    return None
+
+
+def private_storage_env(mode):
+    return [
+        {'name': 'RUNNER_PRIVATE_DOCKER_STORAGE', 'value': mode},
+        {'name': 'RUNNER_PRIVATE_NAMESPACE', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.namespace'}}},
+        {'name': 'RUNNER_PRIVATE_PROFILE', 'valueFrom': {'fieldRef': {
+            'fieldPath': "metadata.labels['private-runners.github.io/profile']"}}},
+        *[{'name': 'RUNNER_PRIVATE_MEMORY_' + suffix, 'valueFrom': {'resourceFieldRef': {
+            'containerName': 'runner', 'resource': resource + '.memory', 'divisor': '1'}}}
+          for suffix, resource in [('LIMIT', 'limits'), ('REQUEST', 'requests')]],
+    ]
+
+
+def native_worker(result, profile, native_image, arm_node):
+    """Replace the sandbox worker with the native, disposable-filesystem worker."""
+    spec = result['template']['spec']
     result['template']['metadata']['labels'].pop(RESERVE.LABEL)
-    spec['nodeSelector'] = {HOSTNAME_LABEL: arm_node if profile == 'arm64' else 'mp',
-                            ARCH_LABEL: 'arm64' if profile == 'arm64' else 'amd64'}
+    spec.pop('runtimeClassName')
+    if profile == 'arm64':
+        node, arch = arm_node, 'arm64'
+    else:
+        node, arch = 'mp', 'amd64'
+    spec['nodeSelector'] = {HOSTNAME_LABEL: node, ARCH_LABEL: arch}
     spec['securityContext'] = {'runAsUser': 1001, 'runAsGroup': 121, 'fsGroup': 121,
                                'seccompProfile': {'type': 'RuntimeDefault'}}
     security = {'runAsNonRoot': True, 'allowPrivilegeEscalation': False,
@@ -491,25 +542,28 @@ def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', li
                             'limits': {'cpu': '2', 'memory': '3Gi', 'ephemeral-storage': '12Gi'}},
               'volumeMounts': [{'name': k, 'mountPath': v} for k, v in mounts.items()]}
     spec['containers'] = [runner]
-    spec['volumes'] = [{'name': k, 'emptyDir': {'sizeLimit': '12Gi' if k == 'home' else '2Gi'}} for k in mounts]
+    spec['volumes'] = [{'name': k, 'emptyDir': {'sizeLimit': '12Gi' if k == 'home' else '2Gi'}}
+                       for k in mounts]
     if profile == 'arm64':
-        # This trusted private architecture profile retains native Docker support;
-        # no host socket, host path, persistent disk or Kubernetes identity is used.
-        runner['env'].append({'name': 'DOCKER_HOST', 'value': 'unix:///docker-socket/docker.sock'})
-        runner['volumeMounts'].append({'name': 'docker-socket', 'mountPath': '/docker-socket'})
-        spec['initContainers'] = [{
-            'name': 'docker', 'restartPolicy': 'Always', 'image': native_image,
-            'command': ['/bin/bash', '-c'],
-            'args': [NATIVE_DOCKER_BOOT],
-            'securityContext': {'privileged': True, 'runAsUser': 0, 'runAsGroup': 0},
-            'resources': {'requests': {'cpu': '50m', 'memory': '512Mi', 'ephemeral-storage': '512Mi'},
-                          'limits': {'cpu': '1', 'memory': '2Gi', 'ephemeral-storage': '16Gi'}},
-            'volumeMounts': [{'name': 'docker-socket', 'mountPath': '/docker-socket'},
-                             {'name': 'docker-data', 'mountPath': '/docker-data'},
-                             {'name': 'home', 'mountPath': RUNNER_HOME}]}]
-        spec['volumes'] += [{'name': 'docker-socket', 'emptyDir': {'sizeLimit': '64Mi'}},
-                            {'name': 'docker-data', 'emptyDir': {'sizeLimit': '16Gi'}}]
-    return result
+        native_docker_sidecar(spec, runner, native_image)
+
+
+def native_docker_sidecar(spec, runner, native_image):
+    """Trusted private arm64 keeps native Docker support without host access."""
+    runner['env'].append({'name': 'DOCKER_HOST', 'value': 'unix:///docker-socket/docker.sock'})
+    runner['volumeMounts'].append({'name': 'docker-socket', 'mountPath': '/docker-socket'})
+    spec['initContainers'] = [{
+        'name': 'docker', 'restartPolicy': 'Always', 'image': native_image,
+        'command': ['/bin/bash', '-c'],
+        'args': [NATIVE_DOCKER_BOOT],
+        'securityContext': {'privileged': True, 'runAsUser': 0, 'runAsGroup': 0},
+        'resources': {'requests': {'cpu': '50m', 'memory': '512Mi', 'ephemeral-storage': '512Mi'},
+                      'limits': {'cpu': '1', 'memory': '2Gi', 'ephemeral-storage': '16Gi'}},
+        'volumeMounts': [{'name': 'docker-socket', 'mountPath': '/docker-socket'},
+                         {'name': 'docker-data', 'mountPath': '/docker-data'},
+                         {'name': 'home', 'mountPath': RUNNER_HOME}]}]
+    spec['volumes'] += [{'name': 'docker-socket', 'emptyDir': {'sizeLimit': '64Mi'}},
+                        {'name': 'docker-data', 'emptyDir': {'sizeLimit': '16Gi'}}]
 
 
 def sandbox_quota(profile, automation_tmpfs=False):
