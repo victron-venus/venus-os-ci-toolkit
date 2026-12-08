@@ -181,6 +181,23 @@ def run(args, *, cwd=None, env=None, log=None, timeout=1200, allowed=(0,)):
     return result.stdout
 
 
+def transfer(opener, url, target, sha256, size):
+    """Publish one complete, verified response, never the failed transfer name."""
+    # Keep a failed transfer separate from the final name. Linking the verified
+    # file preserves exclusive creation even across a race.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".oci-download-") as temp:
+        pending = Path(temp) / "payload"
+        with opener(url, timeout=90) as response, pending.open("xb") as out:
+            total = 0
+            while block := response.read(1024 * 1024):
+                total += len(block)
+                require(total <= (size or 150 * 1024 * 1024), "Download exceeds bound")
+                out.write(block)
+        require((size is None or total == size) and digest(pending) == sha256,
+                "Download identity mismatch")
+        os.link(pending, target)
+
+
 def download(url, target, sha256, size=None, *, opener=None, delays=(2, 4, 8, 16, None)):
     """Retry transient HTTP responses; publish only complete, verified bytes."""
     require(url.startswith("https://"), "HTTPS download required")
@@ -190,19 +207,7 @@ def download(url, target, sha256, size=None, *, opener=None, delays=(2, 4, 8, 16
     opener = urllib.request.urlopen if opener is None else opener
     for attempt, delay in enumerate(delays, start=1):
         try:
-            # Keep a failed transfer separate from the final name. Linking the
-            # verified file preserves exclusive creation even across a race.
-            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".oci-download-") as temp:
-                pending = Path(temp) / "payload"
-                with opener(url, timeout=90) as response, pending.open("xb") as out:
-                    total = 0
-                    while block := response.read(1024 * 1024):
-                        total += len(block)
-                        require(total <= (size or 150 * 1024 * 1024), "Download exceeds bound")
-                        out.write(block)
-                require((size is None or total == size) and digest(pending) == sha256,
-                        "Download identity mismatch")
-                os.link(pending, target)
+            transfer(opener, url, target, sha256, size)
             return
         except urllib.error.HTTPError as error:
             error.close()
@@ -438,28 +443,29 @@ def prepare_locks(stage, arch, manifest):
     write_json(target / "sources.json", result)
 
 
-def install_native(stage, arch, manifest):
-    """Install an explicit closure of hash-pinned Ubuntu packages; no apt fetch."""
-    spec = json.loads((INPUTS / f"native-{arch}.json").read_text())
-    _, binding, files, _ = header_review.load_policy(INPUTS, manifest["header_disposition_sha256"],
-                                                     arch, spec["packages"])
-    require(spec["architecture"] == arch, "Wrong native package architecture")
-    os_release = Path("/etc/os-release").read_text()
-    require('ID=ubuntu' in os_release and 'VERSION_ID="24.04"' in os_release,
-            "Native lock requires Ubuntu 24.04")
-    debs = stage / "debs"
-    debs.mkdir(exist_ok=False)
-    deadline = time.monotonic() + NATIVE_RETRY_BUDGET
-    packages = []
-    deferred = []
+def native_package_target(debs, item):
+    """apt's cache name preserves and quotes the epoch."""
+    version = item["version"].replace(":", "%3a")
+    return debs / f"{item['name']}_{version}_{item['architecture']}.deb"
+
+
+def verify_header_archive(item, target, binding, files):
+    """Return the reviewed header archive for the header package, otherwise None."""
+    if item["name"] != "linux-libc-dev":
+        return None
+    return header_review.verify_archive(target, binding, files, INPUTS)
+
+
+def fetch_native_packages(spec, arch, debs, binding, files):
+    """Download the locked closure, deferring transient failures to a later round."""
+    packages, deferred, header_archive = [], [], None
     for item in spec["packages"]:
         require(item["architecture"] in (arch, "all") and item["filename"].startswith("pool/")
                 and ".." not in Path(item["filename"]).parts, "Invalid package input")
         # --no-download only accepts completed files in apt's archive cache.
         # Local .deb arguments alone still enqueue a file acquisition, which
-        # that flag disables. apt's cache name preserves and quotes the epoch.
-        version = item["version"].replace(":", "%3a")
-        target = debs / f"{item['name']}_{version}_{item['architecture']}.deb"
+        # that flag disables.
+        target = native_package_target(debs, item)
         try:
             download_native_package(spec, item, target)
         except urllib.error.URLError as error:
@@ -472,12 +478,13 @@ def install_native(stage, arch, manifest):
                   flush=True)
             deferred.append((item, target, error))
             continue
-        if item["name"] == "linux-libc-dev":
-            header_archive = header_review.verify_archive(target, binding, files, INPUTS)
+        header_archive = verify_header_archive(item, target, binding, files) or header_archive
         packages.append(target)
-    # Retry the deferred files in growing rounds against the one shared
-    # deadline; a package that stays unavailable keeps its last error so the
-    # final failure names the same origin and status as its last attempt.
+    return packages, deferred, header_archive
+
+
+def retry_native_packages(spec, packages, deferred, deadline, binding, files, header_archive):
+    """Retry deferred files in growing rounds against the one shared deadline."""
     for pause in NATIVE_DEFER_DELAYS:
         if not deferred or pause is None or time.monotonic() >= deadline:
             break
@@ -496,8 +503,7 @@ def install_native(stage, arch, manifest):
                     raise
                 pending.append((item, target, retry_error))
                 continue
-            if item["name"] == "linux-libc-dev":
-                header_archive = header_review.verify_archive(target, binding, files, INPUTS)
+            header_archive = verify_header_archive(item, target, binding, files) or header_archive
             packages.append(target)
         deferred = pending
     if deferred:
@@ -506,10 +512,19 @@ def install_native(stage, arch, manifest):
               f"{NATIVE_RETRY_BUDGET}s; {target.name} is the first unresolved file",
               flush=True)
         raise error
+    return header_archive
+
+
+def install_native_packages(stage, debs, packages):
+    """Install only completed cache files; apt must not fetch anything itself."""
     run(["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l",
          "apt-get", "-o", f"Dir::Cache::archives={debs}",
          "install", "--yes", "--no-download", "--no-install-recommends",
          "--allow-downgrades", "--no-remove", *packages], log=stage / "native-install.log", timeout=600)
+
+
+def record_native_closure(stage, spec, manifest, binding, files, header_archive, os_release, packages):
+    """Record the installed closure, restore writable metadata and verify headers."""
     # Do not scan an invented OS inventory: these exact packages must be installed.
     status = []
     for item in spec["packages"]:
@@ -568,6 +583,28 @@ def install_native(stage, arch, manifest):
     for package in packages:
         package.unlink(missing_ok=True)
 
+
+def install_native(stage, arch, manifest):
+    """Install an explicit closure of hash-pinned Ubuntu packages; no apt fetch."""
+    spec = json.loads((INPUTS / f"native-{arch}.json").read_text())
+    _, binding, files, _ = header_review.load_policy(INPUTS, manifest["header_disposition_sha256"],
+                                                     arch, spec["packages"])
+    require(spec["architecture"] == arch, "Wrong native package architecture")
+    os_release = Path("/etc/os-release").read_text()
+    require('ID=ubuntu' in os_release and 'VERSION_ID="24.04"' in os_release,
+            "Native lock requires Ubuntu 24.04")
+    debs = stage / "debs"
+    debs.mkdir(exist_ok=False)
+    deadline = time.monotonic() + NATIVE_RETRY_BUDGET
+    packages, deferred, header_archive = fetch_native_packages(spec, arch, debs, binding, files)
+    # Retry the deferred files in growing rounds against the one shared
+    # deadline; a package that stays unavailable keeps its last error so the
+    # final failure names the same origin and status as its last attempt.
+    header_archive = retry_native_packages(spec, packages, deferred, deadline,
+                                           binding, files, header_archive)
+    install_native_packages(stage, debs, packages)
+    record_native_closure(stage, spec, manifest, binding, files, header_archive,
+                          os_release, packages)
 
 def package_graph(source, env, tags, packages, log, tests=False):
     args = ["go", "list", MOD_VENDOR, "-deps", "-json", "-tags", tags]
@@ -772,6 +809,65 @@ def trivy_failures(data, label, expected_packages=None):
             if v.get("Severity") in ("HIGH", "CRITICAL")]
 
 
+def scan_component(name, spec, stage, arch, manifest, evidence, failures):
+    """Run govulncheck over the source and binary views of one component."""
+    source = stage / "source" / name
+    env = environment(name, arch)
+    builds = commands(name, spec, stage / OUTPUT_BIN)
+    if name == "buildkit":
+        builds["oci-probe"] = ["./qualification/probe"]
+    for tool, command in builds.items():
+        module = "github.com/opencontainers/runc" if name == "runc" else "github.com/moby/buildkit"
+        source_root = module if name == "runc" else module + "/" + command[-1].removeprefix("./")
+        for kind, args in (("source", ["-tags", TAGS[name], command[-1]]),
+                           ("binary", ["-mode=binary", str(stage / OUTPUT_BIN / tool)])):
+            try:
+                report = run(["govulncheck", "-json", *args], cwd=source,
+                             env=dict(env, GOFLAGS=MOD_VENDOR),
+                             log=evidence / f"{tool}-{kind}.jsonl")
+                assessed = evaluate_govulncheck(report, kind, completed=True,
+                                               expected_root=module if kind == "binary" else source_root,
+                                               expected_go=manifest["go_version"])
+                write_json(evidence / f"{tool}-{kind}-assessment.json", assessed)
+                require(assessed["passed"], f"{tool} {kind}: vulnerability evidence requires action/review")
+            except ValueError as error:
+                failures.append(str(error))
+
+
+def scan_target(label, target, stage, arch, manifest, scanner, cache, evidence, failures):
+    """Scan one rootfs and return the reviewed header findings marked not affected."""
+    report = evidence / (label + "-trivy.json")
+    trivy_scan(scanner, cache, target, evidence / (label + "-trivy.log"),
+               "--list-all-pkgs", "--format", "json", "--output", report)
+    data = json.loads(report.read_text())
+    not_affected = []
+    try:
+        expected = (json.loads((INPUTS / f"native-{arch}.json").read_text())["packages"]
+                    if label == "native" else None)
+        raw_failures = trivy_failures(data, label, expected)
+        if label == "native":
+            policy, binding, _, reviewed_severities = header_review.load_policy(
+                INPUTS, manifest["header_disposition_sha256"], arch, expected)
+            receipt = json.loads((stage / "output/evidence/installed-header-verification.json").read_text())
+            not_affected = header_review.classify(data, policy, binding, receipt,
+                                                  manifest["header_disposition_sha256"],
+                                                  reviewed_severities)
+            write_json(evidence / "header-applicability.json", {
+                "reviewed": policy["reviewed"], "raw_blocking_count": len(raw_failures),
+                "not_affected": not_affected, "policy_sha256": manifest["header_disposition_sha256"],
+            })
+            raw_failures = trivy_failures(header_review.remaining_findings(data, not_affected),
+                                         label, expected)
+        failures += raw_failures
+    except ValueError as error:
+        # Keep scanner identities and an explicit failed gate even when the
+        # scanner output lacks a usable inventory.
+        failures.append(str(error))
+    trivy_scan(scanner, cache, target, evidence / (label + "-sbom.log"),
+               "--format", "cyclonedx", "--output", evidence / (label + "-sbom.cdx.json"))
+    return not_affected
+
+
 def scan(stage, arch, manifest):
     scanner = install_scanner(stage, arch, manifest)
     evidence = stage / "output/evidence/security"
@@ -779,57 +875,11 @@ def scan(stage, arch, manifest):
     cache = install_database(stage, scanner, manifest, evidence / "trivy-db-download.log")
     failures = []
     not_affected = []
-    for name in manifest["components"]:
-        source = stage / "source" / name
-        env = environment(name, arch)
-        builds = commands(name, manifest["components"][name], stage / OUTPUT_BIN)
-        if name == "buildkit":
-            builds["oci-probe"] = ["./qualification/probe"]
-        for tool, command in builds.items():
-            module = "github.com/opencontainers/runc" if name == "runc" else "github.com/moby/buildkit"
-            source_root = module if name == "runc" else module + "/" + command[-1].removeprefix("./")
-            for kind, args in (("source", ["-tags", TAGS[name], command[-1]]),
-                               ("binary", ["-mode=binary", str(stage / OUTPUT_BIN / tool)])):
-                try:
-                    report = run(["govulncheck", "-json", *args], cwd=source,
-                                 env=dict(env, GOFLAGS=MOD_VENDOR),
-                                 log=evidence / f"{tool}-{kind}.jsonl")
-                    assessed = evaluate_govulncheck(report, kind, completed=True,
-                                                   expected_root=module if kind == "binary" else source_root,
-                                                   expected_go=manifest["go_version"])
-                    write_json(evidence / f"{tool}-{kind}-assessment.json", assessed)
-                    require(assessed["passed"], f"{tool} {kind}: vulnerability evidence requires action/review")
-                except ValueError as error:
-                    failures.append(str(error))
+    for name, spec in manifest["components"].items():
+        scan_component(name, spec, stage, arch, manifest, evidence, failures)
     for label, target in (("binaries", stage / OUTPUT_BIN), ("native", stage / "native-scan")):
-        report = evidence / (label + "-trivy.json")
-        trivy_scan(scanner, cache, target, evidence / (label + "-trivy.log"),
-                   "--list-all-pkgs", "--format", "json", "--output", report)
-        data = json.loads(report.read_text())
-        try:
-            expected = (json.loads((INPUTS / f"native-{arch}.json").read_text())["packages"]
-                        if label == "native" else None)
-            raw_failures = trivy_failures(data, label, expected)
-            if label == "native":
-                policy, binding, _, reviewed_severities = header_review.load_policy(
-                    INPUTS, manifest["header_disposition_sha256"], arch, expected)
-                receipt = json.loads((stage / "output/evidence/installed-header-verification.json").read_text())
-                not_affected = header_review.classify(data, policy, binding, receipt,
-                                                      manifest["header_disposition_sha256"],
-                                                      reviewed_severities)
-                write_json(evidence / "header-applicability.json", {
-                    "reviewed": policy["reviewed"], "raw_blocking_count": len(raw_failures),
-                    "not_affected": not_affected, "policy_sha256": manifest["header_disposition_sha256"],
-                })
-                raw_failures = trivy_failures(header_review.remaining_findings(data, not_affected),
-                                             label, expected)
-            failures += raw_failures
-        except ValueError as error:
-            # Keep scanner identities and an explicit failed gate even when the
-            # scanner output lacks a usable inventory.
-            failures.append(str(error))
-        trivy_scan(scanner, cache, target, evidence / (label + "-sbom.log"),
-                   "--format", "cyclonedx", "--output", evidence / (label + "-sbom.cdx.json"))
+        not_affected = scan_target(label, target, stage, arch, manifest, scanner, cache,
+                                   evidence, failures)
     run([scanner, "--version"], log=evidence / "trivy-version.txt")
     metadata = json.loads((cache / DB_METADATA).read_text())
     shutil.copyfile(cache / DB_METADATA, evidence / "trivy-db-metadata.json")
@@ -848,7 +898,6 @@ def scan(stage, arch, manifest):
     write_json(evidence / "gate.json", {"passed": not failures, "failures": failures,
                                        "suppressed_findings": [], "reviewed_not_affected": not_affected})
     require(not failures, "Security gate failed; full reports retained, no automatic exemptions")
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
