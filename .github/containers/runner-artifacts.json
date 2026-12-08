@@ -196,18 +196,18 @@
           "mode": "100644"
         },
         "scripts/build_runner_go_tools.py": {
-          "sha256": "dc07d40ea20d7996a414fc2a489cd1cbfda637d1a2668533c0fa0462203d3831",
-          "bytes": 31623,
+          "sha256": "60537c771702553f1d0fcdebeea3dad79113eeb4e81d1e0f01e55300cb429767",
+          "bytes": 31891,
           "mode": "100644"
         },
         "scripts/build_runner_gstreamer.py": {
-          "sha256": "83673709321b28a55f3abfc30df7be5101f152ef351749eff34513a053e264a5",
-          "bytes": 18846,
+          "sha256": "ea69f9a492742f9605caaf11ff708810da21aa79f0e7e00e705d6ea0f28a0594",
+          "bytes": 19083,
           "mode": "100644"
         },
         "scripts/build_runner_libbpf.py": {
-          "sha256": "187c6c75c3099070c1a07a48d9355a9548c447cd7a9536fb93b76b4f6a1f2722",
-          "bytes": 14179,
+          "sha256": "8a294370b0b7f6e50ecf9e5ef5b0b6ec04f280cf04a736dafdb935f4a2d46233",
+          "bytes": 14383,
           "mode": "100644"
         },
         "scripts/install_release_gh.py": {
