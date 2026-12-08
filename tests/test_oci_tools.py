@@ -633,12 +633,13 @@ class NativePackageDownloadTests(unittest.TestCase):
 
     def test_native_redirect_rejects_downgrade_and_origin_changes(self):
         request = build.urllib.request.Request("https://archive.ubuntu.com/ubuntu/pool/package.deb")
+        redirect = build.NativeArchiveRedirect()
         for target in ("http://archive.ubuntu.com/ubuntu/pool/package.deb",
                        "https://other.invalid/package.deb",
                        "https://archive.ubuntu.com:8443/package.deb",
                        "https://user:password@archive.ubuntu.com/package.deb"):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "HTTPS origin"):
-                build.NativeArchiveRedirect().redirect_request(request, None, 302, "Found", {}, target)
+                redirect.redirect_request(request, None, 302, "Found", {}, target)
 
     def read_os_release(self):
         original = Path.read_text
@@ -1363,7 +1364,7 @@ class QualificationTests(unittest.TestCase):
         for arch in ("amd64", "arm64"):
             data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
             names = {p["name"] for p in data["packages"]}
-            self.assertTrue(set(data["roots"]) <= names)
+            self.assertLessEqual(set(data["roots"]), names)
             self.assertIn("libseccomp-dev", names)
             self.assertIn("libc6-dev", names)
             for package in data["packages"]:
@@ -1513,8 +1514,9 @@ class QualificationTests(unittest.TestCase):
             vulnerability.evaluate(report, "source", completed=True)
         vulnerable = self.golden("binary_call_json.ct", 1)
         next(r["finding"] for r in vulnerable if "finding" in r)["trace"] = []
+        payload = "\n".join(map(json.dumps, vulnerable))
         with self.assertRaisesRegex(ValueError, "trace"):
-            vulnerability.evaluate("\n".join(map(json.dumps, vulnerable)), "binary", completed=True)
+            vulnerability.evaluate(payload, "binary", completed=True)
 
 
 class HeaderApplicabilityTests(unittest.TestCase):
@@ -1992,14 +1994,16 @@ class HeaderApplicabilityTests(unittest.TestCase):
                     member = tarfile.TarInfo("usr/include/fixture.h")
                     member.type, member.mode, member.size = kind, mode, len(payload)
                     tf.addfile(member, io.BytesIO(payload))
+            archive_bytes = stream.getvalue()
             with self.subTest(kind=kind, mode=mode, repeat=repeat), self.assertRaises(ValueError):
-                headers.tar_inventory(stream.getvalue())
+                headers.tar_inventory(archive_bytes)
 
     def test_archive_hash_is_checked_before_decompression(self):
         path = self.root / "fake.deb"
         path.write_bytes(b"untrusted")
+        metadata = {"size": path.stat().st_size, "sha256": "0" * 64}
         with patch.object(headers.subprocess, "run") as command, self.assertRaises(ValueError):
-            headers.inspect_deb(path, {"size": path.stat().st_size, "sha256": "0" * 64})
+            headers.inspect_deb(path, metadata)
         command.assert_not_called()
 
     def test_control_script_cannot_be_omitted_from_archive_audit(self):
@@ -2017,9 +2021,10 @@ class HeaderApplicabilityTests(unittest.TestCase):
                 member.mode = 0o644
                 archive.addfile(member, io.BytesIO(b""))
         command_result = subprocess.CompletedProcess([], 0, stdout=stream.getvalue())
+        metadata = {"size": len(data), "sha256": headers.sha256(path)}
         with patch.object(headers.subprocess, "run", return_value=command_result), \
                 self.assertRaisesRegex(ValueError, "control script"):
-            headers.inspect_deb(path, {"size": len(data), "sha256": headers.sha256(path)})
+            headers.inspect_deb(path, metadata)
 
 
     def hardening_fixture(self):

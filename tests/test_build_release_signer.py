@@ -61,8 +61,9 @@ class BuildSignerTests(unittest.TestCase):
                 with patch.dict(os.environ, environment), patch.object(subprocess, 'check_output',
                         side_effect=[metadata, builder.SOURCE, 'b' * 40]):
                     if version != 'v4.1.6':
+                        compiled = compile(code, '<qualification receipt>', 'exec')
                         with self.assertRaisesRegex(SystemExit, 'does not match'):
-                            exec(compile(code, '<qualification receipt>', 'exec'), {})
+                            exec(compiled, {})
                         self.assertFalse(binary.with_name('receipt.json').exists())
                         continue
                     exec(compile(code, '<qualification receipt>', 'exec'), {})
