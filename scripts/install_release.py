@@ -1643,6 +1643,42 @@ def validate_self_hosted_policy(directory: Path, policy: dict) -> None:
         raise ValueError("Self-hosted CI needs a nonempty list of reviewed local_checks")
     if not (directory / "scripts/ci.sh").is_file():
         raise ValueError("Self-hosted CI requires scripts/ci.sh")
+    validate_self_hosted_workflows(directory, policy)
+
+
+def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
+    """Allow automatic runs only for declared workflows; keep the rest manual."""
+    declared = policy.get("validation_workflows") or []
+    allowed = set(declared)
+    for name in sorted(allowed):
+        if not (directory / WORKFLOWS / name).is_file():
+            raise ValueError(f"Declared workflow is missing: {name}")
+    reusable = []
+    sources = {}
+    for path in (directory / WORKFLOWS).glob("*.y*ml"):
+        sources[path.name] = path.read_text()
+        workflow = yaml.load(sources[path.name], Loader=yaml.BaseLoader) or {}
+        triggers = set(workflow.get("on") or ())
+        if path.name in allowed:
+            # A reviewed validator or caller may start automatically.
+            if not triggers:
+                raise ValueError(f"Declared workflow has no trigger: {path}")
+            continue
+        if triggers == {"workflow_call"}:
+            reusable.append(path)
+            continue
+        if triggers != {"workflow_dispatch"}:
+            raise ValueError(
+                "Declare the automatic workflow in validation_workflows or archive it: "
+                + str(path)
+            )
+        validate_manual_workflow(path, workflow)
+    for path in reusable:
+        callers = [name for name in allowed if f".github/workflows/{path.name}" in sources.get(name, "")]
+        if not callers:
+            raise ValueError(
+                "Reusable workflow is not called by a declared workflow: " + str(path)
+            )
 
 
 def validate_local_policy(directory: Path, policy: dict) -> None:
@@ -1672,17 +1708,22 @@ def validate_local_policy(directory: Path, policy: dict) -> None:
 def validate_local_workflows(directory: Path) -> None:
     """Allow only explicit manual jobs on an existing self-hosted runner."""
     for path in (directory / WORKFLOWS).glob("*.y*ml"):
-        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        if set(workflow.get("on", {})) != {"workflow_dispatch"}:
-            raise ValueError(f"Archive unavailable automatic workflow: {path}")
-        jobs = workflow.get("jobs", {})
-        if not jobs:
-            raise ValueError(f"Local workflow has no jobs: {path}")
-        for job in jobs.values():
-            runner = job.get("runs-on", [])
-            labels = [runner] if isinstance(runner, str) else runner
-            if "uses" in job or "self-hosted" not in labels:
-                raise ValueError(f"Archive unavailable hosted workflow: {path}")
+        validate_manual_workflow(path, yaml.load(path.read_text(), Loader=yaml.BaseLoader))
+
+
+def validate_manual_workflow(path: Path, workflow: dict) -> None:
+    """Reject automatic triggers, reusable callers and hosted runners in one file."""
+    if set(workflow.get("on", {})) != {"workflow_dispatch"}:
+        raise ValueError(f"Archive unavailable automatic workflow: {path}")
+    jobs = workflow.get("jobs", {})
+    if not jobs:
+        raise ValueError(f"Local workflow has no jobs: {path}")
+    for job in jobs.values():
+        runner = job.get("runs-on", [])
+        labels = [runner] if isinstance(runner, str) else runner
+        # A single runs-on string may select the label inside an expression.
+        if "uses" in job or not any("self-hosted" in str(label) for label in labels):
+            raise ValueError(f"Archive unavailable hosted workflow: {path}")
 
 
 def validate_workflow_adapters(directory: Path, policy: dict) -> None:

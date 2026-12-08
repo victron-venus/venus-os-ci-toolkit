@@ -98,8 +98,9 @@ commands. It stops on failure and does not qualify an RC for publication.
 
 ## Private repository cost boundary
 
-Consumers opting into `ci_execution: local` use local validation instead of
-hosted validators.
+Consumers opting into `ci_execution: local` or `ci_execution: self-hosted` use
+local validation as the merge gate instead of a hosted gate. `self-hosted` adds
+dependency validation on the private pool; see [Self-hosted consumers](#self-hosted-consumers).
 Unavailable validation, security, automatic approval and automatic merge workflow
 files are removed from `.github/workflows/`; their reviewed definitions remain as
 reference text in `docs/github-hosted-workflows/`. There are no hosted scheduled,
@@ -121,6 +122,25 @@ GitHub documents the availability boundaries for [Code Security](https://docs.gi
 [environment protection](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments),
 [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
 and [Actions usage](https://docs.github.com/en/actions/concepts/billing-and-usage).
+
+### Self-hosted consumers
+
+`ci_execution: self-hosted` keeps the same local merge gate and adds dependency
+validation on the isolated private pool. The renderer writes only
+`scripts/release.py` (the local client) and `docs/release-workflow.md`. It does not
+render `quality-gate.yml`, a change-scope router or a release engine, and a
+leftover hosted `quality-gate.yml` fails the render.
+
+In this mode `validation_workflows` is the reviewed allow list. It names the
+private-pool validators, the reviewed automatic callers, and any existing
+operator workflow whose runner is chosen from repository variables, which the
+renderer cannot verify statically. Any workflow that is not named there must be
+`workflow_dispatch` only, must name a `self-hosted` runner and must not call a
+reusable workflow. A `workflow_call` file is allowed only while a declared
+workflow calls it. The renderer refuses a missing declared file, an undeclared
+automatic trigger, a hosted runner in a manual file and an unreachable reusable
+workflow, so allowing a workflow stays a reviewed policy change rather than a
+renderer default.
 
 ## Verification and known boundaries
 
