@@ -96,20 +96,18 @@ class FullMemoryTests(unittest.TestCase):
             ("missing/repo",),
             (h.TARGETS[1][0],),
         ):
+            config = selected_plan()._replace(full_memory_ci_scopes=value)
             with self.subTest(value=value), self.assertRaises(ValueError):
-                h.render(selected_plan()._replace(full_memory_ci_scopes=value))
+                h.render(config)
+        config = selected_plan()._replace(
+            light_ci_scopes=(TARGET[0],), low_share_ci_scopes=()
+        )
         with self.assertRaises(ValueError):
-            h.render(
-                selected_plan()._replace(
-                    light_ci_scopes=(TARGET[0],), low_share_ci_scopes=()
-                )
-            )
+            h.render(config)
+        targets = tuple(t for t in h.plan().targets if t.scope != TARGET[0])
+        config = selected_plan()._replace(targets=targets)
         with self.assertRaises(ValueError):
-            h.render(
-                selected_plan()._replace(
-                    targets=tuple(t for t in h.plan().targets if t.scope != TARGET[0])
-                )
-            )
+            h.render(config)
 
     def test_json_plan_roundtrip_and_no_arbitrary_memory_override(self):
         cfg = selected_plan()

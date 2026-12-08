@@ -77,8 +77,9 @@ class NucLowShareTests(unittest.TestCase):
         cases = (None, [], ('missing/repository',), (TARGET[0], TARGET[0]),
                  (True,), ('bad scope',), (h.LIGHT[0],))
         for value in cases:
+            config = plan()._replace(low_share_ci_scopes=value)
             with self.subTest(value=value), self.assertRaises(ValueError):
-                base.render(plan()._replace(low_share_ci_scopes=value), h.ROWS)
+                base.render(config, h.ROWS)
         # A repository with only an automation target cannot select its CI implicitly.
         candidate = plan()._replace(targets=tuple(t for t in plan().targets
                                                 if t != arc.NucKvmTarget(*TARGET)))
