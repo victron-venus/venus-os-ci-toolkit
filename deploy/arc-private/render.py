@@ -28,6 +28,10 @@ EXCLUSIVE_RUNTIME = 'victron-private-exclusive'
 SANDBOX_RUNTIMES = (SHARED_RUNTIME, EXCLUSIVE_RUNTIME)
 NUC_RUNTIME = 'victron-private-nuc-kvm'
 SCOPE_LABEL = 'private-runners.github.io/scope'
+ARCH_LABEL = 'kubernetes.io/arch'
+ADMISSION_API = 'admissionregistration.k8s.io/v1'
+FOUNDATIONS_FILE = 'foundations.json'
+RUNTIME_CLASS_MATCH = 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
 PROFILE_LABEL = 'private-runners.github.io/profile'
 SERIAL_LABEL = 'private-runners.github.io/serial-domain'
 CONCURRENCY_LABEL = 'private-runners.github.io/concurrency'
@@ -398,7 +402,7 @@ def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', li
     listener['resources'] = {'requests': {'cpu': '5m', 'memory': '32Mi'},
                              'limits': {'cpu': '100m', 'memory': '192Mi'}}
     spec = result['template']['spec']
-    result['template']['metadata']['labels']['private-runners.github.io/scope'] = name(scope, 'scope')
+    result['template']['metadata']['labels'][SCOPE_LABEL] = name(scope, 'scope')
     result['template']['metadata']['labels']['private-runners.github.io/profile'] = profile
     spec['restartPolicy'] = 'Never'
     spec['serviceAccountName'] = 'reserve-worker' if profile in ('ci', 'automation', 'release') else 'private-worker'
@@ -446,7 +450,7 @@ def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', li
     spec.pop('runtimeClassName')
     result['template']['metadata']['labels'].pop(RESERVE.LABEL)
     spec['nodeSelector'] = {HOSTNAME_LABEL: arm_node if profile == 'arm64' else 'mp',
-                            'kubernetes.io/arch': 'arm64' if profile == 'arm64' else 'amd64'}
+                            ARCH_LABEL: 'arm64' if profile == 'arm64' else 'amd64'}
     spec['securityContext'] = {'runAsUser': 1001, 'runAsGroup': 121, 'fsGroup': 121,
                                'seccompProfile': {'type': 'RuntimeDefault'}}
     security = {'runAsNonRoot': True, 'allowPrivilegeEscalation': False,
@@ -489,9 +493,14 @@ def sandbox_quota(profile, automation_tmpfs=False):
     # ARC keeps listeners in its controller namespace. This bounds aggregate
     # worker demand, including RuntimeClass overhead, across all repositories.
     budget = {'ci': ('8200m', '17Gi'), 'automation': ('2200m', '9Gi'), 'release': ('2200m', '5Gi')}[profile]
+    if profile == 'ci':
+        request_memory = '14Gi'
+    elif profile == 'automation' and automation_tmpfs:
+        request_memory = '6Gi'
+    else:
+        request_memory = '3Gi'
     return {'pods': '2', 'requests.cpu': '2000m' if profile == 'ci' else '1000m',
-            'requests.memory': ('14Gi' if profile == 'ci' else
-                                '6Gi' if profile == 'automation' and automation_tmpfs else '3Gi'),
+            'requests.memory': request_memory,
             'limits.cpu': budget[0], 'limits.memory': budget[1],
             'requests.ephemeral-storage': '3Gi', 'limits.ephemeral-storage': '40Gi'}
 
@@ -508,8 +517,7 @@ def private_sandbox_foundation(source, sandbox_runtime=SHARED_RUNTIME, automatio
             for rule in item['spec']['validations']:
                 if rule['message'] == 'gVisor is mandatory':
                     rule['expression'] = (
-                        "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "
-                        + json.dumps(EXCLUSIVE_RUNTIME))
+                        RUNTIME_CLASS_MATCH + json.dumps(EXCLUSIVE_RUNTIME))
             item['spec']['validations'].extend([
                 {'expression': "has(object.spec.restartPolicy) && object.spec.restartPolicy == 'Never'",
                  'message': 'Exclusive bind mounts require one container lifetime'},
@@ -537,8 +545,7 @@ def exclusive_runtime_resources(private_policy):
     guard['spec']['matchConstraints'].pop('namespaceSelector')
     guard['spec']['matchConditions'] = [{
         'name': 'exclusive-runtime',
-        'expression': "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "
-                      + json.dumps(EXCLUSIVE_RUNTIME)}]
+        'expression': RUNTIME_CLASS_MATCH + json.dumps(EXCLUSIVE_RUNTIME)}]
     guard['spec']['validations'].insert(0, {
         'expression': "request.namespace in ['arc-private-ci', 'arc-private-automation', 'arc-private-release']",
         'message': 'The exclusive runtime is restricted to private sandbox namespaces'})
@@ -547,9 +554,9 @@ def exclusive_runtime_resources(private_policy):
         'metadata': {'name': EXCLUSIVE_RUNTIME}, 'handler': EXCLUSIVE_RUNTIME,
         'overhead': {'podFixed': {'cpu': '100m', 'memory': '128Mi'}},
         'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'mp',
-                                        'kubernetes.io/arch': 'amd64'}}}
+                                        ARCH_LABEL: 'amd64'}}}
     binding = {
-        'apiVersion': 'admissionregistration.k8s.io/v1',
+        'apiVersion': ADMISSION_API,
         'kind': 'ValidatingAdmissionPolicyBinding',
         'metadata': {'name': 'private-exclusive-runtime-use'},
         'spec': {'policyName': 'private-exclusive-runtime-use', 'validationActions': ['Deny']}}
@@ -644,7 +651,7 @@ def native_foundations(profile, network_policy):
 def lan_policy(row):
     return {'apiVersion': 'networking.k8s.io/v1', 'kind': 'NetworkPolicy',
             'metadata': {'name': name(row['name'], 'lan'), 'namespace': 'arc-private-lan'},
-            'spec': {'podSelector': {'matchLabels': {'private-runners.github.io/scope': name(row['name'], 'scope')}},
+            'spec': {'podSelector': {'matchLabels': {SCOPE_LABEL: name(row['name'], 'scope')}},
                      'policyTypes': ['Egress'], 'egress': [
                          {'to': [{'ipBlock': {'cidr': d['cidr']}}],
                           'ports': [{'port': d['port'], 'protocol': 'TCP'}]} for d in row['lan_egress']]}}
@@ -715,7 +722,7 @@ def nuc_kvm_value(value, config):
     """Change only a selected worker; keep route, listener and bootstrap."""
     spec = value['template']['spec']
     spec['runtimeClassName'] = NUC_RUNTIME
-    spec['nodeSelector'] = {HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'}
+    spec['nodeSelector'] = {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}
     spec['schedulerName'] = 'default-scheduler'
     labels = value['template']['metadata']['labels']
     light = (labels[PROFILE_LABEL] == 'ci' and labels[SCOPE_LABEL]
@@ -734,7 +741,13 @@ def nuc_kvm_value(value, config):
     runner = spec['containers'][0]
     runner['image'] = config.image
     if labels[PROFILE_LABEL] == 'ci':
-        runner['resources']['requests']['cpu'] = '200m' if light else ('100m' if low_share else '600m')
+        if light:
+            request_cpu = '200m'
+        elif low_share:
+            request_cpu = '100m'
+        else:
+            request_cpu = '600m'
+        runner['resources']['requests']['cpu'] = request_cpu
         runner['resources']['limits']['cpu'] = '1' if light else '2'
         if labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.full_memory_ci_scopes}:
             runner['resources']['requests']['memory'] = '6Gi'
@@ -879,15 +892,15 @@ def nuc_kvm_foundations(document, config, values_by_target):
                    + concurrency_key + '] == "light"')
     scheduling = nuc_serial_validation()
     if config.light_ci_scopes:
-        scheduling = ('has(object.metadata.labels) && (((' + light_check + ') && ('
-                      + nuc_serial_validation(light=True) + ')) || (!('
-                      + concurrency_key + ' in object.metadata.labels) && (' + scheduling + ')))')
+        light_scheduling = nuc_serial_validation(light=True)
+        scheduling = (f'has(object.metadata.labels) && ((({light_check}) && ({light_scheduling})) || '
+                      f'(!({concurrency_key} in object.metadata.labels) && ({scheduling})))')
     guard['metadata']['name'] = NUC_RUNTIME + '-workers'
     guard['spec']['matchConstraints'].pop('namespaceSelector')
-    runtime_match = "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME)
+    runtime_match = RUNTIME_CLASS_MATCH + json.dumps(NUC_RUNTIME)
     old_runtime_match = ("oldObject != null && has(oldObject.spec.runtimeClassName) && "
                          "oldObject.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME))
-    runtime_in_request = '(' + runtime_match + ') || (' + old_runtime_match + ')'
+    runtime_in_request = f'({runtime_match}) || ({old_runtime_match})'
     scope_matches = []
     scopes_by_namespace = {}
     for target in config.targets:
@@ -902,7 +915,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
     selected_in_request = ' || '.join(scope_matches)
     guard['spec']['matchConditions'] = [{
         'name': 'nuc-runtime-or-selected-scope',
-        'expression': '(' + runtime_in_request + ') || (' + selected_in_request + ')'}]
+        'expression': f'({runtime_in_request}) || ({selected_in_request})'}]
     # PodStatusStrategy resets spec/ownerReferences, but leaves labels mutable.
     # Run the complete contract on status writes, not only ordinary Pod updates.
     guard['spec']['matchConstraints']['resourceRules'].append({
@@ -950,7 +963,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                        "(has(object.spec.nodeName) && object.spec.nodeName == oldObject.spec.nodeName)))",
          'message': 'NUC updates preserve scope, profile, worker identity and the bound node'},
         {'expression': "has(object.spec.nodeSelector) && object.spec.nodeSelector == "
-                       + json.dumps({HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'})
+                       + json.dumps({HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'})
                        + " && has(object.spec.schedulerName) && object.spec.schedulerName == 'default-scheduler' && ("
                        "(request.operation == 'CREATE' && (!has(object.spec.nodeName) || object.spec.nodeName == '')) || "
                        "(request.operation == 'UPDATE' && oldObject != null && ("
@@ -981,9 +994,9 @@ def nuc_kvm_foundations(document, config, values_by_target):
         'apiVersion': 'node.k8s.io/v1', 'kind': 'RuntimeClass',
         'metadata': {'name': NUC_RUNTIME}, 'handler': NUC_RUNTIME,
         'overhead': {'podFixed': {'cpu': '100m', 'memory': '128Mi'}},
-        'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'}}}
+        'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}}}
     aliases = {
-        'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
         'metadata': {'name': NUC_RUNTIME + '-class'}, 'spec': {
             'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
                 'apiGroups': ['node.k8s.io'], 'apiVersions': ['v1'],
@@ -999,7 +1012,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
     # Binding objects have no parent Pod spec available to CEL. Protect the
     # affected namespaces, including legacy bindings, without label selectors.
     binding_guard = {
-        'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
         'metadata': {'name': NUC_RUNTIME + '-binding'}, 'spec': {
             'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
                 'apiGroups': [''], 'apiVersions': ['v1'], 'operations': ['CREATE'],
@@ -1027,7 +1040,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
         nuc_networks.append(nuc_network)
     for policy in (guard, aliases, binding_guard):
         items += [policy, {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',
+            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
             'metadata': {'name': policy['metadata']['name']}, 'spec': {
                 'policyName': policy['metadata']['name'], 'validationActions': ['Deny']}}]
     items += [runtime, *nuc_networks]
@@ -1054,7 +1067,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                            'oldObject != null && (' + preserved + '))'),
             'message': 'Only explicitly selected automation workers receive the fixed non-preempting priority'})
         priority_guard = {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
+            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
             'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
                 'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
                     'apiGroups': ['scheduling.k8s.io'], 'apiVersions': ['v1'],
@@ -1068,7 +1081,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                     + ' && has(object.preemptionPolicy) && object.preemptionPolicy == "Never"',
                     'message': 'Automation preference has an exact bounded value, never preempts and is not global default'}]}}
         items += [automation_priority_class(), priority_guard, {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',
+            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
             'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
                 'policyName': AUTOMATION_PRIORITY_CLASS, 'validationActions': ['Deny']}}]
 
@@ -1178,9 +1191,10 @@ def qualification_foundations(document, config, pod):
                  and item['metadata']['name'] == NUC_RUNTIME + '-workers')
     spec = guard['spec']
     spec['variables'] = [{'name': 'qualificationCanary', 'expression': qualification_identity(config, pod)}]
-    mentioned = '(' + qualification_mentions(config) + ') || (' + qualification_mentions(config, 'oldObject') + ')'
+    mentioned = (f'({qualification_mentions(config)}) || '
+                f'({qualification_mentions(config, "oldObject")})')
     condition = spec['matchConditions'][0]
-    condition['expression'] = '(' + condition['expression'] + ') || (' + mentioned + ')'
+    condition['expression'] = f"({condition['expression']}) || ({mentioned})"
     runner = pod['spec']['containers'][0]
     resource_check = ('object.spec.containers.all(c, has(c.resources) && '
                       'has(dyn(c.resources).requests) && has(dyn(c.resources).limits) && '
@@ -1193,7 +1207,7 @@ def qualification_foundations(document, config, pod):
     alternatives = {
         'Only the reviewed pinned worker image is allowed': 'true',
         'NUC workers require one exact scope, namespace, profile, resource and environment tuple':
-            '(' + resource_check + ') && (' + environment_check + ')',
+            f'({resource_check}) && ({environment_check})',
         'NUC workers keep the bounded single-job lifecycle':
             'object.spec.restartPolicy == "Never" && object.spec.activeDeadlineSeconds == 600 && '
             'object.spec.terminationGracePeriodSeconds == 15 && '
@@ -1250,7 +1264,7 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
     ipaddress.IPv4Address(node_ip)
     validate_listener_node(listener_node)
     plan = validate_nuc_kvm(rows, nuc_kvm, sandbox_runtime, node_ip)
-    output = {'foundations.json': foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
+    output = {FOUNDATIONS_FILE: foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
     index, routing = [], {}
     selected_values = {}
     for row in rows:
@@ -1273,10 +1287,10 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
         routing[scope] = variables
     output.update({'index.json': index, 'repository-variables.json': routing})
     if plan is not None:
-        nuc_kvm_foundations(output['foundations.json'], plan, selected_values)
+        nuc_kvm_foundations(output[FOUNDATIONS_FILE], plan, selected_values)
     if qualification is not None:
         pod = qualification_pod(qualification, plan, rows, selected_values)
-        qualification_foundations(output['foundations.json'], qualification, pod)
+        qualification_foundations(output[FOUNDATIONS_FILE], qualification, pod)
         output['qualification-canary.json'] = pod
         output['qualification-priority-class.json'] = qualification_priority_class()
     return output
@@ -1306,8 +1320,12 @@ def main():
     if any(x is not None for x in nuc_args) and not all(x is not None for x in nuc_args):
         parser.error('All three --nuc-kvm-* arguments are required together')
     try:
-        nuc_kvm = (load_nuc_kvm_plan(args.nuc_kvm_plan) if args.nuc_kvm_plan is not None else
-                   NucKvmConfig(*nuc_args) if all(x is not None for x in nuc_args) else None)
+        if args.nuc_kvm_plan is not None:
+            nuc_kvm = load_nuc_kvm_plan(args.nuc_kvm_plan)
+        elif all(x is not None for x in nuc_args):
+            nuc_kvm = NucKvmConfig(*nuc_args)
+        else:
+            nuc_kvm = None
         qualification = (load_qualification_canary(args.qualification_canary_plan)
                          if args.qualification_canary_plan is not None else None)
     except (ValueError, OSError) as error:
