@@ -54,7 +54,7 @@ def validate_generated_tracking(directory):
         "scripts/release.py",
         "docs/release-workflow.md",
     ]
-    if policy.get("ci_execution") != "local":
+    if policy.get("ci_execution") not in {"local", "self-hosted"}:
         required.append(".github/workflows/quality-gate.yml")
     if policy.get("mode", "release") == "release":
         required += [
@@ -103,7 +103,7 @@ def check_repository(directory, item):
 
 def submission_body(policy):
     """Describe the reviewed migration and its source-specific release blockers."""
-    if policy.get("ci_execution") == "local":
+    if policy.get("ci_execution") in {"local", "self-hosted"}:
         return (
             "Private GitHub-hosted checks cannot run with the existing account "
             "configuration. This change removes unavailable hosted workflows "
@@ -192,7 +192,7 @@ def ensure_draft_pr(directory, item, branch):
         if policy.get("mode", "release") == "release"
         else "ci: add nightly validation and local operations"
     )
-    if policy.get("ci_execution") == "local":
+    if policy.get("ci_execution") in {"local", "self-hosted"}:
         title = "ci: replace unavailable private workflows with local checks"
     with tempfile.NamedTemporaryFile("w", suffix=".md") as handle:
         handle.write(submission_body(policy))

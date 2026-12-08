@@ -1,6 +1,7 @@
 """Verify local-only private CI without GitHub or paid runner dependencies."""
 
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
@@ -73,6 +74,57 @@ class LocalCITests(unittest.TestCase):
         with mock.patch("sys.argv", ["release.py", "check"]):
             self.assertEqual(local.main(), 1)
         self.assertFalse((self.root / "result").exists())
+
+    def test_self_hosted_policy_runs_the_same_local_commands(self):
+        """Private-pool dependency validation must not disable the local gate."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.policy["validation_workflows"] = ["dependency-validation.yml"]
+        self.save()
+        with mock.patch("sys.argv", ["release.py", "check"]):
+            self.assertEqual(local.main(), 0)
+        self.assertEqual((self.root / "result").read_text(), "first")
+
+    def test_unknown_execution_mode_is_refused_before_any_command(self):
+        """An unsupported mode fails instead of silently running a partial gate."""
+        self.policy["ci_execution"] = "hosted-only"
+        self.save()
+        with mock.patch("sys.argv", ["release.py", "check"]):
+            self.assertEqual(local.main(), 1)
+        self.assertFalse((self.root / "result").exists())
+
+    def test_status_reports_the_declared_execution_mode(self):
+        """Status must not hardcode a mode the policy does not declare."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.save()
+        with (
+            mock.patch("sys.argv", ["release.py", "status"]),
+            mock.patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(local.main(), 0)
+        self.assertEqual(json.loads(output.getvalue())["ci_execution"], "self-hosted")
+
+    def test_self_hosted_render_keeps_the_local_client_and_runbook(self):
+        """Rendering for the private pool writes the same two local files."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.policy["validation_workflows"] = ["dependency-validation.yml"]
+        self.save()
+        files = installer.render(self.root)
+        self.assertEqual(set(files), {"scripts/release.py", "docs/release-workflow.md"})
+        self.assertIn('"self-hosted"', files["scripts/release.py"])
+        self.assertIn(
+            "dependency validation on the isolated private CI pool",
+            files["docs/release-workflow.md"],
+        )
+
+    def test_self_hosted_render_refuses_a_hosted_quality_gate(self):
+        """A leftover hosted gate would claim a status this policy does not have."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.save()
+        gate = self.root / ".github/workflows/quality-gate.yml"
+        gate.parent.mkdir(parents=True)
+        gate.write_text("name: gate\n")
+        with self.assertRaisesRegex(ValueError, "quality-gate"):
+            installer.render(self.root)
 
     def test_render_has_no_hosted_workflow_and_preserves_publication_boundary(self):
         """Local rendering emits only the nonpublishing client and local runbook."""

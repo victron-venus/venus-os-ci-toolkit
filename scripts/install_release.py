@@ -1616,10 +1616,33 @@ def validate_policy(directory: Path, policy: dict) -> None:
         raise ValueError("Policy needs repository OWNER/REPO")
     schedule(policy)
     execution = policy.get("ci_execution", "github")
-    if execution not in {"github", "local"}:
-        raise ValueError("ci_execution must be github or local")
+    if execution not in {"github", "local", "self-hosted"}:
+        raise ValueError("ci_execution must be github, local or self-hosted")
     if execution == "local":
         validate_local_policy(directory, policy)
+    elif execution == "self-hosted":
+        validate_self_hosted_policy(directory, policy)
+
+
+def validate_self_hosted_policy(directory: Path, policy: dict) -> None:
+    """Keep the local merge gate while dependency validation runs on the pool."""
+    if policy.get("mode") != "validation-only":
+        raise ValueError("Self-hosted CI requires validation-only mode")
+    if (directory / ".github/workflows/quality-gate.yml").exists():
+        raise ValueError(
+            "Archive the hosted quality-gate.yml before rendering self-hosted CI"
+        )
+    commands = policy.get("local_checks")
+    if (
+        not isinstance(commands, list)
+        or not commands
+        or any(
+            not isinstance(command, str) or not command.strip() for command in commands
+        )
+    ):
+        raise ValueError("Self-hosted CI needs a nonempty list of reviewed local_checks")
+    if not (directory / "scripts/ci.sh").is_file():
+        raise ValueError("Self-hosted CI requires scripts/ci.sh")
 
 
 def validate_local_policy(directory: Path, policy: dict) -> None:
@@ -2429,7 +2452,10 @@ def render(directory: Path) -> dict[str, str]:
     """Validate adapters and assemble generated workflows, clients and operator docs."""
     policy = json.loads((directory / POLICY_FILE).read_text())
     validate_policy(directory, policy)
-    local = policy.get("ci_execution") == "local"
+    # Both modes keep the merge gate on the maintainer checkout: `self-hosted`
+    # only adds dependency validation on the private pool, so no hosted quality
+    # gate, change-scope router or release engine is rendered for it either.
+    local = policy.get("ci_execution") in {"local", "self-hosted"}
     files = (
         {}
         if local
@@ -2497,7 +2523,7 @@ def render_runners(directory: Path) -> dict[str, str]:
 def operator_guide(policy: dict) -> str:
     """Describe the exact release operations and limits configured for a repository."""
     repo = policy["repository"]
-    if policy.get("ci_execution") == "local":
+    if policy.get("ci_execution") in {"local", "self-hosted"}:
         return local_guide(policy)
     text = f"""# CI and release operations — {repo}
 
@@ -2924,11 +2950,31 @@ References: [GitHub schedules](https://docs.github.com/en/actions/reference/work
     return text
 
 
+LOCAL_EXECUTION_NOTE = (
+    "This private repository uses **local validation**. Unavailable GitHub-hosted\n"
+    "workflows and automatic approval/merge callers have been removed from active\n"
+    "workflow discovery. Their definitions are preserved as text in\n"
+    "`docs/github-hosted-workflows/` for reference."
+)
+
+SELF_HOSTED_EXECUTION_NOTE = (
+    "This private repository keeps **local validation** as the merge gate and runs\n"
+    "dependency validation on the isolated private CI pool. The declared commands\n"
+    "below run on the maintainer checkout, and they are the evidence recorded for a\n"
+    "merge."
+)
+
+
 def local_guide(policy: dict) -> str:
     """Describe local checks without claiming unavailable hosted gates or schedules."""
     text = (ROOT / "templates/local-operations.md").read_text()
     values = {
         "REPOSITORY": policy["repository"],
+        "EXECUTION_NOTE": (
+            SELF_HOSTED_EXECUTION_NOTE
+            if policy.get("ci_execution") == "self-hosted"
+            else LOCAL_EXECUTION_NOTE
+        ),
         "LOCAL_COMMANDS": "\n".join(
             "- `" + command + "`" for command in policy["local_checks"]
         ),
