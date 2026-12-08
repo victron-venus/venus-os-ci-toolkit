@@ -127,55 +127,78 @@ def load_qualification_canary(path):
 
 def load_nuc_kvm_plan(path):
     """Read a strict plan, never an incremental patch or resource override."""
-    def unique_object(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('Duplicate key in NUC KVM plan')
-            result[key] = value
-        return result
+    data = json.loads(path.read_text(), object_pairs_hook=_unique_object)
+    require_plan_shape(data)
+    targets = plan_targets(data)
+    selections = {key: plan_scope_list(data, key) for key in SCOPE_SELECTIONS}
+    bounded_image = bounded_heavy_image(data, selections['bounded_heavy_ci_scopes'])
+    return NucKvmPlan(targets, data['image'], data['node_ip'],
+                      tuple(selections['light_ci_scopes']), tuple(selections['low_share_ci_scopes']),
+                      tuple(selections['bounded_heavy_ci_scopes']), bounded_image,
+                      tuple(selections['full_memory_ci_scopes']), plan_targets(data, 'opportunistic_cpu_targets'),
+                      tuple(selections['nonpreempting_automation_scopes']))
 
-    data = json.loads(path.read_text(), object_pairs_hook=unique_object)
+
+# Validated in this order so the first reported problem stays the most specific.
+SCOPE_SELECTIONS = ('nonpreempting_automation_scopes', 'light_ci_scopes', 'low_share_ci_scopes',
+                    'full_memory_ci_scopes', 'bounded_heavy_ci_scopes')
+PLAN_MESSAGES = {
+    'light_ci_scopes': 'light_ci_scopes must be an explicit list of repository scopes',
+    'low_share_ci_scopes': 'low_share_ci_scopes must be an explicit list of repository scopes',
+    'bounded_heavy_ci_scopes': 'bounded_heavy_ci_scopes must be an explicit list of repository scopes',
+    'full_memory_ci_scopes': 'full_memory_ci_scopes must be an explicit list of repository scopes',
+    'nonpreempting_automation_scopes':
+        'nonpreempting_automation_scopes requires an explicit list of repository scopes',
+}
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate key in NUC KVM plan')
+        result[key] = value
+    return result
+
+
+def require_plan_shape(data):
+    """Accept exactly the documented keys and explicit target structure."""
     required = {'targets', 'image', 'node_ip'}
     if (not isinstance(data, dict) or not required <= set(data)
-            or set(data) - required - {'light_ci_scopes', 'low_share_ci_scopes',
-                                      'bounded_heavy_ci_scopes', 'bounded_heavy_image',
-                                      'full_memory_ci_scopes', 'opportunistic_cpu_targets',
-                                      'nonpreempting_automation_scopes'}):
+            or set(data) - required - set(SCOPE_SELECTIONS) - {'bounded_heavy_image', 'opportunistic_cpu_targets'}):
         raise ValueError('NUC KVM plan requires targets, image and node_ip, with optional scoped selections')
     if not isinstance(data['targets'], list) or not data['targets']:
         raise ValueError('NUC KVM plan requires an explicit nonempty target list')
     if any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
            for target in data['targets']):
         raise ValueError('Each NUC KVM target requires exactly scope and profile')
-    opportunistic = data.get('opportunistic_cpu_targets', [])
-    if (not isinstance(opportunistic, list)
-            or any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
-                   for target in opportunistic)):
+
+
+def plan_targets(data, key='targets'):
+    """Parse one explicit scope/profile target list, rejecting partial entries."""
+    entries = data.get(key, []) if key != 'targets' else data['targets']
+    if key != 'targets' and (not isinstance(entries, list)
+                             or any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
+                                    for target in entries)):
         raise ValueError('opportunistic_cpu_targets requires an explicit list of scope/profile pairs')
-    automation_priority = data.get('nonpreempting_automation_scopes', [])
-    if not isinstance(automation_priority, list) or any(not isinstance(scope, str) for scope in automation_priority):
-        raise ValueError('nonpreempting_automation_scopes requires an explicit list of repository scopes')
-    light = data.get('light_ci_scopes', [])
-    if not isinstance(light, list) or any(not isinstance(scope, str) for scope in light):
-        raise ValueError('light_ci_scopes must be an explicit list of repository scopes')
-    low_share = data.get('low_share_ci_scopes', [])
-    if not isinstance(low_share, list) or any(not isinstance(scope, str) for scope in low_share):
-        raise ValueError('low_share_ci_scopes must be an explicit list of repository scopes')
-    full_memory = data.get('full_memory_ci_scopes', [])
-    if not isinstance(full_memory, list) or any(not isinstance(scope, str) for scope in full_memory):
-        raise ValueError('full_memory_ci_scopes must be an explicit list of repository scopes')
-    bounded = data.get('bounded_heavy_ci_scopes', [])
-    if not isinstance(bounded, list) or any(not isinstance(scope, str) for scope in bounded):
-        raise ValueError('bounded_heavy_ci_scopes must be an explicit list of repository scopes')
+    return tuple(NucKvmTarget(**target) for target in entries)
+
+
+def plan_scope_list(data, key):
+    """Read one optional selection as a list of literal repository scopes."""
+    scopes = data.get(key, [])
+    if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
+        raise ValueError(PLAN_MESSAGES[key])
+    return scopes
+
+
+def bounded_heavy_image(data, scopes):
+    """Bounded heavy scopes and their distinct image must be given together."""
     if ('bounded_heavy_ci_scopes' in data) != ('bounded_heavy_image' in data):
         raise ValueError('Bounded heavy scopes and image must be specified together')
-    if 'bounded_heavy_image' in data and (not bounded or data['bounded_heavy_image'] is None):
+    if 'bounded_heavy_image' in data and (not scopes or data['bounded_heavy_image'] is None):
         raise ValueError('Bounded heavy selection must not be empty')
-    return NucKvmPlan(tuple(NucKvmTarget(**target) for target in data['targets']),
-                      data['image'], data['node_ip'], tuple(light), tuple(low_share),
-                      tuple(bounded), data.get('bounded_heavy_image'), tuple(full_memory),
-                      tuple(NucKvmTarget(**target) for target in opportunistic), tuple(automation_priority))
+    return data.get('bounded_heavy_image')
 
 
 def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
