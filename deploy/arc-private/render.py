@@ -802,14 +802,12 @@ def nuc_kvm_value(value, config):
     spec['nodeSelector'] = {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}
     spec['schedulerName'] = 'default-scheduler'
     labels = value['template']['metadata']['labels']
-    light = (labels[PROFILE_LABEL] == 'ci' and labels[SCOPE_LABEL]
-             in {name(scope, 'scope') for scope in config.light_ci_scopes})
-    low_share = (labels[PROFILE_LABEL] == 'ci' and labels[SCOPE_LABEL]
-                 in {name(scope, 'scope') for scope in config.low_share_ci_scopes})
+    profile, scope_label = labels[PROFILE_LABEL], labels[SCOPE_LABEL]
+    light = profile == 'ci' and scope_label in selected_scope_labels(config.light_ci_scopes)
+    low_share = profile == 'ci' and scope_label in selected_scope_labels(config.low_share_ci_scopes)
     spec['affinity'] = nuc_serial_affinity(light)
     labels[SERIAL_LABEL] = 'nuc-kvm'
-    if (labels[PROFILE_LABEL] == 'automation'
-            and labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.nonpreempting_automation_scopes}):
+    if profile == 'automation' and scope_label in selected_scope_labels(config.nonpreempting_automation_scopes):
         spec['priorityClassName'] = AUTOMATION_PRIORITY_CLASS
         spec['preemptionPolicy'] = 'Never'
     if light:
@@ -817,31 +815,43 @@ def nuc_kvm_value(value, config):
         value['maxRunners'] = 2
     runner = spec['containers'][0]
     runner['image'] = config.image
-    if labels[PROFILE_LABEL] == 'ci':
-        if light:
-            request_cpu = '200m'
-        elif low_share:
-            request_cpu = '100m'
-        else:
-            request_cpu = '600m'
-        runner['resources']['requests']['cpu'] = request_cpu
-        runner['resources']['limits']['cpu'] = '1' if light else '2'
-        if labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.full_memory_ci_scopes}:
-            runner['resources']['requests']['memory'] = '6Gi'
-        if labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.bounded_heavy_ci_scopes}:
-            runner['image'] = config.bounded_heavy_image
-            runner['resources']['requests']['memory'] = '9Gi'
-            runner['resources']['limits']['memory'] = '12Gi'
-            for env in runner['env']:
-                if env['name'] == 'RUNNER_PRIVATE_DOCKER_STORAGE':
-                    env['value'] = 'ci-bounded-heavy-v1-tmpfs-6gi'
-    if (labels[SCOPE_LABEL], labels[PROFILE_LABEL]) in {
-            (name(target.scope, 'scope'), target.profile)
-            for target in config.opportunistic_cpu_targets}:
+    if profile == 'ci':
+        nuc_ci_resources(runner, config, scope_label, light, low_share)
+    opportunistic = {(name(target.scope, 'scope'), target.profile)
+                     for target in config.opportunistic_cpu_targets}
+    if (scope_label, profile) in opportunistic:
         runner['resources']['requests']['cpu'] = '25m'
-    for env in runner['env']:
-        if env['name'] == 'RUNNER_RESERVE_NODE_IP':
-            env['value'] = config.node_ip
+    set_env_value(runner['env'], 'RUNNER_RESERVE_NODE_IP', config.node_ip)
+
+
+def selected_scope_labels(scopes):
+    """Worker scope labels for one explicit selection list."""
+    return {name(scope, 'scope') for scope in scopes}
+
+
+def set_env_value(env, key, value):
+    for entry in env:
+        if entry['name'] == key:
+            entry['value'] = value
+
+
+def nuc_ci_resources(runner, config, scope_label, light, low_share):
+    """Apply the exact standard, light, low-share, full-memory or heavy CI tier."""
+    if light:
+        request_cpu, limit_cpu = '200m', '1'
+    elif low_share:
+        request_cpu, limit_cpu = '100m', '2'
+    else:
+        request_cpu, limit_cpu = '600m', '2'
+    runner['resources']['requests']['cpu'] = request_cpu
+    runner['resources']['limits']['cpu'] = limit_cpu
+    if scope_label in selected_scope_labels(config.full_memory_ci_scopes):
+        runner['resources']['requests']['memory'] = '6Gi'
+    if scope_label in selected_scope_labels(config.bounded_heavy_ci_scopes):
+        runner['image'] = config.bounded_heavy_image
+        runner['resources']['requests']['memory'] = '9Gi'
+        runner['resources']['limits']['memory'] = '12Gi'
+        set_env_value(runner['env'], 'RUNNER_PRIVATE_DOCKER_STORAGE', 'ci-bounded-heavy-v1-tmpfs-6gi')
 
 
 def nuc_environment_validation(expected):
