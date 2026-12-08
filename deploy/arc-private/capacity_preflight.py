@@ -19,7 +19,8 @@ from urllib.parse import quote
 RESOURCES = ('cpu', 'memory', 'ephemeral-storage')
 MAX_BYTES = 32 * 1024 * 1024
 COVERAGE = 'all-pods-and-runtimeclasses;all-target-namespace-quotas-and-limitranges'
-PATTERN = re.compile(r'([+]?(?:\d+(?:\.\d*)?|\.\d+))([eE][+-]?\d+|[numkKMGTPE]|[KMGTPE]i)?\Z')
+PATTERN = re.compile(r'\+?(?:\d+\.?\d*|\.\d+)')
+SUFFIX = re.compile(r'(?:[eE][-+]?\d+|[numkKMGTPE]i?)')
 UNITS = {'': Decimal(1), 'n': Decimal('1e-9'), 'u': Decimal('1e-6'),
          'm': Decimal('.001'), 'k': Decimal(1000), 'K': Decimal(1000)}
 UNITS.update({s: Decimal(1000) ** i for i, s in enumerate('MGTPE', 2)})
@@ -31,6 +32,10 @@ BOUNDARIES = [
     'GETs are not atomic. Capacity can change immediately; this report does not reserve '
     'resources or authorize enabling a pool.',
 ]
+REQUESTS_PREFIX = 'requests.'
+LIMITS_PREFIX = 'limits.'
+MISSING_VERSION = 'Missing/unsupported server version'
+DEADLINE_EXCEEDED = 'Capture deadline exceeded'
 
 
 class Unable(ValueError):
@@ -50,10 +55,12 @@ def require_posix():
 def quantity(value):
     require(isinstance(value, (str, int)) and not isinstance(value, bool), 'Invalid quantity type')
     require(len(str(value)) <= 64, 'Excessive quantity')
-    match = PATTERN.fullmatch(str(value))
-    require(match is not None, 'Unsupported quantity')
-    number, suffix = match.groups()
-    suffix = suffix or ''
+    text = str(value)
+    match = PATTERN.match(text)
+    require(match is not None and (match.end() == len(text)
+                                   or SUFFIX.fullmatch(text, match.end()) is not None),
+            'Unsupported quantity')
+    number, suffix = match.group(), text[match.end():]
     try:
         if suffix.startswith(('e', 'E')) and len(suffix) > 1:
             exponent = int(suffix[1:])
@@ -185,13 +192,13 @@ def quota_usage(req, lim, *, terminal=False):
         result['pods'] = 1
         for resource in RESOURCES:
             result[resource] = req.get(resource, 0)
-            result['requests.' + resource] = req.get(resource, 0)
-            result['limits.' + resource] = lim.get(resource, 0)
+            result[REQUESTS_PREFIX + resource] = req.get(resource, 0)
+            result[LIMITS_PREFIX + resource] = lim.get(resource, 0)
     return result
 
 
 def quota_amount(key, value):
-    resource = key.removeprefix('requests.').removeprefix('limits.')
+    resource = key.removeprefix(REQUESTS_PREFIX).removeprefix(LIMITS_PREFIX)
     require(resource in RESOURCES or key in ('pods', 'count/pods'), 'Unsupported quota dimension: ' + key)
     return amount(resource, value)
 
@@ -238,17 +245,17 @@ def timestamp(value):
 
 def server_version(value):
     """Bound untrusted API metadata before parsing ASCII Kubernetes versions."""
-    require(isinstance(value, str) and len(value) <= 128, 'Missing/unsupported server version')
+    require(isinstance(value, str) and len(value) <= 128, MISSING_VERSION)
     core_and_pre, has_build, build = value.partition('+')
     core, has_pre, pre = core_and_pre.partition('-')
     components = core.split('.')
     require(len(components) == 3 and components[0] == 'v1'
-            and all(re.fullmatch(r'[0-9]+', part) for part in components[1:]),
-            'Missing/unsupported server version')
+            and all(re.fullmatch(r'\d+', part, re.ASCII) for part in components[1:]),
+            MISSING_VERSION)
     for present, suffix in ((has_pre, pre), (has_build, build)):
         if present:
             require(all(re.fullmatch(r'[0-9A-Za-z-]+', part) for part in suffix.split('.')),
-                    'Missing/unsupported server version')
+                    MISSING_VERSION)
     return value
 
 
@@ -320,9 +327,9 @@ def analyze(snapshot, candidate, *, now=None):
                 for key, value in hard.items():
                     current = quota_amount(key, consumed[key])
                     require(current >= observed_quota.get(key, 0), f'Quota {name}: status.used undercounts observed Pods for {key}')
-                    dimension = key.removeprefix('requests.').removeprefix('limits.')
+                    dimension = key.removeprefix(REQUESTS_PREFIX).removeprefix(LIMITS_PREFIX)
                     if dimension in ('cpu', 'memory'):
-                        group = 'limits' if key.startswith('limits.') else 'requests'
+                        group = 'limits' if key.startswith(LIMITS_PREFIX) else 'requests'
                         for container in candidate['spec']['containers'] + candidate['spec'].get('initContainers', []):
                             require(dimension in container.get('resources', {}).get(group, {}), f'Quota {name}: candidate lacks explicit {group}.{dimension}')
                     incoming = candidate_quota.get(key, 0)
@@ -332,7 +339,12 @@ def analyze(snapshot, candidate, *, now=None):
                         report['blockers'].append(f'Quota {name}: {key} needs {incoming}, only {value - current} available')
             except Unable as exc:
                 report['unknowns'].append(str(exc))
-        report['verdict'] = 'unable_to_qualify' if report['unknowns'] else ('blocked' if report['blockers'] else 'resource_headroom_passes')
+        if report['unknowns']:
+            report['verdict'] = 'unable_to_qualify'
+        elif report['blockers']:
+            report['verdict'] = 'blocked'
+        else:
+            report['verdict'] = 'resource_headroom_passes'
     except (Unable, TypeError, KeyError, AttributeError) as exc:
         report['unknowns'].append(str(exc))
     return report
@@ -364,7 +376,7 @@ def load_json(path):
 def bounded_get(command, deadline):
     """Bound both pipes and wall time, including a shared capture deadline."""
     require_posix()
-    require(time.monotonic() < deadline, 'Capture deadline exceeded')
+    require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     buffers = {'out': bytearray(), 'err': bytearray()}
     try:
@@ -373,7 +385,7 @@ def bounded_get(command, deadline):
             selector.register(proc.stderr, selectors.EVENT_READ, 'err')
             while selector.get_map():
                 remaining = deadline - time.monotonic()
-                require(remaining > 0, 'Capture deadline exceeded')
+                require(remaining > 0, DEADLINE_EXCEEDED)
                 for key, _ in selector.select(min(remaining, 1)):
                     chunk = os.read(key.fileobj.fileno(), 65536)
                     if not chunk:
@@ -383,7 +395,7 @@ def bounded_get(command, deadline):
                     require(len(buffers[key.data]) <= (MAX_BYTES if key.data == 'out' else 1024 * 1024),
                             'kubectl output limit exceeded')
         require(proc.wait(timeout=max(.001, deadline - time.monotonic())) == 0, 'Read-only kubectl GET failed')
-        require(time.monotonic() < deadline, 'Capture deadline exceeded')
+        require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
         return parse_json(buffers['out'])
     finally:
         if proc.poll() is None:
@@ -460,14 +472,14 @@ def capture(context, node, namespace):
         command = ['kubectl', '--context', context, '--request-timeout=10s', 'get', '--raw', route]
         try:
             data = bounded_get(command, deadline)
-        except (Unable, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise Unable('Capture ' + key + ': ' + str(exc)) from exc
         require(isinstance(data, dict), 'Raw API response must be an object for ' + key)
         if key != 'server_version':
             require(data.get('kind') == kind and data.get('apiVersion') == version, 'Unexpected raw API response for ' + key)
         result[key] = data if key == 'server_version' else project_object(data)
     result['finished_at'] = datetime.now(timezone.utc).isoformat()
-    require(time.monotonic() < deadline, 'Capture deadline exceeded')
+    require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
     object_meta(result['node'], 'Node')
     require(result['node']['metadata']['name'] == node, 'Captured node identity mismatch')
     require(isinstance(result['server_version'].get('gitVersion'), str), 'Server version missing')
@@ -500,7 +512,7 @@ def main():
             print(json.dumps({'snapshot_written': True, 'mode': '0600', 'cluster_mutations': False}))
             return 0
         result = analyze(load_json(args.snapshot), load_json(args.candidate))
-    except (Unable, OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
         result = {'verdict': 'unable_to_qualify', 'unknowns': [str(exc)], 'boundaries': BOUNDARIES}
     print(json.dumps(result, indent=2))
     return {'resource_headroom_passes': 0, 'blocked': 1, 'unable_to_qualify': 2}[result['verdict']]
