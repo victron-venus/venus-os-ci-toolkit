@@ -483,6 +483,25 @@ def fetch_native_packages(spec, arch, debs, binding, files):
     return packages, deferred, header_archive
 
 
+def retry_deferred_packages(spec, deferred, deadline, binding, files, header_archive, packages):
+    """Retry each deferred file once, returning those still unresolved."""
+    pending = []
+    for index, (item, target, error) in enumerate(deferred):
+        if time.monotonic() >= deadline:
+            pending.extend(deferred[index:])
+            break
+        try:
+            download_native_package(spec, item, target)
+        except urllib.error.URLError as retry_error:
+            if not retryable_native_error(retry_error):
+                raise
+            pending.append((item, target, retry_error))
+            continue
+        header_archive = verify_header_archive(item, target, binding, files) or header_archive
+        packages.append(target)
+    return pending, header_archive
+
+
 def retry_native_packages(spec, packages, deferred, deadline, binding, files, header_archive):
     """Retry deferred files in growing rounds against the one shared deadline."""
     for pause in NATIVE_DEFER_DELAYS:
@@ -491,21 +510,8 @@ def retry_native_packages(spec, packages, deferred, deadline, binding, files, he
         print(f"Snapshot still unavailable for {len(deferred)} package(s); "
               f"retrying in {pause}s", flush=True)
         time.sleep(min(pause, max(deadline - time.monotonic(), 0)))
-        pending = []
-        for index, (item, target, error) in enumerate(deferred):
-            if time.monotonic() >= deadline:
-                pending.extend(deferred[index:])
-                break
-            try:
-                download_native_package(spec, item, target)
-            except urllib.error.URLError as retry_error:
-                if not retryable_native_error(retry_error):
-                    raise
-                pending.append((item, target, retry_error))
-                continue
-            header_archive = verify_header_archive(item, target, binding, files) or header_archive
-            packages.append(target)
-        deferred = pending
+        deferred, header_archive = retry_deferred_packages(
+            spec, deferred, deadline, binding, files, header_archive, packages)
     if deferred:
         _, target, error = deferred[0]
         print(f"Snapshot unavailable for {len(deferred)} package(s) within "
