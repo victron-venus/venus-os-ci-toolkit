@@ -268,17 +268,25 @@ class CapacityTests(unittest.TestCase):
 
     def test_bounded_reader_rejects_nonzero_partial_and_deadline(self):
         for script in ('import sys; print("{}"); sys.exit(1)', 'print("not json")'):
+            argv = [sys.executable, '-c', script]
+            deadline = time.monotonic() + 2
             with self.assertRaises((C.Unable, ValueError)):
-                C.bounded_get([sys.executable, '-c', script], time.monotonic() + 2)
+                C.bounded_get(argv, deadline)
+        argv = [sys.executable, '-c', 'import time; time.sleep(1)']
+        deadline = time.monotonic() + .05
         with self.assertRaises(C.Unable):
-            C.bounded_get([sys.executable, '-c', 'import time; time.sleep(1)'], time.monotonic() + .05)
+            C.bounded_get(argv, deadline)
 
     def test_both_reader_pipes_are_size_bounded(self):
+        argv = [sys.executable, '-c', 'print("x"*2048)']
+        deadline = time.monotonic() + 2
         with patch.object(C, 'MAX_BYTES', 1024):
             with self.assertRaisesRegex(C.Unable, 'output limit'):
-                C.bounded_get([sys.executable, '-c', 'print("x"*2048)'], time.monotonic() + 2)
+                C.bounded_get(argv, deadline)
+        argv = [sys.executable, '-c', 'import sys; sys.stderr.write("x"*1100000)']
+        deadline = time.monotonic() + 2
         with self.assertRaisesRegex(C.Unable, 'output limit'):
-            C.bounded_get([sys.executable, '-c', 'import sys; sys.stderr.write("x"*1100000)'], time.monotonic() + 2)
+            C.bounded_get(argv, deadline)
 
     def test_capture_missing_list_is_not_accepted(self):
         with patch.object(C, 'bounded_get', return_value={}):
