@@ -72,7 +72,8 @@ NATIVE_DEFER_DELAYS = (30, 60, 120, 240, None)
 NATIVE_RETRY_BUDGET = 1800
 SCANNER_DB_REPOSITORY = "ghcr.io/aquasecurity/trivy-db"
 SCANNER_DB_FIELDS = {"repository", "digest", "db_sha256", "version", "updated_at", "next_update"}
-SCANNER_DB_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?Z")
+SCANNER_DB_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[.]\d{1,9})?Z", re.ASCII)
 # The scheduled review falls due a week after NextUpdate, and the gate demands
 # it SCANNER_DB_REVIEW_LEAD before that deadline. A pin may therefore trail its
 # own NextUpdate by only two days (the difference between this horizon and the
@@ -238,7 +239,7 @@ def download_native_package(spec, item, target):
     snapshot = spec["snapshot"]
     expected = f"https://snapshot.ubuntu.com/ubuntu/{snapshot}/"
     require(arch in ("amd64", "arm64") and spec["distribution"] == "ubuntu:24.04"
-            and isinstance(snapshot, str) and re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", snapshot)
+            and isinstance(snapshot, str) and re.fullmatch(r"\d{8}T\d{6}Z", snapshot, re.ASCII)
             and spec["base_url"] == expected, "Unreviewed native package origin")
     filename = item["filename"]
     require(isinstance(filename, str) and re.fullmatch(r"pool/[A-Za-z0-9_+~./-]+[.]deb", filename)
@@ -314,7 +315,7 @@ def scanner_database_time(value):
     Upstream records nanoseconds, while ``fromisoformat`` accepts at most six
     fractional digits; the guard only needs microsecond precision.
     """
-    trimmed = re.sub(r"(\.[0-9]{6})[0-9]+Z$", r"\1Z", value)
+    trimmed = re.sub(r"(\.\d{6})\d+Z$", r"\1Z", value, flags=re.ASCII)
     return datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
 
 
