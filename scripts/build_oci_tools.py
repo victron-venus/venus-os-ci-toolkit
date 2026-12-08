@@ -44,6 +44,13 @@ UNIT_PACKAGES = {
              "./libcontainer/capabilities"],
 }
 OPENPGP = "golang.org/x/crypto/openpgp"
+GO_MOD = "go.mod"
+GO_SUM = "go.sum"
+MODULES_JSON = "modules.json"
+MOD_READONLY = "-mod=readonly"
+MOD_VENDOR = "-mod=vendor"
+OUTPUT_BIN = "output/bin"
+DB_METADATA = "db/metadata.json"
 TRANSIENT_HTTP_ERRORS = (500, 502, 503, 504)
 # urllib only wraps failures while the request is sent; a peer that resets the
 # connection while the response headers are read raises straight through this
@@ -151,7 +158,7 @@ def stage_dir():
 
 def environment(component, arch):
     env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off",
-               GOFLAGS="-mod=readonly", GOPROXY="https://proxy.golang.org",
+               GOFLAGS=MOD_READONLY, GOPROXY="https://proxy.golang.org",
                GOSUMDB="sum.golang.org", GOMAXPROCS="2", GOOS="linux", GOARCH=arch,
                GOAMD64="v1", GOARM64="v8.0", CGO_ENABLED="1" if component == "runc" else "0",
                CC="gcc-13", CXX="g++-13")
@@ -385,10 +392,10 @@ def validate_locks(manifest):
         binding = json.loads((INPUTS / name / "inputs.json").read_text())
         require(binding == {"go_version": manifest["go_version"], "source": spec},
                 "Locks must bind to the exact source and toolchain")
-        require(set(spec["locked_files"]) == {"go.mod", "go.sum", "modules.json"},
+        require(set(spec["locked_files"]) == {GO_MOD, GO_SUM, MODULES_JSON},
                 "Lock inventory must include exactly go.mod, go.sum and modules.json")
         for path, expected in spec["locked_files"].items():
-            require(path in {"go.mod", "go.sum", "modules.json"}, "Unexpected lock path")
+            require(path in {GO_MOD, GO_SUM, MODULES_JSON}, "Unexpected lock path")
             require(digest(INPUTS / name / path) == expected, "Reviewed lock digest mismatch")
         if manifest["locks_reviewed"]:
             require(isinstance(spec["vendor_sha256"], str) and len(spec["vendor_sha256"]) == 64,
@@ -413,18 +420,18 @@ def prepare_locks(stage, arch, manifest):
         archive.unlink()
         output = target / name
         output.mkdir()
-        for file in ("go.mod", "go.sum"):
+        for file in (GO_MOD, GO_SUM):
             require(digest(source / file) == spec["original_locks"][file], "Upstream lock drift")
             shutil.copyfile(INPUTS / name / file, source / file)
         for args in (["mod", "tidy"], ["mod", "verify"], ["mod", "vendor"]):
             run(["go", *args], cwd=source, env=dict(env, GOFLAGS="-mod=mod"),
                 log=output / (args[1] + ".log"))
-        modules = locked_modules(run(["go", "list", "-mod=readonly", "-m", "-json", "all"],
+        modules = locked_modules(run(["go", "list", MOD_READONLY, "-m", "-json", "all"],
                                      cwd=source, env=env))
-        write_json(output / "modules.json", modules)
-        for file in ("go.mod", "go.sum"):
+        write_json(output / MODULES_JSON, modules)
+        for file in (GO_MOD, GO_SUM):
             shutil.copyfile(source / file, output / file)
-        spec["locked_files"] = {file: digest(output / file) for file in ("go.mod", "go.sum", "modules.json")}
+        spec["locked_files"] = {file: digest(output / file) for file in (GO_MOD, GO_SUM, MODULES_JSON)}
         spec["vendor_sha256"] = tree_digest(source / "vendor")
         write_json(output / "inputs.json", {"go_version": manifest["go_version"], "source": spec})
         shutil.rmtree(source)
@@ -563,7 +570,7 @@ def install_native(stage, arch, manifest):
 
 
 def package_graph(source, env, tags, packages, log, tests=False):
-    args = ["go", "list", "-mod=vendor", "-deps", "-json", "-tags", tags]
+    args = ["go", "list", MOD_VENDOR, "-deps", "-json", "-tags", tags]
     if tests:
         args.append("-test")
     text = run([*args, *packages], cwd=source, env=env)
@@ -612,7 +619,7 @@ def notices(source, graphs, evidence, env):
 
 
 def commands(name, spec, output):
-    common = ["go", "build", "-mod=vendor", "-p", "2", "-trimpath", "-buildvcs=false"]
+    common = ["go", "build", MOD_VENDOR, "-p", "2", "-trimpath", "-buildvcs=false"]
     if name == "runc":
         flags = ("-linkmode external -extldflags -static "
                  f"-X main.gitCommit={spec['commit']} -X main.extraVersion=victron.security.2")
@@ -645,13 +652,13 @@ def build_component(name, spec, stage, arch, manifest):
              archive, spec["archive_sha256"], spec["compressed_bytes"])
     unpack(archive, source, spec)
     archive.unlink()
-    for file in ("go.mod", "go.sum"):
+    for file in (GO_MOD, GO_SUM):
         require(digest(source / file) == spec["original_locks"][file], "Source lock drift")
         shutil.copyfile(INPUTS / name / file, source / file)
     evidence = stage / "output/evidence" / name
     evidence.mkdir(parents=True, exist_ok=False)
-    resolved = locked_modules(run(["go", "list", "-mod=readonly", "-m", "-json", "all"], cwd=source, env=env))
-    require(resolved == json.loads((INPUTS / name / "modules.json").read_text()), "Resolved module graph drift")
+    resolved = locked_modules(run(["go", "list", MOD_READONLY, "-m", "-json", "all"], cwd=source, env=env))
+    require(resolved == json.loads((INPUTS / name / MODULES_JSON).read_text()), "Resolved module graph drift")
     run(["go", "mod", "verify"], cwd=source, env=env, log=evidence / "module-verification.txt")
     run(["go", "mod", "vendor"], cwd=source, env=env, log=evidence / "vendor.txt")
     require(tree_digest(source / "vendor") == spec["vendor_sha256"], "Vendor bytes differ from reviewed resolution")
@@ -662,13 +669,13 @@ def build_component(name, spec, stage, arch, manifest):
         shutil.copytree(ROOT / "tests/oci_fixtures/probe", source / "qualification/probe")
     tests = UNIT_PACKAGES[name]
     graph = package_graph(source, env, TAGS[name], tests, evidence / "test-packages.json", tests=True)
-    run(["go", "test", "-mod=vendor", "-json", "-count=1", "-short", "-p", "2", "-timeout=10m",
+    run(["go", "test", MOD_VENDOR, "-json", "-count=1", "-short", "-p", "2", "-timeout=10m",
          "-tags", TAGS[name], *tests], cwd=source, env=env, log=evidence / "unit-tests.jsonl")
-    bins = stage / "output/bin"
+    bins = stage / OUTPUT_BIN
     bins.mkdir(parents=True, exist_ok=True)
     builds = commands(name, spec, bins)
     if name == "buildkit":
-        builds["oci-probe"] = ["go", "build", "-mod=vendor", "-trimpath", "-buildvcs=false",
+        builds["oci-probe"] = ["go", "build", MOD_VENDOR, "-trimpath", "-buildvcs=false",
                                "-o", str(bins / "oci-probe"), "./qualification/probe"]
     graphs = {}
     for tool, command in builds.items():
@@ -679,7 +686,7 @@ def build_component(name, spec, stage, arch, manifest):
         dynamic = run(["readelf", "-d", bins / tool], log=evidence / (tool + "-dynamic.txt"))
         require("(NEEDED)" not in dynamic, "Candidate unexpectedly links a dynamic library")
         run(["readelf", "-h", bins / tool], log=evidence / (tool + "-elf.txt"))
-    for file in ("go.mod", "go.sum"):
+    for file in (GO_MOD, GO_SUM):
         require(digest(source / file) == spec["locked_files"][file], "Build mutated reviewed locks")
     notices(source, [graph, *graphs.values()], evidence, env)
     shutil.copyfile(source / "LICENSE", evidence / "UPSTREAM-LICENSE")
@@ -723,7 +730,7 @@ def install_database(stage, scanner, manifest, log):
     database = cache / "db/trivy.db"
     require(database.is_file() and digest(database) == spec["db_sha256"],
             "Pinned scanner database content differs from the reviewed lock")
-    metadata = json.loads((cache / "db/metadata.json").read_text())
+    metadata = json.loads((cache / DB_METADATA).read_text())
     require(metadata.get("Version") == spec["version"]
             and metadata.get("UpdatedAt") == spec["updated_at"]
             and metadata.get("NextUpdate") == spec["next_update"],
@@ -775,17 +782,17 @@ def scan(stage, arch, manifest):
     for name in manifest["components"]:
         source = stage / "source" / name
         env = environment(name, arch)
-        builds = commands(name, manifest["components"][name], stage / "output/bin")
+        builds = commands(name, manifest["components"][name], stage / OUTPUT_BIN)
         if name == "buildkit":
             builds["oci-probe"] = ["./qualification/probe"]
         for tool, command in builds.items():
             module = "github.com/opencontainers/runc" if name == "runc" else "github.com/moby/buildkit"
             source_root = module if name == "runc" else module + "/" + command[-1].removeprefix("./")
             for kind, args in (("source", ["-tags", TAGS[name], command[-1]]),
-                               ("binary", ["-mode=binary", str(stage / "output/bin" / tool)])):
+                               ("binary", ["-mode=binary", str(stage / OUTPUT_BIN / tool)])):
                 try:
                     report = run(["govulncheck", "-json", *args], cwd=source,
-                                 env=dict(env, GOFLAGS="-mod=vendor"),
+                                 env=dict(env, GOFLAGS=MOD_VENDOR),
                                  log=evidence / f"{tool}-{kind}.jsonl")
                     assessed = evaluate_govulncheck(report, kind, completed=True,
                                                    expected_root=module if kind == "binary" else source_root,
@@ -794,7 +801,7 @@ def scan(stage, arch, manifest):
                     require(assessed["passed"], f"{tool} {kind}: vulnerability evidence requires action/review")
                 except ValueError as error:
                     failures.append(str(error))
-    for label, target in (("binaries", stage / "output/bin"), ("native", stage / "native-scan")):
+    for label, target in (("binaries", stage / OUTPUT_BIN), ("native", stage / "native-scan")):
         report = evidence / (label + "-trivy.json")
         trivy_scan(scanner, cache, target, evidence / (label + "-trivy.log"),
                    "--list-all-pkgs", "--format", "json", "--output", report)
@@ -824,8 +831,8 @@ def scan(stage, arch, manifest):
         trivy_scan(scanner, cache, target, evidence / (label + "-sbom.log"),
                    "--format", "cyclonedx", "--output", evidence / (label + "-sbom.cdx.json"))
     run([scanner, "--version"], log=evidence / "trivy-version.txt")
-    metadata = json.loads((cache / "db/metadata.json").read_text())
-    shutil.copyfile(cache / "db/metadata.json", evidence / "trivy-db-metadata.json")
+    metadata = json.loads((cache / DB_METADATA).read_text())
+    shutil.copyfile(cache / DB_METADATA, evidence / "trivy-db-metadata.json")
     write_json(evidence / "trivy-db-lock.json", {
         "repository": manifest["trivy_db"]["repository"],
         "digest": manifest["trivy_db"]["digest"],
