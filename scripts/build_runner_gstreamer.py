@@ -29,6 +29,7 @@ DEBIAN = 'gst-plugins-bad1.0_' + VERSION + '.debian.tar.xz'
 DSC = 'gst-plugins-bad1.0_' + VERSION + '.dsc'
 TRIPLETS = {'amd64': 'x86_64-linux-gnu', 'arm64': 'aarch64-linux-gnu'}
 MAINTAINER = 'alvit <272257197+4alvit@users.noreply.github.com>'
+MD5SUMS_PATH = 'DEBIAN/md5sums'
 
 
 def require(condition, message):
@@ -81,6 +82,16 @@ def verify_file(path, pin):
             and digest(path) == pin['sha256'], 'Pinned input changed: ' + path.name)
 
 
+def member_name(member, prefix):
+    """Reject missing, absolute, traversing or foreign archive member paths."""
+    name = member.name.rstrip('/')
+    path = PurePosixPath(name)
+    require(name and str(path) == name and not path.is_absolute()
+            and '..' not in path.parts and path.parts[0] == prefix,
+            'Unsafe source path')
+    return name
+
+
 def extract_source(archive_path, destination, prefix):
     """The pinned source archives contain regular files and directories only."""
     with tarfile.open(archive_path) as archive:
@@ -89,11 +100,7 @@ def extract_source(archive_path, destination, prefix):
                 'Source expansion exceeds bound')
         seen, files = set(), set()
         for member in members:
-            name = member.name.rstrip('/')
-            path = PurePosixPath(name)
-            require(name and str(path) == name and not path.is_absolute()
-                    and '..' not in path.parts and path.parts[0] == prefix,
-                    'Unsafe source path')
+            name = member_name(member, prefix)
             require(name not in seen and (member.isdir() or member.isreg())
                     and not member.issparse() and not member.mode & 0o7000,
                     'Unexpected source member')
@@ -230,7 +237,8 @@ def check_abi(old_symbols, new_symbols, old_dynamic, new_dynamic):
         entries = []
         for line in text.splitlines():
             if '(SONAME)' in line or '(NEEDED)' in line:
-                match = re.search(r'\((SONAME|NEEDED)\).*\[([^\]]+)\]\s*$', line)
+                # Disjoint character classes keep this linear on any input.
+                match = re.search(r'\((SONAME|NEEDED)\)[^[]*\[([^\]]+)\]\s*$', line)
                 require(match is not None, 'Invalid dynamic dependency record')
                 entries.append(match.groups())
         require(entries.count(('SONAME', SONAME)) == 1, 'Wrong SONAME')
@@ -257,7 +265,7 @@ def repack(package, arch, original, built, relative, env):
     run(['dpkg-deb', '--raw-extract', str(original), str(tree)], WORK, env)
     before = inventory(tree)
     before_payload = payload(before)
-    old_md5 = (tree / 'DEBIAN/md5sums').read_text().splitlines()
+    old_md5 = (tree / MD5SUMS_PATH).read_text().splitlines()
     require(sorted(old_md5) == sorted(md5sums(tree, before_payload).splitlines()),
             'Original package payload checksum differs')
     changed = []
@@ -267,7 +275,7 @@ def repack(package, arch, original, built, relative, env):
         changed = [relative]
     after_payload = payload(inventory(tree))
     verify_payload(before_payload, after_payload, changed)
-    (tree / 'DEBIAN/md5sums').write_text(md5sums(tree, after_payload))
+    (tree / MD5SUMS_PATH).write_text(md5sums(tree, after_payload))
     control = tree / 'DEBIAN/control'
     installed_kib = int(fields(control.read_text())['Installed-Size'])
     for name in changed:
@@ -277,7 +285,7 @@ def repack(package, arch, original, built, relative, env):
                                       installed_kib))
     after = inventory(tree)
     control_changes = {key for key in before if before[key] != after[key] and key.startswith('DEBIAN/')}
-    require(set(before) == set(after) and control_changes <= {'DEBIAN/control', 'DEBIAN/md5sums'},
+    require(set(before) == set(after) and control_changes <= {'DEBIAN/control', MD5SUMS_PATH},
             'Maintainer scripts/control payload changed')
     deb = OUTPUT / (package + '.deb')
     run(['dpkg-deb', '--build', '--root-owner-group', str(tree), str(deb)], WORK, env)
