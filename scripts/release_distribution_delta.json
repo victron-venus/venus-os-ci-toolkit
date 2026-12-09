@@ -2733,7 +2733,7 @@
       "after_sha256": "70e34d4d7674c8bd3dadc0a911560bbcfa229b7892ab7d9c67e4d9b093472aff",
       "canonical_source": "docs/VERSIONING.md",
       "canonical_base_sha256": "edfee8b89783fe94b362c6525a148c5ea208dce49e1ca7db77148145e9e57079",
-      "canonical_source_sha256": "8a734a33fa7e6fc5f6b21a7d6ba6fef10d3667d42982667d8861ccb65178d7d2",
+      "canonical_source_sha256": "0f698d9827aaf78907cf33df06c9d4b3ea8c1c6fb4736cd8575d0d8fa71a8091",
       "hunks": [
         {
           "before": "offline; external stable assignment and build origin are distinct. Full beta\nversions may be embedded because beta is not directly promoted.\n\n`final-build` builds final-version packages from the accepted RC's exact source\ncommit, including the dependency locks and recipe. The RC must match the current\ndefault-branch HEAD; create a new RC after code, policy or workflow changes.\n",
