@@ -64,10 +64,12 @@ class CatalogSchemaTests(unittest.TestCase):
         self.assertEqual(catalog.github_target(repository()),
                          catalog.github_target(dict(repository(), secret_store="actions")))
         for invalid in ("environment", "../actions", True, None):
+            target = dict(repository(), secret_store=invalid)
             with self.subTest(store=invalid), self.assertRaises(catalog.ControlError):
-                catalog.github_target(dict(repository(), secret_store=invalid))
+                catalog.github_target(target)
+        target = dict(organization(), secret_store="dependabot")
         with self.assertRaises(catalog.ControlError):
-            catalog.github_target(dict(organization(), secret_store="dependabot"))
+            catalog.github_target(target)
 
     def test_mixed_destination_catalog_and_plan_redaction(self):
         value = document()
@@ -186,8 +188,9 @@ class CatalogSelectionTests(EncryptedFixture):
         for kwargs in ({"generation": 2}, {"catalog_id": "another"}):
             with self.subTest(kwargs=kwargs), self.assertRaises(catalog.ControlError):
                 self.load(**kwargs)
+        loaded = self.load()
         with self.assertRaisesRegex(catalog.ControlError, "revision mismatch"):
-            catalog_delivery.entry(self.load(), "bot", 2)
+            catalog_delivery.entry(loaded, "bot", 2)
 
     def test_only_selected_value_materialized_and_conflicts_refused(self):
         output = self.root / "selected"
@@ -446,12 +449,15 @@ class CatalogTransportTests(unittest.TestCase):
         api.validate_request("GET", base + "/BOT_PAT", None)
         api.validate_request("PUT", base + "/BOT_PAT", body)
         for suffix in ("/public-key", "/BOT_PAT"):
+            path = base.replace("dependabot", "actions") + suffix
             with self.assertRaises(catalog.ControlError):
-                api.validate_request("GET", base.replace("dependabot", "actions") + suffix, None)
+                api.validate_request("GET", path, None)
+        path = base.replace("dependabot", "actions") + "/BOT_PAT"
         with self.assertRaises(catalog.ControlError):
-            api.validate_request("PUT", base.replace("dependabot", "actions") + "/BOT_PAT", body)
+            api.validate_request("PUT", path, body)
+        repository_target = repository()
         with self.assertRaises(catalog.ControlError):
-            api.secret_path(repository())
+            api.secret_path(repository_target)
         with patch.object(api, "request", return_value=204) as request:
             api.write({**target, "expected": expectation(target)}, "encrypted", "key")
             request.assert_called_once_with("PUT", base + "/BOT_PAT", body)

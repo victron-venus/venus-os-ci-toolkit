@@ -707,7 +707,7 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
         self.assertNotIn("consumer_repositories", specification)
         self.assertEqual(set(specification["absent_paths"]), {"scripts/release_closed.py", "scripts/release_promotion.py"})
         names = set(specification["files"])
-        self.assertTrue({"scripts/release_distribution.py", ".github/release-tests/test_release_distribution.py", ".github/release-tests/test_versioned_release.py"} <= names)
+        self.assertLessEqual({"scripts/release_distribution.py", ".github/release-tests/test_release_distribution.py", ".github/release-tests/test_versioned_release.py"}, names)
         for name, entry in specification["files"].items():
             self.assertTrue(migration.destination(name), name)
             if entry["before_sha256"] is None:

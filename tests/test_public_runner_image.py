@@ -372,7 +372,7 @@ class PublicRunnerImageTests(unittest.TestCase):
             os.link(source / '.hidden', source / 'hardlink')
             self.assertEqual(copy().returncode, 0)
             self.assertEqual(target.stat().st_mode & 0o7777, 0o700)
-            self.assertEqual((target.stat().st_uid, target.stat().st_gid), owner)
+            self.assertEqual(owner, (target.stat().st_uid, target.stat().st_gid))
             self.assertEqual((target / 'nested').stat().st_mode & 0o7777, 0o711)
             self.assertEqual((target / 'nested/file').read_text(), 'nested')
             self.assertEqual((target / '.hidden').read_text(), 'hidden')

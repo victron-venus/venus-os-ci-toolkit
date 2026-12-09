@@ -620,6 +620,14 @@ class OCITests(unittest.TestCase):
         # No SDK/client fields: validation must happen before model/API access.
         api = object.__new__(oci_api.SDK)
         target = fixture()["entries"][0]["targets"][0]
+
+        def route(key, mode):
+            if mode == "advance":
+                return api.advance("id", {key: "value"}, "etag")
+            if mode == "update":
+                return api.write(target, b"value", {key: "value"}, "id", "etag")
+            return api.write(target, b"value", {key: "value"})
+
         invalid_keys = ("bad.key", "bad key", "bad\nkey", "é", "", "x" * 101)
         for key in invalid_keys:
             for mode in ("create", "update", "advance"):
@@ -627,12 +635,7 @@ class OCITests(unittest.TestCase):
                     with self.assertRaisesRegex(
                         catalog.ControlError, "invalid OCI freeform tag key"
                     ):
-                        if mode == "advance":
-                            api.advance("id", {key: "value"}, "etag")
-                        elif mode == "update":
-                            api.write(target, b"value", {key: "value"}, "id", "etag")
-                        else:
-                            api.write(target, b"value", {key: "value"})
+                        route(key, mode)
         oci_api.validate_freeform_tags({"x" * 100: "v" * 256})
         for tags in ({str(i): "x" for i in range(11)}, {"key": "v" * 257}, {"key": 1}):
             with self.assertRaises(catalog.ControlError):
@@ -747,8 +750,9 @@ class OCITests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 1)
 
     def test_generation_required_before_reads(self):
+        value = fixture()
         with self.assertRaises(catalog.ControlError):
-            oci_api.publish(fixture(), lambda _: self.fail("no call"), apply=True)
+            oci_api.publish(value, lambda _: self.fail("no call"), apply=True)
 
     def test_strict_bundle(self):
         s = NS(
@@ -1143,9 +1147,10 @@ class HCPTests(unittest.TestCase):
                 path = self.dest / relative
                 path.symlink_to(self.root / "absent-target")
                 try:
+                    value = fixture()
                     with patch.object(hcp, "trusted_tool", return_value="/trusted/terraform"), patch.object(hcp, "process") as process:
                         with self.assertRaises(OSError):
-                            hcp.run(fixture(), self.dest, "tf", apply=True, generation=1)
+                            hcp.run(value, self.dest, "tf", apply=True, generation=1)
                     process.assert_not_called()
                     self.assertFalse(list(self.dest.glob(".secret-control-intent-*.json")))
                 finally:
@@ -1153,9 +1158,10 @@ class HCPTests(unittest.TestCase):
 
     def test_dangling_ledger_key_is_not_treated_as_absent(self):
         (self.dest / ".secret-control-ledger-key").symlink_to(self.root / "missing-key")
+        value = fixture()
         with patch.object(hcp, "trusted_tool", return_value="/trusted/terraform"), patch.object(hcp, "process") as process:
             with self.assertRaises(OSError):
-                hcp.run(fixture(), self.dest, "tf")
+                hcp.run(value, self.dest, "tf")
         process.assert_not_called()
 
     def test_ledger_hmac_not_bare_secret_hash(self):

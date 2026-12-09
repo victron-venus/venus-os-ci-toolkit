@@ -1964,7 +1964,7 @@
             {
               "before_sha256": "212e0f8440ef0c92a57c1b6c157034dc7ef7275b9654576891648d342bf4f69a",
               "after_sha256": "a648d9407beb21d6c85f77355aaecb7aa9dad353b9726fca6a0df5b586cffebe",
-              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "canonical_source_sha256": "98c02d7dba06d908f3fdf2500adb9bac8d5d413beeb1a9b5fb66ba2779dc0ecd",
               "hunks": [
                 {
                   "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
@@ -2327,7 +2327,7 @@
             }
           ],
           "canonical_source_before_sha256": "7c4b6c85d2e70f4c78549559f3d4f226882dcaa8061693d2cb78d3fa25b0dca9",
-          "canonical_source_sha256": "08d812943202e8a073bce3d4d95839a5ab23ef300d591585dcdeb497d8e25de3",
+          "canonical_source_sha256": "21a76a624adcc69abc384598366e2272175c94cddfec7fd801c96a6f06d985b2",
           "source_hunks": [
             {
               "before": "\n    def test_automatic_current_head_publishes_exact_built_bytes(self):\n",
@@ -2347,7 +2347,7 @@
       "after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade",
       "canonical_source": "tests/test_verified_publication.py",
       "canonical_base_sha256": "e127c93962ba0fbbe28967d69fb40cd83223bcba76b6c35d5de9c0b0b99f83be",
-      "canonical_source_sha256": "58e1274f53534d39ba94fb3beb3f72e1ac48643da8050c48b455b000800be45b",
+      "canonical_source_sha256": "36938178b18d17b0bd99db9760078048dc33cda6109a8c98df41cf1ac2f78c9a",
       "hunks": [
         {
           "before": "        self.assertFalse(self.output.exists())\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
@@ -2363,7 +2363,7 @@
         {
           "before_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade",
           "after_sha256": "f256f0f7c97a7ec56e9d5a8bf07def7598d11243ecf5dfe2ccc3657353013a19",
-          "canonical_source_sha256": "58e1274f53534d39ba94fb3beb3f72e1ac48643da8050c48b455b000800be45b",
+          "canonical_source_sha256": "36938178b18d17b0bd99db9760078048dc33cda6109a8c98df41cf1ac2f78c9a",
           "hunks": [
             {
               "before": "# fmt: off\n\"\"\"Offline contracts for stable assets, registry publication and image identity.\"\"\"\n\nimport io\nimport json\nimport os\n# Only mocked publication calls and subprocess exception fixtures are used here.\nimport subprocess  # nosec B404\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest import mock\n\n",
@@ -2398,7 +2398,7 @@
       "after_sha256": "3c1a495a35d8061720e1f47c098ccb782a5d696e725fd90b1058cd006c0444a0",
       "canonical_source": "tests/test_release_download.py",
       "canonical_base_sha256": "6596a1ba3086b9a52fe9060710dbeb545f75fb511214663aaab63561d12cde5f",
-      "canonical_source_sha256": "9336cc7f1a6eaed961214e46134ce4b3ad664f6de2205652c4239aa1332e6266",
+      "canonical_source_sha256": "b64bede68b81cb6fca085b81162fe18c4cf71e433657e1c4b61b3da2d1508eb9",
       "hunks": [
         {
           "before": "from __future__ import annotations\n\nimport argparse\nfrom pathlib import Path\nimport os\nimport shutil\n",
@@ -2470,7 +2470,7 @@
       "after_sha256": "9ee5b5c2b2f5def802e6f01898c162d83056f72126ad131740efb9e553c3f5c2",
       "canonical_source": "tests/test_version_receipt.py",
       "canonical_base_sha256": "1747cea6381e742611b089c22887a26570d2027e56639b52b87604e0e6e3d3cb",
-      "canonical_source_sha256": "415842e5a72867cd62f96ce7e0c97bbb42402e7447c59b6283399d5b051b7fb0",
+      "canonical_source_sha256": "df44034d2452c937553a335f37420d3f13c328d1036a25d444ad02e2d27cd8c8",
       "hunks": [
         {
           "before": "        self.assertEqual(result[\"producer\"], expected)\n        version_receipt.verify_receipt_evidence(result, self.plan, self.output.name,\n                                                self.policy, expected)\n        for changed in ({\"run_id\": 124}, {\"run_attempt\": 1},\n                        {\"repository\": \"other/project\"}, {\"source_sha\": \"b\" * 40}):\n            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, \"producer attempt\"):\n                version_receipt.verify_receipt_evidence(\n",

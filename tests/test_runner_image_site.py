@@ -343,8 +343,9 @@ class SiteImages(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.transport(proof=changed)
         self.child.write_bytes(self.child.read_bytes() + b'tamper')
+        destination = self.root.resolve() / 'runtime.oci.tar'
         with self.assertRaises(ValueError):
-            oci.project_runtime_archive(self.child, proof, self.root.resolve() / 'runtime.oci.tar')
+            oci.project_runtime_archive(self.child, proof, destination)
         self.assertFalse((self.root / 'runtime.oci.tar').exists())
 
     def changed_transport_index(self, edit):
@@ -419,6 +420,7 @@ class SiteImages(unittest.TestCase):
     def test_transport_source_rehash_does_not_allow_unsafe_tar_entries(self):
         proof = self.derive()
         clean = self.child.read_bytes()
+        destination = self.root.resolve() / 'runtime.oci.tar'
         for kind in ('traversal', 'symlink', 'duplicate'):
             self.child.write_bytes(clean)
             with tarfile.open(self.child, 'a') as archive:
@@ -430,7 +432,7 @@ class SiteImages(unittest.TestCase):
             changed = proof | {'archive_sha256': oci.digest_file(self.child),
                                'archive_bytes': self.child.stat().st_size}
             with self.subTest(kind=kind), self.assertRaises(ValueError):
-                oci.project_runtime_archive(self.child, changed, self.root.resolve() / 'runtime.oci.tar')
+                oci.project_runtime_archive(self.child, changed, destination)
         self.assertFalse((self.root / 'runtime.oci.tar').exists())
 
     def test_transport_failed_fsync_and_concurrent_output_preserve_unrelated_files(self):
@@ -442,8 +444,9 @@ class SiteImages(unittest.TestCase):
                 self.transport()
         self.assertFalse((self.root / 'runtime.oci.tar').exists())
         with mock.patch.object(oci.Archive, 'unchanged', side_effect=ValueError('source changed')):
+            destination = self.root.resolve() / 'runtime.oci.tar'
             with self.assertRaisesRegex(ValueError, 'source changed'):
-                oci.project_runtime_archive(self.child, proof, self.root.resolve() / 'runtime.oci.tar')
+                oci.project_runtime_archive(self.child, proof, destination)
         self.assertFalse((self.root / 'runtime.oci.tar').exists())
         link = oci.os.link
         def competing_output(source, target):

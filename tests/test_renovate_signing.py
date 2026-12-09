@@ -297,11 +297,12 @@ class RenovateSigningTests(unittest.TestCase):
             ("cv448", 456, 18),
             ("nistp256", 256, 22),
         ):
+            value = metadata(curve, bits, algorithm)
             with (
                 self.subTest(curve=curve, bits=bits, algorithm=algorithm),
                 self.assertRaises(ValueError),
             ):
-                credentials._check_pgp_metadata(metadata(curve, bits, algorithm))
+                credentials._check_pgp_metadata(value)
 
     def test_accepts_base64_pgp_as_pinned_renovate_does(self):
         value = base64.b64encode(self.pgp["ed25519"].encode()).decode()

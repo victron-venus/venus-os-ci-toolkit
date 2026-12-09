@@ -3232,8 +3232,9 @@ class CompactConsumerTests(unittest.TestCase):
         for field, value in (("manifest_sha256", "0" * 64), ("run_attempt", 2), ("run_id", 200)):
             compact = copy.deepcopy(self.compact)
             compact["rc_evidence"][field] = value
+            raw = rc.json_bytes(compact)
             with self.subTest(field=field), self.assertRaises((ValueError, rc.ReleaseError)):
-                lifecycle.read_verified_distribution(self.gh, compact["tag"], rc.json_bytes(compact))
+                lifecycle.read_verified_distribution(self.gh, compact["tag"], raw)
 
     def test_late_rc_rerun_or_stable_mutation_cannot_qualify(self):
         original = copy.deepcopy(self.gh)

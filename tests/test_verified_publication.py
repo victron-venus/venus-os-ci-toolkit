@@ -110,24 +110,25 @@ class StableAssetVerificationTests(unittest.TestCase):
             {"id": 20, "name": "package.tar.gz"},
             {"id": 21, "name": rc.MANIFEST},
         ]
-        with (
-            mock.patch.object(
-                publisher, "_read_stable_release",
-                return_value=(release, ref, assets, raw, {"tag": "v1.2.3"}),
-            ),
-            mock.patch.object(publisher, "_read_versioned_stable_release", return_value=None),
-            mock.patch.object(publisher, "validate_manifest", return_value=manifest),
-            mock.patch.object(publisher, "verify_evidence"),
-            mock.patch.object(
-                publisher, "download_asset",
-            ) as download,
-            mock.patch("release_versioned.verified_rc", return_value=({}, {
-                **manifest["derived_from_rc"], "manifest_sha256": "c" * 64,
-            })),
-            self.assertRaisesRegex(ReleaseError, "Final package RC provenance mismatch"),
-        ):
-            with tempfile.TemporaryDirectory() as temp:
-                publisher.verified_assets(gh, "v1.2.3", Path(temp))
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp)
+            with (
+                mock.patch.object(
+                    publisher, "_read_stable_release",
+                    return_value=(release, ref, assets, raw, {"tag": "v1.2.3"}),
+                ),
+                mock.patch.object(publisher, "_read_versioned_stable_release", return_value=None),
+                mock.patch.object(publisher, "validate_manifest", return_value=manifest),
+                mock.patch.object(publisher, "verify_evidence"),
+                mock.patch.object(
+                    publisher, "download_asset",
+                ) as download,
+                mock.patch("release_versioned.verified_rc", return_value=({}, {
+                    **manifest["derived_from_rc"], "manifest_sha256": "c" * 64,
+                })),
+                self.assertRaisesRegex(ReleaseError, "Final package RC provenance mismatch"),
+            ):
+                publisher.verified_assets(gh, "v1.2.3", destination)
         download.assert_not_called()
         self.assertEqual(gh.writes, [])
 
@@ -919,14 +920,13 @@ class RegistryCredentialTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as config_dir,
             self.docker_environment(config_dir, {"auths": {}}),
             mock.patch.object(publisher.subprocess, "run") as run,
-            self.assertRaisesRegex(
-                ReleaseError, "No registry credentials for ghcr.io"
-            ),
         ):
             self.skopeo_auth_document(
                 config_dir, {"credHelpers": {"ghcr.io/other": "pass"}}
             )
-            with publisher.registry_credentials(["ghcr.io/owner/image"]):
+            with self.assertRaisesRegex(
+                ReleaseError, "No registry credentials for ghcr.io"
+            ), publisher.registry_credentials(["ghcr.io/owner/image"]):
                 pass
         run.assert_not_called()
 
@@ -936,14 +936,13 @@ class RegistryCredentialTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as config_dir,
             self.docker_environment(config_dir, {"auths": {}}),
             mock.patch.object(publisher.subprocess, "run"),
-            self.assertRaisesRegex(
-                ReleaseError, "No registry credentials for ghcr.io"
-            ),
         ):
             self.skopeo_auth_file(
                 config_dir, "docker.io", {"auth": "b3duZXI6c2VjcmV0"}
             )
-            with publisher.registry_credentials(
+            with self.assertRaisesRegex(
+                ReleaseError, "No registry credentials for ghcr.io"
+            ), publisher.registry_credentials(
                 ["docker.io/alvit/ottplay-foss", "ghcr.io/owner/image"]
             ):
                 pass

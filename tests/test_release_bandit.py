@@ -43,4 +43,4 @@ class ReleaseBanditTests(unittest.TestCase):
 
     def test_subprocess_rules_remain_active(self):
         findings = self.scan(("scripts/release_fuzz.py",), "--ignore-nosec")
-        self.assertTrue({"B404", "B603", "B607"} <= {item["test_id"] for item in findings})
+        self.assertLessEqual({"B404", "B603", "B607"}, {item["test_id"] for item in findings})

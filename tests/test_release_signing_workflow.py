@@ -75,11 +75,12 @@ class SigningWorkflowTests(unittest.TestCase):
         results = {name: {"result": "success"} for name in ("prepare", "checks", "build", "sign")}
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
             exec(compile(code, "generated-gate", "exec"), {})
+        compiled = compile(code, "generated-gate", "exec")
         for status in ("failure", "skipped", "cancelled"):
             broken = copy.deepcopy(results)
             broken["sign"]["result"] = status
             with patch.dict(os.environ, {"RESULTS": json.dumps(broken)}), self.assertRaises(SystemExit):
-                exec(compile(code, "generated-gate", "exec"), {})
+                exec(compiled, {})
         results["prepare"]["outputs"] = {"status": "version-required"}
         results["build"]["result"] = results["sign"]["result"] = "skipped"
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
@@ -96,10 +97,12 @@ class SigningWorkflowTests(unittest.TestCase):
                 raise AssertionError("API must not be called")
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             Path(".release-policy.json").write_text(json.dumps(self.policy))
+            nowrites = NoWrites()
+            assets = Path(directory)
             with patch.object(release_control, "RELEASE_SIGNATURES_REQUIRED", True), \
                  patch.object(release_signing, "verify", side_effect=ValueError("bad signature")), \
                  self.assertRaisesRegex(ValueError, "bad signature"):
-                release_control._publish_prepared(NoWrites(), "v1.2.3", "a" * 40, Path(directory), False, "notes")
+                release_control._publish_prepared(nowrites, "v1.2.3", "a" * 40, assets, False, "notes")
 
 
 if __name__ == "__main__":

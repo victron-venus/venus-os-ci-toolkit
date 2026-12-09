@@ -150,8 +150,9 @@ class ReleaseDownloadTests(unittest.TestCase):
 
     def test_short_or_wrong_digest_never_leaves_a_payload(self):
         for actual in [b"pay", b"wrong!!"]:
+            transport = self.transport(actual)
             with self.subTest(actual=actual), self.assertRaises(rc.ReleaseError):
-                self.download(self.transport(actual))
+                self.download(transport)
             self.assertFalse(self.output.exists())
 
     def test_oversized_stream_rejects_before_excess_write_and_reaps(self):
@@ -387,12 +388,13 @@ class ReleaseDownloadTests(unittest.TestCase):
         self.assertTrue(all(not reader.is_alive() for reader in readers))
 
     def test_direct_transport_cannot_bypass_expected_identity_and_budget(self):
+        github = rc.GitHub("test/repo")
         with (
             self.output.open("wb") as output,
             patch.object(rc.subprocess, "Popen") as child,
             self.assertRaises(rc.ReleaseError),
         ):
-            rc.GitHub("test/repo").download_asset("releases/assets/1", output)
+            github.download_asset("releases/assets/1", output)
         child.assert_not_called()
 
     def test_partial_eof_retry_restarts_bytes_and_keeps_failed_debit(self):
@@ -665,13 +667,14 @@ class ReleaseDownloadTests(unittest.TestCase):
             ("PUT", "contents/release-version-state.json", {"branch": "release-version-state"}),
         ]
         for method, path, body in cases:
+            github = rc.GitHub("test/repo")
             with (
                 self.subTest(method=method),
                 patch.object(rc, "run_process", return_value=self.failed_stream()) as run,
                 patch.object(rc.time, "sleep") as sleep,
                 self.assertRaises(rc.GitHubError),
             ):
-                rc.GitHub("test/repo").api(path, method, body)
+                github.api(path, method, body)
             self.assertEqual(run.call_count, 1)
             command = run.call_args.args[0]
             self.assertEqual(command[command.index("--method") + 1], method)

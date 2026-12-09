@@ -415,9 +415,9 @@ class RequiredBuildReceiptsTests(unittest.TestCase):
         self.assertEqual(version_plan.validate_policy(policy)["required_build_receipts"], names)
         version_receipt.verify_required_build_receipts(
             [{"name": name} for name in reversed(names)], policy)
+        mismatched = [{"name": name.lower()} for name in names]
         with self.assertRaisesRegex(ValueError, "inventory differs"):
-            version_receipt.verify_required_build_receipts(
-                [{"name": name.lower()} for name in names], policy)
+            version_receipt.verify_required_build_receipts(mismatched, policy)
 
     def test_malformed_or_ambiguous_policy_names_are_rejected(self):
         invalid = (None, True, 1, "release-inputs-linux.json", {}, [],
