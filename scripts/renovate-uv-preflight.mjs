@@ -16,6 +16,13 @@ async function uvExists(file) {
     return false;
   }
 }
+function uvLocalPath(root, name, basename) {
+  if (typeof name !== 'string' || uvIsAbsolute(name) || name.includes('\\') || name.includes('\0') || name.split('/').some(p => p === '..' || p === '')) uvReject('invalid repository-relative input');
+  const result = uvResolve(root, name);
+  if (uvBasename(result) !== basename) uvReject('unexpected input filename');
+  return result;
+}
+
 async function uvRegular(file, root) {
   if (file !== root && !file.startsWith(root + uvSep)) uvReject('input escapes repository');
   const info = await uvLstat(file);
@@ -29,14 +36,8 @@ async function qualifyProjectPaths({ content, packageFileName, lockFileName, rep
   if (typeof repoRoot !== 'string' || !uvIsAbsolute(repoRoot)) uvReject('repository root must be absolute');
   const root = uvResolve(repoRoot);
   if (await uvRealpath(root) !== root) uvReject('repository root must not redirect through symlinks');
-  const localPath = (name, basename) => {
-    if (typeof name !== 'string' || uvIsAbsolute(name) || name.includes('\\') || name.includes('\0') || name.split('/').some(p => p === '..' || p === '')) uvReject('invalid repository-relative input');
-    const result = uvResolve(root, name);
-    if (uvBasename(result) !== basename) uvReject('unexpected input filename');
-    return result;
-  };
-  const projectFile = localPath(packageFileName, 'pyproject.toml');
-  const lockFile = localPath(lockFileName, 'uv.lock');
+  const projectFile = uvLocalPath(root, packageFileName, 'pyproject.toml');
+  const lockFile = uvLocalPath(root, lockFileName, 'uv.lock');
   const directory = uvDirname(projectFile);
   if (uvDirname(lockFile) !== directory) uvReject('parent/workspace lockfile is not qualified');
   await uvRegular(projectFile, root);
@@ -167,15 +168,19 @@ async function qualifyToolRequirements(uv, requirements) {
   }
 }
 
+async function qualifyUvSource(source, inspector) {
+  if (!uvObject(source) || Object.keys(source).some(key => !['path', 'url', 'index', 'marker', 'extra', 'group'].includes(key))) uvReject('directory, VCS, editable or unknown uv source');
+  const kinds = ['path', 'url', 'index'].filter(key => Object.hasOwn(source, key));
+  if (kinds.length !== 1) uvReject('ambiguous uv source');
+  if (kinds[0] === 'path') await inspector.wheel(source.path); // NOSONAR - ordered static review: abort at the first offending source.
+  if (kinds[0] === 'url') await inspector.location(source.url); // NOSONAR - ordered static review: abort at the first offending source.
+  if (kinds[0] === 'index' && typeof source.index !== 'string') uvReject('invalid index source');
+}
+
 async function qualifyUvSources(sources, inspector) {
   if (sources !== undefined && !uvObject(sources)) uvReject('invalid uv sources');
-  for (const entries of Object.values(sources ?? {})) for (const source of Array.isArray(entries) ? entries : [entries]) {
-    if (!uvObject(source) || Object.keys(source).some(key => !['path', 'url', 'index', 'marker', 'extra', 'group'].includes(key))) uvReject('directory, VCS, editable or unknown uv source');
-    const kinds = ['path', 'url', 'index'].filter(key => Object.hasOwn(source, key));
-    if (kinds.length !== 1) uvReject('ambiguous uv source');
-    if (kinds[0] === 'path') await inspector.wheel(source.path); // NOSONAR - ordered static review: abort at the first offending source.
-    if (kinds[0] === 'url') await inspector.location(source.url); // NOSONAR - ordered static review: abort at the first offending source.
-    if (kinds[0] === 'index' && typeof source.index !== 'string') uvReject('invalid index source');
+  for (const entries of Object.values(sources ?? {})) {
+    for (const source of Array.isArray(entries) ? entries : [entries]) await qualifyUvSource(source, inspector); // NOSONAR - ordered static review: abort at the first offending source.
   }
 }
 

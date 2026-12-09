@@ -50,7 +50,8 @@ try {
       support.textContent = 'The USB installer is unavailable. Firmware downloads remain available.';
     }
   };
-  void waitForInstallerModule();
+  // The readiness update runs beside the synchronous setup on purpose.
+  void waitForInstallerModule(); // NOSONAR - top-level await would hold the page controls until the optional module loads.
   select.addEventListener('change', () => {
     installer.hidden = true;
     installer.removeAttribute('manifest');

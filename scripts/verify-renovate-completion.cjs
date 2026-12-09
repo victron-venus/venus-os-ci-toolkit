@@ -82,6 +82,15 @@ function validateSignals(record, number, expected) {
   }
 }
 
+function validateFinish(record, number) {
+  // "done" can coexist with warn-level artifactErrors; both are checked.
+  // Disabled/onboarding/error/unknown/missing result never earn full credit.
+  if (record.result !== 'done' ||
+      !['activated', 'onboarded'].includes(record.status) ||
+      record.enabled !== true || record.onboarded !== true ||
+      record.exitCode !== 0) reject('UNSUCCESSFUL_FINISH', number);
+}
+
 function validateLifecycle(record, number, expected, started, finished) {
   if (record.msg === 'Repository started') {
     if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', number);
@@ -92,12 +101,7 @@ function validateLifecycle(record, number, expected, started, finished) {
     if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', number);
     if (!started.has(record.repository)) reject('FINISH_WITHOUT_START', number);
     if (finished.has(record.repository)) reject('DUPLICATE_FINISH', number);
-    // "done" can coexist with warn-level artifactErrors; both are checked.
-    // Disabled/onboarding/error/unknown/missing result never earn full credit.
-    if (record.result !== 'done' ||
-        !['activated', 'onboarded'].includes(record.status) ||
-        record.enabled !== true || record.onboarded !== true ||
-        record.exitCode !== 0) reject('UNSUCCESSFUL_FINISH', number);
+    validateFinish(record, number);
     finished.add(record.repository);
   }
 }
