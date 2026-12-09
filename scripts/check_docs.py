@@ -59,9 +59,10 @@ RUSTDOC_LINK = re.compile(r'^(struct|enum|trait|fn|mod|type|const|static|macro|u
 
 LINK = re.compile(r'!?\[[^\]]*\]\((?P<target>[^)\s]+)(?:\s+"[^"]*")?\)')
 HTML_HREF = re.compile(r'href="(?P<target>[^"]+)"')
-HEADING = re.compile(r'^#{1,6}(?>\s+)(?P<title>.+)$', re.M)
 EXPLICIT_ANCHOR = re.compile(r'<a\s[^>]*(?:id|name)="(?P<id>[^"]+)"')
-FENCE = re.compile(r'^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>(?>.*))$')
+MAX_HEADING_HASHES = 6
+MAX_FENCE_INDENT = 3
+FENCE_MARKERS = '`~'
 MERMAID_TYPES = re.compile(
     r'^\s*(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|'
     r'erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|'
@@ -93,6 +94,26 @@ def slugify(title: str) -> str:
     return re.sub(r'\s', '-', text)
 
 
+def fence_line(line: str) -> tuple[str, str] | None:
+    """Return one opening or closing fence marker and info string, if present.
+
+    A fence is up to three leading spaces, a run of at least three backticks or
+    tildes, then the info string. Scanning the run directly avoids a backtracking
+    expression while matching the same lines.
+    """
+    indent = len(line) - len(line.lstrip(' '))
+    if indent > MAX_FENCE_INDENT:
+        return None
+    rest = line[indent:]
+    if not rest or rest[0] not in FENCE_MARKERS:
+        return None
+    char = rest[0]
+    length = len(rest) - len(rest.lstrip(char))
+    if length < 3:
+        return None
+    return rest[:length], rest[length:]
+
+
 def markdown_parts(text: str) -> tuple[str, list[tuple[str, str]], bool]:
     """Separate prose and fenced blocks, respecting marker type and length."""
     plain: list[str] = []
@@ -110,10 +131,10 @@ def markdown_parts(text: str) -> tuple[str, list[tuple[str, str]], bool]:
                 body.append(line)
             plain.append('\n')
             continue
-        match = FENCE.fullmatch(line.rstrip('\r\n'))
-        if match and not (match['marker'][0] == '`' and '`' in match['info']):
-            marker = match['marker']
-            info = match['info'].strip()
+        fence = fence_line(line.rstrip('\r\n'))
+        if fence and not (fence[0][0] == '`' and '`' in fence[1]):
+            marker = fence[0]
+            info = fence[1].strip()
             body = []
             plain.append('\n')
         else:
@@ -130,20 +151,104 @@ def prose(text: str) -> str:
 # about HTML is a code sample. They are stripped for link discovery only; anchors
 # still read them because a heading such as ``### `python-minimal/` `` slugs to
 # the text inside the backticks.
-INLINE_CODE = re.compile(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)')
+BACKTICK = '`'
+
+
+def _backtick_run(text: str, start: int) -> int:
+    """Return the index past the maximal backtick run beginning at start."""
+    end = start
+    while end < len(text) and text[end] == BACKTICK:
+        end += 1
+    return end
+
+
+def _matching_backtick_run(text: str, start: int, limit: int, length: int) -> int:
+    """Return the index past a same-length closing run before limit, or -1.
+
+    Runs are scanned forward so the whole span is resolved in one pass instead
+    of retrying every split of the opening run.
+    """
+    position = start
+    while position < limit:
+        opening = text.find(BACKTICK, position, limit)
+        if opening < 0:
+            return -1
+        closing = _backtick_run(text, opening)
+        if closing - opening == length:
+            return closing
+        position = closing
+    return -1
+
+
+def strip_inline_code(text: str) -> str:
+    """Remove inline code spans, matching only runs on the same line."""
+    kept: list[str] = []
+    index = 0
+    while index < len(text):
+        opening = text.find(BACKTICK, index)
+        if opening < 0:
+            break
+        kept.append(text[index:opening])
+        run_end = _backtick_run(text, opening)
+        line_end = text.find('\n', run_end)
+        if line_end < 0:
+            line_end = len(text)
+        closing = _matching_backtick_run(text, run_end, line_end, run_end - opening)
+        kept.append(text[opening:run_end] if closing < 0 else '')
+        index = run_end if closing < 0 else closing
+    kept.append(text[index:])
+    return ''.join(kept)
 
 
 def linkable(text: str) -> str:
     """Prose with inline code spans removed, for link discovery."""
-    return INLINE_CODE.sub('', prose(text))
+    return strip_inline_code(prose(text))
+
+
+def heading_titles(text: str) -> list[str]:
+    """Yield each ATX heading title from prose in one forward pass.
+
+    The heading marker may be followed by whitespace that continues onto later
+    lines; a title starts at the next non-whitespace character and ends with its
+    line, which keeps the scan equivalent to the previous expression.
+    """
+    titles: list[str] = []
+    lines = text.split('\n')
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        hashes = len(line) - len(line.lstrip('#'))
+        if not 1 <= hashes <= MAX_HEADING_HASHES:
+            index += 1
+            continue
+        rest = line[hashes:]
+        if rest and not rest[0].isspace():
+            index += 1
+            continue
+        title = rest.lstrip()
+        while not title and index + 1 < len(lines):
+            index += 1
+            title = lines[index].lstrip()
+        if title:
+            titles.append(title)
+        index += 1
+    return titles
+
+
+def strip_closing_hashes(title: str) -> str:
+    """Drop a trailing `` ###`` ATX closing sequence without a backtracking regex."""
+    trimmed = title.rstrip()
+    body = trimmed.rstrip('#')
+    if body == trimmed or not body or not body[-1].isspace():
+        return title
+    return body.rstrip()
 
 
 def anchors(text: str) -> set[str]:
     text = prose(text)
     found: set[str] = set()
-    for match in HEADING.finditer(text):
-        title = re.sub(r'(?>\s+)#+(?>\s*)\Z', '', match.group('title'))
-        base = slugify(title)
+    for title in heading_titles(text):
+        base = slugify(strip_closing_hashes(title))
         candidate = base
         number = 0
         while candidate in found:

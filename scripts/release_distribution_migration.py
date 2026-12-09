@@ -142,9 +142,11 @@ def canonical_copy(specification: dict) -> bytes:
     data = read_optional(ROOT, name)
     layers = specification.get("successor_layers", [])
     copy_layers = specification.get("copy_successor_layers", [])
-    expected_source = (layers[-1].get("canonical_source_sha256") if layers
-                       else copy_layers[-1].get("canonical_source_sha256") if copy_layers
-                       else specification["source_sha256"])
+    expected_source = specification["source_sha256"]
+    if layers:
+        expected_source = layers[-1].get("canonical_source_sha256")
+    elif copy_layers:
+        expected_source = copy_layers[-1].get("canonical_source_sha256")
     if data is None or digest(data) != expected_source:
         raise ValueError("Compact source changed; review migration inventory: " + name)
     source = data.decode("utf-8")
@@ -623,7 +625,10 @@ def stage_changes(directory, changes, before, prepared, backups) -> None:
     for name, source in changes.items():
         path = local_path(directory, name)
         before[name] = read_optional(directory, name)
-        mode = stat.S_IMODE(path.stat().st_mode) if before[name] is not None else (0o755 if name.endswith(".py") else 0o644)
+        if before[name] is not None:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        else:
+            mode = 0o755 if name.endswith(".py") else 0o644
         prepared[name] = stage(path, source.encode("utf-8"), mode)
         if before[name] is not None:
             backups[name] = stage(path, before[name], mode)
