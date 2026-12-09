@@ -19,7 +19,8 @@ from urllib.parse import quote
 RESOURCES = ('cpu', 'memory', 'ephemeral-storage')
 MAX_BYTES = 32 * 1024 * 1024
 COVERAGE = 'all-pods-and-runtimeclasses;all-target-namespace-quotas-and-limitranges'
-PATTERN = re.compile(r'([+]?(?:\d+(?:\.\d*)?|\.\d+))([eE][+-]?\d+|[numkKMGTPE]|[KMGTPE]i)?\Z')
+PATTERN = re.compile(r'\+?(?:\d+\.?\d*|\.\d+)')
+SUFFIX = re.compile(r'(?:[eE][-+]?\d+|[numkKMGTPE]i?)')
 UNITS = {'': Decimal(1), 'n': Decimal('1e-9'), 'u': Decimal('1e-6'),
          'm': Decimal('.001'), 'k': Decimal(1000), 'K': Decimal(1000)}
 UNITS.update({s: Decimal(1000) ** i for i, s in enumerate('MGTPE', 2)})
@@ -31,6 +32,10 @@ BOUNDARIES = [
     'GETs are not atomic. Capacity can change immediately; this report does not reserve '
     'resources or authorize enabling a pool.',
 ]
+REQUESTS_PREFIX = 'requests.'
+LIMITS_PREFIX = 'limits.'
+MISSING_VERSION = 'Missing/unsupported server version'
+DEADLINE_EXCEEDED = 'Capture deadline exceeded'
 
 
 class Unable(ValueError):
@@ -50,10 +55,12 @@ def require_posix():
 def quantity(value):
     require(isinstance(value, (str, int)) and not isinstance(value, bool), 'Invalid quantity type')
     require(len(str(value)) <= 64, 'Excessive quantity')
-    match = PATTERN.fullmatch(str(value))
-    require(match is not None, 'Unsupported quantity')
-    number, suffix = match.groups()
-    suffix = suffix or ''
+    text = str(value)
+    match = PATTERN.match(text)
+    require(match is not None and (match.end() == len(text)
+                                   or SUFFIX.fullmatch(text, match.end()) is not None),
+            'Unsupported quantity')
+    number, suffix = match.group(), text[match.end():]
     try:
         if suffix.startswith(('e', 'E')) and len(suffix) > 1:
             exponent = int(suffix[1:])
@@ -132,25 +139,51 @@ def container_resources(container):
 
 
 def pod_resources(pod, runtimes, *, candidate=False):
+    spec, _status = pod_scaffold(pod)
+    containers, init = named_containers(spec)
+    req, lim = {}, {}
+    for container in containers:
+        require(not container.get('restartPolicy'), 'Unexpected regular-container restartPolicy')
+        cr, cl = container_resources(container)
+        req, lim = plus(req, cr), plus(lim, cl)
+    init_req, init_lim = init_peak(init)
+    req, lim = maximum(req, init_req), maximum(lim, init_lim)
+    if candidate:
+        overhead = candidate_overhead(spec, runtimes)
+    else:
+        overhead = resource_map(spec.get('overhead', {}))
+    req = plus(req, overhead)
+    lim = {k: v + (overhead.get(k, 0) if v else 0) for k, v in lim.items()}
+    return req, lim
+
+
+def pod_scaffold(pod):
+    """Reject Pod-level resize/claim shapes this report cannot account for."""
     spec, status = pod.get('spec', {}), pod.get('status', {})
     require(isinstance(spec, dict) and isinstance(status, dict), 'Malformed Pod')
     require(not spec.get('resources') and not spec.get('resourceClaims'), 'Pod-level resources/claims unsupported')
     require(not status.get('resize'), 'In-place resize unsupported')
     for entry in status.get('containerStatuses', []) + status.get('initContainerStatuses', []):
-        require(not entry.get('allocatedResources') and not entry.get('resources'), 'Allocated/actual resize resources unsupported')
+        require(not entry.get('allocatedResources') and not entry.get('resources'),
+                'Allocated/actual resize resources unsupported')
+    return spec, status
+
+
+def named_containers(spec):
     containers, init = spec.get('containers'), spec.get('initContainers', [])
     require(isinstance(containers, list) and containers and isinstance(init, list), 'Missing containers')
     require(len(containers) + len(init) <= 100, 'Too many containers')
-    req, lim, sides_req, sides_lim, init_req, init_lim = {}, {}, {}, {}, {}, {}
     names = set()
     for container in containers + init:
         require(isinstance(container, dict) and container.get('name') not in names, 'Invalid/duplicate container')
         names.add(container.get('name'))
-    for container in containers:
-        require(not container.get('restartPolicy'), 'Unexpected regular-container restartPolicy')
-        cr, cl = container_resources(container)
-        req, lim = plus(req, cr), plus(lim, cl)
-    # Kubernetes PodRequests/PodLimits: each init overlaps all earlier restartable inits.
+    return containers, init
+
+
+def init_peak(init):
+    """Kubernetes PodRequests/PodLimits: each init overlaps all earlier restartable inits."""
+    req, lim, sides_req, sides_lim = {}, {}, {}, {}
+    init_req, init_lim = {}, {}
     for container in init:
         cr, cl = container_resources(container)
         restart = container.get('restartPolicy')
@@ -162,21 +195,20 @@ def pod_resources(pod, runtimes, *, candidate=False):
         else:
             stage_req, stage_lim = plus(sides_req, cr), plus(sides_lim, cl)
         init_req, init_lim = maximum(init_req, stage_req), maximum(init_lim, stage_lim)
-    req, lim = maximum(req, init_req), maximum(lim, init_lim)
+    return init_req, init_lim
+
+
+def candidate_overhead(spec, runtimes):
+    """An admitted Pod's stored overhead is authoritative, even if its class changed."""
     overhead = resource_map(spec.get('overhead', {}))
-    # An admitted Pod's stored overhead is authoritative, even if its class changed.
-    if candidate:
-        runtime = spec.get('runtimeClassName')
-        if runtime:
-            require(runtime in runtimes, 'RuntimeClass missing from snapshot')
-            expected = resource_map(runtimes[runtime].get('overhead', {}).get('podFixed', {}))
-            require('overhead' not in spec or overhead == expected, 'Candidate overhead differs from RuntimeClass')
-            overhead = expected
-        else:
-            require(not overhead, 'Candidate overhead without RuntimeClass')
-    req = plus(req, overhead)
-    lim = {k: v + (overhead.get(k, 0) if v else 0) for k, v in lim.items()}
-    return req, lim
+    runtime = spec.get('runtimeClassName')
+    if not runtime:
+        require(not overhead, 'Candidate overhead without RuntimeClass')
+        return overhead
+    require(runtime in runtimes, 'RuntimeClass missing from snapshot')
+    expected = resource_map(runtimes[runtime].get('overhead', {}).get('podFixed', {}))
+    require('overhead' not in spec or overhead == expected, 'Candidate overhead differs from RuntimeClass')
+    return expected
 
 
 def quota_usage(req, lim, *, terminal=False):
@@ -185,13 +217,13 @@ def quota_usage(req, lim, *, terminal=False):
         result['pods'] = 1
         for resource in RESOURCES:
             result[resource] = req.get(resource, 0)
-            result['requests.' + resource] = req.get(resource, 0)
-            result['limits.' + resource] = lim.get(resource, 0)
+            result[REQUESTS_PREFIX + resource] = req.get(resource, 0)
+            result[LIMITS_PREFIX + resource] = lim.get(resource, 0)
     return result
 
 
 def quota_amount(key, value):
-    resource = key.removeprefix('requests.').removeprefix('limits.')
+    resource = key.removeprefix(REQUESTS_PREFIX).removeprefix(LIMITS_PREFIX)
     require(resource in RESOURCES or key in ('pods', 'count/pods'), 'Unsupported quota dimension: ' + key)
     return amount(resource, value)
 
@@ -202,28 +234,41 @@ def limit_checks(candidate, ranges, blockers):
         limits = item.get('spec', {}).get('limits')
         require(isinstance(limits, list) and limits, 'LimitRange has no limits')
         for rule in limits:
-            require(rule.get('type') == 'Container', 'Unsupported LimitRange type: ' + str(rule.get('type')))
-            require(set(rule) <= {'type', 'min', 'max', 'default', 'defaultRequest', 'maxLimitRequestRatio'}, 'Unsupported LimitRange fields')
-            mins, maxes = resource_map(rule.get('min', {})), resource_map(rule.get('max', {}))
-            defaults = [resource_map(rule.get('defaultRequest', {})), resource_map(rule.get('default', {}))]
-            ratios = rule.get('maxLimitRequestRatio', {})
-            require(isinstance(ratios, dict) and set(ratios) <= set(RESOURCES), 'Unsupported LimitRange ratio')
+            mins, maxes, defaults, ratios = limit_range_rule(rule)
             for container in candidate['spec']['containers'] + candidate['spec'].get('initContainers', []):
-                req, lim = container_resources(container)
-                require(not (set(defaults[0]) - set(req) or set(defaults[1]) - set(lim)), 'LimitRange would default candidate resources')
-                for key, value in mins.items():
-                    if key not in req or req[key] < value or (key in lim and lim[key] < value):
-                        blockers.append(f'LimitRange {name}: {container["name"]} below minimum {key}')
-                for key, value in maxes.items():
-                    if key not in lim or lim[key] > value or req.get(key, 0) > value:
-                        blockers.append(f'LimitRange {name}: {container["name"]} exceeds/misses maximum {key}')
-                for key, raw in ratios.items():
-                    ratio = quantity(raw)
-                    with localcontext() as context:
-                        context.prec = 128
-                        exceeds = key in lim and Decimal(lim[key]) > ratio * req.get(key, 0)
-                    if key not in lim or req.get(key, 0) == 0 or exceeds:
-                        blockers.append(f'LimitRange {name}: {container["name"]} violates {key} limit/request ratio')
+                container_limit_blockers(name, container, mins, maxes, defaults, ratios, blockers)
+
+
+def limit_range_rule(rule):
+    """Parse one Container LimitRange rule into its bounds, defaults and ratios."""
+    require(rule.get('type') == 'Container', 'Unsupported LimitRange type: ' + str(rule.get('type')))
+    require(set(rule) <= {'type', 'min', 'max', 'default', 'defaultRequest', 'maxLimitRequestRatio'},
+            'Unsupported LimitRange fields')
+    mins, maxes = resource_map(rule.get('min', {})), resource_map(rule.get('max', {}))
+    defaults = [resource_map(rule.get('defaultRequest', {})), resource_map(rule.get('default', {}))]
+    ratios = rule.get('maxLimitRequestRatio', {})
+    require(isinstance(ratios, dict) and set(ratios) <= set(RESOURCES), 'Unsupported LimitRange ratio')
+    return mins, maxes, defaults, ratios
+
+
+def container_limit_blockers(name, container, mins, maxes, defaults, ratios, blockers):
+    """Record every way one candidate container leaves its LimitRange."""
+    req, lim = container_resources(container)
+    require(not (set(defaults[0]) - set(req) or set(defaults[1]) - set(lim)),
+            'LimitRange would default candidate resources')
+    for key, value in mins.items():
+        if key not in req or req[key] < value or (key in lim and lim[key] < value):
+            blockers.append(f'LimitRange {name}: {container["name"]} below minimum {key}')
+    for key, value in maxes.items():
+        if key not in lim or lim[key] > value or req.get(key, 0) > value:
+            blockers.append(f'LimitRange {name}: {container["name"]} exceeds/misses maximum {key}')
+    for key, raw in ratios.items():
+        ratio = quantity(raw)
+        with localcontext() as context:
+            context.prec = 128
+            exceeds = key in lim and Decimal(lim[key]) > ratio * req.get(key, 0)
+        if key not in lim or req.get(key, 0) == 0 or exceeds:
+            blockers.append(f'LimitRange {name}: {container["name"]} violates {key} limit/request ratio')
 
 
 def timestamp(value):
@@ -238,17 +283,17 @@ def timestamp(value):
 
 def server_version(value):
     """Bound untrusted API metadata before parsing ASCII Kubernetes versions."""
-    require(isinstance(value, str) and len(value) <= 128, 'Missing/unsupported server version')
+    require(isinstance(value, str) and len(value) <= 128, MISSING_VERSION)
     core_and_pre, has_build, build = value.partition('+')
     core, has_pre, pre = core_and_pre.partition('-')
     components = core.split('.')
     require(len(components) == 3 and components[0] == 'v1'
-            and all(re.fullmatch(r'[0-9]+', part) for part in components[1:]),
-            'Missing/unsupported server version')
+            and all(re.fullmatch(r'\d+', part, re.ASCII) for part in components[1:]),
+            MISSING_VERSION)
     for present, suffix in ((has_pre, pre), (has_build, build)):
         if present:
             require(all(re.fullmatch(r'[0-9A-Za-z-]+', part) for part in suffix.split('.')),
-                    'Missing/unsupported server version')
+                    MISSING_VERSION)
     return value
 
 
@@ -257,85 +302,135 @@ def analyze(snapshot, candidate, *, now=None):
     report = {'schema': 1, 'verdict': 'unable_to_qualify', 'blockers': [], 'unknowns': [],
               'node_resources': {}, 'quotas': [], 'pending_reservations': [], 'boundaries': BOUNDARIES}
     try:
-        require(isinstance(snapshot, dict) and type(snapshot.get('schema')) is int and snapshot['schema'] == 1
-                and snapshot.get('coverage') == COVERAGE, 'Unsupported/incomplete snapshot coverage')
-        start, end = timestamp(snapshot.get('started_at')), timestamp(snapshot.get('finished_at'))
-        require(0 <= (end - start).total_seconds() <= 30, 'Capture duration exceeds 30 seconds')
-        require(0 <= (now - end).total_seconds() <= 60, 'Snapshot stale or from the future')
-        report['server_version'] = server_version(snapshot.get('server_version', {}).get('gitVersion'))
-        namespace, node = snapshot.get('namespace'), snapshot.get('node')
-        require(isinstance(namespace, str) and namespace, 'Missing namespace')
-        node_meta = object_meta(node, 'Node')
-        pods = listed(snapshot, 'pods', 'Pod')
-        quotas = listed(snapshot, 'quotas', 'ResourceQuota', namespace)
-        ranges = listed(snapshot, 'limitranges', 'LimitRange', namespace)
-        runtime_list = listed(snapshot, 'runtimeclasses', 'RuntimeClass')
-        runtimes = {x['metadata']['name']: x for x in runtime_list}
-        require(len(runtimes) == len(runtime_list), 'Duplicate RuntimeClass name')
-        require(candidate.get('kind') == 'Pod' and candidate.get('apiVersion') == 'v1', 'Candidate must be a v1 Pod')
-        require(candidate.get('metadata', {}).get('namespace') == namespace, 'Candidate namespace mismatch')
-        require(not candidate.get('metadata', {}).get('uid') and not candidate.get('status'), 'Candidate is already admitted')
-        require(not candidate.get('spec', {}).get('nodeName'), 'Candidate must not bypass scheduler with nodeName')
-        creq, clim = pod_resources(candidate, runtimes, candidate=True)
+        scope = snapshot_scope(snapshot, candidate, now, report)
+        creq, clim = pod_resources(candidate, scope['runtimes'], candidate=True)
         report['candidate_requests'], report['candidate_limits'] = creq, clim
         report['units'] = {'cpu': 'millicores', 'memory': 'bytes', 'ephemeral-storage': 'bytes', 'pods': 'count'}
-        limit_checks(candidate, ranges, report['blockers'])
-        allocatable = node.get('status', {}).get('allocatable', {})
+        limit_checks(candidate, scope['ranges'], report['blockers'])
+        allocatable = scope['node'].get('status', {}).get('allocatable', {})
         require(all(k in allocatable for k in (*RESOURCES, 'pods')), 'Node allocatable dimensions incomplete')
         allocated = {k: amount(k, allocatable[k]) for k in (*RESOURCES, 'pods')}
-        used, observed_quota = {'pods': 0}, {}
-        for pod in pods:
-            phase = pod.get('status', {}).get('phase')
-            require(phase in ('Pending', 'Running', 'Unknown', 'Succeeded', 'Failed'), 'Pod phase missing or unsupported')
-            terminal = phase in ('Succeeded', 'Failed')
-            pns = pod['metadata'].get('namespace')
-            require(isinstance(pns, str) and pns, 'Pod namespace missing')
-            assigned_here = pod.get('spec', {}).get('nodeName') == node_meta['name']
-            req, lim = ({}, {}) if terminal or not (assigned_here or pns == namespace) else pod_resources(pod, runtimes)
-            if assigned_here and not terminal:
-                used = plus(used, plus(req, {'pods': 1}))
-            if pns == namespace:
-                observed_quota = plus(observed_quota, quota_usage(req, lim, terminal=terminal))
-                if phase == 'Pending':
-                    report['pending_reservations'].append({'pod': pod['metadata']['name'],
-                        'assigned_node': pod.get('spec', {}).get('nodeName'), 'requests': req, 'limits': lim})
-        for key, capacity in allocated.items():
-            requested = 1 if key == 'pods' else creq.get(key, 0)
-            free = capacity - used.get(key, 0)
-            report['node_resources'][key] = {'allocatable': capacity, 'assigned': used.get(key, 0),
-                                            'available': free, 'candidate': requested}
-            if requested > free:
-                report['blockers'].append(f'Node {node_meta["name"]}: {key} needs {requested}, only {free} available')
+        used, observed_quota = assign_usage(scope, report)
+        node_headroom(allocated, used, creq, scope['node_meta']['name'], report)
         candidate_quota = quota_usage(creq, clim)
-        for quota in quotas:
-            name = quota['metadata']['name']
-            try:
-                spec, status = quota.get('spec', {}), quota.get('status', {})
-                require(not spec.get('scopes') and not spec.get('scopeSelector'), f'Quota {name}: scoped quotas unsupported')
-                hard, declared, consumed = status.get('hard'), spec.get('hard'), status.get('used')
-                require(all(isinstance(x, dict) for x in (hard, declared, consumed)) and hard, f'Quota {name}: status incomplete')
-                hard = {k: quota_amount(k, v) for k, v in hard.items()}
-                require(hard == {k: quota_amount(k, v) for k, v in declared.items()}, f'Quota {name}: status.hard has not converged to spec.hard')
-                require(set(consumed) == set(hard), f'Quota {name}: status.used incomplete')
-                for key, value in hard.items():
-                    current = quota_amount(key, consumed[key])
-                    require(current >= observed_quota.get(key, 0), f'Quota {name}: status.used undercounts observed Pods for {key}')
-                    dimension = key.removeprefix('requests.').removeprefix('limits.')
-                    if dimension in ('cpu', 'memory'):
-                        group = 'limits' if key.startswith('limits.') else 'requests'
-                        for container in candidate['spec']['containers'] + candidate['spec'].get('initContainers', []):
-                            require(dimension in container.get('resources', {}).get(group, {}), f'Quota {name}: candidate lacks explicit {group}.{dimension}')
-                    incoming = candidate_quota.get(key, 0)
-                    report['quotas'].append({'quota': name, 'resource': key, 'hard': value, 'used': current,
-                        'observed_pods': observed_quota.get(key, 0), 'candidate': incoming, 'available': value - current})
-                    if current + incoming > value:
-                        report['blockers'].append(f'Quota {name}: {key} needs {incoming}, only {value - current} available')
-            except Unable as exc:
-                report['unknowns'].append(str(exc))
-        report['verdict'] = 'unable_to_qualify' if report['unknowns'] else ('blocked' if report['blockers'] else 'resource_headroom_passes')
+        for quota in scope['quotas']:
+            quota_entry(quota, candidate, candidate_quota, observed_quota, report)
+        if report['unknowns']:
+            report['verdict'] = 'unable_to_qualify'
+        elif report['blockers']:
+            report['verdict'] = 'blocked'
+        else:
+            report['verdict'] = 'resource_headroom_passes'
     except (Unable, TypeError, KeyError, AttributeError) as exc:
         report['unknowns'].append(str(exc))
     return report
+
+
+def snapshot_scope(snapshot, candidate, now, report):
+    """Validate capture and candidate identity; return the objects to account for."""
+    require(isinstance(snapshot, dict) and type(snapshot.get('schema')) is int and snapshot['schema'] == 1
+            and snapshot.get('coverage') == COVERAGE, 'Unsupported/incomplete snapshot coverage')
+    start, end = timestamp(snapshot.get('started_at')), timestamp(snapshot.get('finished_at'))
+    require(0 <= (end - start).total_seconds() <= 30, 'Capture duration exceeds 30 seconds')
+    require(0 <= (now - end).total_seconds() <= 60, 'Snapshot stale or from the future')
+    report['server_version'] = server_version(snapshot.get('server_version', {}).get('gitVersion'))
+    namespace, node = snapshot.get('namespace'), snapshot.get('node')
+    require(isinstance(namespace, str) and namespace, 'Missing namespace')
+    node_meta = object_meta(node, 'Node')
+    pods = listed(snapshot, 'pods', 'Pod')
+    quotas = listed(snapshot, 'quotas', 'ResourceQuota', namespace)
+    ranges = listed(snapshot, 'limitranges', 'LimitRange', namespace)
+    runtime_list = listed(snapshot, 'runtimeclasses', 'RuntimeClass')
+    runtimes = {x['metadata']['name']: x for x in runtime_list}
+    require(len(runtimes) == len(runtime_list), 'Duplicate RuntimeClass name')
+    require(candidate.get('kind') == 'Pod' and candidate.get('apiVersion') == 'v1', 'Candidate must be a v1 Pod')
+    require(candidate.get('metadata', {}).get('namespace') == namespace, 'Candidate namespace mismatch')
+    require(not candidate.get('metadata', {}).get('uid') and not candidate.get('status'), 'Candidate is already admitted')
+    require(not candidate.get('spec', {}).get('nodeName'), 'Candidate must not bypass scheduler with nodeName')
+    return {'namespace': namespace, 'node': node, 'node_meta': node_meta, 'pods': pods,
+            'quotas': quotas, 'ranges': ranges, 'runtimes': runtimes}
+
+
+def pod_usage(pod, node_name, namespace, runtimes):
+    """Account one captured Pod, charging resources only where admission would."""
+    phase = pod.get('status', {}).get('phase')
+    require(phase in ('Pending', 'Running', 'Unknown', 'Succeeded', 'Failed'), 'Pod phase missing or unsupported')
+    terminal = phase in ('Succeeded', 'Failed')
+    pns = pod['metadata'].get('namespace')
+    require(isinstance(pns, str) and pns, 'Pod namespace missing')
+    assigned_here = pod.get('spec', {}).get('nodeName') == node_name
+    counted = not terminal and (assigned_here or pns == namespace)
+    req, lim = pod_resources(pod, runtimes) if counted else ({}, {})
+    return {'name': pod['metadata']['name'], 'phase': phase, 'terminal': terminal,
+            'namespace': pns, 'assigned': assigned_here, 'node_name': pod.get('spec', {}).get('nodeName'),
+            'requests': req, 'limits': lim}
+
+
+def assign_usage(scope, report):
+    """Requests already assigned to the node and the quota use observed in the namespace."""
+    used, observed_quota = {'pods': 0}, {}
+    for pod in scope['pods']:
+        usage = pod_usage(pod, scope['node_meta']['name'], scope['namespace'], scope['runtimes'])
+        if usage['assigned'] and not usage['terminal']:
+            used = plus(used, plus(usage['requests'], {'pods': 1}))
+        if usage['namespace'] != scope['namespace']:
+            continue
+        observed_quota = plus(observed_quota, quota_usage(usage['requests'], usage['limits'],
+                                                         terminal=usage['terminal']))
+        if usage['phase'] == 'Pending':
+            report['pending_reservations'].append({'pod': usage['name'],
+                'assigned_node': usage['node_name'], 'requests': usage['requests'], 'limits': usage['limits']})
+    return used, observed_quota
+
+
+def node_headroom(allocated, used, creq, node_name, report):
+    for key, capacity in allocated.items():
+        requested = 1 if key == 'pods' else creq.get(key, 0)
+        free = capacity - used.get(key, 0)
+        report['node_resources'][key] = {'allocatable': capacity, 'assigned': used.get(key, 0),
+                                         'available': free, 'candidate': requested}
+        if requested > free:
+            report['blockers'].append(f'Node {node_name}: {key} needs {requested}, only {free} available')
+
+
+def quota_entry(quota, candidate, candidate_quota, observed_quota, report):
+    """One ResourceQuota either proves headroom or becomes an explicit unknown."""
+    name = quota['metadata']['name']
+    try:
+        check_quota(name, quota, candidate, candidate_quota, observed_quota, report)
+    except Unable as exc:
+        report['unknowns'].append(str(exc))
+
+
+def check_quota(name, quota, candidate, candidate_quota, observed_quota, report):
+    spec, status = quota.get('spec', {}), quota.get('status', {})
+    require(not spec.get('scopes') and not spec.get('scopeSelector'), f'Quota {name}: scoped quotas unsupported')
+    hard, declared, consumed = status.get('hard'), spec.get('hard'), status.get('used')
+    require(all(isinstance(x, dict) for x in (hard, declared, consumed)) and hard, f'Quota {name}: status incomplete')
+    hard = {k: quota_amount(k, v) for k, v in hard.items()}
+    require(hard == {k: quota_amount(k, v) for k, v in declared.items()},
+            f'Quota {name}: status.hard has not converged to spec.hard')
+    require(set(consumed) == set(hard), f'Quota {name}: status.used incomplete')
+    for key, value in hard.items():
+        current = quota_amount(key, consumed[key])
+        require(current >= observed_quota.get(key, 0), f'Quota {name}: status.used undercounts observed Pods for {key}')
+        require_explicit_limit(name, key, candidate)
+        incoming = candidate_quota.get(key, 0)
+        report['quotas'].append({'quota': name, 'resource': key, 'hard': value, 'used': current,
+            'observed_pods': observed_quota.get(key, 0), 'candidate': incoming, 'available': value - current})
+        if current + incoming > value:
+            report['blockers'].append(f'Quota {name}: {key} needs {incoming}, only {value - current} available')
+
+
+def require_explicit_limit(name, key, candidate):
+    """Defaulted CPU/memory claims are not qualified: the candidate must declare them."""
+    dimension = key.removeprefix(REQUESTS_PREFIX).removeprefix(LIMITS_PREFIX)
+    if dimension not in ('cpu', 'memory'):
+        return
+    group = 'limits' if key.startswith(LIMITS_PREFIX) else 'requests'
+    for container in candidate['spec']['containers'] + candidate['spec'].get('initContainers', []):
+        require(dimension in container.get('resources', {}).get(group, {}),
+                f'Quota {name}: candidate lacks explicit {group}.{dimension}')
 
 
 def parse_json(raw):
@@ -364,33 +459,43 @@ def load_json(path):
 def bounded_get(command, deadline):
     """Bound both pipes and wall time, including a shared capture deadline."""
     require_posix()
-    require(time.monotonic() < deadline, 'Capture deadline exceeded')
+    require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     buffers = {'out': bytearray(), 'err': bytearray()}
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(proc.stdout, selectors.EVENT_READ, 'out')
             selector.register(proc.stderr, selectors.EVENT_READ, 'err')
-            while selector.get_map():
-                remaining = deadline - time.monotonic()
-                require(remaining > 0, 'Capture deadline exceeded')
-                for key, _ in selector.select(min(remaining, 1)):
-                    chunk = os.read(key.fileobj.fileno(), 65536)
-                    if not chunk:
-                        selector.unregister(key.fileobj)
-                        continue
-                    buffers[key.data].extend(chunk)
-                    require(len(buffers[key.data]) <= (MAX_BYTES if key.data == 'out' else 1024 * 1024),
-                            'kubectl output limit exceeded')
+            drain_pipes(selector, deadline, buffers)
         require(proc.wait(timeout=max(.001, deadline - time.monotonic())) == 0, 'Read-only kubectl GET failed')
-        require(time.monotonic() < deadline, 'Capture deadline exceeded')
+        require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
         return parse_json(buffers['out'])
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        proc.stdout.close()
-        proc.stderr.close()
+        reap(proc)
+
+
+def drain_pipes(selector, deadline, buffers):
+    """Read both pipes until closed, enforcing the shared deadline and size caps."""
+    while selector.get_map():
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, DEADLINE_EXCEEDED)
+        for key, _ in selector.select(min(remaining, 1)):
+            chunk = os.read(key.fileobj.fileno(), 65536)
+            if not chunk:
+                selector.unregister(key.fileobj)
+                continue
+            buffers[key.data].extend(chunk)
+            require(len(buffers[key.data]) <= (MAX_BYTES if key.data == 'out' else 1024 * 1024),
+                    'kubectl output limit exceeded')
+
+
+def reap(proc):
+    """Never leave the capture command, its pipes or its children behind."""
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
+    proc.stdout.close()
+    proc.stderr.close()
 
 
 def project_object(obj):
@@ -460,14 +565,14 @@ def capture(context, node, namespace):
         command = ['kubectl', '--context', context, '--request-timeout=10s', 'get', '--raw', route]
         try:
             data = bounded_get(command, deadline)
-        except (Unable, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise Unable('Capture ' + key + ': ' + str(exc)) from exc
         require(isinstance(data, dict), 'Raw API response must be an object for ' + key)
         if key != 'server_version':
             require(data.get('kind') == kind and data.get('apiVersion') == version, 'Unexpected raw API response for ' + key)
         result[key] = data if key == 'server_version' else project_object(data)
     result['finished_at'] = datetime.now(timezone.utc).isoformat()
-    require(time.monotonic() < deadline, 'Capture deadline exceeded')
+    require(time.monotonic() < deadline, DEADLINE_EXCEEDED)
     object_meta(result['node'], 'Node')
     require(result['node']['metadata']['name'] == node, 'Captured node identity mismatch')
     require(isinstance(result['server_version'].get('gitVersion'), str), 'Server version missing')
@@ -500,7 +605,7 @@ def main():
             print(json.dumps({'snapshot_written': True, 'mode': '0600', 'cluster_mutations': False}))
             return 0
         result = analyze(load_json(args.snapshot), load_json(args.candidate))
-    except (Unable, OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
         result = {'verdict': 'unable_to_qualify', 'unknowns': [str(exc)], 'boundaries': BOUNDARIES}
     print(json.dumps(result, indent=2))
     return {'resource_headroom_passes': 0, 'blocked': 1, 'unable_to_qualify': 2}[result['verdict']]
