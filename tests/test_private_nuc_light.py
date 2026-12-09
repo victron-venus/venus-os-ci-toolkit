@@ -232,8 +232,9 @@ class NucLightTests(unittest.TestCase):
     def test_invalid_light_plans_fail_closed(self):
         for scopes in (None, LIGHT[0], [LIGHT[0]], (None,), ('bad scope',),
                        (LIGHT[0], LIGHT[0]), ('example/missing',), ('example/heavy',)):
+            config = plan(scopes)
             with self.subTest(scopes=scopes), self.assertRaises(ValueError):
-                h.render(plan(scopes), ROWS)
+                h.render(config, ROWS)
         for target in (('example/heavy', 'automation'), RELEASE):
             config = h.plan((target,))._replace(light_ci_scopes=(target[0],))
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'selected NUC CI target'):
@@ -251,8 +252,12 @@ class NucLightTests(unittest.TestCase):
             self.assertEqual(h.render(arc.load_nuc_kvm_plan(path), ROWS), self.documents)
             for invalid in (None, LIGHT[0], True, {}, [None], [LIGHT[0], LIGHT[0]]):
                 path.write_text(json.dumps({**data, 'light_ci_scopes': invalid}))
+
+                def load_and_render():
+                    return h.render(arc.load_nuc_kvm_plan(path), ROWS)
+
                 with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                    h.render(arc.load_nuc_kvm_plan(path), ROWS)
+                    load_and_render()
 
 
 if __name__ == '__main__':

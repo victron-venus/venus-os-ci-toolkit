@@ -132,8 +132,9 @@ class ReceiptOnlyInputTests(unittest.TestCase):
         for value in ['false', 'true', 'False', '', 'yes']:
             with self.subTest(value=value), patch.dict(os.environ, environment | {'SKIP_RECEIPT_ONLY': value}, clear=True), patch('subprocess.run') as run:
                 if value not in ('false', 'true'):
+                    compiled = compile(script, '<delivery-input>', 'exec')
                     with self.assertRaisesRegex(SystemExit, 'must be true or false'):
-                        exec(compile(script, '<delivery-input>', 'exec'), {})
+                        exec(compiled, {})
                     run.assert_not_called()
                 else:
                     exec(compile(script, '<delivery-input>', 'exec'), {})

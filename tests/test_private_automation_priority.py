@@ -155,10 +155,12 @@ class AutomationPriorityTests(unittest.TestCase):
         self.assertIn('not fair queueing', resource['description'])
 
     def test_invalid_duplicate_unselected_and_CI_only_scopes_refused(self):
+        base_plan = profiles.plan()
         for value in (['example/heavy'], (True,), ('bad scope',), (SELECTED, SELECTED),
                       ('example/unselected',), ('example/standard',)):
+            scoped_plan = base_plan._replace(nonpreempting_automation_scopes=value)
             with self.assertRaises(ValueError):
-                profiles.render(profiles.plan()._replace(nonpreempting_automation_scopes=value))
+                profiles.render(scoped_plan)
 
     def test_strict_plan_parser(self):
         value = {'targets': [{'scope': SELECTED, 'profile': 'automation'}],

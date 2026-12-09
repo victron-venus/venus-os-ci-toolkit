@@ -52,8 +52,9 @@ class CandidateValidationTests(unittest.TestCase):
         self.assertTrue(all(item["type"] == 2 for item in result.values()))
 
     def test_rejects_interpreter(self):
+        data = elf(interpreter=True)
         with self.assertRaises(candidate.BuildError):
-            candidate.elf_metadata(elf(interpreter=True))
+            candidate.elf_metadata(data)
 
     def test_rejects_invalid_architecture(self):
         data = bytearray(elf())
@@ -75,23 +76,26 @@ class CandidateValidationTests(unittest.TestCase):
         def alter(member, data):
             member.name = "../" + member.name
             return data
+        bundle = self.archive(alter)
         with self.assertRaises(candidate.BuildError):
-            candidate.validate_bundle(self.archive(alter))
+            candidate.validate_bundle(bundle)
 
     def test_rejects_links(self):
         def alter(member, data):
             member.type = tarfile.SYMTYPE
             member.linkname = "/etc/passwd"
             return b""
+        bundle = self.archive(alter)
         with self.assertRaises(candidate.BuildError):
-            candidate.validate_bundle(self.archive(alter))
+            candidate.validate_bundle(bundle)
 
     def test_rejects_non_executable_member(self):
         def alter(member, data):
             member.mode = 0o644
             return data
+        bundle = self.archive(alter)
         with self.assertRaises(candidate.BuildError):
-            candidate.validate_bundle(self.archive(alter))
+            candidate.validate_bundle(bundle)
 
     def test_missing_and_duplicate_bundle_members_fail(self):
         path = self.path / "bad.tar.bz2"
@@ -349,8 +353,9 @@ class CandidateValidationTests(unittest.TestCase):
     def test_missing_or_other_member_marker_does_not_qualify_runsc(self):
         for alteration in [None, lambda member, data: data + candidate.VERSION.encode()
                            if member.name != "runsc" else data]:
+            bundle = self.archive(alteration)
             with self.subTest(alteration=alteration), self.assertRaises(candidate.BuildError):
-                candidate.validate_bundle(self.archive(alteration), expected_version=candidate.VERSION)
+                candidate.validate_bundle(bundle, expected_version=candidate.VERSION)
 
     def provenance(self):
         public = SCRIPT.parent.parent

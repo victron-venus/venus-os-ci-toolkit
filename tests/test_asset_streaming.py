@@ -74,14 +74,15 @@ class AssetStreamingTests(unittest.TestCase):
 
     def test_transport_timeout_uses_the_release_error_contract(self):
         """CLI entry points retain the bounded transfer error contract."""
-        with tempfile.TemporaryDirectory() as temporary, (
-            patch.object(rc, "_stream_asset", side_effect=subprocess.TimeoutExpired("gh", 900))
-        ), self.assertRaisesRegex(rc.GitHubError, "exceeded 900 seconds"):
-            rc.download_asset(
-                rc.GitHub(REPO), 21, Path(temporary) / "empty",
-                expected={"size": 0, "sha256": rc.digest(b"")},
-                budget=rc.DownloadBudget(0),
-            )
+        timeout = subprocess.TimeoutExpired("gh", 900)
+        github = rc.GitHub(REPO)
+        expected = {"size": 0, "sha256": rc.digest(b"")}
+        budget = rc.DownloadBudget(0)
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "empty"
+            with patch.object(rc, "_stream_asset", side_effect=timeout), \
+                    self.assertRaisesRegex(rc.GitHubError, "exceeded 900 seconds"):
+                rc.download_asset(github, 21, destination, expected=expected, budget=budget)
 
     def test_successful_download_returns_identity_of_the_actual_staged_bytes(self):
         """Callers validate disk bytes, independently of GitHub metadata digests."""
@@ -116,7 +117,7 @@ class AssetStreamingTests(unittest.TestCase):
                 )
                 destination = root / "asset.bin"
                 with (
-                    patch.object(rc, "resolve_executable", lambda _name: str(gh_path)),
+                    patch.object(rc, "resolve_executable", return_value=str(gh_path)),
                     patch.object(rc.time, "sleep"),
                 ):
                     identity = rc.download_asset(
@@ -137,13 +138,12 @@ class AssetStreamingTests(unittest.TestCase):
                 root, [(b"HTTP/2 403 Forbidden\r\n\r\nnot allowed", 1)],
             )
             destination = root / "asset.bin"
-            with patch.object(rc, "resolve_executable", lambda _name: str(gh_path)):
+            github = rc.GitHub(REPO)
+            expected = {"size": 4, "sha256": rc.digest(b"data")}
+            budget = rc.DownloadBudget(4)
+            with patch.object(rc, "resolve_executable", return_value=str(gh_path)):
                 with self.assertRaises(rc.GitHubError):
-                    rc.download_asset(
-                        rc.GitHub(REPO), 21, destination,
-                        expected={"size": 4, "sha256": rc.digest(b"data")},
-                        budget=rc.DownloadBudget(4),
-                    )
+                    rc.download_asset(github, 21, destination, expected=expected, budget=budget)
             self.assertEqual(calls.read_text(), "1")
             self.assertFalse(destination.exists())
 
@@ -159,7 +159,7 @@ class AssetStreamingTests(unittest.TestCase):
                   + payload, 0)],
             )
             destination = root / "asset.bin"
-            with patch.object(rc, "resolve_executable", lambda _name: str(gh_path)):
+            with patch.object(rc, "resolve_executable", return_value=str(gh_path)):
                 identity = rc.download_asset(
                     rc.GitHub(REPO), 21, destination,
                     expected={"size": len(payload), "sha256": rc.digest(payload)},
@@ -181,13 +181,12 @@ class AssetStreamingTests(unittest.TestCase):
                 root = Path(temp)
                 gh_path, calls = self._fake_gh(root, [(response, 0)])
                 destination = root / "asset.bin"
-                with patch.object(rc, "resolve_executable", lambda _name: str(gh_path)):
+                github = rc.GitHub(REPO)
+                expected = {"size": 7, "sha256": rc.digest(b"payload")}
+                budget = rc.DownloadBudget(7)
+                with patch.object(rc, "resolve_executable", return_value=str(gh_path)):
                     with self.assertRaises(rc.GitHubError):
-                        rc.download_asset(
-                            rc.GitHub(REPO), 21, destination,
-                            expected={"size": 7, "sha256": rc.digest(b"payload")},
-                            budget=rc.DownloadBudget(7),
-                        )
+                        rc.download_asset(github, 21, destination, expected=expected, budget=budget)
                 self.assertEqual(calls.read_text(), "1")
                 self.assertFalse(destination.exists())
 
@@ -231,12 +230,11 @@ class AssetStreamingTests(unittest.TestCase):
                     raise download_error
 
                 gh = Mock(download_asset=Mock(side_effect=fail))
-                with self.assertRaises(type(error)):
-                    rc.download_asset(
-                        gh, 21, destination,
-                        expected={"size": 15, "sha256": rc.digest(b"partial payload")},
-                        budget=rc.DownloadBudget(15),
-                    )
+                expected_error = type(error)
+                expected = {"size": 15, "sha256": rc.digest(b"partial payload")}
+                budget = rc.DownloadBudget(15)
+                with self.assertRaises(expected_error):
+                    rc.download_asset(gh, 21, destination, expected=expected, budget=budget)
                 self.assertFalse(destination.exists())
 
     def test_existing_file_and_symlink_are_never_overwritten_or_removed(self):
@@ -247,13 +245,11 @@ class AssetStreamingTests(unittest.TestCase):
             link = Path(temp) / "link.zip"
             link.symlink_to(existing)
             gh = Mock()
+            expected = {"size": 15, "sha256": rc.digest(b"partial payload")}
+            budget = rc.DownloadBudget(15)
             for destination in (existing, link):
                 with self.subTest(path=destination), self.assertRaises(FileExistsError):
-                    rc.download_asset(
-                        gh, 21, destination,
-                        expected={"size": 15, "sha256": rc.digest(b"partial payload")},
-                        budget=rc.DownloadBudget(15),
-                    )
+                    rc.download_asset(gh, 21, destination, expected=expected, budget=budget)
                 self.assertEqual(existing.read_bytes(), b"keep")
                 self.assertTrue(link.is_symlink())
             gh.download_asset.assert_not_called()

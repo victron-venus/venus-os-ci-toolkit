@@ -300,35 +300,32 @@ class CoupledWorkflowTests(unittest.TestCase):
             with self.subTest(quote=quote):
                 contracts.validate_codeql_update_metadata(sources)
                 for filename in sources:
+                    modified = {
+                        **sources,
+                        filename: sources[filename].replace(" # v4.38.3", ""),
+                    }
                     with (
                         self.subTest(filename=filename),
                         self.assertRaisesRegex(
                             ValueError, "inline full release comment"
                         ),
                     ):
-                        contracts.validate_codeql_update_metadata(
-                            {
-                                **sources,
-                                filename: sources[filename].replace(" # v4.38.3", ""),
-                            }
-                        )
+                        contracts.validate_codeql_update_metadata(modified)
 
     def test_codeql_partial_and_disagreeing_version_comments_are_rejected(self):
         for comment in (" # v4", " # maintained manually", "\n      # v4.38.3"):
+            source = {"upload.yml": self.codeql_source("upload-sarif", comment)}
             with (
                 self.subTest(comment=comment),
                 self.assertRaisesRegex(ValueError, "inline full release comment"),
             ):
-                contracts.validate_codeql_update_metadata(
-                    {"upload.yml": self.codeql_source("upload-sarif", comment)}
-                )
+                contracts.validate_codeql_update_metadata(source)
+        disagreeing = {
+            "ci.yml": self.codeql_source("init", " # v4.38.3"),
+            "upload.yml": self.codeql_source("upload-sarif", " # v4.38.2"),
+        }
         with self.assertRaisesRegex(ValueError, "same release"):
-            contracts.validate_codeql_update_metadata(
-                {
-                    "ci.yml": self.codeql_source("init", " # v4.38.3"),
-                    "upload.yml": self.codeql_source("upload-sarif", " # v4.38.2"),
-                }
-            )
+            contracts.validate_codeql_update_metadata(disagreeing)
 
     def test_codeql_metadata_check_ignores_shell_literals_and_accepts_notes(self):
         source = self.codeql_source("init", " # v4.38.3 keep upstream release")

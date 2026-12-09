@@ -294,10 +294,10 @@ stat() { printf 'tmpfs 4096 786432 262144'; }
                     self.assertEqual(old, new)
                     continue
                 runner = new['template']['spec']['containers'][0]
-                self.assertEqual((runner['resources']['requests']['memory'],
-                                  runner['resources']['limits']['memory']), expected[:2])
-                self.assertEqual((runner['resources']['requests']['cpu'],
-                                  runner['resources']['limits']['cpu']), cpu)
+                self.assertEqual(expected[:2], (runner['resources']['requests']['memory'],
+                                                runner['resources']['limits']['memory']))
+                self.assertEqual(cpu, (runner['resources']['requests']['cpu'],
+                                       runner['resources']['limits']['cpu']))
                 self.assertIn({'name': 'RUNNER_PRIVATE_DOCKER_STORAGE', 'value': expected[2]}, runner['env'])
                 self.assertIn({'name': 'RUNNER_DOCKER_STORAGE_DRIVER', 'value': 'overlayfs'}, runner['env'])
                 self.assertEqual(new['template']['spec']['volumes'], old['template']['spec']['volumes'])

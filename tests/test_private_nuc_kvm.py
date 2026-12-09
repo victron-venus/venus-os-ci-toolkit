@@ -158,8 +158,9 @@ class NucKvmTests(unittest.TestCase):
     def test_guard_address_must_not_be_an_ambiguous_endpoint_or_old_node(self):
         for ip in ['192.0.2.1', '127.0.0.1', '0.0.0.0', '169.254.169.254', '224.0.0.1',
                    '::1', 'host.invalid', '192.0.2.2/32', '192.0.2.2:19999']:
+            config = arc.NucKvmConfig(ROW['name'], NUC, ip)
             with self.subTest(ip=ip), self.assertRaises(ValueError):
-                render(config=arc.NucKvmConfig(ROW['name'], NUC, ip))
+                render(config=config)
         with self.assertRaises(ValueError):
             arc.render({'repositories': [ROW]}, MP, NATIVE, '192.0.2.1',
                        sandbox_runtime=arc.EXCLUSIVE_RUNTIME, nuc_kvm=CONFIG)

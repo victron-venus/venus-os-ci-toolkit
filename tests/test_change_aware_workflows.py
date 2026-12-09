@@ -166,8 +166,9 @@ class ConsumerOwnedContractStepTests(unittest.TestCase):
         )
         for consumer_checks, message in cases:
             with self.subTest(consumer_checks=consumer_checks):
+                target_policy = policy(consumer_checks=consumer_checks)
                 with self.assertRaisesRegex(ValueError, message):
-                    installer.consumer_checks_policy(policy(consumer_checks=consumer_checks))
+                    installer.consumer_checks_policy(target_policy)
 
 
 def job_runs(job, needs, *, ancestor_results=(), workflow_cancelled=False, value_only=False, **context):

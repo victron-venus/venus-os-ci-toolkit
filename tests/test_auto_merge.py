@@ -1169,7 +1169,7 @@ class NativeRequestReconciliationTests(unittest.TestCase):
                     self.run_case(explicit=explicit, states=["UNKNOWN", known])
                     self.assertEqual(self.state_reads, 2)
                     self.assertEqual(self.retry_sleeps, [4])
-                    self.assertEqual((self.enables, self.direct), (1, 0) if known == "BLOCKED" else (0, 1))
+                    self.assertEqual((1, 0) if known == "BLOCKED" else (0, 1), (self.enables, self.direct))
 
     def test_unknown_exhaustion_never_mutates_and_wait_is_twelve_seconds(self):
         for explicit in (False, True):
@@ -1256,7 +1256,8 @@ STEP = yaml.safe_load(WORKFLOW.read_text())["jobs"]["auto-merge"]["steps"][1]
 KEY = "TOOLKIT_AUTO_MERGE_SOURCE"
 SOURCE = STEP["env"][KEY]
 PREFIX = "python3 -I - <<'PY'\n"
-assert STEP["run"].startswith(PREFIX) and STEP["run"].endswith("\nPY\n")
+assert STEP["run"].startswith(PREFIX)
+assert STEP["run"].endswith("\nPY\n")
 WRAPPER = STEP["run"][len(PREFIX) : -3]
 
 
@@ -1937,9 +1938,10 @@ class SinglePassReviewedTests(unittest.TestCase):
 
     def test_reconciliation_read_failure_after_rejected_write_still_fails(self):
         """Auth/read failures after a write error are not converted to queue deferrals."""
+        snapshots = [self.ready()] * 4
         with self.assertRaisesRegex(RuntimeError, "API/authentication"):
             self.run_once(
-                [self.ready()] * 4,
+                snapshots,
                 rejected_merges=(7,),
                 failure="/compare/",
                 failure_after_merge=True,
@@ -1950,11 +1952,9 @@ class SinglePassReviewedTests(unittest.TestCase):
         """A failed account read stays red even if the next snapshot would be blocked."""
         blocked = self.ready() | {"mergeStateStatus": "BLOCKED"}
         with patch.dict(self.code, {"merge_author_email": self.real_merge_author_email}):
+            snapshots = {7: [self.ready(), self.ready(), self.ready(), blocked]}
             with self.assertRaises(self.code["subprocess"].CalledProcessError):
-                self.run_once(
-                    {7: [self.ready(), self.ready(), self.ready(), blocked]},
-                    author_read_failure=True,
-                )
+                self.run_once(snapshots, author_read_failure=True)
         self.assertFalse(self.merges(self.last_calls))
         self.assertEqual(sum("/compare/" in " ".join(call.args) for call in self.last_calls), 3)
 
@@ -1999,8 +1999,9 @@ class SinglePassReviewedTests(unittest.TestCase):
         """A denied or incomplete branch-ref response cannot authorize a merge."""
         for value in ("", "null", "main", "c" * 39):
             with self.subTest(value=value):
+                snapshots = [self.ready()] * 3
                 with self.assertRaisesRegex(RuntimeError, "default branch identity"):
-                    self.run_once([self.ready()] * 3, base_refs=[value])
+                    self.run_once(snapshots, base_refs=[value])
                 self.assertFalse(self.merges(self.last_calls))
 
     def test_read_failure_aborts_before_attempting_any_candidate_merge(self):
@@ -2096,11 +2097,12 @@ class SinglePassReviewedTests(unittest.TestCase):
             "/actions/jobs/",
             "/check-runs?",
         ):
+            snapshots = [self.ready()]
             with (
                 self.subTest(failure=failure),
                 self.assertRaisesRegex(RuntimeError, "API/authentication"),
             ):
-                self.run_once([self.ready()], failure=failure)
+                self.run_once(snapshots, failure=failure)
 
     def test_foreign_workflow_job_and_spoofed_check_are_never_excluded(self):
         """A name or URL alone does not prove an orchestration check belongs to us."""
@@ -2324,11 +2326,12 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
             "false trailing",
             RuntimeError("Forbidden"),
         ):
+            pull_requests = [pr()]
             with (
                 self.subTest(capability=capability),
                 self.assertRaises((RuntimeError, ValueError)),
             ):
-                self.run_capability([pr()], capability=capability)
+                self.run_capability(pull_requests, capability=capability)
             self.assertEqual(self.merge_calls(), [])
 
     def test_ineligible_pr_does_not_read_capability_or_mutate(self):
@@ -2418,11 +2421,12 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
     def test_failed_or_cancelled_check_stops_fallback(self):
         """Failure cannot be hidden by the independently approved review."""
         for state in ("FAILURE", "CANCELLED", "TIMED_OUT", "ERROR"):
+            pull_requests = [pr(), ReviewedMergeTests.reviewed(state=state)]
             with (
                 self.subTest(state=state),
                 self.assertRaisesRegex(RuntimeError, "check failed"),
             ):
-                self.run_capability([pr(), ReviewedMergeTests.reviewed(state=state)])
+                self.run_capability(pull_requests)
             self.assertEqual(self.merge_calls(), [])
 
     def test_fork_and_unknown_identity_stop_fallback(self):
@@ -2436,10 +2440,9 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
 
     def test_missing_base_identity_fails_closed(self):
         """A missing base cannot qualify as a stable base across observations."""
+        pull_requests = [pr(), ReviewedMergeTests.reviewed() | {"baseRefOid": None}]
         with self.assertRaisesRegex(RuntimeError, "current base"):
-            self.run_capability(
-                [pr(), ReviewedMergeTests.reviewed() | {"baseRefOid": None}]
-            )
+            self.run_capability(pull_requests)
         self.assertEqual(self.merge_calls(), [])
 
     def test_changed_base_or_head_requires_new_stable_observations(self):
@@ -2474,18 +2477,18 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
 
     def test_explicit_native_mode_rejects_disabled_capability(self):
         """Explicit native callers receive a diagnostic, never a silent mode switch."""
+        pull_requests = [pr()]
         with self.assertRaisesRegex(RuntimeError, "Native auto-merge is disabled"):
-            self.run_capability([pr()], environment={"NATIVE_AUTO_MERGE": "true"})
+            self.run_capability(pull_requests, environment={"NATIVE_AUTO_MERGE": "true"})
         self.assertEqual(self.merge_calls(), [])
 
     def test_ambiguous_merge_error_is_not_replayed(self):
         """A mutation response error propagates after exactly one protected attempt."""
         ready = ReviewedMergeTests.reviewed()
+        pull_requests = [pr(), ready, ready, ready]
+        merge_error = RuntimeError("ambiguous response")
         with self.assertRaisesRegex(RuntimeError, "ambiguous response"):
-            self.run_capability(
-                [pr(), ready, ready, ready],
-                merge_error=RuntimeError("ambiguous response"),
-            )
+            self.run_capability(pull_requests, merge_error=merge_error)
         self.assertEqual(len(self.merge_calls()), 1)
 
 

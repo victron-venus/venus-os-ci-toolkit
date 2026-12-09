@@ -305,7 +305,7 @@ class PrivatePoolTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('private_guard', ROOT / 'deploy/runner-reserve/node_guard.py')
         guard = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(guard)
-        self.assertTrue({'arc-private-ci', 'arc-private-automation', 'arc-private-release'} <= guard.NAMESPACES)
+        self.assertLessEqual({'arc-private-ci', 'arc-private-automation', 'arc-private-release'}, guard.NAMESPACES)
         self.assertFalse({'arc-private-lan', 'arc-private-arm64'} & guard.NAMESPACES)
 
 
