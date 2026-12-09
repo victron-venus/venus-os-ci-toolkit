@@ -3034,7 +3034,7 @@ def execute(stage, parent=None):
                 record['cleanup_failure_type'] = type(exc).__name__
         try:
             accepted.cleanup(sup, builder_spec, record['accepted_builder'])
-        except BaseException as exc:
+        except Exception as exc:
             record['import_cleanup_failure_type'] = type(exc).__name__
             if 'failure_type' not in record:
                 raise

@@ -390,7 +390,7 @@ def run(commands, destination, *, maximum, reserve, timeout, inputs,
         finally:
             os.close(descriptor)
         # The partial hardlink remains until an explicit later cleanup decision.
-    except BaseException as error:
+    except Exception as error:
         failure = describe(error)
     finally:
         # Do not reap any leader until all owned groups have been signaled.
