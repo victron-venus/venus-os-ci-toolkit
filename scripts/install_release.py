@@ -2298,42 +2298,55 @@ def render_fuzz(directory: Path) -> dict[str, str]:
     return prepare_consumer_files(directory, files)
 
 
-def attempt_scoped_build_adapters(directory: Path, policy: dict, *, exclusive=False) -> dict[str, str]:
-    """Refresh local build artifact selectors together with their publisher."""
-    editor, _ = coverage_yaml()
+def adapter_document(directory: Path, name: str, exclusive: bool, editor):
+    """Load one build adapter and return its local workflow dependencies."""
+    path = (release_attempt_migration.regular_workflow(directory, name)
+            if exclusive else directory / name)
+    source = path.read_text(encoding="utf-8")
+    # Validate before round-trip editing, including duplicate mapping keys.
+    yaml.load(source, Loader=WorkflowLoader)  # nosec B506
+    workflow = editor.load(source)
+    if exclusive:
+        release_attempt_migration.workflow_supported(workflow)
+    pending = []
+    for job in workflow.get("jobs", {}).values():
+        local = job.get("uses", "")
+        if local.startswith(LOCAL_WORKFLOW_PREFIX):
+            if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, local):
+                raise ValueError("Invalid local release build workflow")
+            pending.append(local[2:])
+    return workflow, pending
+
+
+def adapter_documents(directory: Path, exclusive: bool, editor) -> tuple[dict, set[str]]:
+    """Load every reachable build adapter and collect its artifact producers."""
     pending = [RELEASE_BUILD_PATH]
     seen = set()
-    files = {}
     workflows = {}
-    producers = set()
+    producers: set[str] = set()
     while pending:
         name = pending.pop()
         if name in seen:
             continue
         seen.add(name)
-        path = (release_attempt_migration.regular_workflow(directory, name)
-                if exclusive else directory / name)
-        source = path.read_text(encoding="utf-8")
-        # Validate before round-trip editing, including duplicate mapping keys.
-        yaml.load(source, Loader=WorkflowLoader)  # nosec B506
-        workflow = editor.load(source)
+        workflow, local = adapter_document(directory, name, exclusive, editor)
         workflows[name] = workflow
-        if exclusive:
-            release_attempt_migration.workflow_supported(workflow)
         producers.update(release_attempt_workflow.producer_selectors(workflow))
-        for job in workflow.get("jobs", {}).values():
-            local = job.get("uses", "")
-            if local.startswith(LOCAL_WORKFLOW_PREFIX):
-                if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, local):
-                    raise ValueError("Invalid local release build workflow")
-                pending.append(local[2:])
+        pending.extend(local)
+    return workflows, producers
+
+
+def attempt_scoped_build_adapters(directory: Path, policy: dict, *, exclusive=False) -> dict[str, str]:
+    """Refresh local build artifact selectors together with their publisher."""
+    editor, _ = coverage_yaml()
+    workflows, producers = adapter_documents(directory, exclusive, editor)
+    pattern = policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN)
     if exclusive:
         release_attempt_migration.exclusive_adapters(
-            directory, workflows, WorkflowLoader, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
+            directory, workflows, WorkflowLoader, pattern)
+    files = {}
     for name, workflow in workflows.items():
-        if release_attempt_workflow.scope(
-            workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN), producers
-        ):
+        if release_attempt_workflow.scope(workflow, pattern, producers):
             output = io.StringIO()
             editor.dump(workflow, output)
             files[name] = output.getvalue()
@@ -2975,8 +2988,8 @@ def local_guide(policy: dict) -> str:
     return text
 
 
-def main():
-    """Render files or fail a read-only check when any generated file has drifted."""
+def argument_parser() -> argparse.ArgumentParser:
+    """Parse the render directory and the exclusive refresh modes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -3018,24 +3031,35 @@ def main():
         "--release-push-admission-only", action="store_const", dest="renderer", const=render_release_push_admission,
         help="adopt reviewed automatic test-only push admission without replacing publication jobs",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def compare_or_write(directory: Path, files: dict[str, str], check: bool) -> list[str]:
+    """Return drifted paths, or write every generated file when not checking."""
+    drift = []
+    for relative, content in files.items():
+        path = directory / relative
+        if check:
+            if not path.is_file() or path.read_text(encoding="utf-8") != content:
+                drift.append(relative)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode("utf-8"))
+        if path.suffix == ".py":
+            path.chmod(0o755)
+    return drift
+
+
+def main():
+    """Render files or fail a read-only check when any generated file has drifted."""
+    args = argument_parser().parse_args()
     try:
         files = args.renderer(args.directory)
         if args.renderer is render_release_distribution and not args.check:
             release_distribution_migration.apply(args.directory, files)
             print(f"Rendered {len(files)} files in {args.directory}")
             return 0
-        drift = []
-        for relative, content in files.items():
-            path = args.directory / relative
-            if args.check:
-                if not path.is_file() or path.read_text(encoding="utf-8") != content:
-                    drift.append(relative)
-            else:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content.encode("utf-8"))
-                if path.suffix == ".py":
-                    path.chmod(0o755)
+        drift = compare_or_write(args.directory, files, args.check)
         if drift:
             raise ValueError("Generated files drifted: " + ", ".join(drift))
         print(
