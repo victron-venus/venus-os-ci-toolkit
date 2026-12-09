@@ -973,33 +973,60 @@ def nuc_kvm_foundations(document, config, values_by_target):
     items = document['items']
     private = next(x for x in items if x['kind'] == 'ValidatingAdmissionPolicy'
                    and x['metadata']['name'] == PRIVATE_ADMISSION)
-    guard = copy.deepcopy(private)
-    concurrency_key = json.dumps(CONCURRENCY_LABEL)
-    light_check = (concurrency_key + ' in object.metadata.labels && object.metadata.labels['
-                   + concurrency_key + '] == "light"')
-    scheduling = nuc_serial_validation()
-    if config.light_ci_scopes:
-        light_scheduling = nuc_serial_validation(light=True)
-        scheduling = (f'has(object.metadata.labels) && ((({light_check}) && ({light_scheduling})) || '
-                      f'(!({concurrency_key} in object.metadata.labels) && ({scheduling})))')
-    guard['metadata']['name'] = NUC_RUNTIME + '-workers'
-    guard['spec']['matchConstraints'].pop('namespaceSelector')
+    scopes_by_namespace = nuc_scopes_by_namespace(config)
+    guard = nuc_worker_guard(private, config, values_by_target)
+    runtime, aliases, binding_guard = nuc_guard_documents(guard, config, scopes_by_namespace)
+    for policy in (guard, aliases, binding_guard):
+        items += [policy, admission_binding(policy['metadata']['name'])]
+    items += [runtime, *nuc_isolation_networks(items, config, scopes_by_namespace)]
+    if config.nonpreempting_automation_scopes:
+        items += automation_priority_documents(guard, config)
+
+
+def nuc_scopes_by_namespace(config):
+    """Selected worker scope labels grouped by their private namespace."""
+    scopes_by_namespace = {}
+    for target in config.targets:
+        scopes_by_namespace.setdefault('arc-private-' + target.profile, []).append(name(target.scope, 'scope'))
+    return scopes_by_namespace
+
+
+def admission_binding(policy_name):
+    return {
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
+        'metadata': {'name': policy_name}, 'spec': {
+            'policyName': policy_name, 'validationActions': ['Deny']}}
+
+
+def nuc_runtime_match():
+    """Match the current or previous NUC runtime class in one request expression."""
     runtime_match = RUNTIME_CLASS_MATCH + json.dumps(NUC_RUNTIME)
     old_runtime_match = ("oldObject != null && has(oldObject.spec.runtimeClassName) && "
                          "oldObject.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME))
-    runtime_in_request = f'({runtime_match}) || ({old_runtime_match})'
+    return runtime_match, f'({runtime_match}) || ({old_runtime_match})'
+
+
+def nuc_scope_matches(config):
+    """One exact namespace/label match per selected target, for current and old objects."""
     scope_matches = []
-    scopes_by_namespace = {}
     for target in config.targets:
-        namespace = 'arc-private-' + target.profile
-        selected_scope = name(target.scope, 'scope')
-        scopes_by_namespace.setdefault(namespace, []).append(selected_scope)
+        namespace = json.dumps('arc-private-' + target.profile)
+        selected_scope = json.dumps(name(target.scope, 'scope'))
         for obj in ('object', 'oldObject'):
             scope_matches.append(
-                f'(request.namespace == {json.dumps(namespace)} && {obj} != null && '
+                f'(request.namespace == {namespace} && {obj} != null && '
                 f'has({obj}.metadata.labels) && {json.dumps(SCOPE_LABEL)} in {obj}.metadata.labels && '
-                f'{obj}.metadata.labels[{json.dumps(SCOPE_LABEL)}] == {json.dumps(selected_scope)})')
-    selected_in_request = ' || '.join(scope_matches)
+                f'{obj}.metadata.labels[{json.dumps(SCOPE_LABEL)}] == {selected_scope})')
+    return scope_matches
+
+
+def nuc_worker_guard(private, config, values_by_target):
+    """Copy the private policy into the global NUC worker contract."""
+    guard = copy.deepcopy(private)
+    guard['metadata']['name'] = NUC_RUNTIME + '-workers'
+    guard['spec']['matchConstraints'].pop('namespaceSelector')
+    runtime_match, runtime_in_request = nuc_runtime_match()
+    selected_in_request = ' || '.join(nuc_scope_matches(config))
     guard['spec']['matchConditions'] = [{
         'name': 'nuc-runtime-or-selected-scope',
         'expression': f'({runtime_in_request}) || ({selected_in_request})'}]
@@ -1007,18 +1034,30 @@ def nuc_kvm_foundations(document, config, values_by_target):
     # Run the complete contract on status writes, not only ordinary Pod updates.
     guard['spec']['matchConstraints']['resourceRules'].append({
         'apiGroups': [''], 'apiVersions': ['v1'], 'operations': ['UPDATE'], 'resources': ['pods/status']})
-    # Existing mp workers retain every original rule. The new global guard also
-    # protects namespaces that do not carry the private admission label.
+    nuc_private_fallbacks(private, config, runtime_in_request)
+    nuc_rewrite_validations(guard, config, values_by_target, runtime_match)
+    guard['spec']['validations'].extend(nuc_lifecycle_validations(config))
+    return guard
+
+
+def nuc_private_fallbacks(private, config, runtime_in_request):
+    """Existing mp workers retain every original rule and lose only NUC fallbacks."""
     private['spec']['matchConditions'] = [{'name': 'not-nuc-runtime',
-                                          'expression': '!(' + runtime_in_request + ')'}]
+                                           'expression': f'!({runtime_in_request})'}]
     for target in config.targets:
         # Do not condition this denial on the caller-controlled profile label.
+        namespace = json.dumps('arc-private-' + target.profile)
+        selected_scope = json.dumps(name(target.scope, 'scope'))
+        label = "'" + SCOPE_LABEL + "'"
         private['spec']['validations'].append({
-            'expression': "!has(object.metadata.labels) || !('" + SCOPE_LABEL
-                          + "' in object.metadata.labels) || object.metadata.labels['" + SCOPE_LABEL
-                          + "'] != " + json.dumps(name(target.scope, 'scope'))
-                          + ' || request.namespace != ' + json.dumps('arc-private-' + target.profile),
+            'expression': f"!has(object.metadata.labels) || !({label} in object.metadata.labels) "
+                          f'|| object.metadata.labels[{label}] != {selected_scope} '
+                          f'|| request.namespace != {namespace}',
             'message': 'The selected NUC scope cannot fall back to an mp worker in this namespace'})
+
+
+def nuc_rewrite_validations(guard, config, values_by_target, runtime_match):
+    """Replace the shared sandbox rules that the NUC contract must tighten."""
     for rule in guard['spec']['validations']:
         if rule['message'] == 'gVisor is mandatory':
             rule['expression'] = runtime_match
@@ -1032,20 +1071,27 @@ def nuc_kvm_foundations(document, config, values_by_target):
             # Dynamic Quantity maps retain the Kubernetes 1.31 advisory workaround.
             rule['expression'] = nuc_targets_validation(values_by_target)
             rule['message'] = 'NUC workers require one exact scope, namespace, profile, resource and environment tuple'
-    guard['spec']['validations'].extend([
+
+
+def nuc_lifecycle_validations(config):
+    """The fixed NUC lifecycle, placement, scheduling and bootstrap rules."""
+    if config.light_ci_scopes:
+        concurrency_key = json.dumps(CONCURRENCY_LABEL)
+        concurrency_check = (f' && (({concurrency_key} in oldObject.metadata.labels) == ('
+                             f'{concurrency_key} in object.metadata.labels)) && (!('
+                             f'{concurrency_key} in oldObject.metadata.labels) || '
+                             f'object.metadata.labels[{concurrency_key}] == '
+                             f'oldObject.metadata.labels[{concurrency_key}])')
+        scheduling = nuc_light_scheduling()
+        scheduling_message = 'NUC workers require bounded light concurrency or exclusive execution'
+    else:
+        concurrency_check = ''
+        scheduling = nuc_serial_validation()
+        scheduling_message = 'NUC workers require cross-namespace serialization'
+    return [
         {'expression': "request.operation != 'UPDATE' || (oldObject != null && "
                        "has(oldObject.metadata.labels) && has(object.metadata.labels) && "
-                       + ' && '.join(
-                           f'{json.dumps(key)} in oldObject.metadata.labels && '
-                           f'{json.dumps(key)} in object.metadata.labels && '
-                           f'object.metadata.labels[{json.dumps(key)}] == oldObject.metadata.labels[{json.dumps(key)}]'
-                           for key in (SCOPE_LABEL, PROFILE_LABEL, 'runner-reserve.github.io/role', SERIAL_LABEL))
-                       + ((' && ((' + concurrency_key + ' in oldObject.metadata.labels) == ('
-                           + concurrency_key + ' in object.metadata.labels)) && (!('
-                           + concurrency_key + ' in oldObject.metadata.labels) || '
-                           'object.metadata.labels[' + concurrency_key + '] == '
-                           'oldObject.metadata.labels[' + concurrency_key + '])')
-                          if config.light_ci_scopes else '')
+                       + nuc_preserved_labels() + concurrency_check
                        + " && (!has(oldObject.spec.nodeName) || oldObject.spec.nodeName == '' || "
                        "(has(object.spec.nodeName) && object.spec.nodeName == oldObject.spec.nodeName)))",
          'message': 'NUC updates preserve scope, profile, worker identity and the bound node'},
@@ -1059,9 +1105,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                        "(has(oldObject.spec.nodeName) && oldObject.spec.nodeName == 'nuc' && "
                        "has(object.spec.nodeName) && object.spec.nodeName == oldObject.spec.nodeName))))",
          'message': 'NUC KVM cannot select another node or scheduler'},
-        {'expression': scheduling,
-         'message': ('NUC workers require bounded light concurrency or exclusive execution'
-                     if config.light_ci_scopes else 'NUC workers require cross-namespace serialization')},
+        {'expression': scheduling, 'message': scheduling_message},
         {'expression': "has(object.spec.restartPolicy) && object.spec.restartPolicy == 'Never' && "
                        "has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds == 14400 && "
                        "has(object.spec.terminationGracePeriodSeconds) && object.spec.terminationGracePeriodSeconds == 30 && "
@@ -1076,12 +1120,36 @@ def nuc_kvm_foundations(document, config, values_by_target):
                        "(!has(c.terminationMessagePath) || c.terminationMessagePath == '/dev/termination-log') && "
                        "(!has(c.terminationMessagePolicy) || c.terminationMessagePolicy == 'File'))",
          'message': 'NUC workers keep the pinned-image and sandbox bootstrap contract'},
-    ])
+    ]
+
+
+def nuc_preserved_labels():
+    return ' && '.join(
+        f'{json.dumps(key)} in oldObject.metadata.labels && '
+        f'{json.dumps(key)} in object.metadata.labels && '
+        f'object.metadata.labels[{json.dumps(key)}] == oldObject.metadata.labels[{json.dumps(key)}]'
+        for key in (SCOPE_LABEL, PROFILE_LABEL, 'runner-reserve.github.io/role', SERIAL_LABEL))
+
+
+def nuc_light_scheduling():
+    """Allow either bounded light concurrency or strict cross-namespace exclusion."""
+    concurrency_key = json.dumps(CONCURRENCY_LABEL)
+    light_check = (concurrency_key + ' in object.metadata.labels && object.metadata.labels['
+                   + concurrency_key + '] == "light"')
+    light_scheduling = nuc_serial_validation(light=True)
+    scheduling = nuc_serial_validation()
+    return (f'has(object.metadata.labels) && ((({light_check}) && ({light_scheduling})) || '
+            f'(!({concurrency_key} in object.metadata.labels) && ({scheduling})))')
+
+
+def nuc_guard_documents(guard, config, scopes_by_namespace):
+    """The runtime class, alias policy and scheduler-binding guard for this runtime."""
     runtime = {
         'apiVersion': 'node.k8s.io/v1', 'kind': 'RuntimeClass',
         'metadata': {'name': NUC_RUNTIME}, 'handler': NUC_RUNTIME,
         'overhead': {'podFixed': {'cpu': '100m', 'memory': '128Mi'}},
         'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}}}
+    names = json.dumps([NUC_RUNTIME, 'harness-pr-repair-nuc'])
     aliases = {
         'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
         'metadata': {'name': NUC_RUNTIME + '-class'}, 'spec': {
@@ -1089,8 +1157,8 @@ def nuc_kvm_foundations(document, config, values_by_target):
                 'apiGroups': ['node.k8s.io'], 'apiVersions': ['v1'],
                 'operations': ['CREATE', 'UPDATE'], 'resources': ['runtimeclasses']}]},
             'matchConditions': [{'name': 'nuc-class-or-handler',
-                                 'expression': f'object.metadata.name in {json.dumps([NUC_RUNTIME, "harness-pr-repair-nuc"])} || object.handler == {json.dumps(NUC_RUNTIME)}'}],
-            'validations': [{'expression': f'object.metadata.name in {json.dumps([NUC_RUNTIME, "harness-pr-repair-nuc"])} && object.handler == {json.dumps(NUC_RUNTIME)} && '
+                                 'expression': f'object.metadata.name in {names} || object.handler == {json.dumps(NUC_RUNTIME)}'}],
+            'validations': [{'expression': f'object.metadata.name in {names} && object.handler == {json.dumps(NUC_RUNTIME)} && '
                              'has(object.overhead) && has(dyn(object.overhead).podFixed) && dyn(object.overhead).podFixed == '
                              + json.dumps(runtime['overhead']['podFixed']) + ' && has(object.scheduling) && '
                              'object.scheduling.nodeSelector == ' + json.dumps(runtime['scheduling']['nodeSelector'])
@@ -1108,8 +1176,11 @@ def nuc_kvm_foundations(document, config, values_by_target):
                                  'expression': 'request.namespace in ' + json.dumps(sorted(scopes_by_namespace))}],
             'validations': [{'expression': "request.userInfo.username == 'system:kube-scheduler'",
                              'message': 'Only the default scheduler may bind Pods in NUC worker namespaces'}]}}
-    # NetworkPolicies are additive. Exclude every selected scope from its old
-    # namespace policy, then select precisely that set in the NUC guard policy.
+    return runtime, aliases, binding_guard
+
+
+def nuc_isolation_networks(items, config, scopes_by_namespace):
+    """Exclude selected scopes from their old policy and isolate them in a NUC policy."""
     nuc_networks = []
     for namespace, scopes in sorted(scopes_by_namespace.items()):
         network = next(x for x in items if x['kind'] == 'NetworkPolicy'
@@ -1125,53 +1196,48 @@ def nuc_kvm_foundations(document, config, values_by_target):
             if any(port['port'] == 19999 for port in rule.get('ports', [])):
                 rule['to'] = [{'ipBlock': {'cidr': config.node_ip + '/32'}}]
         nuc_networks.append(nuc_network)
-    for policy in (guard, aliases, binding_guard):
-        items += [policy, {
-            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
-            'metadata': {'name': policy['metadata']['name']}, 'spec': {
-                'policyName': policy['metadata']['name'], 'validationActions': ['Deny']}}]
-    items += [runtime, *nuc_networks]
-    if config.nonpreempting_automation_scopes:
-        selected = ("request.namespace == 'arc-private-automation' && has(object.metadata.labels) && "
-                    + json.dumps(PROFILE_LABEL) + " in object.metadata.labels && object.metadata.labels["
-                    + json.dumps(PROFILE_LABEL) + "] == 'automation' && " + json.dumps(SCOPE_LABEL)
-                    + " in object.metadata.labels && object.metadata.labels[" + json.dumps(SCOPE_LABEL)
-                    + "] in " + json.dumps(sorted(name(scope, 'scope') for scope in config.nonpreempting_automation_scopes)))
-        exact = ('has(object.spec.priorityClassName) && object.spec.priorityClassName == '
-                 + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                 + ' && has(object.spec.priority) && object.spec.priority == ' + str(AUTOMATION_PRIORITY_VALUE)
-                 + ' && has(object.spec.preemptionPolicy) && object.spec.preemptionPolicy == "Never"')
-        # Existing Pods keep their exact original priority tuple on status/spec
-        # UPDATE. A new template never changes an already admitted/running Pod.
-        preserved = ' && '.join(
-            '(has(object.spec.' + field + ') == has(oldObject.spec.' + field + ')) && '
-            '(!has(object.spec.' + field + ') || object.spec.' + field + ' == oldObject.spec.' + field + ')'
-            for field in ('priorityClassName', 'priority', 'preemptionPolicy'))
-        guard['spec']['validations'].append({
-            'expression': ('(request.operation == "CREATE" && (((' + selected + ') && (' + exact + ')) || (!('
-                           + selected + ') && (!has(object.spec.priorityClassName) || object.spec.priorityClassName != '
-                           + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')))) || (request.operation == "UPDATE" && '
-                           'oldObject != null && (' + preserved + '))'),
-            'message': 'Only explicitly selected automation workers receive the fixed non-preempting priority'})
-        priority_guard = {
-            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
-            'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
-                'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
-                    'apiGroups': ['scheduling.k8s.io'], 'apiVersions': ['v1'],
-                    'operations': ['CREATE', 'UPDATE'], 'resources': ['priorityclasses']}]},
-                'matchConditions': [{'name': 'exact-automation-priority-class',
-                    'expression': 'object.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                    + ' || (oldObject != null && oldObject.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')'}],
-                'validations': [{'expression': 'object.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                    + ' && object.value == ' + str(AUTOMATION_PRIORITY_VALUE)
-                    + ' && (!has(object.globalDefault) || !object.globalDefault)'
-                    + ' && has(object.preemptionPolicy) && object.preemptionPolicy == "Never"',
-                    'message': 'Automation preference has an exact bounded value, never preempts and is not global default'}]}}
-        items += [automation_priority_class(), priority_guard, {
-            'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
-            'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
-                'policyName': AUTOMATION_PRIORITY_CLASS, 'validationActions': ['Deny']}}]
+    return nuc_networks
 
+
+def automation_priority_documents(guard, config):
+    """Opt-in non-preempting automation priority and its exact guard documents."""
+    selected = ("request.namespace == 'arc-private-automation' && has(object.metadata.labels) && "
+                + json.dumps(PROFILE_LABEL) + " in object.metadata.labels && object.metadata.labels["
+                + json.dumps(PROFILE_LABEL) + "] == 'automation' && " + json.dumps(SCOPE_LABEL)
+                + " in object.metadata.labels && object.metadata.labels[" + json.dumps(SCOPE_LABEL)
+                + "] in " + json.dumps(sorted(name(scope, 'scope') for scope in config.nonpreempting_automation_scopes)))
+    exact = ('has(object.spec.priorityClassName) && object.spec.priorityClassName == '
+             + json.dumps(AUTOMATION_PRIORITY_CLASS)
+             + ' && has(object.spec.priority) && object.spec.priority == ' + str(AUTOMATION_PRIORITY_VALUE)
+             + ' && has(object.spec.preemptionPolicy) && object.spec.preemptionPolicy == "Never"')
+    # Existing Pods keep their exact original priority tuple on status/spec
+    # UPDATE. A new template never changes an already admitted/running Pod.
+    preserved = ' && '.join(
+        '(has(object.spec.' + field + ') == has(oldObject.spec.' + field + ')) && '
+        '(!has(object.spec.' + field + ') || object.spec.' + field + ' == oldObject.spec.' + field + ')'
+        for field in ('priorityClassName', 'priority', 'preemptionPolicy'))
+    guard['spec']['validations'].append({
+        'expression': ('(request.operation == "CREATE" && (((' + selected + ') && (' + exact + ')) || (!('
+                       + selected + ') && (!has(object.spec.priorityClassName) || object.spec.priorityClassName != '
+                       + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')))) || (request.operation == "UPDATE" && '
+                       'oldObject != null && (' + preserved + '))'),
+        'message': 'Only explicitly selected automation workers receive the fixed non-preempting priority'})
+    priority_name = json.dumps(AUTOMATION_PRIORITY_CLASS)
+    priority_guard = {
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
+        'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
+            'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
+                'apiGroups': ['scheduling.k8s.io'], 'apiVersions': ['v1'],
+                'operations': ['CREATE', 'UPDATE'], 'resources': ['priorityclasses']}]},
+            'matchConditions': [{'name': 'exact-automation-priority-class',
+                'expression': 'object.metadata.name == ' + priority_name
+                + ' || (oldObject != null && oldObject.metadata.name == ' + priority_name + ')'}],
+            'validations': [{'expression': 'object.metadata.name == ' + priority_name
+                + ' && object.value == ' + str(AUTOMATION_PRIORITY_VALUE)
+                + ' && (!has(object.globalDefault) || !object.globalDefault)'
+                + ' && has(object.preemptionPolicy) && object.preemptionPolicy == "Never"',
+                'message': 'Automation preference has an exact bounded value, never preempts and is not global default'}]}}
+    return [automation_priority_class(), priority_guard, admission_binding(AUTOMATION_PRIORITY_CLASS)]
 
 
 def automation_priority_class():
