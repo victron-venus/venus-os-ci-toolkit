@@ -203,18 +203,115 @@ def sentinel_layer(archive, descriptor, state, sentinel):
     return state
 
 
+def read_image_index(archive):
+    """Return the OCI root descriptor and its single image index."""
+    require(json_document(archive.read(LAYOUT_FILE)) == {'imageLayoutVersion': '1.0.0'}, 'OCI layout differs')
+    index = json_document(archive.read(INDEX_FILE))
+    require(index.get('schemaVersion') == 2 and len(index['manifests']) == 1, 'Ambiguous OCI root')
+    root = index['manifests'][0]
+    image_index = archive.json_descriptor(root, INDEX)
+    require(image_index.get('schemaVersion') == 2, 'Invalid image index')
+    return root, image_index
+
+
+def empty_attestation(archive, desc, manifest):
+    """Require the synthesized empty-config attestation and return its subject."""
+    config_desc = manifest['config']
+    require(manifest.get('artifactType') == ATTESTATION, 'Unsupported attestation artifact type')
+    require(desc.get('platform') == {'architecture': 'unknown', 'os': 'unknown'},
+            'Attestation platform differs')
+    require(config_desc.get('digest') == EMPTY_CONFIG_DIGEST and
+            type(config_desc.get('size')) is int and config_desc['size'] == 2 and
+            ('data' not in config_desc or config_desc['data'] == 'e30='),
+            'Invalid empty attestation config')
+    require(archive.read(archive.descriptor(config_desc, EMPTY_CONFIG)) == b'{}',
+            'Invalid empty attestation config')
+    subject = manifest.get('subject')
+    require(isinstance(subject, dict), 'Attestation subject missing')
+    archive.descriptor(subject, MANIFEST)
+    require(desc['annotations'].get('vnd.docker.reference.digest') == subject['digest'],
+            'Attestation reference differs')
+    return {key: subject[key] for key in ('mediaType', 'digest', 'size')}
+
+
+def read_attestation(archive, desc, manifest):
+    """Validate one attestation manifest and collect its statements."""
+    config_desc = manifest['config']
+    subject = None
+    if config_desc.get('mediaType') == EMPTY_CONFIG:
+        subject = empty_attestation(archive, desc, manifest)
+    else:
+        require('artifactType' not in manifest, 'Unsupported attestation artifact type')
+        config = archive.json_descriptor(config_desc, CONFIG)
+        require(config.get('os') == config.get('architecture') == 'unknown', 'Attestation platform differs')
+    statements = []
+    for layer in manifest['layers']:
+        statement = archive.json_descriptor(layer, 'application/vnd.in-toto+json')
+        require(statement.get('_type') in {'https://in-toto.io/Statement/v0.1', 'https://in-toto.io/Statement/v1'},
+                'Invalid attestation')
+        statements.append({'manifest': desc['digest'], 'subject': statement['subject'],
+                           'predicate_type': statement['predicateType']})
+    return subject, statements
+
+
+def read_layer(archive, layer, expected_diff, sentinel, ca, unpacked):
+    """Bind one uncompressed layer digest and fold its site CA sentinel."""
+    name = archive.descriptor(layer)
+    require(layer['mediaType'] in {LAYER, LAYER + GZIP_SUFFIX}, 'Unsupported compression')
+    with archive.tar.extractfile(archive.files[name]) as raw:
+        stream = gzip.GzipFile(fileobj=raw) if layer['mediaType'].endswith(GZIP_SUFFIX) else raw
+        digest = hashlib.sha256()
+        while block := stream.read(1024**2):
+            unpacked += len(block)
+            require(unpacked <= MAX_UNPACKED, 'Uncompressed bound exceeded')
+            digest.update(block)
+        require(expected_diff == DIGEST_PREFIX + digest.hexdigest(), 'Uncompressed digest mismatch')
+    return unpacked, sentinel_layer(archive, layer, ca, sentinel)
+
+
+def read_runtime(archive, desc, manifest, source, stage, sentinel, unpacked):
+    """Require the single runtime manifest and its ordered layer digests."""
+    config = archive.json_descriptor(manifest['config'], CONFIG)
+    runtime = config_contract(config, source, stage)
+    descriptor = {key: desc[key] for key in ('mediaType', 'digest', 'size')}
+    layers = manifest['layers']
+    require(config['rootfs']['type'] == 'layers' and len(config['rootfs']['diff_ids']) == len(layers),
+            'Layer/rootfs mismatch')
+    ca = None
+    for layer, expected_diff in zip(layers, config['rootfs']['diff_ids']):
+        unpacked, ca = read_layer(archive, layer, expected_diff, sentinel, ca, unpacked)
+    evidence = {'manifest': desc['digest'], 'config': manifest['config']['digest'],
+                'layers': layers, 'diff_ids': config['rootfs']['diff_ids'], 'runtime_config': runtime}
+    return runtime, descriptor, evidence, ca, unpacked
+
+
+def require_build_provenance(attestations, manifest):
+    """Require SLSA provenance naming this runtime manifest."""
+    subjects = {subject['digest'].get('sha256') for statement in attestations
+                if statement['predicate_type'].startswith('https://slsa.dev/provenance/')
+                for subject in statement['subject']}
+    require(manifest[7:] in subjects, 'Build provenance subject missing')
+
+
+def require_public_base(base, evidence, runtime, source):
+    """Require the private image to extend the accepted public base unchanged."""
+    require(base['stage'] == 'public' and base['source_commit'] == source, 'Public base source differs')
+    count = len(base['platform']['layers'])
+    require(evidence['layers'][:count] == base['platform']['layers'] and
+            evidence['diff_ids'][:count] == base['platform']['diff_ids'], 'Accepted public layers changed')
+    before, after = dict(base['platform']['runtime_config']), dict(runtime)
+    for item in (before, after):
+        item.pop('Labels', None)
+    require(before == after, 'Private runtime configuration changed')
+
+
 def verify(path, expected, size, source, stage, sentinel, base=None):
     """Bind a complete OCI image to its source, public base and invalid site CA."""
     require(stage in {'public', 'private'} and re.fullmatch(r'[0-9a-f]{40}', source), 'Invalid image identity')
     require(sentinel == b'UNCONFIGURED SITE CA\n', 'Unexpected trust sentinel')
     archive = Archive(path, expected, size)
     try:
-        require(json_document(archive.read(LAYOUT_FILE)) == {'imageLayoutVersion': '1.0.0'}, 'OCI layout differs')
-        index = json_document(archive.read(INDEX_FILE))
-        require(index.get('schemaVersion') == 2 and len(index['manifests']) == 1, 'Ambiguous OCI root')
-        root = index['manifests'][0]
-        image_index = archive.json_descriptor(root, INDEX)
-        require(image_index.get('schemaVersion') == 2, 'Invalid image index')
+        root, image_index = read_image_index(archive)
         runtime, evidence, attestations, unpacked, ca = None, None, [], 0, None
         seen, artifact_subjects = set(), []
         runtime_descriptor = None
@@ -224,72 +321,21 @@ def verify(path, expected, size, source, stage, sentinel, base=None):
             manifest = archive.json_descriptor(desc, MANIFEST)
             require(manifest.get('schemaVersion') == 2, 'Invalid manifest')
             if desc.get('annotations', {}).get('vnd.docker.reference.type') == 'attestation-manifest':
-                config_desc = manifest['config']
-                if config_desc.get('mediaType') == EMPTY_CONFIG:
-                    require(manifest.get('artifactType') == ATTESTATION, 'Unsupported attestation artifact type')
-                    require(desc.get('platform') == {'architecture': 'unknown', 'os': 'unknown'},
-                            'Attestation platform differs')
-                    require(config_desc.get('digest') == EMPTY_CONFIG_DIGEST and
-                            type(config_desc.get('size')) is int and config_desc['size'] == 2 and
-                            ('data' not in config_desc or config_desc['data'] == 'e30='),
-                            'Invalid empty attestation config')
-                    require(archive.read(archive.descriptor(config_desc, EMPTY_CONFIG)) == b'{}',
-                            'Invalid empty attestation config')
-                    subject = manifest.get('subject')
-                    require(isinstance(subject, dict), 'Attestation subject missing')
-                    archive.descriptor(subject, MANIFEST)
-                    require(desc['annotations'].get('vnd.docker.reference.digest') == subject['digest'],
-                            'Attestation reference differs')
-                    artifact_subjects.append({key: subject[key] for key in ('mediaType', 'digest', 'size')})
-                else:
-                    require('artifactType' not in manifest, 'Unsupported attestation artifact type')
-                    config = archive.json_descriptor(config_desc, CONFIG)
-                    require(config.get('os') == config.get('architecture') == 'unknown', 'Attestation platform differs')
-                for layer in manifest['layers']:
-                    statement = archive.json_descriptor(layer, 'application/vnd.in-toto+json')
-                    require(statement.get('_type') in {'https://in-toto.io/Statement/v0.1', 'https://in-toto.io/Statement/v1'},
-                            'Invalid attestation')
-                    attestations.append({'manifest': desc['digest'], 'subject': statement['subject'],
-                                         'predicate_type': statement['predicateType']})
+                subject, statements = read_attestation(archive, desc, manifest)
+                if subject is not None:
+                    artifact_subjects.append(subject)
+                attestations.extend(statements)
                 continue
             require(runtime is None and desc.get('platform') == {'architecture': 'amd64', 'os': 'linux'},
                     'Expected exactly one Linux amd64 runtime')
-            config = archive.json_descriptor(manifest['config'], CONFIG)
-            runtime = config_contract(config, source, stage)
-            runtime_descriptor = {key: desc[key] for key in ('mediaType', 'digest', 'size')}
-            layers = manifest['layers']
-            require(config['rootfs']['type'] == 'layers' and len(config['rootfs']['diff_ids']) == len(layers),
-                    'Layer/rootfs mismatch')
-            for layer, expected_diff in zip(layers, config['rootfs']['diff_ids']):
-                name = archive.descriptor(layer)
-                require(layer['mediaType'] in {LAYER, LAYER + GZIP_SUFFIX}, 'Unsupported compression')
-                with archive.tar.extractfile(archive.files[name]) as raw:
-                    stream = gzip.GzipFile(fileobj=raw) if layer['mediaType'].endswith(GZIP_SUFFIX) else raw
-                    digest = hashlib.sha256()
-                    while block := stream.read(1024**2):
-                        unpacked += len(block)
-                        require(unpacked <= MAX_UNPACKED, 'Uncompressed bound exceeded')
-                        digest.update(block)
-                    require(expected_diff == DIGEST_PREFIX + digest.hexdigest(), 'Uncompressed digest mismatch')
-                ca = sentinel_layer(archive, layer, ca, sentinel)
-            evidence = {'manifest': desc['digest'], 'config': manifest['config']['digest'],
-                        'layers': layers, 'diff_ids': config['rootfs']['diff_ids'], 'runtime_config': runtime}
+            runtime, runtime_descriptor, evidence, ca, unpacked = read_runtime(
+                archive, desc, manifest, source, stage, sentinel, unpacked)
         require(runtime is not None and ca == sentinel, 'Unconfigured site CA sentinel is missing')
         require(all(subject == runtime_descriptor for subject in artifact_subjects), 'Attestation subject differs')
-        subjects = {subject['digest'].get('sha256') for statement in attestations
-                    if statement['predicate_type'].startswith('https://slsa.dev/provenance/')
-                    for subject in statement['subject']}
-        require(evidence['manifest'][7:] in subjects, 'Build provenance subject missing')
+        require_build_provenance(attestations, evidence['manifest'])
         require(archive.used == set(archive.files) - {INDEX_FILE, LAYOUT_FILE}, 'Unreferenced OCI blobs')
         if base:
-            require(base['stage'] == 'public' and base['source_commit'] == source, 'Public base source differs')
-            count = len(base['platform']['layers'])
-            require(evidence['layers'][:count] == base['platform']['layers'] and
-                    evidence['diff_ids'][:count] == base['platform']['diff_ids'], 'Accepted public layers changed')
-            before, after = dict(base['platform']['runtime_config']), dict(runtime)
-            for item in (before, after):
-                item.pop('Labels', None)
-            require(before == after, 'Private runtime configuration changed')
+            require_public_base(base, evidence, runtime, source)
         archive.unchanged()
         return {'schema': 1, 'stage': stage, 'source_commit': source,
                 'archive_sha256': expected, 'archive_bytes': size, 'image_index': root['digest'],
@@ -562,43 +608,67 @@ def effective_path(value):
     return result
 
 
-def merge_effective_layer(previous, entries):
-    """Apply whiteouts to lower layers, then overlay this layer's entries."""
-    result = dict(previous)
-    # Hardlink headers can change metadata of a shared inode. This reader does
-    # not model those inode aliases: retain ordinary unrelated links, but never
-    # use either endpoint as direct regular-file evidence, even after overwrite.
+def ambiguous_links(previous, entries):
+    """Collect paths whose unmodelled hardlink aliases must not be evidence."""
     ambiguous = {path for path, record in previous.items() if record.get('hardlink_ambiguous')}
     for records in (previous, entries):
         for path, record in records.items():
             if record['type'] == 'hardlink':
                 ambiguous.update((path, record['target']))
+    return ambiguous
+
+
+def require_whiteout_ancestors(result, path):
+    """A whiteout may only sit below directories already in the tree."""
+    for ancestor in PurePosixPath(path).parents:
+        if str(ancestor) in result:
+            require(result[str(ancestor)]['type'] == 'directory',
+                    'Whiteout has a non-directory ancestor')
+
+
+def without_whiteout(result, path):
+    """Remove the lower-layer paths one whiteout entry shadows."""
+    parent, _, name = path.rpartition('/')
+    if name == '.wh..wh..opq':
+        return {p: r for p, r in result.items() if parent and not p.startswith(parent + '/')}
+    target = (parent + '/' if parent else '') + name[4:]
+    require(name != '.wh.', 'Empty whiteout target')
+    return {p: r for p, r in result.items() if p != target and not p.startswith(target + '/')}
+
+
+def apply_whiteouts(result, entries):
+    """Drop lower-layer paths shadowed by opaque or named whiteouts."""
     for path in entries:
-        parent, _, name = path.rpartition('/')
-        if name.startswith('.wh.'):
-            for ancestor in PurePosixPath(path).parents:
-                if str(ancestor) in result:
-                    require(result[str(ancestor)]['type'] == 'directory',
-                            'Whiteout has a non-directory ancestor')
-        if name == '.wh..wh..opq':
-            result = {p: r for p, r in result.items() if parent and not p.startswith(parent + '/')}
-        elif name.startswith('.wh.'):
-            target = (parent + '/' if parent else '') + name[4:]
-            require(name != '.wh.', 'Empty whiteout target')
-            result = {p: r for p, r in result.items() if p != target and not p.startswith(target + '/')}
+        if path.rpartition('/')[2].startswith('.wh.'):
+            require_whiteout_ancestors(result, path)
+            result = without_whiteout(result, path)
+    return result
+
+
+def require_entry_ancestors(result, path, record):
+    """Validate an entry's ancestors at the moment of application."""
+    # A later directory entry cannot legitimize an earlier child.
+    for candidate in (path, record['target']) if record['type'] == 'hardlink' else (path,):
+        for parent in PurePosixPath(candidate).parents:
+            if str(parent) in result:
+                require(result[str(parent)]['type'] == 'directory',
+                        'Layer entry has a non-directory ancestor at application')
+
+
+def merge_effective_layer(previous, entries):
+    """Apply whiteouts to lower layers, then overlay this layer's entries."""
+    # Hardlink headers can change metadata of a shared inode. This reader does
+    # not model those inode aliases: retain ordinary unrelated links, but never
+    # use either endpoint as direct regular-file evidence, even after overwrite.
+    ambiguous = ambiguous_links(previous, entries)
+    result = apply_whiteouts(dict(previous), entries)
     # Most additions are ordinary files. Avoid scanning the complete tree for
     # each file; only an existing ancestor can have descendants to remove.
     ancestors = {str(parent) for path in result for parent in PurePosixPath(path).parents}
     for path, record in entries.items():
         if PurePosixPath(path).name.startswith('.wh.'):
             continue
-        # Validate at the moment of application, not only against the eventual
-        # tree: a later directory entry cannot legitimize an earlier child.
-        for candidate in (path, record['target']) if record['type'] == 'hardlink' else (path,):
-            for parent in PurePosixPath(candidate).parents:
-                if str(parent) in result:
-                    require(result[str(parent)]['type'] == 'directory',
-                            'Layer entry has a non-directory ancestor at application')
+        require_entry_ancestors(result, path, record)
         if record['type'] != 'directory' and path in ancestors:
             result = {p: r for p, r in result.items() if not p.startswith(path + '/')}
         result[path] = record
@@ -628,16 +698,8 @@ def effective_text(tree, path):
     return record['text']
 
 
-def package_files(effective, package, architecture, version, allowed_symlinks=None):
-    """Bind installed package metadata to its final regular files and directories.
-
-    This does not determine vulnerability applicability. In particular, an
-    installed package name or version alone is never evidence of a fixed file.
-    """
-    require(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*', package) and
-            architecture in {'amd64', 'arm64'}, 'Invalid package evidence identity')
-    tree = effective['files']
-    allowed_symlinks = allowed_symlinks or {}
+def package_status(tree, package, architecture, version):
+    """Require exactly one installed status stanza matching the package identity."""
     status = effective_text(tree, 'var/lib/dpkg/status')
     stanzas = [text for text in status.split('\n\n') if text.startswith('Package: ' + package + '\n')]
     require(len(stanzas) == 1, 'Package status missing or ambiguous')
@@ -650,11 +712,11 @@ def package_files(effective, package, architecture, version, allowed_symlinks=No
         fields[name] = value
     require(fields.get('Status') == 'install ok installed' and fields.get('Version') == version and
             fields.get('Architecture') == architecture, 'Installed package identity differs')
-    prefix = 'var/lib/dpkg/info/' + package + ':' + architecture
-    filelist = effective_regular(tree, prefix + '.list')
-    md5sums = effective_regular(tree, prefix + '.md5sums')
-    files_text = effective_text(tree, prefix + '.list')
-    sums_text = effective_text(tree, prefix + '.md5sums')
+    return stanzas[0], fields
+
+
+def package_inventory(tree, files_text, allowed_symlinks):
+    """Bind the dpkg file list to direct regular files and approved links."""
     inventory = {}
     for line in files_text.splitlines():
         if line == '/.':
@@ -672,6 +734,11 @@ def package_files(effective, package, architecture, version, allowed_symlinks=No
                 require(tree[str(parent)]['type'] == 'directory', 'Package file has a non-directory ancestor')
         inventory[path] = {k: v for k, v in record.items() if k not in {'text', 'layer'}}
     require(inventory, 'Package file inventory is empty')
+    return inventory
+
+
+def package_hashes(sums_text, inventory):
+    """Require one matching MD5 entry per regular package file."""
     hashes = {}
     for line in sums_text.splitlines():
         parts = line.split(None, 1)
@@ -683,8 +750,29 @@ def package_files(effective, package, architecture, version, allowed_symlinks=No
         hashes[path] = digest
     require(set(hashes) == {path for path, record in inventory.items() if record['type'] == 'regular'},
             'Package checksum inventory is incomplete')
+    return hashes
+
+
+def package_files(effective, package, architecture, version, allowed_symlinks=None):
+    """Bind installed package metadata to its final regular files and directories.
+
+    This does not determine vulnerability applicability. In particular, an
+    installed package name or version alone is never evidence of a fixed file.
+    """
+    require(re.fullmatch(r'[a-z0-9][a-z0-9+.-]*', package) and
+            architecture in {'amd64', 'arm64'}, 'Invalid package evidence identity')
+    tree = effective['files']
+    allowed_symlinks = allowed_symlinks or {}
+    stanza, fields = package_status(tree, package, architecture, version)
+    prefix = 'var/lib/dpkg/info/' + package + ':' + architecture
+    filelist = effective_regular(tree, prefix + '.list')
+    md5sums = effective_regular(tree, prefix + '.md5sums')
+    files_text = effective_text(tree, prefix + '.list')
+    sums_text = effective_text(tree, prefix + '.md5sums')
+    inventory = package_inventory(tree, files_text, allowed_symlinks)
+    package_hashes(sums_text, inventory)
     return {'package': package, 'architecture': architecture, 'version': version,
-            'source_package': fields.get('Source'), 'status': stanzas[0],
+            'source_package': fields.get('Source'), 'status': stanza,
             'filelist_sha256': filelist['sha256'], 'md5sums_sha256': md5sums['sha256'],
             'file_layers': sorted({tree[path]['layer'] for path in inventory}),
             'inventory_sha256': hashlib.sha256(json.dumps(inventory, sort_keys=True,
@@ -779,6 +867,55 @@ def selected_elf_info(data):
             'soname': name(tags[14][0]), 'needed': sorted(needed)}
 
 
+def regular_record(archive, member, path, descriptor, check, text_bytes):
+    """Hash one regular layer member, retaining only bounded evidence text."""
+    # MD5 only matches dpkg's legacy inventory; SHA-256 binds
+    # the actual file bytes used for security acceptance.
+    sha, md5, count, magic = hashlib.sha256(), hashlib.md5(usedforsecurity=False), 0, b''
+    text = bytearray() if evidence_text(path) else None
+    elf_data = bytearray() if path == GSTREAMER_LIBRARY else None
+    with archive.extractfile(member) as source:
+        while block := source.read(1024**2):
+            check()
+            count += len(block)
+            sha.update(block)
+            md5.update(block)
+            if not magic:
+                magic = block[:4]
+            if text is not None:
+                text_bytes += len(block)
+                require(len(text) + len(block) <= 8 * 1024**2 and text_bytes <= 32 * 1024**2,
+                        'Effective metadata text exceeds bound')
+                text.extend(block)
+            if elf_data is not None:
+                require(len(elf_data) + len(block) <= 8 * 1024**2,
+                        'Selected ELF exceeds bound')
+                elf_data.extend(block)
+    require(count == member.size, 'Truncated effective file')
+    record = {'type': 'regular', 'bytes': member.size, 'mode': member.mode, 'layer': descriptor['digest'],
+              'sha256': sha.hexdigest(), 'md5': md5.hexdigest(), 'elf': magic == b'\x7fELF'}
+    if text is not None:
+        record['text'] = text.decode('utf-8')
+    if elf_data is not None:
+        record['elf_info'] = selected_elf_info(elf_data)
+    return record, text_bytes
+
+
+def layer_entry(archive, member, path, descriptor, check, text_bytes):
+    """Record one layer member, hashing regular file bytes as they stream."""
+    record = {'type': 'other', 'bytes': member.size, 'mode': member.mode,
+              'layer': descriptor['digest']}
+    if member.isfile():
+        return regular_record(archive, member, path, descriptor, check, text_bytes)
+    if member.isdir():
+        record['type'] = 'directory'
+    elif member.issym():
+        record.update(type='symlink', target=member.linkname)
+    elif member.islnk():
+        record.update(type='hardlink', target=effective_path(member.linkname))
+    return record, text_bytes
+
+
 def read_effective_layer(raw, descriptor, remaining, check):
     """Hash an ordered layer in memory; retain only bounded metadata text."""
     require(descriptor['mediaType'] in {LAYER, LAYER + GZIP_SUFFIX}, 'Unsupported effective layer compression')
@@ -796,44 +933,8 @@ def read_effective_layer(raw, descriptor, remaining, check):
                 require(path not in entries and len(entries) < 300000 and
                         not member.issparse() and 0 <= member.size <= 4 * 1024**3,
                         'Duplicate, sparse or excessive effective layer entry')
-                record = {'type': 'other', 'bytes': member.size, 'mode': member.mode,
-                          'layer': descriptor['digest']}
-                if member.isfile():
-                    # MD5 only matches dpkg's legacy inventory; SHA-256 binds
-                    # the actual file bytes used for security acceptance.
-                    sha, md5, count, magic = hashlib.sha256(), hashlib.md5(usedforsecurity=False), 0, b''
-                    text = bytearray() if evidence_text(path) else None
-                    elf_data = bytearray() if path == GSTREAMER_LIBRARY else None
-                    with archive.extractfile(member) as source:
-                        while block := source.read(1024**2):
-                            check()
-                            count += len(block)
-                            sha.update(block)
-                            md5.update(block)
-                            if not magic:
-                                magic = block[:4]
-                            if text is not None:
-                                text_bytes += len(block)
-                                require(len(text) + len(block) <= 8 * 1024**2 and text_bytes <= 32 * 1024**2,
-                                        'Effective metadata text exceeds bound')
-                                text.extend(block)
-                            if elf_data is not None:
-                                require(len(elf_data) + len(block) <= 8 * 1024**2,
-                                        'Selected ELF exceeds bound')
-                                elf_data.extend(block)
-                    require(count == member.size, 'Truncated effective file')
-                    record.update(type='regular', sha256=sha.hexdigest(), md5=md5.hexdigest(), elf=magic == b'\x7fELF')
-                    if text is not None:
-                        record['text'] = text.decode('utf-8')
-                    if elf_data is not None:
-                        record['elf_info'] = selected_elf_info(elf_data)
-                elif member.isdir():
-                    record['type'] = 'directory'
-                elif member.issym():
-                    record.update(type='symlink', target=member.linkname)
-                elif member.islnk():
-                    record.update(type='hardlink', target=effective_path(member.linkname))
-                entries[path] = record
+                entries[path], text_bytes = layer_entry(
+                    archive, member, path, descriptor, check, text_bytes)
         drain(plain)
         # Gzip may read ahead, but every compressed byte must still be bound.
         drain(compressed)
