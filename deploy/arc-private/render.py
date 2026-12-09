@@ -17,6 +17,8 @@ SPEC = importlib.util.spec_from_file_location('reserve_pool', ROOT.parent / 'run
 RESERVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RESERVE)
 PROFILES = ('ci', 'automation', 'release', 'lan', 'arm64')
+NUC_PROFILES = ('ci', 'automation', 'release')
+OPPORTUNISTIC_PROFILES = ('ci', 'automation')
 PINNED = re.compile(r'^[a-z0-9./:_-]+@sha256:[0-9a-f]{64}$')
 SCOPE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 RUNNER_HOME = '/home/runner'
@@ -204,95 +206,119 @@ def bounded_heavy_image(data, scopes):
 def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
     if config is None:
         return None
-    legacy = isinstance(config, NucKvmConfig)
-    if legacy:
+    plan, legacy = nuc_plan(config)
+    validate_plan_identity(plan)
+    validate_plan_selections(plan)
+    validate_plan_address(plan, sandbox_runtime, node_ip)
+    validate_plan_inventory(rows, plan, legacy)
+    return normalized_plan(plan)
+
+
+def nuc_plan(config):
+    """Accept the legacy three-field config or one complete typed plan."""
+    if isinstance(config, NucKvmConfig):
         if not all(isinstance(x, str) for x in config):
             raise ValueError('NUC KVM requires a typed scope, image and node address')
-        plan = NucKvmPlan((NucKvmTarget(config.scope, 'ci'),), config.image, config.node_ip)
-    elif isinstance(config, NucKvmPlan):
-        plan = config
-    else:
-        raise ValueError('NUC KVM requires a typed config or complete plan')
+        return NucKvmPlan((NucKvmTarget(config.scope, 'ci'),), config.image, config.node_ip), True
+    if isinstance(config, NucKvmPlan):
+        return config, False
+    raise ValueError('NUC KVM requires a typed config or complete plan')
+
+
+def validate_plan_identity(plan):
+    """The image, node address and explicit target list are all required."""
     if (not isinstance(plan.image, str) or not PINNED.fullmatch(plan.image)
             or not isinstance(plan.node_ip, str)):
         raise ValueError('NUC KVM requires a digest-pinned image and node address')
-    if (not isinstance(plan.targets, tuple) or not plan.targets
-            or any(not isinstance(target, NucKvmTarget)
-                   or not isinstance(target.scope, str) or not SCOPE.fullmatch(target.scope)
-                   or not isinstance(target.profile, str) or target.profile not in ('ci', 'automation', 'release')
-                   for target in plan.targets)):
+    if (not isinstance(plan.targets, tuple) or not plan.targets or not all_typed_targets(plan.targets, NUC_PROFILES)):
         raise ValueError('NUC KVM requires explicit typed CI, automation or release targets')
     if len(set(plan.targets)) != len(plan.targets):
         raise ValueError('Duplicate NUC KVM target')
-    if (not isinstance(plan.nonpreempting_automation_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.nonpreempting_automation_scopes)
-            or len(set(plan.nonpreempting_automation_scopes)) != len(plan.nonpreempting_automation_scopes)):
-        raise ValueError('nonpreempting_automation_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'automation') not in plan.targets
-           for scope in plan.nonpreempting_automation_scopes):
-        raise ValueError('Every priority scope must already be a selected NUC automation target')
-    if (not isinstance(plan.light_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.light_ci_scopes)
-            or len(set(plan.light_ci_scopes)) != len(plan.light_ci_scopes)):
-        raise ValueError('light_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.light_ci_scopes):
-        raise ValueError('Every light CI scope must already be a selected NUC CI target')
-    if (not isinstance(plan.low_share_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.low_share_ci_scopes)
-            or len(set(plan.low_share_ci_scopes)) != len(plan.low_share_ci_scopes)):
-        raise ValueError('low_share_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.low_share_ci_scopes):
-        raise ValueError('Every low-share CI scope must already be a selected NUC CI target')
+
+
+def all_typed_targets(targets, profiles):
+    return all(isinstance(target, NucKvmTarget)
+               and isinstance(target.scope, str) and SCOPE.fullmatch(target.scope)
+               and isinstance(target.profile, str) and target.profile in profiles
+               for target in targets)
+
+
+def typed_scopes(scopes):
+    return (isinstance(scopes, tuple)
+            and all(isinstance(scope, str) and SCOPE.fullmatch(scope) for scope in scopes)
+            and len(set(scopes)) == len(scopes))
+
+
+def validate_plan_selections(plan):
+    """Every optional selection must be typed, unique and already selected."""
+    validate_selection(plan, 'nonpreempting_automation_scopes',
+                       'Every priority scope must already be a selected NUC automation target', 'automation')
+    validate_selection(plan, 'light_ci_scopes',
+                       'Every light CI scope must already be a selected NUC CI target', 'ci')
+    validate_selection(plan, 'low_share_ci_scopes',
+                       'Every low-share CI scope must already be a selected NUC CI target', 'ci')
     if set(plan.light_ci_scopes) & set(plan.low_share_ci_scopes):
         raise ValueError('Light concurrency and low-share exclusive CI cannot overlap')
-    if (not isinstance(plan.opportunistic_cpu_targets, tuple)
-            or any(not isinstance(target, NucKvmTarget)
-                   or not isinstance(target.scope, str) or not SCOPE.fullmatch(target.scope)
-                   or not isinstance(target.profile, str) or target.profile not in ('ci', 'automation')
-                   for target in plan.opportunistic_cpu_targets)):
+    validate_opportunistic(plan)
+    validate_bounded_heavy(plan)
+    validate_selection(plan, 'full_memory_ci_scopes',
+                       'Every full-memory scope must already be a selected NUC CI target', 'ci')
+    if set(plan.full_memory_ci_scopes) & (set(plan.light_ci_scopes) | set(plan.bounded_heavy_ci_scopes)):
+        raise ValueError('Full-memory CI requires exclusive standard CI, not light or bounded heavy')
+
+
+def validate_selection(plan, key, subset_message, profile):
+    """One optional selection list: typed unique scopes that name selected targets."""
+    scopes = getattr(plan, key)
+    if not typed_scopes(scopes):
+        raise ValueError(key + ' requires unique typed repository scopes')
+    if any(NucKvmTarget(scope, profile) not in plan.targets for scope in scopes):
+        raise ValueError(subset_message)
+
+
+def validate_opportunistic(plan):
+    targets = plan.opportunistic_cpu_targets
+    if (not isinstance(targets, tuple) or not all_typed_targets(targets, OPPORTUNISTIC_PROFILES)):
         raise ValueError('opportunistic_cpu_targets requires typed CI or automation scope/profile pairs')
-    if len(set(plan.opportunistic_cpu_targets)) != len(plan.opportunistic_cpu_targets):
+    if len(set(targets)) != len(targets):
         raise ValueError('Duplicate opportunistic CPU target')
-    if any(target not in plan.targets for target in plan.opportunistic_cpu_targets):
+    if any(target not in plan.targets for target in targets):
         raise ValueError('Every opportunistic CPU target must already be a selected NUC target')
-    if {target.scope for target in plan.opportunistic_cpu_targets} & set(plan.light_ci_scopes):
+    if {target.scope for target in targets} & set(plan.light_ci_scopes):
         raise ValueError('Opportunistic CPU targets cannot share a scope with light concurrency')
-    if any(target.profile == 'ci' and target.scope in plan.low_share_ci_scopes
-           for target in plan.opportunistic_cpu_targets):
+    if any(target.profile == 'ci' and target.scope in plan.low_share_ci_scopes for target in targets):
         raise ValueError('Opportunistic and low-share CPU selections cannot overlap for the same CI target')
-    if (not isinstance(plan.bounded_heavy_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.bounded_heavy_ci_scopes)
-            or len(set(plan.bounded_heavy_ci_scopes)) != len(plan.bounded_heavy_ci_scopes)):
+
+
+def validate_bounded_heavy(plan):
+    """Bounded heavy scopes need their own distinct, digest-pinned image."""
+    if not typed_scopes(plan.bounded_heavy_ci_scopes):
         raise ValueError('bounded_heavy_ci_scopes requires unique typed repository scopes')
     if bool(plan.bounded_heavy_ci_scopes) != (plan.bounded_heavy_image is not None):
         raise ValueError('Bounded heavy scopes and image must be specified together')
-    if plan.bounded_heavy_ci_scopes:
-        if (not isinstance(plan.bounded_heavy_image, str)
-                or not PINNED.fullmatch(plan.bounded_heavy_image)
-                or plan.bounded_heavy_image == plan.image):
-            raise ValueError('Bounded heavy requires its distinct digest-pinned derivative image')
-        if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.bounded_heavy_ci_scopes):
-            raise ValueError('Every bounded heavy scope must already be a selected NUC CI target')
-        if set(plan.bounded_heavy_ci_scopes) & set(plan.light_ci_scopes):
-            raise ValueError('Bounded heavy cannot use light concurrency')
-    if (not isinstance(plan.full_memory_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.full_memory_ci_scopes)
-            or len(set(plan.full_memory_ci_scopes)) != len(plan.full_memory_ci_scopes)):
-        raise ValueError('full_memory_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.full_memory_ci_scopes):
-        raise ValueError('Every full-memory scope must already be a selected NUC CI target')
-    if set(plan.full_memory_ci_scopes) & (set(plan.light_ci_scopes) | set(plan.bounded_heavy_ci_scopes)):
-        raise ValueError('Full-memory CI requires exclusive standard CI, not light or bounded heavy')
+    if not plan.bounded_heavy_ci_scopes:
+        return
+    if (not isinstance(plan.bounded_heavy_image, str)
+            or not PINNED.fullmatch(plan.bounded_heavy_image)
+            or plan.bounded_heavy_image == plan.image):
+        raise ValueError('Bounded heavy requires its distinct digest-pinned derivative image')
+    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.bounded_heavy_ci_scopes):
+        raise ValueError('Every bounded heavy scope must already be a selected NUC CI target')
+    if set(plan.bounded_heavy_ci_scopes) & set(plan.light_ci_scopes):
+        raise ValueError('Bounded heavy cannot use light concurrency')
+
+
+def validate_plan_address(plan, sandbox_runtime, node_ip):
+    """The guard address must be unicast and separate from the shared runtime."""
     address = ipaddress.IPv4Address(plan.node_ip)
     if address.is_unspecified or address.is_loopback or address.is_multicast or address.is_link_local:
         raise ValueError('NUC guard requires a unicast node address')
     if str(address) == node_ip or sandbox_runtime != SHARED_RUNTIME:
         raise ValueError('NUC must be separate from the existing shared node/runtime')
+
+
+def validate_plan_inventory(rows, plan, legacy):
+    """Each target must match exactly one explicitly private inventory row."""
     for target in plan.targets:
         selected = [row for row in rows if row['name'] == target.scope]
         if len(selected) != 1 or selected[0].get('visibility') != 'private':
@@ -301,22 +327,31 @@ def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
         if target.profile not in row['profiles']:
             raise ValueError('NUC KVM target profile must be declared in its inventory row')
         if target.profile == 'ci':
-            mode = (row.get('ci_resource_class', 'standard'), validate_ci_storage(row))
-            if legacy and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Legacy NUC KVM supports only explicit standard CI tmpfs-2gi')
-            if mode not in (('standard', 'tmpfs-2gi'), ('heavy', 'tmpfs-6gi-heavy')):
-                raise ValueError('NUC KVM CI requires standard tmpfs-2gi or heavy tmpfs-6gi-heavy')
-            if target.scope in plan.light_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Light concurrency supports only standard CI with tmpfs-2gi')
-            if target.scope in plan.bounded_heavy_ci_scopes and mode != ('heavy', 'tmpfs-6gi-heavy'):
-                raise ValueError('Bounded heavy requires an explicitly heavy CI inventory row')
-            if target.scope in plan.full_memory_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Full-memory CI requires standard CI with tmpfs-2gi')
-            # Low-share keeps the exclusive worker contract and changes only
-            # CPU reservation; both validated storage/resource pairs retain
-            # their full memory, disk and tmpfs budgets.
+            validate_ci_target(plan, target, row, legacy)
         elif target.profile == 'automation' and validate_automation_storage(row) != 'tmpfs-3gi':
             raise ValueError('NUC KVM automation requires explicit tmpfs-3gi')
+
+
+def validate_ci_target(plan, target, row, legacy):
+    """Standard, light, low-share, full-memory and bounded heavy CI storage pairs."""
+    mode = (row.get('ci_resource_class', 'standard'), validate_ci_storage(row))
+    if legacy and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Legacy NUC KVM supports only explicit standard CI tmpfs-2gi')
+    if mode not in (('standard', 'tmpfs-2gi'), ('heavy', 'tmpfs-6gi-heavy')):
+        raise ValueError('NUC KVM CI requires standard tmpfs-2gi or heavy tmpfs-6gi-heavy')
+    if target.scope in plan.light_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Light concurrency supports only standard CI with tmpfs-2gi')
+    if target.scope in plan.bounded_heavy_ci_scopes and mode != ('heavy', 'tmpfs-6gi-heavy'):
+        raise ValueError('Bounded heavy requires an explicitly heavy CI inventory row')
+    if target.scope in plan.full_memory_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Full-memory CI requires standard CI with tmpfs-2gi')
+    # Low-share keeps the exclusive worker contract and changes only CPU
+    # reservation; both validated storage/resource pairs retain their full
+    # memory, disk and tmpfs budgets.
+
+
+def normalized_plan(plan):
+    """Canonical, sorted form of every explicitly selected target and scope."""
     return NucKvmPlan(tuple(sorted(plan.targets)), plan.image, plan.node_ip,
                       tuple(sorted(plan.light_ci_scopes)), tuple(sorted(plan.low_share_ci_scopes)),
                       tuple(sorted(plan.bounded_heavy_ci_scopes)), plan.bounded_heavy_image,
