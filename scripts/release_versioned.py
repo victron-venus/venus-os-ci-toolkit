@@ -1184,6 +1184,33 @@ def _scheduled_reuse_result(gh: rc.GitHub, info: dict[str, object],
     }
 
 
+def _reserve_publish(gh: rc.GitHub, plan: dict[str, object], channel: str,
+                     info: dict[str, object], run: dict[str, object]):
+    """Verify the accepted parent and reserve the exact version before staging."""
+    parent, candidate = _stable_publish_parent(gh, plan, channel, info, run)
+    verify_reservation(gh, plan, cast(int, run["id"]), parent)
+    rc.ensure_absent(gh, cast(str, plan["tag"]))
+    if channel in {"beta", "rc"}:
+        rc.ensure_absent(gh, f"v{plan['base_version']}")
+    return parent, candidate, rc.superseded_candidate(gh, info, run, channel)
+
+
+def _require_source_snapshot(automatic: bool, source_ref: tuple[str, object],
+                             info: dict[str, object], run: dict[str, object]) -> None:
+    """Require the captured default-branch ref to still name this release commit."""
+    if not automatic:
+        return
+    captured = source_ref[1]
+    rc.require(
+        isinstance(captured, dict)
+        and captured.get("ref") == f"refs/heads/{info['default_branch']}"
+        and isinstance(captured.get("object"), dict)
+        and cast(dict[str, object], captured["object"]).get("type") == "commit"
+        and cast(dict[str, object], captured["object"]).get("sha") == run["head_sha"],
+        "Default branch moved before source snapshot",
+    )
+
+
 def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
     """Publish a fixed tag only after source, receipts and optional final acceptance pass."""
     plan = version_plan.validate_plan(json.loads(PLAN.read_text(encoding="utf-8")))
@@ -1193,12 +1220,7 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
     info, run, snapshot = context(gh, channel, gate=True, execution_proof=execution_proof)
     policy = cast(dict[str, object], snapshot["data"])
     version_plan.validate_plan(plan, policy, cast(str, run["head_sha"]))
-    parent, candidate = _stable_publish_parent(gh, plan, channel, info, run)
-    verify_reservation(gh, plan, cast(int, run["id"]), parent)
-    rc.ensure_absent(gh, cast(str, plan["tag"]))
-    if channel in {"beta", "rc"}:
-        rc.ensure_absent(gh, f"v{plan['base_version']}")
-    superseded = rc.superseded_candidate(gh, info, run, channel)
+    parent, candidate, superseded = _reserve_publish(gh, plan, channel, info, run)
     if superseded:
         return superseded
     with tempfile.TemporaryDirectory(prefix="release-versioned-") as temp:
@@ -1235,16 +1257,7 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
         source_path = f"git/ref/heads/{quote(cast(str, info['default_branch']), safe='')}"
         source_ref = (source_path, gh.api(source_path))
         automatic = (run["event"], channel) in {("push", "beta"), ("schedule", "nightly")}
-        if automatic:
-            captured = source_ref[1]
-            rc.require(
-                isinstance(captured, dict)
-                and captured.get("ref") == f"refs/heads/{info['default_branch']}"
-                and isinstance(captured.get("object"), dict)
-                and cast(dict[str, object], captured["object"]).get("type") == "commit"
-                and cast(dict[str, object], captured["object"]).get("sha") == run["head_sha"],
-                "Default branch moved before source snapshot",
-            )
+        _require_source_snapshot(automatic, source_ref, info, run)
 
         def confirm_automatic_source() -> None:
             rc.require(rc.repository_info(gh)["default_branch"] == info["default_branch"],
