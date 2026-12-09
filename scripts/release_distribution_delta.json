@@ -935,9 +935,32 @@
               "after": "        ),\n        \"Promotion requires a strict vX.Y.Z-rc.N tag\",\n    )\n    current_id = positive(args.run_id, RUN_ID_LABEL)\n    publisher_attempt = positive(os.environ.get(\"GITHUB_RUN_ATTEMPT\"), \"current run attempt\")\n    info = repository_info(gh)\n    execution_proof: list[ExecutionJobProof] = []\n"
             }
           ]
+        },
+        {
+          "before_sha256": "f5f2c6b300735cff9aaa5ebb3fcd76011d47eb55e170f360a326bd02a0385eae",
+          "after_sha256": "1d12d0279dcb1a81810b195decdd145178d6befbc49c59d16a46e22a9d821c88",
+          "canonical_source_before_sha256": "8b1829376e93b8d4b81dacd3b0328b7ecb8cfb2248afddbae7fb781f8db4d682",
+          "canonical_source_sha256": "0bf3ed7fb48c8831fe84615ffb7d21ccbca4c52d0d810f9913c64ef58ae098d6",
+          "canonical_fragments": [
+            "def prepare_stable_distribution(stage: Path, output: Path, manifest: JSONObject, raw: bytes) -> None:"
+          ],
+          "hunks": [
+            {
+              "before": "def require_reviewers(gh: GitHub) -> None:\n    \"\"\"Require the release environment to configure at least one reviewer.\"\"\"\n    environment = cast(JSONObject, gh.api(\"environments/release\"))\n    require(\n        environment.get(\"name\") == \"release\", \"Protected release environment is missing\"\n    )\n    rules = environment.get(\"protection_rules\", [])\n    require(\n        any(\n            rule.get(\"type\") == \"required_reviewers\" and rule.get(\"reviewers\")\n            for rule in cast(list[JSONObject], rules)\n        ),\n        \"The release environment must have required reviewers configured\",\n    )\n\n\n",
+              "after": ""
+            },
+            {
+              "before": "    require_reviewers(gh)\n    initial, ref, candidate_release, release_assets, raw, manifest = (",
+              "after": "    initial, ref, candidate_release, release_assets, raw, manifest = ("
+            },
+            {
+              "before": "        require_reviewers(gh)\n        check_workflow_publication(gh, cast(str, manifest[\"source_sha\"]))",
+              "after": "        check_workflow_publication(gh, cast(str, manifest[\"source_sha\"]))"
+            }
+          ]
         }
       ],
-      "previous_after_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973"
+      "previous_after_sha256": "f5f2c6b300735cff9aaa5ebb3fcd76011d47eb55e170f360a326bd02a0385eae"
     },
     "scripts/release_versioned.py": {
       "before_sha256": "7af92ec53d18570c03d9fb9a9952f5a690ac16aa4a8c5cebd9fcaa365c3bff4f",
@@ -1379,8 +1402,32 @@
               "after": "        automatic = (run[\"event\"], channel) in {(\"push\", \"beta\"), (\"schedule\", \"nightly\")}\n        _require_source_snapshot(automatic, source_ref, info, run)\n"
             }
           ]
+        },
+        {
+          "before_sha256": "48ff010559c4512da699957d3ad9e2cd142d916b6a875ca600e045edc2c9dd92",
+          "after_sha256": "1e0c0f129e169fb5ed4a17b531dff4cfb809dd370ce56a7a55f032cdb3244dc3",
+          "canonical_source_before_sha256": "5d23e02b73c163f09208e33c2d860f57b46ef4af21fb3661e609babb40dceeae",
+          "canonical_source_sha256": "8d95147a8448bd71addfed61a07b8d2dd684562ea88efc568dccd7ec06504472",
+          "canonical_fragments": [
+            "        # Recheck immediately before the first public release mutation."
+          ],
+          "hunks": [
+            {
+              "before": "    rc.require_reviewers(gh)\n    candidate, parent = verified_rc(gh, inputs.get(\"rc_tag\"), info, run)",
+              "after": "    candidate, parent = verified_rc(gh, inputs.get(\"rc_tag\"), info, run)"
+            },
+            {
+              "before": "    rc.require_reviewers(gh)\n    candidate, parent = verified_rc(gh, event_inputs().get(\"rc_tag\"), info, run)",
+              "after": "    candidate, parent = verified_rc(gh, event_inputs().get(\"rc_tag\"), info, run)"
+            },
+            {
+              "before": "        if channel == \"stable\":\n            rc.require_reviewers(gh)\n        superseded = rc.superseded_candidate(gh, info, run, channel)",
+              "after": "        superseded = rc.superseded_candidate(gh, info, run, channel)"
+            }
+          ]
         }
-      ]
+      ],
+      "previous_after_sha256": "48ff010559c4512da699957d3ad9e2cd142d916b6a875ca600e045edc2c9dd92"
     },
     "scripts/publish_verified.py": {
       "before_sha256": "129f0c9ea5b500f8a4f836b982199c4e276bf329a3a16bacbc7cdb7d188d616d",
@@ -1997,6 +2044,25 @@
               "after": "                    \"api\", \"--hostname\", rc.GITHUB_HOSTNAME, \"--include\", \"--method\", \"GET\",\n                    \"--allow-escape-sequences\",\n"
             }
           ]
+        },
+        {
+          "before_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be",
+          "after_sha256": "62170bc82110b6cdf4bcf1ad12a291179c2745f5e481a041912bfc67b7878dad",
+          "canonical_source_before_sha256": "ede2acf99e6b8b084c47e7eb27c66f1edc0dac73afc9485173854fee5cd92272",
+          "canonical_source_sha256": "1fe89d7179fc75918ed774164058c027ea77aa6a0abe7ed7f8646d85f17d01f0",
+          "canonical_fragments": [
+            "def test_manual_stable_context_required(self):"
+          ],
+          "hunks": [
+            {
+              "before": "        self.environment = {\n            \"name\": \"release\",\n            \"protection_rules\": [\n                {\n                    \"type\": \"required_reviewers\",\n                    \"reviewers\": [{\"type\": \"User\", \"reviewer\": {\"id\": 1}}],\n                }\n            ],\n        }\n",
+              "after": "        self.environment = {\"name\": \"release\", \"protection_rules\": []}\n"
+            },
+            {
+              "before": "    def test_reviewers_are_required(self):\n        \"\"\"Reviewers are required.\"\"\"\n        for environment in (\n            {\"name\": \"release\", \"protection_rules\": []},\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"wait_timer\", \"wait_timer\": 1}],\n            },\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"required_reviewers\", \"reviewers\": []}],\n            },\n        ):\n            with self.subTest(environment=environment):\n                self.gh.environment = environment\n                self.reject_promotion()\n\n",
+              "after": ""
+            }
+          ]
         }
       ],
       "test_only_successor_layers": [
@@ -2220,9 +2286,78 @@
             }
           ],
           "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f"
+        },
+        {
+          "base_sha256": "62170bc82110b6cdf4bcf1ad12a291179c2745f5e481a041912bfc67b7878dad",
+          "layers": [
+            {
+              "before_sha256": "62170bc82110b6cdf4bcf1ad12a291179c2745f5e481a041912bfc67b7878dad",
+              "after_sha256": "f226b6ba2221b4b26c82d3110920f3f0512e3a5b05388868d04c9c13d8a688df",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "hunks": [
+                {
+                  "before": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n",
+                  "after": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def _publish_package(self, client, *, confirm_publish=None, confirm_final_publish=None):\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n"
+                },
+                {
+                  "before": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            def confirm_publish():\n                events.append((\"full-publisher-validation\", \"GET\"))\n                client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n            def confirm_final_publish():\n                events.append((\"confirm-publisher-attempt\", \"GET\"))\n                current = client.api(\"actions/runs/99/attempts/1\")\n                rc.require_active_attempt(current, current)\n\n            client = Client()\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        def confirm_publish():\n            events.append((\"full-publisher-validation\", \"GET\"))\n            client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n        def confirm_final_publish():\n            events.append((\"confirm-publisher-attempt\", \"GET\"))\n            current = client.api(\"actions/runs/99/attempts/1\")\n            rc.require_active_attempt(current, current)\n\n        client = Client()\n        with self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"):\n            self._publish_package(\n                client, confirm_publish=confirm_publish,\n                confirm_final_publish=confirm_final_publish,\n            )\n\n"
+                },
+                {
+                  "before": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            client = Client()\n\n            def confirm_final_publish():\n                events.append((\"final-source-ref-read\", \"GET\"))\n                # Simulate the tag moving during the final attempt/branch/source\n                # observations, after the first check in the bounded window.\n                self.assertEqual(client.tag_reads, 1)\n                client.tag_sha = \"b\" * 40\n\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        client = Client()\n\n        def confirm_final_publish():\n            events.append((\"final-source-ref-read\", \"GET\"))\n            # Simulate the tag moving during the final attempt/branch/source\n            # observations, after the first check in the bounded window.\n            self.assertEqual(client.tag_reads, 1)\n            client.tag_sha = \"b\" * 40\n\n        with self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"):\n            self._publish_package(client, confirm_final_publish=confirm_final_publish)\n\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "f226b6ba2221b4b26c82d3110920f3f0512e3a5b05388868d04c9c13d8a688df",
+              "after_sha256": "90797330b84a05a6e2a45da7139716642ef168d5bdbcc12b277653948f48e4c7",
+              "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+              "hunks": [
+                {
+                  "before": "\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n",
+                  "after": "\n    def recorded_job(self, **changes):\n        \"\"\"The attempt-1 record Actions copies unchanged into the next attempt.\"\"\"\n        recorded = {'name': 'checks / CI gate', 'head_sha': SHA, 'run_attempt': 1,\n                    'status': 'completed', 'conclusion': 'success',\n                    'started_at': '2026-11-03T01:01:00Z',\n                    'completed_at': '2026-11-03T01:05:00Z',\n                    'steps': [{'name': 'Check', 'status': 'completed', 'conclusion': 'success',\n                               'started_at': '2026-11-03T01:02:00Z',\n                               'completed_at': '2026-11-03T01:04:00Z'}]}\n        recorded.update(changes)\n        return recorded\n\n    def test_failed_only_rerun_accepts_the_execution_it_reports_unchanged(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n        self.gh.pages.assert_called_once_with('actions/runs/123/attempts/1/jobs', 'jobs')\n\n    def test_copied_success_accepts_a_record_without_attempt_number(self):\n        recorded = self.recorded_job()\n        del recorded['run_attempt']\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_keeps_its_own_setup_timestamp_skew(self):\n        recorded = self.recorded_job(steps=[\n            {'name': 'Set up job', 'number': 1, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:00:59Z', 'completed_at': '2026-11-03T01:01:00Z'},\n            {'name': 'Check', 'number': 2, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:02:00Z', 'completed_at': '2026-11-03T01:04:00Z'}])\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_must_match_its_recorded_steps_exactly(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=[{**recorded['steps'][0], 'name': 'Run checks'}])\n        self.gh.pages.return_value = [recorded]\n        with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n            self.check()\n\n    def test_unrecorded_earlier_success_and_foreign_attempts_are_not_accepted(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        for reported in ([], [self.recorded_job(run_attempt=2)],\n                         [self.recorded_job(head_sha='b' * 40)],\n                         [self.recorded_job(conclusion='failure')], 'not a list'):\n            with self.subTest(reported=reported):\n                self.gh.pages.return_value = reported\n                with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n                    self.check()\n\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "90797330b84a05a6e2a45da7139716642ef168d5bdbcc12b277653948f48e4c7",
+              "after_sha256": "3b29d7f0c1090944a284b96f04b6c894a474f816b7b10d108399ea208947f6aa",
+              "canonical_source_sha256": "1fe89d7179fc75918ed774164058c027ea77aa6a0abe7ed7f8646d85f17d01f0",
+              "hunks": [
+                {
+                  "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
+                  "after": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\n\n\ndef release_runner_supported() -> bool:\n    \"\"\"Whether the supervised release runner may start on this host.\"\"\"\n    try:\n        async_process_module._require_supported_runtime()\n    except NotImplementedError:\n        return False\n    return True\n\n\nRELEASE_PROCESS_RUNNER = unittest.skipUnless(\n    release_runner_supported(),\n    \"release process runner requires Linux Python 3.12+ or macOS Python 3.13+ with waitid(WNOWAIT)\",\n)\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n"
+                },
+                {
+                  "before": "\n\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n",
+                  "after": "\n\n@RELEASE_PROCESS_RUNNER\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n"
+                },
+                {
+                  "before": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n",
+                  "after": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n"
+                },
+                {
+                  "before": "            )\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n",
+                  "after": "            )\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n"
+                }
+              ],
+              "canonical_fragments": [
+                "def test_manual_stable_context_required(self):"
+              ]
+            }
+          ]
         }
       ],
-      "previous_after_sha256": "6849e12cd04f1e54a6fc8b8bea7695636cf0d7e3999540dca794943e93b1a34b"
+      "previous_after_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be"
     },
     ".github/release-tests/test_versioned_release.py": {
       "before_sha256": "0552aced3950d028243d07d9202d4294c61d532b379bd709abcfd2c228b3f86a",
@@ -2573,8 +2708,28 @@
             "def test_unproven_replacement_continues_full_prepare(self):",
             "def test_publisher_keeps_both_superseded_rechecks(self):"
           ]
+        },
+        {
+          "before_sha256": "5924beaf538e3bbe1634b9ec50fcd8ee404023e2e985880c29f4b2b1b477fb12",
+          "after_sha256": "699d7eedfa70d18c4fa088e1f6b56ab8b3dfb69d8562dcb6c5c1b832c7cfca65",
+          "canonical_source_before_sha256": "21a76a624adcc69abc384598366e2272175c94cddfec7fd801c96a6f06d985b2",
+          "canonical_source_sha256": "f54c5171bb24c9d5d3d98e546513a074b6523b019a530d06273a11fd40c9848d",
+          "canonical_fragments": [
+            "def test_final_rechecks_gate_before_any_publication(self):"
+          ],
+          "hunks": [
+            {
+              "before": "    def test_final_rechecks_gate_and_required_reviewers_before_any_publication(self):",
+              "after": "    def test_final_rechecks_gate_before_any_publication(self):"
+            },
+            {
+              "before": "        self.gh.environment[\"protection_rules\"] = []\n        with self.assertRaisesRegex(rc.ReleaseError, \"reviewer\"):\n            lifecycle.publish_versioned(self.args)\n        self.assertEqual(self.gh.writes, previous)\n",
+              "after": "        self.gh.environment[\"protection_rules\"] = []\n        before = {item[\"tag_name\"] for item in self.gh.releases.values()}\n        lifecycle.publish_versioned(self.args)\n        after = {item[\"tag_name\"] for item in self.gh.releases.values()}\n        self.assertTrue(after - before)\n"
+            }
+          ]
         }
-      ]
+      ],
+      "previous_after_sha256": "5924beaf538e3bbe1634b9ec50fcd8ee404023e2e985880c29f4b2b1b477fb12"
     },
     ".github/release-tests/test_verified_publication.py": {
       "before_sha256": "711f660ab89437153f17b039b2a92828ee2749c1bdc3dccc8c4636e976a2e638",
@@ -2720,7 +2875,7 @@
       "after_sha256": "8d9576bd62cfeaaebe4dfde00e7bb512c875136c630b7bfdf2148dd00d2f9144",
       "canonical_source": "docs/release-workflow.md",
       "canonical_base_sha256": "1473f61d92e79cdf1ab99363ae6fab5373d23341bf5ddc3a2a0b63cfbbe880a0",
-      "canonical_source_sha256": "284e322b4a013eda4c77e1dc6c6d94d6d1dbf091a12517509ae69a8d04426829",
+      "canonical_source_sha256": "b32399466e3312c57febfb5b06125f7855353586ada1161421dfeb3b764e04a0",
       "hunks": [
         {
           "before": "Stable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery.\n\nAssets are uploaded to the draft's known release ID, using one bounded request\nper file. Publication does not repeat a tag lookup for each upload: a draft may\n",
@@ -2733,7 +2888,7 @@
       "after_sha256": "70e34d4d7674c8bd3dadc0a911560bbcfa229b7892ab7d9c67e4d9b093472aff",
       "canonical_source": "docs/VERSIONING.md",
       "canonical_base_sha256": "edfee8b89783fe94b362c6525a148c5ea208dce49e1ca7db77148145e9e57079",
-      "canonical_source_sha256": "8a734a33fa7e6fc5f6b21a7d6ba6fef10d3667d42982667d8861ccb65178d7d2",
+      "canonical_source_sha256": "0f698d9827aaf78907cf33df06c9d4b3ea8c1c6fb4736cd8575d0d8fa71a8091",
       "hunks": [
         {
           "before": "offline; external stable assignment and build origin are distinct. Full beta\nversions may be embedded because beta is not directly promoted.\n\n`final-build` builds final-version packages from the accepted RC's exact source\ncommit, including the dependency locks and recipe. The RC must match the current\ndefault-branch HEAD; create a new RC after code, policy or workflow changes.\n",
