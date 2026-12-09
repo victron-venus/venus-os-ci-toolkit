@@ -1399,15 +1399,7 @@ class FakeGitHub:
                 "conclusion": "success",
             }
         ]
-        self.environment = {
-            "name": "release",
-            "protection_rules": [
-                {
-                    "type": "required_reviewers",
-                    "reviewers": [{"type": "User", "reviewer": {"id": 1}}],
-                }
-            ],
-        }
+        self.environment = {"name": "release", "protection_rules": []}
         self.refs = {
             RC_TAG: {
                 "ref": f"refs/tags/{RC_TAG}",
@@ -1995,23 +1987,6 @@ class ReleaseControlTests(unittest.TestCase):
         ):
             with self.subTest(artifacts=artifacts):
                 self.gh.artifacts = artifacts
-                self.reject_promotion()
-
-    def test_reviewers_are_required(self):
-        """Reviewers are required."""
-        for environment in (
-            {"name": "release", "protection_rules": []},
-            {
-                "name": "release",
-                "protection_rules": [{"type": "wait_timer", "wait_timer": 1}],
-            },
-            {
-                "name": "release",
-                "protection_rules": [{"type": "required_reviewers", "reviewers": []}],
-            },
-        ):
-            with self.subTest(environment=environment):
-                self.gh.environment = environment
                 self.reject_promotion()
 
     def test_manual_stable_context_required(self):

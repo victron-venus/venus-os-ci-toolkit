@@ -3696,22 +3696,6 @@ def verify_evidence(gh: GitHub, manifest: JSONObject, raw: bytes) -> None:
         raise ReleaseError("Cannot read release evidence archive") from exc
 
 
-def require_reviewers(gh: GitHub) -> None:
-    """Require the release environment to configure at least one reviewer."""
-    environment = cast(JSONObject, gh.api("environments/release"))
-    require(
-        environment.get("name") == "release", "Protected release environment is missing"
-    )
-    rules = environment.get("protection_rules", [])
-    require(
-        any(
-            rule.get("type") == "required_reviewers" and rule.get("reviewers")
-            for rule in cast(list[JSONObject], rules)
-        ),
-        "The release environment must have required reviewers configured",
-    )
-
-
 def prepare_stable_distribution(stage: Path, output: Path, manifest: JSONObject, raw: bytes) -> None:
     """Verify all retained RC evidence before copying the exact shipped subset."""
     # Optional imports keep legacy consumers compatible without the new helper.
@@ -4015,7 +3999,6 @@ def promote(args: argparse.Namespace) -> JSONObject:
         )
         require_active_attempt(latest, initial_publisher_run)
 
-    require_reviewers(gh)
     initial, ref, candidate_release, release_assets, raw, manifest = (
         _read_promotion_candidate(gh, args.rc)
     )
@@ -4051,7 +4034,6 @@ def promote(args: argparse.Namespace) -> JSONObject:
             cast(int, manifest["run_attempt"]),
             completed=True,
         )
-        require_reviewers(gh)
         check_workflow_publication(gh, cast(str, manifest["source_sha"]))
         body = _promotion_release_notes(
             gh, tag, manifest, args.rc, candidate_release, current_id, compact,

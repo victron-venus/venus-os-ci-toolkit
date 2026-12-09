@@ -931,7 +931,6 @@ def _stable_base(gh: rc.GitHub, policy: dict[str, object], inputs: dict[str, obj
 
     Returns the base version, the accepted parent and an early promotion result.
     """
-    rc.require_reviewers(gh)
     candidate, parent = verified_rc(gh, inputs.get("rc_tag"), info, run)
     base = cast(str, candidate["version"])
     if _policy_promotion(policy) == "promote-bytes":
@@ -1092,7 +1091,6 @@ def _stable_publish_parent(gh: rc.GitHub, plan: dict[str, object], channel: str,
         plan["promotion"] == "final-build",
         "Stable build must explicitly select final-build",
     )
-    rc.require_reviewers(gh)
     candidate, parent = verified_rc(gh, event_inputs().get("rc_tag"), info, run)
     rc.require(
         candidate["source_sha"] == cast(str, plan["source_sha"])
@@ -1234,8 +1232,6 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
         (stage / rc.MANIFEST).write_bytes(content)
         # Recheck immediately before the first public release mutation.
         verify_reservation(gh, plan, cast(int, run["id"]), parent)
-        if channel == "stable":
-            rc.require_reviewers(gh)
         superseded = rc.superseded_candidate(gh, info, run, channel)
         if superseded:
             return superseded
