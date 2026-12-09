@@ -47,6 +47,49 @@ def child_status(process):
     return -status.si_status
 
 
+def read_inspection(selector, key, output):
+    """Copy one inspector chunk, enforcing the shared inspection byte limit."""
+    try:
+        chunk = os.read(key.fd, 4096)
+    except BlockingIOError:
+        return
+    if not chunk:
+        selector.unregister(key.fileobj)
+        return
+    output[key.data].extend(chunk)
+    require(sum(map(len, output)) <= BLOCK, "pipeline group inspection limit")
+
+
+def inspect_output(inspector, deadline):
+    """Drain the inspector's stdout and stderr without blocking past its deadline."""
+    output = [bytearray(), bytearray()]
+    with selectors.DefaultSelector() as selector:
+        for index, stream in enumerate((inspector.stdout, inspector.stderr)):
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ, index)
+        while selector.get_map() or inspector.poll() is None:
+            require(time.monotonic() < deadline, "pipeline group inspection deadline")
+            for key, _ in selector.select(min(.05, max(0, deadline - time.monotonic()))):
+                read_inspection(selector, key, output)
+    return output
+
+
+def inspection_members(raw, process):
+    """Return the group members only when every reported row is a zombie."""
+    members = set()
+    for line in raw.splitlines():
+        fields = line.split()
+        require(len(fields) == 3 and re.fullmatch(rb"[1-9]\d*", fields[0], re.ASCII)
+                and fields[1] == str(process.pid).encode()
+                and re.fullmatch(rb"Z[+<>NAELsVWXS]*", fields[2]),
+                "pipeline group has live or unknown members")
+        member = int(fields[0])
+        require(member not in members, "pipeline group inspection duplicate")
+        members.add(member)
+    require(process.pid in members, "pipeline group inspection incomplete")
+    return members
+
+
 def terminated_group_only(process, deadline):
     """Darwin can return EPERM for a group containing only zombies."""
     require(child_status(process) is not None, "pipeline group leader still running")
@@ -56,36 +99,10 @@ def terminated_group_only(process, deadline):
     inspector = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  env={"PATH": "/usr/bin:/bin", "LC_ALL": "C",
                                       "COMMAND_MODE": "unix2003"})
-    output = [bytearray(), bytearray()]
     try:
-        with selectors.DefaultSelector() as selector:
-            for index, stream in enumerate((inspector.stdout, inspector.stderr)):
-                os.set_blocking(stream.fileno(), False)
-                selector.register(stream, selectors.EVENT_READ, index)
-            while selector.get_map() or inspector.poll() is None:
-                require(time.monotonic() < inspection_deadline, "pipeline group inspection deadline")
-                for key, _ in selector.select(min(.05, max(0, inspection_deadline - time.monotonic()))):
-                    try:
-                        chunk = os.read(key.fd, 4096)
-                    except BlockingIOError:
-                        continue
-                    if not chunk:
-                        selector.unregister(key.fileobj)
-                    else:
-                        output[key.data].extend(chunk)
-                        require(sum(map(len, output)) <= BLOCK, "pipeline group inspection limit")
+        output = inspect_output(inspector, inspection_deadline)
         require(inspector.returncode == 0 and not output[1], "pipeline group inspection failed")
-        members = set()
-        for line in output[0].splitlines():
-            fields = line.split()
-            require(len(fields) == 3 and re.fullmatch(rb"[1-9][0-9]*", fields[0])
-                    and fields[1] == str(process.pid).encode()
-                    and re.fullmatch(rb"Z[+<>NAELsVWXS]*", fields[2]),
-                    "pipeline group has live or unknown members")
-            member = int(fields[0])
-            require(member not in members, "pipeline group inspection duplicate")
-            members.add(member)
-        require(process.pid in members, "pipeline group inspection incomplete")
+        inspection_members(output[0], process)
         require(child_status(process) is not None, "pipeline group identity changed")
     finally:
         # ps does not fork; never signal a group or a reaped inspector PID.
@@ -163,6 +180,174 @@ def input_proof(inputs, deadline):
     return result
 
 
+class Output:
+    """Exclusive partial output with bounded, digest-accounted writes."""
+
+    def __init__(self, stream, maximum, expected_bytes, reserve):
+        self.stream = stream
+        self.maximum = maximum
+        self.expected_bytes = expected_bytes
+        self.reserve = reserve
+        self.count = 0
+        self.digest = hashlib.sha256()
+
+    def write(self, chunk):
+        require(self.count + len(chunk) <= self.maximum, "output byte limit")
+        if self.expected_bytes is not None:
+            require(self.count + len(chunk) <= self.expected_bytes, "expected byte limit")
+        disk_gate(self.stream.fileno(), len(chunk), self.reserve)
+        # A file write can be short; account only bytes actually retained.
+        view = memoryview(chunk)
+        while view:
+            written = self.stream.write(view)
+            require(written is not None and written > 0, "short output write")
+            self.digest.update(view[:written])
+            self.count += written
+            view = view[written:]
+
+
+class Errors:
+    """Bounded stderr accounting for every launched pipeline stage."""
+
+    def __init__(self, count, maximum):
+        self.sizes = [0] * count
+        self.hashes = [hashlib.sha256() for _ in range(count)]
+        self.maximum = maximum
+
+    def record(self, index, chunk):
+        self.sizes[index] += len(chunk)
+        self.hashes[index].update(chunk)
+        require(self.sizes[index] <= self.maximum, "stderr limit")
+
+
+def check_platform():
+    require(os.name == "posix", "Recovery pipeline requires POSIX")
+    require(all(hasattr(os, name) for name in
+                ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT",
+                 "CLD_EXITED", "CLD_KILLED", "CLD_DUMPED")),
+            "Recovery pipeline requires waitid/WNOWAIT (macOS: Python >= 3.13)")
+    require(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL,
+            "Recovery pipeline requires the default SIGCHLD handler and sole child reaper")
+
+
+def check_arguments(commands, maximum, reserve, timeout, expected_bytes,
+                    expected_sha256, stderr_maximum):
+    require(type(commands) is list and 1 <= len(commands) <= 5, "pipeline length")
+    require(all(type(command) is list and command
+                and all(type(value) is str and value and "\0" not in value
+                        for value in command) for command in commands), "argv")
+    require(positive(maximum) and type(reserve) is int and reserve >= 0
+            and positive(timeout) and positive(stderr_maximum), "bounds")
+    require(expected_bytes is None or (type(expected_bytes) is int
+            and 0 <= expected_bytes <= maximum), "expected size")
+    require(expected_sha256 is None or (type(expected_sha256) is str
+            and re.fullmatch(r"[0-9a-f]{64}", expected_sha256)), "expected hash")
+
+
+def prepare_paths(destination):
+    destination = Path(destination)
+    partial = destination.with_name(destination.name + ".partial")
+    intent = destination.with_name(destination.name + ".intent.json")
+    receipt = destination.with_name(destination.name + ".receipt.json")
+    require(destination.parent.is_dir() and not destination.parent.is_symlink(), "output parent")
+    require(all(not path.exists() and not path.is_symlink()
+                for path in (destination, partial, intent, receipt)), "output exists")
+    return destination, partial, intent, receipt
+
+
+def launch(commands, selector, deadline):
+    """Start every reviewed argv stage and register its stderr for reading."""
+    processes, source = [], None
+    for index, command in enumerate(commands):
+        require(time.monotonic() < deadline, "deadline before process launch")
+        process = subprocess.Popen(command, stdin=source or subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   start_new_session=True)
+        processes.append(process)
+        if source is not None:
+            source.close()
+        source = process.stdout
+        os.set_blocking(process.stderr.fileno(), False)
+        selector.register(process.stderr, selectors.EVENT_READ, ("stderr", index))
+    os.set_blocking(source.fileno(), False)
+    selector.register(source, selectors.EVENT_READ, ("output", -1))
+    return processes
+
+
+def pump(selector, processes, output, errors, deadline):
+    """Move bytes between stages while enforcing every bound and child status."""
+    while selector.get_map() or any(child_status(process) is None for process in processes):
+        require(time.monotonic() < deadline, "pipeline deadline")
+        disk_gate(output.stream.fileno(), 0, output.reserve)
+        require(not any(child_status(process) not in (None, 0) for process in processes),
+                "pipeline nonzero exit")
+        for key, _ in selector.select(min(0.1, max(0, deadline - time.monotonic()))):
+            try:
+                chunk = os.read(key.fd, BLOCK)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                selector.unregister(key.fileobj)
+                key.fileobj.close()
+                continue
+            kind, index = key.data
+            if kind == "stderr":
+                errors.record(index, chunk)
+            else:
+                output.write(chunk)
+        require(time.monotonic() < deadline, "pipeline deadline")
+
+
+def verify_output(output, verified, expected_sha256, reserve):
+    """Check the retained bytes, the source identities and the final disk space."""
+    require(output.expected_bytes is None or output.count == output.expected_bytes,
+            "truncated output")
+    require(expected_sha256 is None or output.digest.hexdigest() == expected_sha256,
+            "output digest")
+    require(all(list(identity(Path(name).lstat())) == value
+                for name, value in verified.items()), "verified input changed")
+    disk_gate(output.stream.fileno(), 0, reserve)
+    os.fsync(output.stream.fileno())
+
+
+def describe(error):
+    return str(error) if type(error) is ValueError else type(error).__name__
+
+
+def stop_group(process, deadline, failure):
+    """Signal one owned group, tolerating a Darwin group of reaped zombies."""
+    try:
+        child_status(process)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except PermissionError:
+            if sys.platform != "darwin":
+                raise
+            terminated_group_only(process, deadline)
+    except ProcessLookupError:
+        pass
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return failure or (str(error) if type(error) is ValueError
+                           else "pipeline group teardown failed")
+    return failure
+
+
+def teardown(processes, failure):
+    """Signal and reap every owned stage without addressing reused PIDs."""
+    teardown_deadline = time.monotonic() + 2
+    for process in processes:
+        failure = stop_group(process, teardown_deadline, failure)
+    for process in processes:
+        try:
+            process.wait(timeout=max(0.001, teardown_deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            failure = failure or "pipeline teardown incomplete"
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+    return failure
+
+
 def run(commands, destination, *, maximum, reserve, timeout, inputs,
         expected_bytes=None, expected_sha256=None, stderr_maximum=1024 * 1024):
     """One pipeline, one exclusive output; preserve partial bytes on any failure.
@@ -174,30 +359,10 @@ def run(commands, destination, *, maximum, reserve, timeout, inputs,
     Only the final receipt name and successful overall unit exit count;
     metadata .pending hardlinks are retained diagnostics, never acceptance.
     """
-    require(os.name == "posix", "Recovery pipeline requires POSIX")
-    require(all(hasattr(os, name) for name in
-                ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT",
-                 "CLD_EXITED", "CLD_KILLED", "CLD_DUMPED")),
-            "Recovery pipeline requires waitid/WNOWAIT (macOS: Python >= 3.13)")
-    require(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL,
-            "Recovery pipeline requires the default SIGCHLD handler and sole child reaper")
-    require(type(commands) is list and 1 <= len(commands) <= 5, "pipeline length")
-    require(all(type(command) is list and command
-                and all(type(value) is str and value and "\0" not in value
-                        for value in command) for command in commands), "argv")
-    require(positive(maximum) and type(reserve) is int and reserve >= 0
-            and positive(timeout) and positive(stderr_maximum), "bounds")
-    require(expected_bytes is None or (type(expected_bytes) is int
-            and 0 <= expected_bytes <= maximum), "expected size")
-    require(expected_sha256 is None or (type(expected_sha256) is str
-            and re.fullmatch("[0-9a-f]{64}", expected_sha256)), "expected hash")
-    destination = Path(destination)
-    partial = destination.with_name(destination.name + ".partial")
-    intent = destination.with_name(destination.name + ".intent.json")
-    receipt = destination.with_name(destination.name + ".receipt.json")
-    require(destination.parent.is_dir() and not destination.parent.is_symlink(), "output parent")
-    require(all(not path.exists() and not path.is_symlink()
-                for path in (destination, partial, intent, receipt)), "output exists")
+    check_platform()
+    check_arguments(commands, maximum, reserve, timeout, expected_bytes,
+                    expected_sha256, stderr_maximum)
+    destination, partial, intent, receipt = prepare_paths(destination)
     start = time.monotonic()
     deadline = start + timeout
     verified = input_proof(inputs, deadline)
@@ -205,71 +370,18 @@ def run(commands, destination, *, maximum, reserve, timeout, inputs,
                           "maximum": maximum, "reserve": reserve, "timeout": timeout,
                           "cpu_memory_limits": "external approved unit required",
                           "automatic_retry": False}, reserve)
-    processes = []
-    source = None
-    count = 0
-    digest = hashlib.sha256()
-    stderr_sizes = [0] * len(commands)
-    stderr_hashes = [hashlib.sha256() for _ in commands]
+    processes, output = [], None
+    errors = Errors(len(commands), stderr_maximum)
     failure = None
     promoted = False
     try:
-        with partial.open("xb", buffering=0) as output, selectors.DefaultSelector() as selector:
-            os.fchmod(output.fileno(), 0o600)
-            disk_gate(output.fileno(), 0, reserve)
-            for index, command in enumerate(commands):
-                require(time.monotonic() < deadline, "deadline before process launch")
-                process = subprocess.Popen(command, stdin=source or subprocess.DEVNULL,
-                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           start_new_session=True)
-                processes.append(process)
-                if source is not None:
-                    source.close()
-                source = process.stdout
-                os.set_blocking(process.stderr.fileno(), False)
-                selector.register(process.stderr, selectors.EVENT_READ, ("stderr", index))
-            os.set_blocking(source.fileno(), False)
-            selector.register(source, selectors.EVENT_READ, ("output", -1))
-            while selector.get_map() or any(child_status(process) is None for process in processes):
-                require(time.monotonic() < deadline, "pipeline deadline")
-                disk_gate(output.fileno(), 0, reserve)
-                require(not any(child_status(process) not in (None, 0) for process in processes),
-                        "pipeline nonzero exit")
-                for key, _ in selector.select(min(0.1, max(0, deadline - time.monotonic()))):
-                    try:
-                        chunk = os.read(key.fd, BLOCK)
-                    except BlockingIOError:
-                        continue
-                    if not chunk:
-                        selector.unregister(key.fileobj)
-                        key.fileobj.close()
-                        continue
-                    kind, index = key.data
-                    if kind == "stderr":
-                        stderr_sizes[index] += len(chunk)
-                        stderr_hashes[index].update(chunk)
-                        require(stderr_sizes[index] <= stderr_maximum, "stderr limit")
-                    else:
-                        require(count + len(chunk) <= maximum, "output byte limit")
-                        if expected_bytes is not None:
-                            require(count + len(chunk) <= expected_bytes, "expected byte limit")
-                        disk_gate(output.fileno(), len(chunk), reserve)
-                        # A file write can be short; account only bytes actually retained.
-                        view = memoryview(chunk)
-                        while view:
-                            written = output.write(view)
-                            require(written is not None and written > 0, "short output write")
-                            digest.update(view[:written])
-                            count += written
-                            view = view[written:]
-                require(time.monotonic() < deadline, "pipeline deadline")
-            require(all(child_status(process) == 0 for process in processes), "pipeline exit")
-            require(expected_bytes is None or count == expected_bytes, "truncated output")
-            require(expected_sha256 is None or digest.hexdigest() == expected_sha256, "output digest")
-            require(all(list(identity(Path(name).lstat())) == value
-                        for name, value in verified.items()), "verified input changed")
-            disk_gate(output.fileno(), 0, reserve)
-            os.fsync(output.fileno())
+        with partial.open("xb", buffering=0) as stream, selectors.DefaultSelector() as selector:
+            os.fchmod(stream.fileno(), 0o600)
+            disk_gate(stream.fileno(), 0, reserve)
+            output = Output(stream, maximum, expected_bytes, reserve)
+            processes = launch(commands, selector, deadline)
+            pump(selector, processes, output, errors, deadline)
+            verify_output(output, verified, expected_sha256, reserve)
         os.link(partial, destination)
         promoted = True
         descriptor = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -279,40 +391,20 @@ def run(commands, destination, *, maximum, reserve, timeout, inputs,
             os.close(descriptor)
         # The partial hardlink remains until an explicit later cleanup decision.
     except BaseException as error:
-        failure = str(error) if type(error) is ValueError else type(error).__name__
+        failure = describe(error)
     finally:
         # Do not reap any leader until all owned groups have been signaled.
         # Even an exited, waitable leader reserves its PID, so killpg cannot
         # address a reused ID. Descendants may still hold inherited pipes.
-        teardown_deadline = time.monotonic() + 2
-        for process in processes:
-            try:
-                child_status(process)
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except PermissionError:
-                    if sys.platform != "darwin":
-                        raise
-                    terminated_group_only(process, teardown_deadline)
-            except ProcessLookupError:
-                pass
-            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                failure = failure or (str(error) if type(error) is ValueError
-                                      else "pipeline group teardown failed")
-        for process in processes:
-            try:
-                process.wait(timeout=max(0.001, teardown_deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                failure = failure or "pipeline teardown incomplete"
-            for stream in (process.stdout, process.stderr):
-                if stream is not None:
-                    stream.close()
+        failure = teardown(processes, failure)
         result = {"passed": failure is None, "failure": failure,
-                  "promoted": promoted, "bytes": count, "sha256": digest.hexdigest(),
+                  "promoted": promoted,
+                  "bytes": output.count if output else 0,
+                  "sha256": (output.digest if output else hashlib.sha256()).hexdigest(),
                   "elapsed_seconds": time.monotonic() - start,
                   "returncodes": [process.returncode for process in processes],
-                  "stderr_bytes": stderr_sizes,
-                  "stderr_sha256": [value.hexdigest() for value in stderr_hashes],
+                  "stderr_bytes": errors.sizes,
+                  "stderr_sha256": [value.hexdigest() for value in errors.hashes],
                   "input_identities": verified, "automatic_retry": False,
                   "cpu_memory_limits_verified": False}
         durable_json(receipt, result, reserve)
