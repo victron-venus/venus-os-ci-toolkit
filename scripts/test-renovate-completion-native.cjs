@@ -47,8 +47,12 @@ const finish = { ...start,msg:'Repository finished',result:'done',status:'activa
 async function branchReplay(transform, failedArtifact) {
   const logs = [];
   const noop = async () => {};
+  const coerceArray = (value) => {
+    if (value == null) return [];
+    return Array.isArray(value) ? value : [value];
+  };
   const logger = Object.fromEntries(['trace','debug','info','warn','error','fatal'].map(level => [level, (...args) => logs.push({level,args:structuredClone(args)})]));
-  const context = { logger, coerceArray:x=>x==null?[]:Array.isArray(x)?x:[x], isNonEmptyArray:x=>Array.isArray(x)&&x.length>0,
+  const context = { logger, coerceArray, isNonEmptyArray:x=>Array.isArray(x)&&x.length>0,
     scm:{branchExists:async()=>false,checkoutBranch:noop,isBranchConflicted:async()=>false,commitAndPush:()=>{throw new Error('Unexpected mutation');}},
     platform:{getBranchPr:async()=>null},emojify:s=>s,prAlreadyExisted:async()=>null,getCount:()=>0,isLimitReached:()=>false,
     isScheduledNow:()=>true,computeInternalChecksStatus:async()=>null,decideBranchReuse:()=>({action:'no-reuse',userRebaseRequested:false}),
@@ -130,29 +134,37 @@ ${strip(transform ? transform(read(loggerPath),loggerPath) : read(loggerPath))}
  });
  test('actual no-change no-work remains unchanged and has no artificial error',async()=>{
   const {transformCompletionModule}=await compatibility;
-  for(const transform of [null,transformCompletionModule]){const {result,logs}=await branchReplay(transform,false);assert.equal(result.result,'no-work');assert.equal(logs.filter(x=>['warn','error','fatal'].includes(x.level)).length,0);}
+  const replays=await Promise.all([null,transformCompletionModule].map(transform=>branchReplay(transform,false)));
+  for(const {result,logs} of replays){assert.equal(result.result,'no-work');assert.equal(logs.filter(x=>['warn','error','fatal'].includes(x.level)).length,0);}
  });
  test('original logger really hides remapped error and lifecycle info at file info threshold',async()=>{
   assert.deepEqual(await loggerReplay(null,'debug',[['error',{},'fixture error'],['info',{renovateVersion:'44.215.0'},'Repository started'],['info',{},'Repository finished']]),[]);
  });
  test('patched logger preserves error/fatal downgraded to debug or trace',async()=>{
   const {transformCompletionModule}=await compatibility;
-  for(const level of ['error','fatal'])for(const remap of ['debug','trace']){
-   const records=await loggerReplay(transformCompletionModule,remap,[[level,{},'fixture error']]);assert.equal(records.length,1);assert.ok(records[0].level>=50);
+  const replays=await Promise.all(['error','fatal'].flatMap(level=>['debug','trace'].map(remap=>
+    loggerReplay(transformCompletionModule,remap,[[level,{},'fixture error']]))));
+  for(const records of replays){
+   assert.equal(records.length,1);assert.ok(records[0].level>=50);
    assert.throws(()=>validateRecords([start,...records,finish],[repo]),{code:'ERROR_OR_FATAL'});
   }
  });
  test('error/fatal remapped to info retains oldLevel and still rejects',async()=>{
   const {transformCompletionModule}=await compatibility;
-  for(const level of ['error','fatal']){const records=await loggerReplay(transformCompletionModule,'info',[[level,{},'fixture error']]);assert.equal(records[0].level,30);assert.equal(records[0].oldLevel,level);assert.throws(()=>validateRecords([start,...records,finish],[repo]),{code:'ERROR_OR_FATAL'});}
+  const replays=await Promise.all(['error','fatal'].map(async level=>({level,
+    records:await loggerReplay(transformCompletionModule,'info',[[level,{},'fixture error']])})));
+  for(const {level,records} of replays){assert.equal(records[0].level,30);assert.equal(records[0].oldLevel,level);assert.throws(()=>validateRecords([start,...records,finish],[repo]),{code:'ERROR_OR_FATAL'});}
  });
  test('artifact warning cannot be hidden below info by repository remap',async()=>{
   const {transformCompletionModule}=await compatibility;
-  for(const remap of ['trace','debug','info']){const records=await loggerReplay(transformCompletionModule,remap,[['warn',{artifactErrorCount:1},'Artifact generation failed before PR decision']]);assert.equal(records.length,1);assert.throws(()=>validateRecords([start,...records,finish],[repo]),{code:'ARTIFACT_ERRORS'});}
+  const replays=await Promise.all(['trace','debug','info'].map(remap=>
+    loggerReplay(transformCompletionModule,remap,[['warn',{artifactErrorCount:1},'Artifact generation failed before PR decision']])));
+  for(const records of replays){assert.equal(records.length,1);assert.throws(()=>validateRecords([start,...records,finish],[repo]),{code:'ARTIFACT_ERRORS'});}
  });
  test('starts/finishes remapped below info remain visible and complete exact roster',async()=>{
   const {transformCompletionModule}=await compatibility;
-  for(const remap of ['trace','debug']){const records=await loggerReplay(transformCompletionModule,remap,[['info',{renovateVersion:'44.215.0'},'Repository started'],['info',{result:'done',status:'activated',enabled:true,onboarded:true,exitCode:0},'Repository finished']]);assert.equal(validateRecords(records,[repo]).finishedCount,1);}
+  const replays=await Promise.all(['trace','debug'].map(remap=>loggerReplay(transformCompletionModule,remap,[['info',{renovateVersion:'44.215.0'},'Repository started'],['info',{result:'done',status:'activated',enabled:true,onboarded:true,exitCode:0},'Repository finished']])));
+  for(const records of replays){assert.equal(validateRecords(records,[repo]).finishedCount,1);}
  });
  test('ordinary debug/info remaps remain unchanged',async()=>{
   const {transformCompletionModule}=await compatibility;
@@ -178,7 +190,7 @@ ${strip(transform ? transform(read(loggerPath),loggerPath) : read(loggerPath))}
  });
  test('production loader order registers before other preloads and checks applied after guards',()=>{
   const scripts=path.dirname(compatPath);const runner=fs.readFileSync(path.join(scripts,'renovate-security-runner.sh'),'utf8');
-  const imports=[...runner.matchAll(/--import "\$\{compat_dir%\/\}\/([^\"]+)"/g)].map(x=>x[1]);
+  const imports=[...runner.matchAll(/--import "\$\{compat_dir%\/\}\/([^"]+)"/g)].map(x=>x[1]);
   assert.deepEqual(imports,['renovate-completion-compat.mjs','renovate-security-compat.mjs']);
   const completion=fs.readFileSync(compatPath,'utf8');const activation=completion.slice(completion.lastIndexOf("if (process.argv[1]"));assert.ok(!activation.includes('await '));assert.ok(activation.includes('installCompletionCompat('));
   const security=fs.readFileSync(path.join(scripts,'renovate-security-compat.mjs'),'utf8');const startIndex=security.lastIndexOf("if (process.argv[1]");const body=security.slice(startIndex);

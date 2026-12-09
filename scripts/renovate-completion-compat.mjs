@@ -61,13 +61,14 @@ export function installCompletionCompat(packageDirectory) {
     return {...result, source: transformCompletionModule(result.source, relative)};
   }});
   return { wasApplied: () => applied.size === targets.size,
-    preload: async () => { for (const url of targets.keys()) await import(url); },
+    preload: async () => { await Promise.all([...targets.keys()].map((url) => import(url))); },
     deregister: () => hook.deregister() };
 }
 
-export let activeCompletionCompat = null;
-if (process.argv[1] === '/usr/local/renovate/dist/renovate.js') {
+function registerCompletionCompat() {
+  if (process.argv[1] !== '/usr/local/renovate/dist/renovate.js') return null;
   assert.equal(realpathSync(process.argv[1]), process.argv[1], 'CLI path must be canonical');
   // Register only. Lifecycle/security guards must install before their modules load.
-  activeCompletionCompat = installCompletionCompat(dirname(dirname(process.argv[1])));
+  return installCompletionCompat(dirname(dirname(process.argv[1])));
 }
+export const activeCompletionCompat = registerCompletionCompat();

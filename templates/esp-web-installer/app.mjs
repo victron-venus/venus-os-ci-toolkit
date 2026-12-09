@@ -37,14 +37,21 @@ try {
       support.textContent = 'The USB installer could not load. Check your connection or content blocker, then reload. Firmware downloads remain available.';
     }
   }, 15000);
-  customElements.whenDefined('esp-web-install-button').then(() => {
-    moduleReady = true;
-    window.clearTimeout(moduleTimeout);
-    updateSupport();
-  }).catch(() => {
-    installer.hidden = true;
-    support.textContent = 'The USB installer is unavailable. Firmware downloads remain available.';
-  });
+  // Awaiting the definition before wiring the selector would delay the page
+  // controls, so the module readiness update runs beside the synchronous setup.
+  const waitForInstallerModule = async () => {
+    try {
+      await customElements.whenDefined('esp-web-install-button');
+      moduleReady = true;
+      window.clearTimeout(moduleTimeout);
+      updateSupport();
+    } catch {
+      installer.hidden = true;
+      support.textContent = 'The USB installer is unavailable. Firmware downloads remain available.';
+    }
+  };
+  // The readiness update runs beside the synchronous setup on purpose.
+  void waitForInstallerModule(); // NOSONAR - top-level await would hold the page controls until the optional module loads.
   select.addEventListener('change', () => {
     installer.hidden = true;
     installer.removeAttribute('manifest');

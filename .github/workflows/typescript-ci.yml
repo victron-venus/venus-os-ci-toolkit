@@ -868,11 +868,12 @@ jobs:
           EVIDENCE_READBACK_RETRY_OUTCOME: ${{ steps.evidence_readback_retry.outcome }}
           EVIDENCE_VERIFIED: ${{ steps.evidence_verify.outputs.verified }}
         run: |
-          if [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "success" && "$EVIDENCE_TREE_CHECK_OUTCOME" != "success" ]]; then
+          STEP_SUCCEEDED=success
+          if [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "$STEP_SUCCEEDED" && "$EVIDENCE_TREE_CHECK_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
             cause="the recovery snapshot was unavailable (${EVIDENCE_SNAPSHOT_OUTCOME}) and the evidence tree did not pass the link and bounds check, so nothing was uploaded"
-          elif [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "success" ]]; then
+          elif [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
             cause="the recovery snapshot was unavailable (${EVIDENCE_SNAPSHOT_OUTCOME}); evidence preservation depended on the upload alone"
-          elif [[ "$EVIDENCE_READBACK_OUTCOME" != "success" && "$EVIDENCE_READBACK_RETRY_OUTCOME" != "success" ]]; then
+          elif [[ "$EVIDENCE_READBACK_OUTCOME" != "$STEP_SUCCEEDED" && "$EVIDENCE_READBACK_RETRY_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
             cause="the uploaded artifact could not be read back by its exact name after the indexing pause"
           elif [[ "$EVIDENCE_VERIFIED" != "true" ]]; then
             cause="the downloaded artifact did not match the snapshotted evidence"

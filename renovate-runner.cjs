@@ -18,7 +18,7 @@ const postUpgradeCommands = [
   "uv pip compile requirements-russian-silero.in --generate-hashes --emit-index-url --index-strategy unsafe-best-match --python-version 3.11 --python-platform x86_64-manylinux_2_28 --no-build --output-file requirements-russian-silero.lock",
   "uv pip compile requirements-mercedes.in --no-deps --no-build --generate-hashes --universal --python-version 3.12 --no-annotate --output-file requirements-mercedes.txt"
 ];
-const literalCommand = (command) => '^' + command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
+const literalCommand = (command) => '^' + command.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`) + '$';
 
 // Only repositories with a merged, explicit renovate.json are processed.
 // Do not use autodiscovery: BOT_PAT can see repositories outside this rollout.
