@@ -52,19 +52,29 @@ async function qualifyProjectPaths(options) {
   return { root, directory, projectFile, lockFile };
 }
 
+function uvParentInRepo(current, root) {
+  if (current !== root && !current.startsWith(root + uvSep)) uvReject('parent project escapes repository');
+}
+
 // uv discovers parent projects/config files automatically. Qualify each ancestor
 // inside this repository; external projects and inherited UV settings stay denied.
-async function inspectParentProjects(directory, root, parseToml) {
+async function nearestParentProject(directory, root) {
+  if (await uvExists(uvResolve(directory, 'uv.toml'))) uvReject('adjacent or parent uv.toml is not qualified');
   let parentProject;
-  for (let current = directory, depth = 0; ; current = uvDirname(current), depth++) {
+  for (let current = uvDirname(directory), depth = 1; ; current = uvDirname(current), depth++) {
     if (depth > 128) uvReject('parent context exceeds inspection limit');
     if (await uvExists(uvResolve(current, 'uv.toml'))) uvReject('adjacent or parent uv.toml is not qualified');
-    if (current !== directory && await uvExists(uvResolve(current, 'pyproject.toml'))) {
-      if (current !== root && !current.startsWith(root + uvSep)) uvReject('parent project escapes repository');
-      parentProject ??= uvResolve(current, 'pyproject.toml');
+    if (!parentProject && await uvExists(uvResolve(current, 'pyproject.toml'))) {
+      uvParentInRepo(current, root);
+      parentProject = uvResolve(current, 'pyproject.toml');
     }
     if (uvDirname(current) === current) break;
   }
+  return parentProject;
+}
+
+async function inspectParentProjects(directory, root, parseToml) {
+  const parentProject = await nearestParentProject(directory, root);
   if (!parentProject) return;
   const parentInfo = await uvRegular(parentProject, root);
   if (parentInfo.size > 1024 * 1024) uvReject('parent project exceeds inspection limit');
