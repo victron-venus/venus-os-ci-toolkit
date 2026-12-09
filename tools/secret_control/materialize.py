@@ -53,6 +53,16 @@ def _existing_matches(parent, name, payload):
         os.close(fd)
 
 
+def _require_bundle(payload, expected_sha256):
+    """Bound the payload and bind it to an independently supplied digest."""
+    if type(payload) is not bytes or len(payload) > 16 * 1024 * 1024:
+        raise MaterializationError('invalid or oversized bundle')
+    if not isinstance(expected_sha256, str) or not re.fullmatch('[0-9a-f]{64}', expected_sha256):
+        raise MaterializationError('an independent SHA-256 digest is required')
+    if not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), expected_sha256):
+        raise MaterializationError('bundle digest mismatch')
+
+
 def materialize_bytes(payload: bytes, destination: Path, expected_sha256: str) -> dict:
     """Never overwrite an output; a byte-identical private output is a no-op.
 
@@ -60,13 +70,8 @@ def materialize_bytes(payload: bytes, destination: Path, expected_sha256: str) -
     Use a new filename for each version and switch the consumer only after success.
     This cannot protect secrets from other processes running as the same OS user.
     """
-    if type(payload) is not bytes or len(payload) > 16 * 1024 * 1024:
-        raise MaterializationError('invalid or oversized bundle')
-    if not isinstance(expected_sha256, str) or not re.fullmatch('[0-9a-f]{64}', expected_sha256):
-        raise MaterializationError('an independent SHA-256 digest is required')
+    _require_bundle(payload, expected_sha256)
     actual = hashlib.sha256(payload).hexdigest()
-    if not hmac.compare_digest(actual, expected_sha256):
-        raise MaterializationError('bundle digest mismatch')
     path = Path(destination).absolute()
     if '..' in path.parts or not path.name:
         raise MaterializationError('invalid output path')

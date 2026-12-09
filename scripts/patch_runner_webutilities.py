@@ -22,6 +22,9 @@ OUTPUT = Path('/opt/victron-webutilities')
 MAX_PACKAGE = 1 << 20
 PACKAGE_IDS = {'Microsoft.AspNetCore.WebUtilities', 'Microsoft.Net.Http.Headers'}
 VERSION = '8.0.34'
+# .NET assembly version, not a network address.
+ASSEMBLY_VERSION = '8.0.0.0'
+FILE_VERSION = re.compile(r'8\.0\.\d+\.\d+', re.ASCII)
 
 
 def require(condition, message):
@@ -61,9 +64,9 @@ def load_manifest(path=MANIFEST):
                 'Unreviewed package size')
         require(package.get('assembly') == 'lib/net8.0/' + name + '.dll',
                 'Unreviewed assembly path')
-        require(package.get('assembly_version') == '8.0.0.0',
+        require(package.get('assembly_version') == ASSEMBLY_VERSION,
                 'Unreviewed assembly version')
-        require(re.fullmatch(r'8\.0\.[0-9]+\.[0-9]+', package.get('file_version', '')),
+        require(FILE_VERSION.fullmatch(package.get('file_version', '')),
                 'Unreviewed file version')
         require(re.fullmatch(r'[A-Za-z0-9+/]{86}==', package.get('sha512', '')),
                 'Unreviewed package hash')

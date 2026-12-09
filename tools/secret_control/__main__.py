@@ -18,75 +18,120 @@ class Parser(argparse.ArgumentParser):
         raise ControlError("invalid command arguments; use --help")
 
 
+DESCRIPTIONS = {
+    "encrypt": "Validate a catalog from stdin and encrypt it to a new private file.",
+    "validate": "Decrypt and validate a catalog locally; print counts only.",
+    "plan": "Summarize catalog destinations locally without contacting a service.",
+    "oci-publish": "Compare OCI destinations; publish only with --apply and --generation.",
+    "github-publish": "Preflight explicitly approved GitHub secrets; write only with --apply.",
+    "catalog-materialize": "Materialize one explicit revision from an independently pinned catalog.",
+    "hcp-prepare": "Copy the reviewed HCP Terraform template into a new private directory.",
+    "hcp-plan": "Plan HCP changes using the isolated Terraform root.",
+    "hcp-apply": "Apply an explicitly selected catalog generation to HCP.",
+    "fetch": "Fetch an explicit OCI secret version and verify its independent digest.",
+    "drill": "Exercise offline recovery using only disposable synthetic keys and values.",
+    "recovery-check": "Verify a catalog against an independently approved ciphertext digest and generation.",
+}
+
+
+def _age_options(cmd, _name):
+    cmd.add_argument("--age", default="age")
+
+
+def _encrypt_options(cmd, _name):
+    cmd.add_argument("--output", required=True)
+    cmd.add_argument("--recipient", action="append", required=True)
+    cmd.add_argument("--previous")
+    cmd.add_argument("--identity")
+
+
+def _catalog_options(cmd, _name):
+    cmd.add_argument("--catalog", required=True)
+    cmd.add_argument("--identity", required=True)
+
+
+def _github_options(cmd, _name):
+    for flag in ("manifest", "manifest-sha256", "token-file"):
+        cmd.add_argument("--" + flag, required=True)
+    cmd.add_argument("--journal-dir")
+    cmd.add_argument("--apply", action="store_true")
+    cmd.add_argument("--catalog")
+    cmd.add_argument("--identity")
+
+
+def _materialize_options(cmd, _name):
+    for flag in ("expected-sha256", "entry", "output"):
+        cmd.add_argument("--" + flag, required=True)
+    cmd.add_argument("--generation", type=int, required=True)
+    cmd.add_argument("--revision", type=int, required=True)
+
+
+def _drill_options(cmd, _name):
+    cmd.add_argument("--age-keygen", default="age-keygen")
+
+
+def _recovery_options(cmd, _name):
+    cmd.add_argument("--expected-sha256", required=True)
+    cmd.add_argument("--generation", type=int, required=True)
+
+
+def _hcp_options(cmd, _name):
+    cmd.add_argument("--terraform-dir", required=True)
+
+
+def _terraform_options(cmd, _name):
+    cmd.add_argument("--terraform", default="terraform")
+
+
+def _generation_options(cmd, name):
+    cmd.add_argument("--generation", type=int, required=name == "hcp-apply")
+
+
+def _oci_publish_options(cmd, _name):
+    cmd.add_argument("--apply", action="store_true")
+
+
+def _oci_auth_options(cmd, _name):
+    cmd.add_argument(
+        "--auth", choices=("api-key", "instance-principal"), required=True
+    )
+    cmd.add_argument("--config")
+    cmd.add_argument("--profile", default="DEFAULT")
+
+
+def _fetch_options(cmd, _name):
+    for flag in ("region", "secret-id", "expected-sha256", "output"):
+        cmd.add_argument("--" + flag, required=True)
+    cmd.add_argument("--version-number", type=int, required=True)
+
+
+OPTIONS = {
+    "encrypt": (_encrypt_options, _age_options),
+    "validate": (_catalog_options, _age_options),
+    "plan": (_catalog_options, _age_options),
+    "oci-publish": (_catalog_options, _age_options, _generation_options,
+                    _oci_publish_options, _oci_auth_options),
+    "github-publish": (_age_options, _github_options),
+    "catalog-materialize": (_catalog_options, _age_options, _materialize_options),
+    "hcp-prepare": (_hcp_options,),
+    "hcp-plan": (_catalog_options, _age_options, _hcp_options, _terraform_options),
+    "hcp-apply": (_catalog_options, _age_options, _hcp_options, _terraform_options,
+                  _generation_options),
+    "fetch": (_oci_auth_options, _fetch_options),
+    "drill": (_age_options, _drill_options),
+    "recovery-check": (_catalog_options, _age_options, _recovery_options),
+}
+
+
 def parser():
     p = Parser(prog="python3 -m tools.secret_control", allow_abbrev=False)
     sub = p.add_subparsers(dest="command", required=True, parser_class=Parser)
-    descriptions = {
-        "encrypt": "Validate a catalog from stdin and encrypt it to a new private file.",
-        "validate": "Decrypt and validate a catalog locally; print counts only.",
-        "plan": "Summarize catalog destinations locally without contacting a service.",
-        "oci-publish": "Compare OCI destinations; publish only with --apply and --generation.",
-        "github-publish": "Preflight explicitly approved GitHub secrets; write only with --apply.",
-        "catalog-materialize": "Materialize one explicit revision from an independently pinned catalog.",
-        "hcp-prepare": "Copy the reviewed HCP Terraform template into a new private directory.",
-        "hcp-plan": "Plan HCP changes using the isolated Terraform root.",
-        "hcp-apply": "Apply an explicitly selected catalog generation to HCP.",
-        "fetch": "Fetch an explicit OCI secret version and verify its independent digest.",
-        "drill": "Exercise offline recovery using only disposable synthetic keys and values.",
-        "recovery-check": "Verify a catalog against an independently approved ciphertext digest and generation.",
-    }
-    for name, description in descriptions.items():
+    for name, description in DESCRIPTIONS.items():
         cmd = sub.add_parser(
             name, allow_abbrev=False, help=description, description=description
         )
-        if name == "encrypt":
-            cmd.add_argument("--output", required=True)
-            cmd.add_argument("--recipient", action="append", required=True)
-            cmd.add_argument("--previous")
-            cmd.add_argument("--identity")
-        if name in (
-            "validate", "plan", "oci-publish", "hcp-plan", "hcp-apply", "recovery-check",
-            "catalog-materialize"
-        ):
-            cmd.add_argument("--catalog", required=True)
-            cmd.add_argument("--identity", required=True)
-        if name not in ("fetch", "hcp-prepare"):
-            cmd.add_argument("--age", default="age")
-        if name == "github-publish":
-            for flag in ("manifest", "manifest-sha256", "token-file"):
-                cmd.add_argument("--" + flag, required=True)
-            cmd.add_argument("--journal-dir")
-            cmd.add_argument("--apply", action="store_true")
-            cmd.add_argument("--catalog")
-            cmd.add_argument("--identity")
-        if name == "catalog-materialize":
-            for flag in ("expected-sha256", "entry", "output"):
-                cmd.add_argument("--" + flag, required=True)
-            cmd.add_argument("--generation", type=int, required=True)
-            cmd.add_argument("--revision", type=int, required=True)
-        if name == "drill":
-            cmd.add_argument("--age-keygen", default="age-keygen")
-        if name == "recovery-check":
-            cmd.add_argument("--expected-sha256", required=True)
-            cmd.add_argument("--generation", type=int, required=True)
-        if name.startswith("hcp-"):
-            cmd.add_argument("--terraform-dir", required=True)
-        if name in ("hcp-plan", "hcp-apply"):
-            cmd.add_argument("--terraform", default="terraform")
-        if name in ("hcp-apply", "oci-publish"):
-            cmd.add_argument("--generation", type=int, required=name == "hcp-apply")
-        if name == "oci-publish":
-            cmd.add_argument("--apply", action="store_true")
-        if name in ("oci-publish", "fetch"):
-            cmd.add_argument(
-                "--auth", choices=("api-key", "instance-principal"), required=True
-            )
-            cmd.add_argument("--config")
-            cmd.add_argument("--profile", default="DEFAULT")
-        if name == "fetch":
-            for flag in ("region", "secret-id", "expected-sha256", "output"):
-                cmd.add_argument("--" + flag, required=True)
-            cmd.add_argument("--version-number", type=int, required=True)
+        for configure in OPTIONS[name]:
+            configure(cmd, name)
     return p
 
 
@@ -96,107 +141,116 @@ def tool(name):
     return trusted_tool(result)
 
 
-def execute(args):
-    require(sys.version_info >= (3, 12), "Python 3.12 or newer required")
-    if args.command == "github-publish":
-        from .github_api import publish
+def _github_publish(args):
+    from .github_api import publish
 
-        return publish(args.manifest, args.manifest_sha256, args.token_file,
-                       apply=args.apply, journal=args.journal_dir,
-                       catalog_file=args.catalog, identity=args.identity, age=args.age)
-    if args.command == "catalog-materialize":
-        from .catalog_delivery import materialize
+    return publish(args.manifest, args.manifest_sha256, args.token_file,
+                   apply=args.apply, journal=args.journal_dir,
+                   catalog_file=args.catalog, identity=args.identity, age=args.age)
 
-        return materialize(args.catalog, args.identity, args.age,
-                           expected_sha256=args.expected_sha256, generation=args.generation,
-                           name=args.entry, revision=args.revision, output=args.output)
-    if args.command == "hcp-prepare":
-        from .hcp import prepare
 
-        return prepare(args.terraform_dir)
-    if args.command == "drill":
-        from .drill import run_drill
+def _catalog_materialize(args):
+    from .catalog_delivery import materialize
 
-        return run_drill(tool(args.age), tool(args.age_keygen))
-    if args.command == "recovery-check":
-        from .recovery import check
+    return materialize(args.catalog, args.identity, args.age,
+                       expected_sha256=args.expected_sha256, generation=args.generation,
+                       name=args.entry, revision=args.revision, output=args.output)
 
-        # Do not resolve the tool or open an identity until the ciphertext matches.
-        return check(
-            args.catalog,
-            args.identity,
-            args.age,
-            expected_sha256=args.expected_sha256,
-            generation=args.generation,
-        )
-    if args.command == "fetch":
-        # Reject malformed requests before any credential or network access.
+
+def _hcp_prepare(args):
+    from .hcp import prepare
+
+    return prepare(args.terraform_dir)
+
+
+def _drill(args):
+    from .drill import run_drill
+
+    return run_drill(tool(args.age), tool(args.age_keygen))
+
+
+def _recovery_check(args):
+    from .recovery import check
+
+    # Do not resolve the tool or open an identity until the ciphertext matches.
+    return check(
+        args.catalog,
+        args.identity,
+        args.age,
+        expected_sha256=args.expected_sha256,
+        generation=args.generation,
+    )
+
+
+def _fetch(args):
+    # Reject malformed requests before any credential or network access.
+    require(
+        args.version_number > 0
+        and re.fullmatch("[0-9a-f]{64}", args.expected_sha256) is not None,
+        "explicit version and independent SHA-256 required",
+    )
+    require(
+        catalog.text(args.secret_id, r"ocid1\.vaultsecret\.[A-Za-z0-9._-]+"),
+        "invalid secret identifier",
+    )
+    from .oci_api import SDK
+
+    api = SDK(args.region, args.auth, args.config, args.profile)
+    value = api.payload(args.secret_id, args.version_number)
+    return materialize_bytes(value, Path(args.output), args.expected_sha256)
+
+
+def _encrypt(args, age):
+    require(
+        bool(args.previous) == bool(args.identity),
+        "previous catalog and identity must be supplied together",
+    )
+    raw = sys.stdin.buffer.read(catalog.MAX_CATALOG + 1)
+    value = catalog.decode(raw)
+    previous = (
+        catalog.decode(decrypt(args.previous, args.identity, age))
+        if args.previous
+        else None
+    )
+    catalog.lineage(value, previous)
+    for recipient in args.recipient:
         require(
-            args.version_number > 0
-            and re.fullmatch("[0-9a-f]{64}", args.expected_sha256) is not None,
-            "explicit version and independent SHA-256 required",
+            catalog.text(recipient, r"age1[0-9a-z]{58}", 62),
+            "use a native age recipient",
         )
-        require(
-            catalog.text(args.secret_id, r"ocid1\.vaultsecret\.[A-Za-z0-9._-]+"),
-            "invalid secret identifier",
-        )
-        from .oci_api import SDK
+    argv = [age, "--encrypt"]
+    for recipient in args.recipient:
+        argv.extend(["--recipient", recipient])
+    encrypted = process(argv, raw)
+    require(
+        encrypted.startswith(b"age-encryption.org/v1\n"), "unexpected age output"
+    )
+    new_private(args.output, encrypted)
+    return {
+        "status": "encrypted",
+        "generation": value["generation"],
+        "entries": len(value["entries"]),
+    }
 
-        api = SDK(args.region, args.auth, args.config, args.profile)
-        value = api.payload(args.secret_id, args.version_number)
-        return materialize_bytes(value, Path(args.output), args.expected_sha256)
-    age = tool(args.age)
-    if args.command == "encrypt":
-        require(
-            bool(args.previous) == bool(args.identity),
-            "previous catalog and identity must be supplied together",
-        )
-        raw = sys.stdin.buffer.read(catalog.MAX_CATALOG + 1)
-        value = catalog.decode(raw)
-        previous = (
-            catalog.decode(decrypt(args.previous, args.identity, age))
-            if args.previous
-            else None
-        )
-        catalog.lineage(value, previous)
-        for recipient in args.recipient:
-            require(
-                catalog.text(recipient, r"age1[0-9a-z]{58}", 62),
-                "use a native age recipient",
-            )
-        argv = [age, "--encrypt"]
-        for recipient in args.recipient:
-            argv.extend(["--recipient", recipient])
-        encrypted = process(argv, raw)
-        require(
-            encrypted.startswith(b"age-encryption.org/v1\n"), "unexpected age output"
-        )
-        new_private(args.output, encrypted)
-        return {
-            "status": "encrypted",
-            "generation": value["generation"],
-            "entries": len(value["entries"]),
-        }
-    value = catalog.decode(decrypt(args.catalog, args.identity, age))
-    if args.command in ("validate", "plan"):
-        result = catalog.plan(value)
-        result["status"] = "valid" if args.command == "validate" else "planned"
-        return result
-    if args.command == "oci-publish":
-        require(
-            not args.apply or args.generation == value["generation"],
-            "explicit matching generation required",
-        )
-        from .oci_api import SDK, publish
 
-        clients = {}
+def _oci_publish(args, value):
+    require(
+        not args.apply or args.generation == value["generation"],
+        "explicit matching generation required",
+    )
+    from .oci_api import SDK, publish
 
-        def get(region):
-            if region not in clients:
-                clients[region] = SDK(region, args.auth, args.config, args.profile)
-            return clients[region]
+    clients = {}
 
-        return publish(value, get, apply=args.apply, generation=args.generation)
+    def get(region):
+        if region not in clients:
+            clients[region] = SDK(region, args.auth, args.config, args.profile)
+        return clients[region]
+
+    return publish(value, get, apply=args.apply, generation=args.generation)
+
+
+def _hcp_run(args, value):
     from .hcp import run
 
     return run(
@@ -206,6 +260,34 @@ def execute(args):
         apply=args.command == "hcp-apply",
         generation=getattr(args, "generation", None),
     )
+
+
+DIRECT = {
+    "github-publish": _github_publish,
+    "catalog-materialize": _catalog_materialize,
+    "hcp-prepare": _hcp_prepare,
+    "drill": _drill,
+    "recovery-check": _recovery_check,
+    "fetch": _fetch,
+}
+
+
+def execute(args):
+    require(sys.version_info >= (3, 12), "Python 3.12 or newer required")
+    direct = DIRECT.get(args.command)
+    if direct is not None:
+        return direct(args)
+    age = tool(args.age)
+    if args.command == "encrypt":
+        return _encrypt(args, age)
+    value = catalog.decode(decrypt(args.catalog, args.identity, age))
+    if args.command in ("validate", "plan"):
+        result = catalog.plan(value)
+        result["status"] = "valid" if args.command == "validate" else "planned"
+        return result
+    if args.command == "oci-publish":
+        return _oci_publish(args, value)
+    return _hcp_run(args, value)
 
 
 def main(argv=None):

@@ -75,6 +75,15 @@ def manifest(raw):
     except (ValueError, TypeError, AttributeError):
         valid_id = False
     require(valid_id, "invalid GitHub publication identifier")
+    _binding(value)
+    seen = set()
+    for item in value["secrets"]:
+        _manifest_secret(item, seen)
+    return value
+
+
+def _binding(value):
+    """Validate the actor, organization and repository binding."""
     keys(value["actor"], {"login", "id"})
     require(text(value["actor"]["login"], r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", 39) and integer(value["actor"]["id"]),
             "unapproved GitHub publishing identity")
@@ -91,29 +100,30 @@ def manifest(raw):
             and repo["owner_id"] == org["id"], "unapproved GitHub repository")
     require(type(value["secrets"]) is list and 1 <= len(value["secrets"]) <= 2,
             "invalid GitHub publication targets")
-    seen = set()
-    for item in value["secrets"]:
-        keys(item, {"scope", "name", "source", "source_sha256", "expected"})
-        require(type(item["name"]) is str and item["name"] in SECRET_NAMES
-                and item["name"] not in seen, "unapproved or duplicate GitHub secret")
-        require((item["scope"], item["name"]) in
-                (("organization", "BOT_PAT"), ("repository", "RENOVATE_SIGNING_KEY")),
-                "unapproved GitHub secret scope")
-        seen.add(item["name"])
-        require(type(item["source"]) is str and len(item["source"]) <= 4096
-                and Path(item["source"]).is_absolute(), "absolute secret source required")
-        require(text(item["source_sha256"], r"[0-9a-f]{64}", 64),
-                "independent source digest required")
-        # A missing repository secret may be inherited from an organization.
-        # Never create an override/shadow secret as an accidental side effect.
-        fields = {"created_at", "updated_at"}
-        if item["scope"] == "organization":
-            fields |= {"visibility", "selected_repository_ids"}
-        keys(item["expected"], fields)
-        metadata({"name": item["name"], **item["expected"]}, item["name"], item["scope"])
-        if item["scope"] == "organization":
-            selection(item["expected"]["selected_repository_ids"], item["expected"]["visibility"])
-    return value
+
+
+def _manifest_secret(item, seen):
+    """One approved secret target and its expected remote metadata."""
+    keys(item, {"scope", "name", "source", "source_sha256", "expected"})
+    require(type(item["name"]) is str and item["name"] in SECRET_NAMES
+            and item["name"] not in seen, "unapproved or duplicate GitHub secret")
+    require((item["scope"], item["name"]) in
+            (("organization", "BOT_PAT"), ("repository", "RENOVATE_SIGNING_KEY")),
+            "unapproved GitHub secret scope")
+    seen.add(item["name"])
+    require(type(item["source"]) is str and len(item["source"]) <= 4096
+            and Path(item["source"]).is_absolute(), "absolute secret source required")
+    require(text(item["source_sha256"], r"[0-9a-f]{64}", 64),
+            "independent source digest required")
+    # A missing repository secret may be inherited from an organization.
+    # Never create an override/shadow secret as an accidental side effect.
+    fields = {"created_at", "updated_at"}
+    if item["scope"] == "organization":
+        fields |= {"visibility", "selected_repository_ids"}
+    keys(item["expected"], fields)
+    metadata({"name": item["name"], **item["expected"]}, item["name"], item["scope"])
+    if item["scope"] == "organization":
+        selection(item["expected"]["selected_repository_ids"], item["expected"]["visibility"])
 
 
 def selection(ids, visibility):
