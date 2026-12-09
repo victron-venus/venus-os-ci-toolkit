@@ -154,10 +154,13 @@ if (!fixtureMode) {
   try {
     const python = run('python3', ['-c', 'import sys; print(sys.executable)']);
     assert.match(run('uv', ['--version']), /^uv 0\.13\.4(?:\s|$)/);
-    for (const name of ['sdist', 'wheel', 'dynamic-project', 'static-project', 'compile-project', 'post-dynamic-project', 'post-static-project', 'post-nested-dynamic-project', 'post-nested-static-project', 'nested-static-parent', 'nested-dynamic-parent']) {
+    const fixtureNames = ['sdist', 'wheel', 'dynamic-project', 'static-project', 'compile-project', 'post-dynamic-project', 'post-static-project', 'post-nested-dynamic-project', 'post-nested-static-project', 'nested-static-parent', 'nested-dynamic-parent'];
+    async function qualifyFixture(name) {
       const dir = join(scratch, name);
       const nestedParent = name.startsWith('nested-');
-      const projectDir = nestedParent ? join(dir, 'research') : name.startsWith('post-nested-') ? join(dir, 'nested/project') : dir;
+      let projectDir = dir;
+      if (nestedParent) projectDir = join(dir, 'research');
+      else if (name.startsWith('post-nested-')) projectDir = join(dir, 'nested/project');
       if (nestedParent) {
         run(python, [join(dirname(self), 'renovate_python_fixtures.py'), dir,
           name === 'nested-static-parent' ? 'static-project' : 'dynamic-project']);
@@ -172,10 +175,11 @@ if (!fixtureMode) {
       run('git', ['remote', 'add', 'origin', dir], dir);
       const nested = name.startsWith('post-nested-');
       const postCommand = 'uv export ' + (nested ? '--directory nested/project ' : '') + '--locked --offline --no-build --format=requirements-txt --output-file=export.txt';
+      const anchoredCommand = (command) => '^' + command.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`) + '$';
       GlobalConfig.set({ localDir: dir, platform: 'github', binarySource: 'global',
         cacheDir: join(scratch, 'renovate-cache'), executionTimeout: 1, ignoreScripts: true,
         allowScripts: false, allowedEnv: [], allowShellExecutorForPostUpgradeCommands: false,
-        allowedCommands: ['^' + postCommand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'] });
+        allowedCommands: [anchoredCommand(postCommand)] });
       setCustomEnv({ PATH: process.env.PATH ?? '', HOME: dir, UV_CACHE_DIR: join(dir, 'uv-cache'),
         UV_PYTHON: python, UV_PYTHON_DOWNLOADS: 'never', UV_OFFLINE: '1', UV_NO_BUILD: '1', PIP_NO_INDEX: '1' });
       setUserEnv({});
@@ -198,8 +202,11 @@ if (!fixtureMode) {
         if (mode === 'patched' && name === 'post-static-project') {
           for (const location of ['--directory=other', '--directory one --directory two', '--project other', '--config-file other', '-C other', '-P other']) {
             const invalidCommand = postCommand.replace('uv export ', 'uv export ' + location + ' ');
-            GlobalConfig.set({ ...GlobalConfig.get(), allowedCommands: ['^' + invalidCommand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'] });
-            const invalid = await postArtifacts({ manager: 'pep621', branchName: 'renovate/fixture',
+            GlobalConfig.set({ ...GlobalConfig.get(), allowedCommands: [anchoredCommand(invalidCommand)] });
+            // NOSONAR - each variant rewrites the one global command allow-list
+            // before posting into the same checkout, so the runs cannot overlap.
+            const invalid = await postArtifacts({ // NOSONAR - shared allow-list and checkout
+              manager: 'pep621', branchName: 'renovate/fixture',
               upgrades: [{ depName: 'fixture', packageFile: relativeProject, postUpgradeTasks: { ...recipe, commands: [invalidCommand] } }],
               postUpgradeTasks: { commands: [], executionMode: 'update' },
               updatedPackageFiles: [{ type: 'addition', path: relativeProject, contents: readFileSync(join(projectDir, 'pyproject.toml'), 'utf8') }],
@@ -209,13 +216,18 @@ if (!fixtureMode) {
           }
           results[name].alternateLocationsRejected = true;
         }
-        continue;
+        return;
       }
       const isProject = nestedParent || ['dynamic-project', 'static-project'].includes(name);
-      const input = nestedParent ? 'research/pyproject.toml' : name.endsWith('project') ? 'pyproject.toml' : 'requirements.in';
+      let input = 'requirements.in';
+      if (nestedParent) input = 'research/pyproject.toml';
+      else if (name.endsWith('project')) input = 'pyproject.toml';
+      let lockFile = 'requirements.txt';
+      if (nestedParent) lockFile = 'research/uv.lock';
+      else if (isProject) lockFile = 'uv.lock';
       const update = isProject ? projectArtifacts : compileArtifacts;
       const args = { packageFileName: input, newPackageFileContent: readFileSync(join(dir, input), 'utf8'),
-        updatedDeps: [], config: { lockFiles: [nestedParent ? 'research/uv.lock' : isProject ? 'uv.lock' : 'requirements.txt'], ignoreScripts: true, constraints: { uv: '99.0.0', python: '>=3.9' } } };
+        updatedDeps: [], config: { lockFiles: [lockFile], ignoreScripts: true, constraints: { uv: '99.0.0', python: '>=3.9' } } };
       const result = await update(args);
       const receipt = { backendExecuted: existsSync(join(dir, 'backend-executed.txt')),
         artifactErrors: (result ?? []).filter((item) => item.artifactError).length,
@@ -230,6 +242,10 @@ if (!fixtureMode) {
       }
       results[name] = receipt;
     }
+    // Every fixture writes its own checkout under one shared scratch root and
+    // rewrites the global Renovate config, env and tool cache, so each run must
+    // finish before the next one is installed.
+    for (const fixtureName of fixtureNames) await qualifyFixture(fixtureName); // NOSONAR - shared global config, env and tool cache
     if (mode === 'patched') {
       const options = await compileExecOptions({ constraints: { uv: '99.0.0', python: '>=3.9' } }, 'uv', '.', {}, '3.12');
       assert.deepEqual(options.toolConstraints, [{ toolName: 'python', constraint: '>=3.9' }, { toolName: 'uv', constraint: '0.13.4' }]);
