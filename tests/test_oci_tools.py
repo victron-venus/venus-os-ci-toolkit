@@ -179,11 +179,151 @@ SIXTH_HEADER_REVIEW_FILES = {
     "CVE-2026-142930": ["drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c"],
 }
 
+# Seventh batch: the 100 advisories published between 2026-11-10 and 2026-12-03
+# that the pinned scanner database reports for the same package.
+SEVENTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-142965": ["drivers/usb/serial/io_edgeport.c"],
+    "CVE-2026-142967": ["drivers/usb/serial/io_edgeport.c"],
+    "CVE-2026-143002": ["drivers/misc/vmw_vmci/vmci_event.c"],
+    "CVE-2026-143009": ["drivers/tty/vt/keyboard.c", "drivers/tty/vt/vt.c"],
+    "CVE-2026-143036": ["fs/smb/client/connect.c"],
+    "CVE-2026-143041": ["fs/smb/client/file.c"],
+    "CVE-2026-143042": ["fs/smb/client/smb2pdu.c"],
+    "CVE-2026-143044": ["fs/smb/client/smb2pdu.c"],
+    "CVE-2026-143047": ["fs/smb/client/sess.c"],
+    "CVE-2026-143060": [
+        "fs/smb/server/mgmt/user_config.h",
+        "fs/smb/server/smb2pdu.c",
+        "fs/smb/server/smbacl.c",
+        "fs/smb/server/smbacl.h",
+        "fs/smb/server/tests/smbacl_kunit.c",
+    ],
+    "CVE-2026-143061": ["net/mac80211/ieee80211_i.h", "net/mac80211/ocb.c"],
+    "CVE-2026-143062": ["net/mac80211/ibss.c", "net/mac80211/ieee80211_i.h"],
+    "CVE-2026-143063": ["net/mac80211/mlme.c"],
+    "CVE-2026-143066": ["net/mac80211/ibss.c"],
+    "CVE-2026-143067": ["net/mac80211/tx.c"],
+    "CVE-2026-143068": ["net/mac80211/link.c"],
+    "CVE-2026-143069": ["net/mac80211/link.c"],
+    "CVE-2026-143070": ["net/wireless/util.c"],
+    "CVE-2026-143082": ["net/sctp/stream.c", "net/sctp/stream_interleave.c"],
+    "CVE-2026-143083": ["net/sctp/sm_statefuns.c"],
+    "CVE-2026-143089": ["drivers/xen/pvcalls-back.c"],
+    "CVE-2026-143090": ["drivers/xen/pvcalls-back.c"],
+    "CVE-2026-143093": ["arch/x86/kernel/ldt.c"],
+    "CVE-2026-143099": ["net/sunrpc/xprtsock.c"],
+    "CVE-2026-143107": ["fs/proc/proc_sysctl.c"],
+    "CVE-2026-143108": ["fs/adfs/dir_fplus.c"],
+    "CVE-2026-143109": ["fs/dcache.c", "include/linux/fs/super_types.h"],
+    "CVE-2026-143112": ["crypto/essiv.c"],
+    "CVE-2026-143113": ["drivers/crypto/caam/caampkc.c"],
+    "CVE-2026-143122": ["kernel/events/core.c"],
+    "CVE-2026-143128": ["include/net/net_namespace.h", "net/core/dev.c"],
+    "CVE-2026-143136": [
+        "include/net/gro.h",
+        "net/core/gro.c",
+        "net/ipv4/esp4_offload.c",
+        "net/ipv4/udp_offload.c",
+        "net/ipv6/esp6_offload.c",
+    ],
+    "CVE-2026-143137": ["include/net/gro.h", "net/core/gro.c"],
+    "CVE-2026-143138": ["net/core/gro.c"],
+    "CVE-2026-143142": ["net/netfilter/ipvs/ip_vs_core.c"],
+    "CVE-2026-143147": ["net/ipv4/ip_output.c"],
+    "CVE-2026-143148": ["net/mptcp/options.c"],
+    "CVE-2026-143149": ["net/ipv6/seg6_iptunnel.c", "net/ipv6/seg6_local.c"],
+    "CVE-2026-143150": ["net/ipv4/inet_connection_sock.c"],
+    "CVE-2026-143151": ["include/net/tcp_ao.h", "net/ipv4/tcp.c"],
+    "CVE-2026-143152": ["net/ipv4/tcp_input.c", "net/ipv4/tcp_ipv4.c"],
+    "CVE-2026-143158": ["net/bridge/br_arp_nd_proxy.c"],
+    "CVE-2026-143159": ["net/smc/af_smc.c", "net/smc/smc_core.c", "net/smc/smc_core.h"],
+    "CVE-2026-143160": [
+        "net/smc/af_smc.c",
+        "net/smc/smc.h",
+        "net/smc/smc_close.c",
+        "net/smc/smc_core.c",
+        "net/smc/smc_diag.c",
+    ],
+    "CVE-2026-143161": ["net/rds/rdma.c"],
+    "CVE-2026-143165": ["include/net/dst_metadata.h"],
+    "CVE-2026-143173": ["fs/aio.c"],
+    "CVE-2026-143188": ["include/net/tls.h", "net/tls/tls_sw.c"],
+    "CVE-2026-143197": ["drivers/net/tun.c"],
+    "CVE-2026-143198": ["drivers/net/ethernet/amazon/ena/ena_netdev.c"],
+    "CVE-2026-143201": ["net/core/gro.c"],
+    "CVE-2026-143202": ["net/ipv4/udp.c", "net/ipv6/udp.c"],
+    "CVE-2026-143203": ["net/core/sock_reuseport.c"],
+    "CVE-2026-143205": ["net/ipv4/fou_core.c"],
+    "CVE-2026-143207": [
+        "drivers/net/ethernet/mellanox/mlx5/core/en_accel/ipsec.c",
+        "drivers/net/ethernet/mellanox/mlx5/core/en_accel/ipsec_fs.c",
+        "drivers/net/ethernet/mellanox/mlx5/core/eswitch.h",
+        "drivers/net/ethernet/mellanox/mlx5/core/eswitch_offloads.c",
+    ],
+    "CVE-2026-143210": ["net/core/skbuff.c"],
+    "CVE-2026-143216": ["net/mac80211/rx.c"],
+    "CVE-2026-143217": ["drivers/net/ipvlan/ipvlan_core.c"],
+    "CVE-2026-143219": ["include/net/sock.h"],
+    "CVE-2026-143222": ["net/unix/garbage.c"],
+    "CVE-2026-143228": ["drivers/net/ethernet/intel/i40e/i40e_xsk.c"],
+    "CVE-2026-143232": ["drivers/net/ethernet/intel/i40e/i40e_xsk.c"],
+    "CVE-2026-143234": ["net/core/skbuff.c"],
+    "CVE-2026-143235": ["drivers/block/ublk_drv.c"],
+    "CVE-2026-143240": [
+        "Documentation/networking/net_cachelines/tcp_sock.rst",
+        "include/linux/tcp.h",
+        "net/ipv4/tcp.c",
+        "net/ipv4/tcp_input.c",
+    ],
+    "CVE-2026-143242": ["fs/btrfs/zoned.c"],
+    "CVE-2026-143253": ["net/ipv6/exthdrs_core.c", "net/ipv6/icmp.c", "net/ipv6/mip6.c"],
+    "CVE-2026-143254": ["net/ipv6/calipso.c", "net/ipv6/exthdrs.c"],
+    "CVE-2026-143256": [
+        "drivers/net/ethernet/mellanox/mlx5/core/ipoib/ipoib.h",
+        "drivers/net/ethernet/mellanox/mlx5/core/ipoib/ipoib_vlan.c",
+    ],
+    "CVE-2026-143262": ["net/ipv6/tcp_ipv6.c"],
+    "CVE-2026-143267": ["net/bridge/netfilter/nf_conntrack_bridge.c"],
+    "CVE-2026-143270": ["net/bridge/br_if.c"],
+    "CVE-2026-143272": ["net/ipv6/ip6mr.c"],
+    "CVE-2026-143273": ["drivers/net/ethernet/realtek/8139cp.c"],
+    "CVE-2026-143276": ["include/linux/tcp.h", "net/ipv6/tcp_ipv6.c"],
+    "CVE-2026-143277": ["net/ipv4/route.c"],
+    "CVE-2026-143284": ["drivers/nvme/target/tcp.c"],
+    "CVE-2026-143285": ["drivers/nvme/target/rdma.c"],
+    "CVE-2026-143287": ["drivers/nvme/target/tcp.c"],
+    "CVE-2026-143290": ["drivers/net/ethernet/mediatek/mtk_ppe.c"],
+    "CVE-2026-143292": ["net/ipv4/tcp_ipv4.c"],
+    "CVE-2026-143300": ["drivers/vhost/scsi.c"],
+    "CVE-2026-143302": ["drivers/vhost/scsi.c"],
+    "CVE-2026-143309": ["net/bluetooth/hci_core.c"],
+    "CVE-2026-143311": ["net/bluetooth/smp.c"],
+    "CVE-2026-143314": ["net/bluetooth/hci_sync.c"],
+    "CVE-2026-143315": ["net/bluetooth/hci_sync.c"],
+    "CVE-2026-143332": ["drivers/vdpa/vdpa.c"],
+    "CVE-2026-143344": ["drivers/net/ethernet/stmicro/stmmac/stmmac_main.c"],
+    "CVE-2026-143345": [
+        "drivers/net/ethernet/stmicro/stmmac/enh_desc.c",
+        "drivers/net/ethernet/stmicro/stmmac/norm_desc.c",
+        "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c",
+    ],
+    "CVE-2026-143346": ["drivers/net/ethernet/stmicro/stmmac/stmmac_main.c"],
+    "CVE-2026-143354": ["net/core/lwt_bpf.c"],
+    "CVE-2026-143355": ["net/core/lwt_bpf.c"],
+    "CVE-2026-143356": ["net/core/filter.c"],
+    "CVE-2026-143359": ["net/core/filter.c"],
+    "CVE-2026-143365": ["kernel/bpf/stackmap.c"],
+    "CVE-2026-143382": ["net/ipv6/seg6_local.c"],
+    "CVE-2026-143399": ["fs/udf/super.c"],
+    "CVE-2026-143400": ["drivers/net/virtio_net.c"],
+    "CVE-2026-99286": ["drivers/net/xen-netback/xenbus.c"],
+}
+
 
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 6, "Unexpected header review batch count")
+    headers.need(len(batches) == 7, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -260,11 +400,32 @@ def validate_new_header_review(review, policy, inventories):
     # extra unreviewed affected path cannot pass by matching its own record.
     validate_header_batch(review, sixth, SIXTH_HEADER_REVIEW_FILES, 74, policy, inventories)
 
+    seventh = batches[6]
+    headers.need(seventh["finding_count"] == 100
+                 and len(seventh["finding_ids"]) == 100
+                 and seventh["finding_ids"] == sorted(set(seventh["finding_ids"]))
+                 and not set(seventh["finding_ids"]) & set(sixth["finding_ids"])
+                 and not set(seventh["finding_ids"]) & set(unfixed["finding_ids"])
+                 and not set(seventh["finding_ids"]) & set(extension["finding_ids"])
+                 and not set(seventh["finding_ids"]) & set(nofix["finding_ids"])
+                 and not set(seventh["finding_ids"]) & set(batches[1]["finding_ids"])
+                 and not set(seventh["finding_ids"]) & set(batches[0]["finding_ids"])
+                 and seventh["severity_counts"] == {"CRITICAL": 9, "HIGH": 91}
+                 and seventh["referenced_stable_patch_count"] == 599
+                 and seventh["exported_uapi_patch_hits"] == []
+                 and seventh["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and seventh["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64",
+                 "Hundred-advisory review batch changed")
+    headers.need(set(seventh["finding_ids"]) == set(SEVENTH_HEADER_REVIEW_FILES),
+                 "Hundred-advisory review batch changed")
+    validate_header_batch(review, seventh, SEVENTH_HEADER_REVIEW_FILES, 599, policy,
+                          inventories)
+
     revalidation = policy["input_revalidation"]
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 748,
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 848,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == sixth["finding_count"]
-                 and revalidation["new_dispositions"] == sixth["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == seventh["finding_count"]
+                 and revalidation["new_dispositions"] == seventh["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
