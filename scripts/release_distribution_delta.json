@@ -1964,7 +1964,7 @@
             {
               "before_sha256": "212e0f8440ef0c92a57c1b6c157034dc7ef7275b9654576891648d342bf4f69a",
               "after_sha256": "a648d9407beb21d6c85f77355aaecb7aa9dad353b9726fca6a0df5b586cffebe",
-              "canonical_source_sha256": "98c02d7dba06d908f3fdf2500adb9bac8d5d413beeb1a9b5fb66ba2779dc0ecd",
+              "canonical_source_sha256": "ede2acf99e6b8b084c47e7eb27c66f1edc0dac73afc9485173854fee5cd92272",
               "hunks": [
                 {
                   "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
@@ -2538,8 +2538,44 @@
           "canonical_source_sha256": "4e1d364b3a4205872d3c55688e4fe5547d0b8f57a06046ca096ddd28db2f3c2f",
           "hunks": [
             {
-              "before": "        distribution.verify_distribution(compact, self.rc, encoded(self.rc))\n\n",
-              "after": "        distribution.verify_distribution(compact, self.rc, encoded(self.rc))\n\n    def test_receipt_like_nonreceipt_payload_is_retained(self):\n        name = \"release-inputs-.json\"\n        asset = {\"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest()}\n        self.rc[\"assets\"].append(asset)\n        compact = distribution.stable_distribution(self.rc, encoded(self.rc))\n        self.assertIn(asset, compact[\"assets\"])\n\n    def test_undeclared_exact_receipt_cannot_be_withheld(self):\n        name = \"release-inputs-extra.json\"\n        self.rc[\"assets\"].append({\n            \"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest(),\n        })\n        raw = encoded(self.rc)\n        with self.assertRaisesRegex(ValueError, \"Undeclared release-inputs asset\"):\n            distribution.stable_distribution(self.rc, raw)\n\n"
+              "before": "\n    def test_partial_fuzz_declaration_cannot_be_reclassified_as_an_ordinary_payload(self):\n",
+              "after": "\n    def test_receipt_like_nonreceipt_payload_is_retained(self):\n        name = \"release-inputs-.json\"\n        asset = {\"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest()}\n        self.rc[\"assets\"].append(asset)\n        compact = distribution.stable_distribution(self.rc, encoded(self.rc))\n        self.assertIn(asset, compact[\"assets\"])\n\n    def test_undeclared_exact_receipt_cannot_be_withheld(self):\n        name = \"release-inputs-extra.json\"\n        self.rc[\"assets\"].append({\n            \"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest(),\n        })\n        raw = encoded(self.rc)\n        with self.assertRaisesRegex(ValueError, \"Undeclared release-inputs asset\"):\n            distribution.stable_distribution(self.rc, raw)\n\n    def test_partial_fuzz_declaration_cannot_be_reclassified_as_an_ordinary_payload(self):\n"
+            },
+            {
+              "before": "            with self.subTest(remove=remove), self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, encoded(altered))\n        for profile in ({}, None, False, [], \"rc\"):\n            altered = deepcopy(self.rc)\n            altered[\"fuzzing_profile\"] = profile\n            with self.subTest(profile=profile), self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, encoded(altered))\n",
+              "after": "            raw = encoded(altered)\n            with self.subTest(remove=remove), self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, raw)\n        for profile in ({}, None, False, [], \"rc\"):\n            altered = deepcopy(self.rc)\n            altered[\"fuzzing_profile\"] = profile\n            raw = encoded(altered)\n            with self.subTest(profile=profile), self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, raw)\n"
+            },
+            {
+              "before": "            with self.subTest(key=key), self.assertRaises(ValueError):\n                distribution.parse_distribution(encoded(altered), \"owner/player\", \"v1.2.3\")\n        for key, value in ((\"url\", \"https://other.test/rc\"), (\"tag\", \"v1.2.3\"),\n                           (\"run_attempt\", True), (\"run_id\", 0), (\"source_sha\", \"b\" * 40),\n                           (\"manifest_sha256\", \"X\" * 64)):\n            altered = deepcopy(self.compact)\n            altered[\"rc_evidence\"][key] = value\n            with self.subTest(key=key), self.assertRaises(ValueError):\n                distribution.parse_distribution(encoded(altered), \"owner/player\", \"v1.2.3\")\n        self.rc[\"schema\"] = 2\n        with self.assertRaises(ValueError):\n            distribution.stable_distribution(self.rc, encoded(self.rc))\n",
+              "after": "            raw = encoded(altered)\n            with self.subTest(key=key), self.assertRaises(ValueError):\n                distribution.parse_distribution(raw, \"owner/player\", \"v1.2.3\")\n        for key, value in ((\"url\", \"https://other.test/rc\"), (\"tag\", \"v1.2.3\"),\n                           (\"run_attempt\", True), (\"run_id\", 0), (\"source_sha\", \"b\" * 40),\n                           (\"manifest_sha256\", \"X\" * 64)):\n            altered = deepcopy(self.compact)\n            altered[\"rc_evidence\"][key] = value\n            raw = encoded(altered)\n            with self.subTest(key=key), self.assertRaises(ValueError):\n                distribution.parse_distribution(raw, \"owner/player\", \"v1.2.3\")\n        self.rc[\"schema\"] = 2\n        raw = encoded(self.rc)\n        with self.assertRaises(ValueError):\n            distribution.stable_distribution(self.rc, raw)\n"
+            },
+            {
+              "before": "            with self.subTest(key=key, value=value), self.assertRaises(ValueError):\n                distribution.parse_distribution(encoded(altered), \"owner/player\", \"v1.2.3\")\n        self.compact[\"assets\"].append(deepcopy(self.compact[\"assets\"][0]))\n        with self.assertRaises(ValueError):\n            distribution.parse_distribution(encoded(self.compact), \"owner/player\", \"v1.2.3\")\n",
+              "after": "            raw = encoded(altered)\n            with self.subTest(key=key, value=value), self.assertRaises(ValueError):\n                distribution.parse_distribution(raw, \"owner/player\", \"v1.2.3\")\n        self.compact[\"assets\"].append(deepcopy(self.compact[\"assets\"][0]))\n        raw = encoded(self.compact)\n        with self.assertRaises(ValueError):\n            distribution.parse_distribution(raw, \"owner/player\", \"v1.2.3\")\n"
+            },
+            {
+              "before": "            with self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, encoded(altered))\n",
+              "after": "            raw = encoded(altered)\n            with self.assertRaises(ValueError):\n                distribution.stable_distribution(altered, raw)\n"
+            },
+            {
+              "before": "    def build_current(self):\n",
+              "after": "    def build_current(self):  # NOSONAR - inherited release_run hook dispatches here\n"
+            },
+            {
+              "before": "            self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)\n",
+              "after": "            self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))\n"
+            },
+            {
+              "before": "        with patch.object(rc, \"GitHub\", return_value=self.gh), self.assertRaises(rc.ReleaseError):\n            rc.promote(args)\n        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)\n\n    def test_rehashed_but_invalid_omitted_receipt_is_verified_before_projection(self):\n",
+              "after": "        with patch.object(rc, \"GitHub\", return_value=self.gh), self.assertRaises(rc.ReleaseError):\n            rc.promote(args)\n        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))\n\n    def test_rehashed_but_invalid_omitted_receipt_is_verified_before_projection(self):\n"
+            },
+            {
+              "before": "        with patch.object(rc, \"GitHub\", return_value=self.gh), self.assertRaises(rc.ReleaseError):\n            rc.promote(args)\n        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)\n\n    def test_candidate_snapshot_is_rechecked_after_full_receipt_verification(self):\n",
+              "after": "        with patch.object(rc, \"GitHub\", return_value=self.gh), self.assertRaises(rc.ReleaseError):\n            rc.promote(args)\n        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))\n\n    def test_candidate_snapshot_is_rechecked_after_full_receipt_verification(self):\n"
+            },
+            {
+              "before": "        ), self.assertRaisesRegex(rc.ReleaseError, \"Candidate changed\"):\n            rc.promote(args)\n        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)\n\n\n",
+              "after": "        ), self.assertRaisesRegex(rc.ReleaseError, \"Candidate changed\"):\n            rc.promote(args)\n        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))\n\n\n"
             }
           ]
         }
