@@ -223,6 +223,13 @@ or newer on macOS. Run any job that executes `.github/release-tests` on a
 supported interpreter, and keep that helper in the consumer's own source
 distribution list when it ships one.
 
+The same check reads the `release-version-state` metadata branch, whose files
+predate the current generator and are never rewritten. When it reports a
+`release-version-state` failure while the default branch is clean, refresh that
+branch instead of editing the workflows: [refreshing the inherited
+tree](VERSIONING.md#refreshing-the-inherited-tree) publishes the default branch's
+tree on it and keeps `release-version-state.json` byte for byte.
+
 ### Composite Actions
 
 | Action | Description |
