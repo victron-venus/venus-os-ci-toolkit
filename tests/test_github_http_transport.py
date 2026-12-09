@@ -276,13 +276,14 @@ class RealGitHubCLITests(unittest.TestCase):
                         self.assertNotIn(b"HTTP/2.0 404 Not Found", result.stdout)
                         return result
 
+                    client = rc.GitHub("example/project")
                     with (
                         self.subTest(path=path),
                         patch.dict(os.environ, {"RELEASE_REQUIRE_WORKFLOW_SCOPE": ""}),
                         patch.object(rc, "run_process", side_effect=local_run) as run,
                         self.assertRaises(rc.GitHubError) as error,
                     ):
-                        rc.GitHub("example/project").pages("releases")
+                        client.pages("releases")
                     self.assertFalse(error.exception.not_found)
                     run.assert_called_once()
                 # Only paginated API metadata is normalized by gh; manifests and
