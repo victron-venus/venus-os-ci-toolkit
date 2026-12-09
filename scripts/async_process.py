@@ -390,7 +390,7 @@ def _kill_live_owned_leader(
         return
     try:
         process.kill()
-    except (ProcessLookupError, OSError):
+    except OSError:
         # The caller still performs bounded reap and reports any group failure.
         pass
 

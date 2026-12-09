@@ -1363,6 +1363,22 @@
               "after": "        if superseded:\n            return superseded\n        rc.check_workflow_publication(gh, cast(str, plan[\"source_sha\"]))\n        reused = _scheduled_reuse_result(gh, info, run, snapshot, plan, channel)\n        if reused is not None:\n            return reused\n        body = rc.release_notes(\n            gh,\n            cast(str, plan[\"tag\"]),\n"
             }
           ]
+        },
+        {
+          "before_sha256": "b61de6f2e118d8906959e8c9e5ae74df44828dac33c2cf63f282224b05767015",
+          "after_sha256": "48ff010559c4512da699957d3ad9e2cd142d916b6a875ca600e045edc2c9dd92",
+          "canonical_source_before_sha256": "94e943230b028b3c7f8a0f7813b043feaed0e67df3aa03df9d90c9ed7e249294",
+          "canonical_source_sha256": "5d23e02b73c163f09208e33c2d860f57b46ef4af21fb3661e609babb40dceeae",
+          "hunks": [
+            {
+              "before": "def publish_versioned(args: argparse.Namespace) -> dict[str, object]:\n    \"\"\"Publish a fixed tag only after source, receipts and optional final acceptance pass.\"\"\"\n    plan = version_plan.validate_plan(json.loads(PLAN.read_text(encoding=\"utf-8\")))\n    channel = cast(str, plan[\"channel\"])\n    gh = StateGitHub(args.repo)\n    execution_proof: list[rc.ExecutionJobProof] = []\n    info, run, snapshot = context(gh, channel, gate=True, execution_proof=execution_proof)\n    policy = cast(dict[str, object], snapshot[\"data\"])\n    version_plan.validate_plan(plan, policy, cast(str, run[\"head_sha\"]))\n    parent, candidate = _stable_publish_parent(gh, plan, channel, info, run)\n    verify_reservation(gh, plan, cast(int, run[\"id\"]), parent)\n    rc.ensure_absent(gh, cast(str, plan[\"tag\"]))\n    if channel in {\"beta\", \"rc\"}:\n        rc.ensure_absent(gh, f\"v{plan['base_version']}\")\n    superseded = rc.superseded_candidate(gh, info, run, channel)\n    if superseded:\n        return superseded\n",
+              "after": "def _reserve_publish(gh: rc.GitHub, plan: dict[str, object], channel: str,\n                     info: dict[str, object], run: dict[str, object]):\n    \"\"\"Verify the accepted parent and reserve the exact version before staging.\"\"\"\n    parent, candidate = _stable_publish_parent(gh, plan, channel, info, run)\n    verify_reservation(gh, plan, cast(int, run[\"id\"]), parent)\n    rc.ensure_absent(gh, cast(str, plan[\"tag\"]))\n    if channel in {\"beta\", \"rc\"}:\n        rc.ensure_absent(gh, f\"v{plan['base_version']}\")\n    return parent, candidate, rc.superseded_candidate(gh, info, run, channel)\n\n\ndef _require_source_snapshot(automatic: bool, source_ref: tuple[str, object],\n                             info: dict[str, object], run: dict[str, object]) -> None:\n    \"\"\"Require the captured default-branch ref to still name this release commit.\"\"\"\n    if not automatic:\n        return\n    captured = source_ref[1]\n    rc.require(\n        isinstance(captured, dict)\n        and captured.get(\"ref\") == f\"refs/heads/{info['default_branch']}\"\n        and isinstance(captured.get(\"object\"), dict)\n        and cast(dict[str, object], captured[\"object\"]).get(\"type\") == \"commit\"\n        and cast(dict[str, object], captured[\"object\"]).get(\"sha\") == run[\"head_sha\"],\n        \"Default branch moved before source snapshot\",\n    )\n\n\ndef publish_versioned(args: argparse.Namespace) -> dict[str, object]:\n    \"\"\"Publish a fixed tag only after source, receipts and optional final acceptance pass.\"\"\"\n    plan = version_plan.validate_plan(json.loads(PLAN.read_text(encoding=\"utf-8\")))\n    channel = cast(str, plan[\"channel\"])\n    gh = StateGitHub(args.repo)\n    execution_proof: list[rc.ExecutionJobProof] = []\n    info, run, snapshot = context(gh, channel, gate=True, execution_proof=execution_proof)\n    policy = cast(dict[str, object], snapshot[\"data\"])\n    version_plan.validate_plan(plan, policy, cast(str, run[\"head_sha\"]))\n    parent, candidate, superseded = _reserve_publish(gh, plan, channel, info, run)\n    if superseded:\n        return superseded\n"
+            },
+            {
+              "before": "        automatic = (run[\"event\"], channel) in {(\"push\", \"beta\"), (\"schedule\", \"nightly\")}\n        if automatic:\n            captured = source_ref[1]\n            rc.require(\n                isinstance(captured, dict)\n                and captured.get(\"ref\") == f\"refs/heads/{info['default_branch']}\"\n                and isinstance(captured.get(\"object\"), dict)\n                and cast(dict[str, object], captured[\"object\"]).get(\"type\") == \"commit\"\n                and cast(dict[str, object], captured[\"object\"]).get(\"sha\") == run[\"head_sha\"],\n                \"Default branch moved before source snapshot\",\n            )\n",
+              "after": "        automatic = (run[\"event\"], channel) in {(\"push\", \"beta\"), (\"schedule\", \"nightly\")}\n        _require_source_snapshot(automatic, source_ref, info, run)\n"
+            }
+          ]
         }
       ]
     },
@@ -2943,6 +2959,18 @@
             {
               "before": "        return None\n    except OSError as error:\n        # Failed group signaling is unverified; a PGID-only listing cannot prove\n        # that same-session descendants are absent.\n        _kill_live_owned_leader(process, leader_exited)\n        return error\n",
               "after": "        return None\n    except OSError as error:\n        # Darwin reports EPERM for a group whose only member is the leader we still\n        # hold unreaped: a group with a signalable member accepts the signal, so an\n        # empty listing here proves the group is already gone. Anything unproven,\n        # including a listing the host refuses, stays a fail-closed error.\n        if leader_exited and _live_group_members(process.pid) == set():\n            return None\n        _kill_live_owned_leader(process, leader_exited)\n        return error\n"
+            }
+          ]
+        },
+        {
+          "before_sha256": "96fcf2454ad3031a0e1d2a6f226e9b5e598a4dffc3bf4ca54a1c1fc3a4d1f4b0",
+          "after_sha256": "eed6643578688c6595e17abe96a34c35814f569de3c9e76f1b0a001c03b8065b",
+          "canonical_source_before_sha256": "2720acf6a9b9af62bcc98520cd49bd0ee6e8d8d3440de5404f387eb3d949ea7a",
+          "canonical_source_sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
+          "source_hunks": [
+            {
+              "before": "    if leader_exited or _process_has_exited(process):\n        return\n    try:\n        process.kill()\n    except (ProcessLookupError, OSError):\n",
+              "after": "    if leader_exited or _process_has_exited(process):\n        return\n    try:\n        process.kill()\n    except OSError:\n"
             }
           ]
         }
