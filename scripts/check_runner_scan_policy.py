@@ -43,6 +43,7 @@ DEFAULT_SOURCES = (
 )
 APPLICABILITY = ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json'
 DOCKERFILE = ROOT / 'deploy/runner-reserve/Dockerfile'
+PIN_CONFLICT = ' but SCAN_POLICY pins '
 
 
 def split_epoch(version):
@@ -96,20 +97,37 @@ def compare_fragment(left, right):
     """
     left_index = right_index = 0
     while left_index < len(left) or right_index < len(right):
-        while ((left_index < len(left) and not '0' <= left[left_index] <= '9') or
-               (right_index < len(right) and not '0' <= right[right_index] <= '9')):
-            left_order = character_order(left[left_index] if left_index < len(left) else None)
-            right_order = character_order(right[right_index] if right_index < len(right) else None)
-            if left_order != right_order:
-                return -1 if left_order < right_order else 1
-            left_index += 1
-            right_index += 1
+        result, left_index, right_index = compare_characters(
+            left, right, left_index, right_index)
+        if result:
+            return result
         left_run, left_index = digit_run(left, left_index)
         right_run, right_index = digit_run(right, right_index)
-        if len(left_run) != len(right_run):
-            return -1 if len(left_run) < len(right_run) else 1
-        if left_run != right_run:
-            return -1 if left_run < right_run else 1
+        result = compare_runs(left_run, right_run)
+        if result:
+            return result
+    return 0
+
+
+def compare_characters(left, right, left_index, right_index):
+    """Compare the non-numeric head of both fragments, returning the next offset."""
+    while ((left_index < len(left) and not '0' <= left[left_index] <= '9') or
+           (right_index < len(right) and not '0' <= right[right_index] <= '9')):
+        left_order = character_order(left[left_index] if left_index < len(left) else None)
+        right_order = character_order(right[right_index] if right_index < len(right) else None)
+        if left_order != right_order:
+            return (-1 if left_order < right_order else 1), left_index, right_index
+        left_index += 1
+        right_index += 1
+    return 0, left_index, right_index
+
+
+def compare_runs(left_run, right_run):
+    """Compare two digit runs by length and then by value."""
+    if len(left_run) != len(right_run):
+        return -1 if len(left_run) < len(right_run) else 1
+    if left_run != right_run:
+        return -1 if left_run < right_run else 1
     return 0
 
 
@@ -241,31 +259,31 @@ def fetch_index(url, timeout=60.0):
         return decompress(response.read(), url).decode('utf-8')
 
 
-def check_policy(policy, document, dockerfile):
-    """Offline disagreements between the pins, their blocks and the review document."""
+def pin_problems(block, pin):
+    """Offline disagreements between one identity pin and its own block."""
     problems = []
-    pins = policy_pins(policy)
-    if not pins:
-        problems.append('the policy pins no Ubuntu package identity to compare')
-    for pin in pins:
-        expected_id = str(pin['package']) + '@' + pin['version']
-        if pin['package_id'] != expected_id:
-            problems.append(pin['component'] + ' identity names ' + str(pin['package_id']) +
-                            ' but pins version ' + pin['version'])
-        expected_purl = ('pkg:deb/ubuntu/' + str(pin['package']) + '@' + pin['version'] +
-                         '?arch=' + pin['architecture'] + '&distro=ubuntu-24.04')
-        if pin['purl'] != expected_purl:
-            problems.append(pin['component'] + ' identity package URL does not match its version pin')
-        if (pin['source_version'], pin['source_release']) != pin['derived_source']:
-            problems.append(pin['component'] + ' identity source fields disagree with version ' +
-                            pin['version'])
-        block = policy.get(pin['component'])
-        if isinstance(block, dict) and block.get('package') == pin['package']:
-            for key in ('version', 'architecture'):
-                if block.get(key) != pin[key]:
-                    problems.append(pin['component'] + ' block pins ' + str(block.get(key)) +
-                                    ' but the identity pins ' + str(pin[key]))
-    provenance = document.get('header_provenance', {})
+    expected_id = str(pin['package']) + '@' + pin['version']
+    if pin['package_id'] != expected_id:
+        problems.append(pin['component'] + ' identity names ' + str(pin['package_id']) +
+                        ' but pins version ' + pin['version'])
+    expected_purl = ('pkg:deb/ubuntu/' + str(pin['package']) + '@' + pin['version'] +
+                     '?arch=' + pin['architecture'] + '&distro=ubuntu-24.04')
+    if pin['purl'] != expected_purl:
+        problems.append(pin['component'] + ' identity package URL does not match its version pin')
+    if (pin['source_version'], pin['source_release']) != pin['derived_source']:
+        problems.append(pin['component'] + ' identity source fields disagree with version ' +
+                        pin['version'])
+    if isinstance(block, dict) and block.get('package') == pin['package']:
+        for key in ('version', 'architecture'):
+            if block.get(key) != pin[key]:
+                problems.append(pin['component'] + ' block pins ' + str(block.get(key)) +
+                                ' but the identity pins ' + str(pin[key]))
+    return problems
+
+
+def provenance_problems(provenance, pins):
+    """Disagreements between the reviewed document provenance and the pins."""
+    problems = []
     for pin in pins:
         if pin['component'] != 'headers' or not provenance:
             continue
@@ -273,7 +291,19 @@ def check_policy(policy, document, dockerfile):
                            ('architecture', pin['architecture'])):
             if provenance.get(key) != value:
                 problems.append('docs/RUNNER_SCAN_APPLICABILITY.json header_provenance pins ' +
-                                str(provenance.get(key)) + ' but SCAN_POLICY pins ' + str(value))
+                                str(provenance.get(key)) + PIN_CONFLICT + str(value))
+    return problems
+
+
+def check_policy(policy, document, dockerfile):
+    """Offline disagreements between the pins, their blocks and the review document."""
+    problems = []
+    pins = policy_pins(policy)
+    if not pins:
+        problems.append('the policy pins no Ubuntu package identity to compare')
+    for pin in pins:
+        problems += pin_problems(policy.get(pin['component']), pin)
+    problems += provenance_problems(document.get('header_provenance', {}), pins)
     if BASE_IMAGE not in dockerfile:
         problems.append('deploy/runner-reserve/Dockerfile no longer starts from the pinned Ubuntu '
                         'base image; the "' + RELEASE + '" package-index default may be wrong')
@@ -303,13 +333,24 @@ def check_indexes(sources, pins):
         candidate = max(versions, key=version_key)
         if candidate != pin['version']:
             problems.append('the release pockets resolve ' + pin['package'] + ' to ' + candidate +
-                            ' but SCAN_POLICY pins ' + pin['version'])
+                            PIN_CONFLICT + pin['version'])
     return problems, notes, unverified
 
 
 def check_report(path, report, pins):
     """Compare the pins with the installed package records of a retained scan."""
     problems, notes, unverified = [], [], []
+    occurrences = report_occurrences(report, pins)
+    for pin in pins:
+        pin_problems, pin_notes, pin_unverified = report_pin(path, pin, occurrences[pin['component']])
+        problems += pin_problems
+        notes += pin_notes
+        unverified += pin_unverified
+    return problems, notes, unverified
+
+
+def report_occurrences(report, pins):
+    """Collect the installed package records that match each pin."""
     occurrences = {pin['component']: [] for pin in pins}
     for result in report.get('Results') or []:
         if not isinstance(result, dict) or result.get('Class') != 'os-pkgs':
@@ -317,40 +358,76 @@ def check_report(path, report, pins):
         for package in result.get('Packages') or []:
             if not isinstance(package, dict):
                 continue
-            for pin in pins:
-                if package.get('Name') != pin['package']:
-                    continue
-                if package.get('Arch') not in (pin['architecture'], 'all'):
-                    continue
-                version = str(package.get('Version', ''))
-                if package.get('Release'):
-                    version += '-' + str(package['Release'])
-                occurrences[pin['component']].append({
-                    'target': result.get('Target'),
-                    'version': version,
-                    'source_version': package.get('SrcVersion'),
-                    'source_release': package.get('SrcRelease'),
-                })
+            collect_rows(occurrences, package, pins, result.get('Target'))
+    return occurrences
+
+
+def collect_rows(occurrences, package, pins, target):
+    """Append every pin record the scanned package matches."""
     for pin in pins:
-        rows = occurrences[pin['component']]
-        if not rows:
-            unverified.append(str(path) + ' has no ' + pin['package'] + ' package record')
-            continue
-        versions = sorted({row['version'] for row in rows})
-        notes.append(str(path) + ': ' + pin['package'] + ' ' + ', '.join(versions))
-        for version in versions:
-            if version != pin['version']:
-                problems.append(str(path) + ' records ' + pin['package'] + ' ' + version +
-                                ' but SCAN_POLICY pins ' + pin['version'])
-        source = (pin['source_version'], pin['source_release'])
-        for row in rows:
-            if (row['source_version'], row['source_release']) != source:
-                problems.append(str(path) + ' records source ' + str(row['source_version']) + '-' +
-                                str(row['source_release']) + ' for ' + str(row['target']) +
-                                ' but SCAN_POLICY pins ' + '-'.join(
-                                    str(part) for part in source))
-                break
-    return problems, notes, unverified
+        row = package_row(package, pin, target)
+        if row is not None:
+            occurrences[pin['component']].append(row)
+
+
+def package_row(package, pin, target):
+    """Return one matching scan record, or None when the pin does not apply."""
+    if package.get('Name') != pin['package'] or package.get('Arch') not in (
+            pin['architecture'], 'all'):
+        return None
+    version = str(package.get('Version', ''))
+    if package.get('Release'):
+        version += '-' + str(package['Release'])
+    return {
+        'target': target,
+        'version': version,
+        'source_version': package.get('SrcVersion'),
+        'source_release': package.get('SrcRelease'),
+    }
+
+
+def report_pin(path, pin, rows):
+    """Compare one pin with its retained scan records."""
+    if not rows:
+        return [], [], [str(path) + ' has no ' + pin['package'] + ' package record']
+    problems, notes = [], []
+    versions = sorted({row['version'] for row in rows})
+    notes.append(str(path) + ': ' + pin['package'] + ' ' + ', '.join(versions))
+    for version in versions:
+        if version != pin['version']:
+            problems.append(str(path) + ' records ' + pin['package'] + ' ' + version +
+                            PIN_CONFLICT + pin['version'])
+    problems += source_problems(path, pin, rows)
+    return problems, notes, []
+
+
+def source_problems(path, pin, rows):
+    """Report the first scan record whose source fields differ from the pin."""
+    source = (pin['source_version'], pin['source_release'])
+    for row in rows:
+        if (row['source_version'], row['source_release']) != source:
+            return [str(path) + ' records source ' + str(row['source_version']) + '-' +
+                    str(row['source_release']) + ' for ' + str(row['target']) +
+                    PIN_CONFLICT + '-'.join(str(part) for part in source)]
+    return []
+
+
+def load_sources(args):
+    """Load the requested package indexes, reporting each unreadable one."""
+    sources, unverified = [], []
+    if args.ubuntu_index:
+        for path in args.ubuntu_index:
+            try:
+                sources.append((str(path), load_index(path)))
+            except (OSError, ValueError, lzma.LZMAError) as error:
+                unverified.append('could not read ' + str(path) + ': ' + str(error))
+    elif not args.no_network:
+        for label, url in DEFAULT_SOURCES:
+            try:
+                sources.append((label, fetch_index(url, args.timeout)))
+            except (OSError, ValueError, lzma.LZMAError) as error:
+                unverified.append('could not download ' + url + ': ' + str(error))
+    return sources, unverified
 
 
 def main(argv=None):
@@ -375,19 +452,8 @@ def main(argv=None):
         problems += report_problems
         notes += report_notes
         unverified += report_unverified
-    sources = []
-    if args.ubuntu_index:
-        for path in args.ubuntu_index:
-            try:
-                sources.append((str(path), load_index(path)))
-            except (OSError, ValueError, lzma.LZMAError) as error:
-                unverified.append('could not read ' + str(path) + ': ' + str(error))
-    elif not args.no_network:
-        for label, url in DEFAULT_SOURCES:
-            try:
-                sources.append((label, fetch_index(url, args.timeout)))
-            except (OSError, ValueError, lzma.LZMAError) as error:
-                unverified.append('could not download ' + url + ': ' + str(error))
+    sources, source_unverified = load_sources(args)
+    unverified += source_unverified
     index_problems, index_notes, index_unverified = check_indexes(sources, pins)
     problems += index_problems
     notes += index_notes

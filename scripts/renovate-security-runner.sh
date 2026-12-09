@@ -36,11 +36,13 @@ cleanup_completion() {
   rmdir -- "$completion_dir"
 }
 terminate_renovate() {
+  local signal=$1
+  local status=$2
   trap - TERM INT
   if [[ -n "$renovate_pid" ]]; then
-    kill -s "$1" "$renovate_pid" 2>/dev/null || true
+    kill -s "$signal" "$renovate_pid" 2>/dev/null || true
   fi
-  exit "$2"
+  exit "$status"
 }
 trap cleanup_completion EXIT
 trap 'terminate_renovate TERM 143' TERM

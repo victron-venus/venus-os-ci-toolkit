@@ -2,6 +2,8 @@
 from pathlib import Path
 import re
 
+PROC = Path('/proc')
+
 
 def require(condition, message):
     if not condition:
@@ -17,7 +19,7 @@ def group_path(text):
     return value
 
 
-def process_identity(pid, proc=Path('/proc')):
+def process_identity(pid, proc=PROC):
     require(type(pid) is int and pid > 0, 'Invalid process identity')
     path = proc / str(pid)
     before = (path / 'stat').read_text()
@@ -62,7 +64,7 @@ def read_limits(group, cgroups, result):
         result[name] = (directory / name).read_text().strip()
 
 
-def sample(pid, binding, proc=Path('/proc'), cgroups=Path('/sys/fs/cgroup'), observe=None):
+def sample(pid, binding, proc=PROC, cgroups=Path('/sys/fs/cgroup'), observe=None):
     # Emit partial observations even when validation fails or a cgroup file is
     # unavailable. The caller keeps this journal alongside failure artifacts.
     record = {'kind': 'limits', 'container_id': binding['container_id'],
@@ -92,7 +94,7 @@ def require_run_inside(child, binding):
     require(child['pid'] != binding['builder_process']['pid'], 'RUN marker belongs to builder itself')
 
 
-def run_processes(marker, binding, proc=Path('/proc')):
+def run_processes(marker, binding, proc=PROC):
     require(re.fullmatch(r'runner-proof-[0-9a-f]{32}', marker), 'Invalid RUN marker')
     found = []
     for directory in proc.iterdir():

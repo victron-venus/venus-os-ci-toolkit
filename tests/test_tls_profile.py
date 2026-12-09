@@ -123,8 +123,9 @@ class StrictTLSProfileTests(unittest.TestCase):
 
     def test_wrong_hostname_and_untrusted_ca_get_no_credentials(self):
         with self.strict(), self.server('strong', ssl.TLSVersion.TLSv1_3) as (url, received):
+            hostname = url.replace('localhost', '127.0.0.1')
             with self.assertRaises(urllib.error.URLError):
-                tls_profile.open_url(url.replace('localhost', '127.0.0.1'), timeout=5)
+                tls_profile.open_url(hostname, timeout=5)
             with patch.dict(os.environ, {'SSL_CERT_FILE': ''}):
                 with self.assertRaises(urllib.error.URLError):
                     tls_profile.open_url(url, timeout=5)

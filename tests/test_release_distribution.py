@@ -77,8 +77,9 @@ class DistributionSchemaTests(unittest.TestCase):
         self.rc["assets"].append({
             "name": name, "size": len(name), "sha256": hashlib.sha256(name.encode()).hexdigest(),
         })
+        raw = encoded(self.rc)
         with self.assertRaisesRegex(ValueError, "Undeclared release-inputs asset"):
-            distribution.stable_distribution(self.rc, encoded(self.rc))
+            distribution.stable_distribution(self.rc, raw)
 
     def test_partial_fuzz_declaration_cannot_be_reclassified_as_an_ordinary_payload(self):
         for remove in ("profile", "report", "receipt", "receipt-and-report"):
@@ -91,13 +92,15 @@ class DistributionSchemaTests(unittest.TestCase):
                                      if item["name"] != "release-inputs-fuzz.json"]
             if "report" in remove:
                 altered["assets"] = [item for item in altered["assets"] if item["name"] != "fuzz-report.json"]
+            raw = encoded(altered)
             with self.subTest(remove=remove), self.assertRaises(ValueError):
-                distribution.stable_distribution(altered, encoded(altered))
+                distribution.stable_distribution(altered, raw)
         for profile in ({}, None, False, [], "rc"):
             altered = deepcopy(self.rc)
             altered["fuzzing_profile"] = profile
+            raw = encoded(altered)
             with self.subTest(profile=profile), self.assertRaises(ValueError):
-                distribution.stable_distribution(altered, encoded(altered))
+                distribution.stable_distribution(altered, raw)
 
     def test_raw_manifest_hash_is_not_a_reserialized_hash(self):
         raw = json.dumps(self.rc, indent=4).encode() + b"\n"
@@ -124,18 +127,21 @@ class DistributionSchemaTests(unittest.TestCase):
         for key, value in changes:
             altered = deepcopy(self.compact)
             altered[key] = value
+            raw = encoded(altered)
             with self.subTest(key=key), self.assertRaises(ValueError):
-                distribution.parse_distribution(encoded(altered), "owner/player", "v1.2.3")
+                distribution.parse_distribution(raw, "owner/player", "v1.2.3")
         for key, value in (("url", "https://other.test/rc"), ("tag", "v1.2.3"),
                            ("run_attempt", True), ("run_id", 0), ("source_sha", "b" * 40),
                            ("manifest_sha256", "X" * 64)):
             altered = deepcopy(self.compact)
             altered["rc_evidence"][key] = value
+            raw = encoded(altered)
             with self.subTest(key=key), self.assertRaises(ValueError):
-                distribution.parse_distribution(encoded(altered), "owner/player", "v1.2.3")
+                distribution.parse_distribution(raw, "owner/player", "v1.2.3")
         self.rc["schema"] = 2
+        raw = encoded(self.rc)
         with self.assertRaises(ValueError):
-            distribution.stable_distribution(self.rc, encoded(self.rc))
+            distribution.stable_distribution(self.rc, raw)
 
     def test_duplicate_json_fields_bad_assets_and_resource_bounds_rejected(self):
         duplicate = encoded(self.compact).replace(b'"schema": 2', b'"schema": 2, "schema": 2')
@@ -147,11 +153,13 @@ class DistributionSchemaTests(unittest.TestCase):
                            ("sha256", "0" * 63), ("extra", "no")):
             altered = deepcopy(self.compact)
             altered["assets"][0][key] = value
+            raw = encoded(altered)
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                distribution.parse_distribution(encoded(altered), "owner/player", "v1.2.3")
+                distribution.parse_distribution(raw, "owner/player", "v1.2.3")
         self.compact["assets"].append(deepcopy(self.compact["assets"][0]))
+        raw = encoded(self.compact)
         with self.assertRaises(ValueError):
-            distribution.parse_distribution(encoded(self.compact), "owner/player", "v1.2.3")
+            distribution.parse_distribution(raw, "owner/player", "v1.2.3")
 
     def test_zero_byte_payload_retains_its_exact_identity(self):
         empty = {"name": "empty-marker", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}
@@ -168,8 +176,9 @@ class DistributionSchemaTests(unittest.TestCase):
                      lambda x: x["version_plan"].update(promotion="final-build")):
             altered = deepcopy(self.rc)
             edit(altered)
+            raw = encoded(altered)
             with self.assertRaises(ValueError):
-                distribution.stable_distribution(altered, encoded(altered))
+                distribution.stable_distribution(altered, raw)
 
     def test_projection_rejects_dropped_added_rehashed_or_reordered_payloads(self):
         for edit in (lambda x: x["assets"].pop(),
@@ -188,7 +197,7 @@ class CompactPromotionTests(unittest.TestCase):
     start_run = versioned.LifecycleTests.start_run
     release_run = versioned.LifecycleTests.release_run
 
-    def build_current(self):
+    def build_current(self):  # NOSONAR - inherited release_run hook dispatches here
         plan = versioned.LifecycleTests.build_current(self)
         if (getattr(self, "manifest_payload", False) or getattr(self, "empty_payload", False)
                 or getattr(self, "ordinary_fuzz_report_payload", False)):
@@ -340,7 +349,7 @@ class CompactPromotionTests(unittest.TestCase):
                 versioned.lifecycle.prepare(self.args)
             with patch.object(rc, "GitHub", return_value=self.gh), self.assertRaises(rc.ReleaseError):
                 rc.promote(args)
-            self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)
+            self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))
 
     def test_compiled_signature_requirement_rejects_before_publication(self):
         published, _, _, _ = self.accepted_rc()
@@ -359,7 +368,7 @@ class CompactPromotionTests(unittest.TestCase):
         writes = deepcopy(self.gh.writes), deepcopy(self.gh.ledger_writes)
         with patch.object(rc, "GitHub", return_value=self.gh), self.assertRaises(rc.ReleaseError):
             rc.promote(args)
-        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)
+        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))
 
     def test_rehashed_but_invalid_omitted_receipt_is_verified_before_projection(self):
         published, _, manifest, _ = self.accepted_rc()
@@ -382,7 +391,7 @@ class CompactPromotionTests(unittest.TestCase):
         writes = deepcopy(self.gh.writes), deepcopy(self.gh.ledger_writes)
         with patch.object(rc, "GitHub", return_value=self.gh), self.assertRaises(rc.ReleaseError):
             rc.promote(args)
-        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)
+        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))
 
     def test_candidate_snapshot_is_rechecked_after_full_receipt_verification(self):
         published, _, _, _ = self.accepted_rc()
@@ -398,7 +407,7 @@ class CompactPromotionTests(unittest.TestCase):
             rc, "prepare_stable_distribution", side_effect=changed_after_verification
         ), self.assertRaisesRegex(rc.ReleaseError, "Candidate changed"):
             rc.promote(args)
-        self.assertEqual((self.gh.writes, self.gh.ledger_writes), writes)
+        self.assertEqual(writes, (self.gh.writes, self.gh.ledger_writes))
 
 
 if __name__ == "__main__":

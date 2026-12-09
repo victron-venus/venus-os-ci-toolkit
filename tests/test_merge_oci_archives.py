@@ -287,12 +287,10 @@ class MergeTest(unittest.TestCase):
             descriptors.append(descriptor)
             raise OSError("cannot wrap descriptor")
 
-        with self.assertRaisesRegex(OSError, "cannot wrap descriptor"):
-            with (
-                ExitStack() as stack,
-                mock.patch.object(oci.os, "fdopen", side_effect=fail),
-            ):
-                oci.Archive(source, "linux/amd64", VERSION, REVISION, stack)
+        stack = ExitStack()
+        with self.assertRaisesRegex(OSError, "cannot wrap descriptor"), \
+                mock.patch.object(oci.os, "fdopen", side_effect=fail), stack:
+            oci.Archive(source, "linux/amd64", VERSION, REVISION, stack)
         self.assertEqual(len(descriptors), 1)
         try:
             with self.assertRaises(OSError) as raised:

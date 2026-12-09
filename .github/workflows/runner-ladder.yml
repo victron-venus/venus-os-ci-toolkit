@@ -139,7 +139,9 @@ on:
 # runner, so `actions` must be declared even though each job narrows it.
 permissions:
   contents: read
-  actions: write
+  # A caller can grant only permissions the workflow declares here; each job
+  # that writes narrows this to its own job-level block.
+  actions: write  # NOSONAR - the reusable-workflow caller grant requires this top-level declaration; tests/test_runner_ladder.py asserts it.
 
 jobs:
   ladder-runcloud:

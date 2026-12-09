@@ -15,6 +15,7 @@ else:
     import release_versioned as lifecycle
     import version_plan
 
+INVALID_TIMESTAMP = "Invalid promotion evidence timestamp"
 ARTIFACT = "release-promotion-evidence"
 FILE = "promotion.json"
 MAX_BYTES = 32_768
@@ -110,12 +111,12 @@ def verify_jobs(gh: rc.GitHub, run_id: int, attempt: int, source: str) -> dict:
 
 def evidence_time(value: object) -> datetime:
     """Require an absolute timestamp before comparing GitHub evidence metadata."""
-    rc.require(isinstance(value, str), "Invalid promotion evidence timestamp")
+    rc.require(isinstance(value, str), INVALID_TIMESTAMP)
     try:
         result = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as error:
-        raise rc.ReleaseError("Invalid promotion evidence timestamp") from error
-    rc.require(result.utcoffset() is not None, "Invalid promotion evidence timestamp")
+        raise rc.ReleaseError(INVALID_TIMESTAMP) from error
+    rc.require(result.utcoffset() is not None, INVALID_TIMESTAMP)
     return result
 
 

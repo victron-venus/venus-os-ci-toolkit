@@ -163,8 +163,9 @@ class NucProfileOutputTests(unittest.TestCase):
             with self.subTest(value=value):
                 rows = copy.deepcopy(ROWS)
                 rows[0]['listener_node'] = value
+                config = plan()
                 with self.assertRaisesRegex(ValueError, 'Listener node'):
-                    render(plan(), rows)
+                    render(config, rows)
                 with self.assertRaisesRegex(ValueError, 'Listener node'):
                     arc.values(rows[0], 'ci', MP_IMAGE, NATIVE_IMAGE, MP_IP,
                                listener_node='control-node')
@@ -437,7 +438,7 @@ class NucProfileOutputTests(unittest.TestCase):
         guard = policy(documents, '-workers')['spec']
         self.assertNotIn('namespaceSelector', guard['matchConstraints'])
         resources = {resource for rule in guard['matchConstraints']['resourceRules'] for resource in rule['resources']}
-        self.assertTrue({'pods', 'pods/status', 'pods/ephemeralcontainers'} <= resources)
+        self.assertLessEqual({'pods', 'pods/status', 'pods/ephemeralcontainers'}, resources)
         for resource in ('pods', 'pods/status', 'pods/ephemeralcontainers'):
             operations = {operation for rule in guard['matchConstraints']['resourceRules']
                           if resource in rule['resources'] for operation in rule['operations']}
@@ -474,8 +475,9 @@ class NucProfileOutputTests(unittest.TestCase):
 
     def test_legacy_single_scope_and_explicit_plan_agree_but_legacy_remains_standard_only(self):
         self.assertEqual(render(arc.NucKvmConfig(TARGETS[0][0], NUC_IMAGE, NUC_IP)), render(plan((TARGETS[0],))))
+        config = arc.NucKvmConfig('example/heavy', NUC_IMAGE, NUC_IP)
         with self.assertRaises(ValueError):
-            render(arc.NucKvmConfig('example/heavy', NUC_IMAGE, NUC_IP))
+            render(config)
 
 
 class NucProfileDecisionTests(unittest.TestCase):
@@ -732,8 +734,9 @@ class NucReleaseTests(unittest.TestCase):
         for changes in ({'visibility': 'public'}, {'profiles': ['ci', 'automation']}):
             rows = copy.deepcopy(ROWS)
             rows[0].update(changes)
+            config = plan((self.target,))
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                render(plan((self.target,)), rows)
+                render(config, rows)
 
 
 class NucProfileInputTests(unittest.TestCase):
@@ -758,8 +761,9 @@ class NucProfileInputTests(unittest.TestCase):
                 render(config)
         for address in (MP_IP, '127.0.0.1', '0.0.0.0', '169.254.169.254', '224.0.0.1',
                         '::1', 'host.invalid', NUC_IP + '/32', NUC_IP + ':19999'):
+            config = plan(node_ip=address)
             with self.subTest(address=address), self.assertRaises(ValueError):
-                render(plan(node_ip=address))
+                render(config)
 
     def test_selected_inventory_requires_private_declared_compatible_profiles(self):
         mutations = [
@@ -771,10 +775,13 @@ class NucProfileInputTests(unittest.TestCase):
         for index, changes in mutations:
             rows = copy.deepcopy(ROWS)
             rows[index].update(changes)
+            config = plan()
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                render(plan(), rows)
+                render(config, rows)
+        inventory = ROWS + [copy.deepcopy(ROWS[0])]
+        config = plan()
         with self.assertRaises(ValueError):
-            render(plan(), ROWS + [copy.deepcopy(ROWS[0])])
+            render(config, inventory)
 
     def test_strict_plan_json_and_cli_reject_bad_input_before_output_is_created(self):
         valid = {'targets': [{'scope': scope, 'profile': profile} for scope, profile in TARGETS],

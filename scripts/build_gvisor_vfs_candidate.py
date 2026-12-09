@@ -60,6 +60,13 @@ BUILD_TARGETS = ["//debian:gvisor-release-tar-bz2", "//:release",
 TEST_TARGETS = ["//pkg/sentry/vfs:vfs_test",
                 "//runsc/prewarmer:prewarmer_single_page_test"]
 LABEL = "org.gvisor.candidate.owner"
+PATCH_NAME = "vfs-final-symlink.patch"
+SDK_PATCH_NAME = "go-sdk-1.27.3.patch"
+MODIFICATIONS_NAME = "MODIFICATIONS.txt"
+TREE_REVISION = "HEAD^{tree}"
+CANDIDATE_ARCHIVE = "gvisor-candidate.tar.bz2"
+MODULE_LOCK_NAME = "MODULE.bazel.lock"
+STABLE_STATUS_NAME = "stable-status.txt"
 MAX_ARTIFACT = 500_000_000
 DISK_FLOOR = 2_000_000_000
 WORK_SECONDS = 90 * 60
@@ -110,9 +117,10 @@ def validate_event(env, event):
     branch = repo.get("default_branch")
     require(isinstance(branch, str) and branch, "Default branch is missing")
     require(env.get("GITHUB_REF") == "refs/heads/" + branch, "Default branch required")
-    require(re.fullmatch(r"[0-9a-f]{40}", env.get("GITHUB_SHA", "")), "Invalid workflow SHA")
+    require(re.fullmatch(r"[\da-f]{40}", env.get("GITHUB_SHA", ""), re.ASCII),
+            "Invalid workflow SHA")
     for name in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
-        require(re.fullmatch(r"[1-9][0-9]*", env.get(name, "")), "Invalid run identity")
+        require(re.fullmatch(r"[1-9]\d*", env.get(name, ""), re.ASCII), "Invalid run identity")
 
 
 class Supervisor:
@@ -169,8 +177,8 @@ def container_args(name, owner, source, build, script, patch, sdk_patch, uid, gi
             "--mount", f"type=bind,source={source},target=/workspace",
             "--mount", f"type=bind,source={build},target=/build",
             "--mount", f"type=bind,source={script},target=/control/build.py,readonly",
-            "--mount", f"type=bind,source={patch},target=/control/vfs-final-symlink.patch,readonly",
-            "--mount", f"type=bind,source={sdk_patch},target=/control/go-sdk-1.27.3.patch,readonly",
+            "--mount", f"type=bind,source={patch},target=/control/{PATCH_NAME},readonly",
+            "--mount", f"type=bind,source={sdk_patch},target=/control/{SDK_PATCH_NAME},readonly",
             "--workdir", "/workspace", "--network", "bridge",
             "--env", "HOME=/build/home", "--env", "LANG=C.UTF-8",
             "--env", "LC_ALL=C.UTF-8", "--env", "GOMAXPROCS=2",
@@ -241,9 +249,9 @@ def validate_stamp(path, expected_version):
 
 
 def validate_provenance_files(directory):
-    expected = {"LICENSE": LICENSE_SHA, "vfs-final-symlink.patch": PATCH_SHA,
-                "go-sdk-1.27.3.patch": SDK_PATCH_SHA,
-                "MODIFICATIONS.txt": hashlib.sha256(MODIFICATION_NOTICE.encode()).hexdigest()}
+    expected = {"LICENSE": LICENSE_SHA, PATCH_NAME: PATCH_SHA,
+                SDK_PATCH_NAME: SDK_PATCH_SHA,
+                MODIFICATIONS_NAME: hashlib.sha256(MODIFICATION_NOTICE.encode()).hexdigest()}
     for name, wanted in expected.items():
         path = directory / name
         require(path.is_file() and not path.is_symlink(), "Missing or invalid provenance file: " + name)
@@ -328,13 +336,13 @@ def inside():
     # Gazelle preserves TMPDIR; Bazel also uses the client value for local actions.
     env["TMPDIR"] = str(temporary)
     sup = Supervisor(env, [source, build])
-    before = sup.run(["git", "rev-parse", "HEAD^{tree}"], cwd=source, capture=True)
+    before = sup.run(["git", "rev-parse", TREE_REVISION], cwd=source, capture=True)
     require(sup.run(["git", "describe", "--exact-match", "--tags", "HEAD"],
                     cwd=source, capture=True) == VERSION, "Candidate tag mismatch")
     require(digest(source / "LICENSE") == LICENSE_SHA, "Upstream license digest mismatch")
-    patch = Path("/control/vfs-final-symlink.patch")
+    patch = Path("/control") / PATCH_NAME
     require(digest(patch) == PATCH_SHA, "Mounted patch digest mismatch")
-    sdk_patch = Path("/control/go-sdk-1.27.3.patch")
+    sdk_patch = Path("/control") / SDK_PATCH_NAME
     require(digest(sdk_patch) == SDK_PATCH_SHA, "Mounted SDK patch digest mismatch")
     bazel_version = sup.run(bazel("version", "--gnu_format"), cwd=source, capture=True)
     require("bazel 8.8.1" in bazel_version, "Unexpected Bazel version")
@@ -351,7 +359,7 @@ def inside():
         require(path.is_relative_to(build), "Unexpected Bazel output path")
     archive = bindir / "debian/gvisor.tar.bz2"
     members = validate_bundle(archive, expected_version=VERSION)
-    shutil.copyfile(archive, output / "gvisor-candidate.tar.bz2")
+    shutil.copyfile(archive, output / CANDIDATE_ARCHIVE)
     test_binary = bindir / "test/syscalls/linux/open_test"
     require(test_binary.stat().st_size <= 100_000_000, "Open test binary too large")
     open_meta = elf_metadata(test_binary.read_bytes(), require_static=False)
@@ -363,23 +371,23 @@ def inside():
         cases[label] = validate_test_xml(xml)
         shutil.copyfile(xml, output / (name + ".xml"))
     sup.run(["git", "diff", "--exit-code", "HEAD", "--"], cwd=source)
-    require(sup.run(["git", "rev-parse", "HEAD^{tree}"], cwd=source, capture=True) == before,
+    require(sup.run(["git", "rev-parse", TREE_REVISION], cwd=source, capture=True) == before,
             "Source tree identity changed")
-    lock = source / "MODULE.bazel.lock"
+    lock = source / MODULE_LOCK_NAME
     require(lock.is_file() and not lock.is_symlink(), "Resolved module lockfile missing")
     require(lock.stat().st_size < 10_000_000, "Module lockfile too large")
-    shutil.copyfile(lock, output / "MODULE.bazel.lock")
+    shutil.copyfile(lock, output / MODULE_LOCK_NAME)
     output_base = Path(sup.run(bazel("info", *flags, "output_base"), cwd=source, capture=True)).resolve()
     require(output_base.is_relative_to(build), "Unexpected output base")
     output_path = Path(sup.run(bazel("info", *flags, "output_path"), cwd=source, capture=True)).resolve()
     require(output_path.is_relative_to(build), "Unexpected Bazel output path")
-    stamp = output_path / "stable-status.txt"
+    stamp = output_path / STABLE_STATUS_NAME
     stamp_check = validate_stamp(stamp, VERSION)
-    shutil.copyfile(stamp, output / "stable-status.txt")
+    shutil.copyfile(stamp, output / STABLE_STATUS_NAME)
     shutil.copyfile(source / "LICENSE", output / "LICENSE")
-    shutil.copyfile(patch, output / "vfs-final-symlink.patch")
-    shutil.copyfile(sdk_patch, output / "go-sdk-1.27.3.patch")
-    (output / "MODIFICATIONS.txt").write_text(MODIFICATION_NOTICE)
+    shutil.copyfile(patch, output / PATCH_NAME)
+    shutil.copyfile(sdk_patch, output / SDK_PATCH_NAME)
+    (output / MODIFICATIONS_NAME).write_text(MODIFICATION_NOTICE)
     provenance_files = validate_provenance_files(output)
     sdk_records = []
     for sdk_go in sorted((output_base / "external").glob("*/bin/go")):
@@ -413,10 +421,10 @@ def inside():
 
 
 def stage_artifacts(directory, destination):
-    allowed = {"gvisor-candidate.tar.bz2", "open_test", "build-receipt.json",
-               "MODULE.bazel.lock", "vfs_test.xml", "prewarmer_single_page_test.xml",
-               "LICENSE", "MODIFICATIONS.txt", "vfs-final-symlink.patch", "stable-status.txt",
-               "go-sdk-1.27.3.patch"}
+    allowed = {CANDIDATE_ARCHIVE, "open_test", "build-receipt.json",
+               MODULE_LOCK_NAME, "vfs_test.xml", "prewarmer_single_page_test.xml",
+               "LICENSE", MODIFICATIONS_NAME, PATCH_NAME, STABLE_STATUS_NAME,
+               SDK_PATCH_NAME}
     require(directory.is_dir() and not directory.is_symlink(), "Invalid artifact directory")
     require({p.name for p in directory.iterdir()} == allowed, "Unexpected artifact file set")
     total, sums = 0, {}
@@ -426,14 +434,14 @@ def stage_artifacts(directory, destination):
         total += path.stat().st_size
         require(total <= MAX_ARTIFACT - 1_000_000, "Artifact size budget exceeded")
         sums[name] = {"sha256": digest(path), "bytes": path.stat().st_size}
-        if name == "gvisor-candidate.tar.bz2":
+        if name == CANDIDATE_ARCHIVE:
             h = hashlib.sha512()
             with path.open("rb") as source:
                 for chunk in iter(lambda: source.read(1 << 20), b""):
                     h.update(chunk)
             sums[name]["sha512"] = h.hexdigest()
-    validate_bundle(directory / "gvisor-candidate.tar.bz2", expected_version=VERSION)
-    validate_stamp(directory / "stable-status.txt", VERSION)
+    validate_bundle(directory / CANDIDATE_ARCHIVE, expected_version=VERSION)
+    validate_stamp(directory / STABLE_STATUS_NAME, VERSION)
     validate_provenance_files(directory)
     for name in ("vfs_test.xml", "prewarmer_single_page_test.xml"):
         validate_test_xml(directory / name)
@@ -516,7 +524,8 @@ def host_build():
         sup.run([*git, "commit", "-m", message], cwd=source, extra_env=identity)
         sup.run([*git, "-c", "tag.gpgSign=false", "tag", VERSION], cwd=source)
         receipt["candidate_commit"] = sup.run([*git, "rev-parse", "HEAD"], cwd=source, capture=True)
-        receipt["candidate_tree"] = sup.run([*git, "rev-parse", "HEAD^{tree}"], cwd=source, capture=True)
+        receipt["candidate_tree"] = sup.run([*git, "rev-parse", TREE_REVISION],
+                                            cwd=source, capture=True)
         receipt["free_before_bazel_bytes"] = sup.check(8_000_000_000)
         args = container_args(container_name, token, source, build, script, patch, sdk_patch,
                               os.getuid(), os.getgid())
@@ -529,7 +538,7 @@ def host_build():
         require(state[0]["State"]["ExitCode"] == 0 and not state[0]["State"].get("OOMKilled"),
                 "Builder container failed or was OOM killed")
         sup.run([*git, "diff", "--exit-code", "HEAD", "--"], cwd=source)
-        require(sup.run([*git, "rev-parse", "HEAD^{tree}"], cwd=source, capture=True) ==
+        require(sup.run([*git, "rev-parse", TREE_REVISION], cwd=source, capture=True) ==
                 receipt["candidate_tree"], "Source tree changed during build")
         stage_artifacts(build / "output", artifacts)
         receipt["status"] = "artifact-and-allowed-unit-tests-passed-not-runtime-qualified"
