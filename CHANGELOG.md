@@ -4,6 +4,7 @@
 
 ### Changed
 
+- release: stable publication no longer needs a release-environment reviewer approval. The publisher still checks the accepted RC, the Release gate, immutable evidence and every payload checksum, and `scripts/release.py doctor` reports the environment and whether reviewers are configured. A required-reviewer rule remains an owner setting, and publication waits for that approval when the rule exists.
 - consumers: accept `ci_execution: self-hosted` in the local client, the renderer and the
   fleet submission path. This mode keeps local validation as the merge gate and runs
   dependency validation on the isolated private pool. The renderer writes only

@@ -184,7 +184,7 @@ def dispatch(args: argparse.Namespace, config: dict) -> None:
         f"Track: https://github.com/{repo}/actions/workflows/release-pipeline.yml"
     )
     if args.command == "stable":
-        print("The stable job waits for the release environment's required reviewer.")
+        print("The stable job promotes the named RC through the release environment.")
 
 
 def arguments() -> argparse.Namespace:
@@ -320,7 +320,7 @@ def collect_assets() -> None:
 
 
 def doctor(config: dict) -> None:
-    """Report whether stable publication has configured environment reviewers."""
+    """Report the release environment used by stable publication."""
     repo = repository(config)
     if config.get("mode") == "validation-only":
         print(
@@ -335,21 +335,19 @@ def doctor(config: dict) -> None:
         )
         return
     environment = gh_json("api", f"repos/{repo}/environments/release")
+    if environment.get("name") != "release":
+        raise ValueError("The 'release' environment is missing")
     reviewers = [
         rule
         for rule in environment.get("protection_rules", [])
         if rule.get("type") == "required_reviewers" and rule.get("reviewers")
     ]
-    if not reviewers:
-        raise ValueError(
-            "Environment 'release' must have required reviewers before stable publication"
-        )
     print(
         json.dumps(
             {
                 "repository": repo,
                 "release_environment": environment["html_url"],
-                "reviewers_configured": True,
+                "reviewers_configured": bool(reviewers),
             },
             indent=2,
         )

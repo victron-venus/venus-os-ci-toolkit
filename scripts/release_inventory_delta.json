@@ -287,6 +287,24 @@
               "after": "        automatic = (run[\"event\"], channel) in {(\"push\", \"beta\"), (\"schedule\", \"nightly\")}\n        _require_source_snapshot(automatic, source_ref, info, run)\n"
             }
           ]
+        },
+        {
+          "before_sha256": "5d23e02b73c163f09208e33c2d860f57b46ef4af21fb3661e609babb40dceeae",
+          "after_sha256": "8d95147a8448bd71addfed61a07b8d2dd684562ea88efc568dccd7ec06504472",
+          "hunks": [
+            {
+              "before": "    rc.require_reviewers(gh)\n    candidate, parent = verified_rc(gh, inputs.get(\"rc_tag\"), info, run)",
+              "after": "    candidate, parent = verified_rc(gh, inputs.get(\"rc_tag\"), info, run)"
+            },
+            {
+              "before": "    rc.require_reviewers(gh)\n    candidate, parent = verified_rc(gh, event_inputs().get(\"rc_tag\"), info, run)",
+              "after": "    candidate, parent = verified_rc(gh, event_inputs().get(\"rc_tag\"), info, run)"
+            },
+            {
+              "before": "        verify_reservation(gh, plan, cast(int, run[\"id\"]), parent)\n        if channel == \"stable\":\n            rc.require_reviewers(gh)\n",
+              "after": "        verify_reservation(gh, plan, cast(int, run[\"id\"]), parent)\n"
+            }
+          ]
         }
       ]
     }

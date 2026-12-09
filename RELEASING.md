@@ -112,17 +112,21 @@ Before requesting stable, the maintainer must:
   tested RC tag, source SHA, results and limitations in the PR or linked issue.
 - Confirm the original RC run succeeded and that no unresolved release blocker
   applies. Changing a binary after acceptance invalidates that acceptance.
-- Request the exact RC's stable promotion and approve the pending release job.
-  Publish user-facing notes alongside the generated provenance without replacing
-  any payload or manifest.
+- Request the exact RC's stable promotion. If the owner configured required
+  reviewers on the `release` environment, approve the pending release job. Publish
+  user-facing notes alongside the generated provenance without replacing any
+  payload or manifest.
 
-The current application adapter uses the `release` environment's required reviewer
-on public repositories, where that capability is available without a paid private
-repository security plan. A single maintainer may request and approve a release;
-this is not an independently enforced two-person review policy. Administrative
-bypass allowed by the owner's GitHub environment policy is separate from the CLI
-and does not disable the publisher's provenance checks. Human acceptance
-and release-note quality remain maintainer responsibilities, not inferred CI results.
+The current application adapter does not require a reviewer approval. Stable
+publication starts with the request and uses the `release` environment for its
+default-branch-only policy. An owner may still configure required reviewers in
+GitHub; the publisher then waits for that approval before it writes the tag, and
+`python3 scripts/release.py doctor` reports whether reviewers are configured.
+That wait is an owner setting, not a toolkit requirement, and it is not an
+independently enforced two-person review policy. Administrative bypass allowed by
+the owner's GitHub environment policy is separate from the CLI and does not
+disable the publisher's provenance checks. Human acceptance and release-note
+quality remain maintainer responsibilities, not inferred CI results.
 
 ## Publication and deployment
 

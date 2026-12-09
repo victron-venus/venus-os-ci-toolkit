@@ -57,10 +57,21 @@ class ClientTest(unittest.TestCase):
             run.assert_not_called()
 
     def test_validation_only_doctor_does_not_request_paid_environment(self):
-        """Infrastructure needs no release reviewers or environment API call."""
+        """Infrastructure needs no release environment API call."""
         with mock.patch.object(client, "gh_json") as api:
             client.doctor({"repository": "owner/repo", "mode": "validation-only"})
         api.assert_not_called()
+
+    def test_doctor_reports_release_environment_without_reviewers(self):
+        """Stable publication needs the environment, not a reviewer rule."""
+        environment = {
+            "name": "release",
+            "html_url": "https://example.invalid/env/release",
+            "protection_rules": [],
+        }
+        with mock.patch.object(client, "gh_json", return_value=environment) as api:
+            client.doctor({"repository": "owner/repo"})
+        self.assertEqual(api.call_count, 1)
 
     def test_source_versions(self):
         """Resolve supported committed plain-text, JSON and TOML version sources."""
