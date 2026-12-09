@@ -141,107 +141,116 @@ def tool(name):
     return trusted_tool(result)
 
 
-def execute(args):
-    require(sys.version_info >= (3, 12), "Python 3.12 or newer required")
-    if args.command == "github-publish":
-        from .github_api import publish
+def _github_publish(args):
+    from .github_api import publish
 
-        return publish(args.manifest, args.manifest_sha256, args.token_file,
-                       apply=args.apply, journal=args.journal_dir,
-                       catalog_file=args.catalog, identity=args.identity, age=args.age)
-    if args.command == "catalog-materialize":
-        from .catalog_delivery import materialize
+    return publish(args.manifest, args.manifest_sha256, args.token_file,
+                   apply=args.apply, journal=args.journal_dir,
+                   catalog_file=args.catalog, identity=args.identity, age=args.age)
 
-        return materialize(args.catalog, args.identity, args.age,
-                           expected_sha256=args.expected_sha256, generation=args.generation,
-                           name=args.entry, revision=args.revision, output=args.output)
-    if args.command == "hcp-prepare":
-        from .hcp import prepare
 
-        return prepare(args.terraform_dir)
-    if args.command == "drill":
-        from .drill import run_drill
+def _catalog_materialize(args):
+    from .catalog_delivery import materialize
 
-        return run_drill(tool(args.age), tool(args.age_keygen))
-    if args.command == "recovery-check":
-        from .recovery import check
+    return materialize(args.catalog, args.identity, args.age,
+                       expected_sha256=args.expected_sha256, generation=args.generation,
+                       name=args.entry, revision=args.revision, output=args.output)
 
-        # Do not resolve the tool or open an identity until the ciphertext matches.
-        return check(
-            args.catalog,
-            args.identity,
-            args.age,
-            expected_sha256=args.expected_sha256,
-            generation=args.generation,
-        )
-    if args.command == "fetch":
-        # Reject malformed requests before any credential or network access.
+
+def _hcp_prepare(args):
+    from .hcp import prepare
+
+    return prepare(args.terraform_dir)
+
+
+def _drill(args):
+    from .drill import run_drill
+
+    return run_drill(tool(args.age), tool(args.age_keygen))
+
+
+def _recovery_check(args):
+    from .recovery import check
+
+    # Do not resolve the tool or open an identity until the ciphertext matches.
+    return check(
+        args.catalog,
+        args.identity,
+        args.age,
+        expected_sha256=args.expected_sha256,
+        generation=args.generation,
+    )
+
+
+def _fetch(args):
+    # Reject malformed requests before any credential or network access.
+    require(
+        args.version_number > 0
+        and re.fullmatch("[0-9a-f]{64}", args.expected_sha256) is not None,
+        "explicit version and independent SHA-256 required",
+    )
+    require(
+        catalog.text(args.secret_id, r"ocid1\.vaultsecret\.[A-Za-z0-9._-]+"),
+        "invalid secret identifier",
+    )
+    from .oci_api import SDK
+
+    api = SDK(args.region, args.auth, args.config, args.profile)
+    value = api.payload(args.secret_id, args.version_number)
+    return materialize_bytes(value, Path(args.output), args.expected_sha256)
+
+
+def _encrypt(args, age):
+    require(
+        bool(args.previous) == bool(args.identity),
+        "previous catalog and identity must be supplied together",
+    )
+    raw = sys.stdin.buffer.read(catalog.MAX_CATALOG + 1)
+    value = catalog.decode(raw)
+    previous = (
+        catalog.decode(decrypt(args.previous, args.identity, age))
+        if args.previous
+        else None
+    )
+    catalog.lineage(value, previous)
+    for recipient in args.recipient:
         require(
-            args.version_number > 0
-            and re.fullmatch("[0-9a-f]{64}", args.expected_sha256) is not None,
-            "explicit version and independent SHA-256 required",
+            catalog.text(recipient, r"age1[0-9a-z]{58}", 62),
+            "use a native age recipient",
         )
-        require(
-            catalog.text(args.secret_id, r"ocid1\.vaultsecret\.[A-Za-z0-9._-]+"),
-            "invalid secret identifier",
-        )
-        from .oci_api import SDK
+    argv = [age, "--encrypt"]
+    for recipient in args.recipient:
+        argv.extend(["--recipient", recipient])
+    encrypted = process(argv, raw)
+    require(
+        encrypted.startswith(b"age-encryption.org/v1\n"), "unexpected age output"
+    )
+    new_private(args.output, encrypted)
+    return {
+        "status": "encrypted",
+        "generation": value["generation"],
+        "entries": len(value["entries"]),
+    }
 
-        api = SDK(args.region, args.auth, args.config, args.profile)
-        value = api.payload(args.secret_id, args.version_number)
-        return materialize_bytes(value, Path(args.output), args.expected_sha256)
-    age = tool(args.age)
-    if args.command == "encrypt":
-        require(
-            bool(args.previous) == bool(args.identity),
-            "previous catalog and identity must be supplied together",
-        )
-        raw = sys.stdin.buffer.read(catalog.MAX_CATALOG + 1)
-        value = catalog.decode(raw)
-        previous = (
-            catalog.decode(decrypt(args.previous, args.identity, age))
-            if args.previous
-            else None
-        )
-        catalog.lineage(value, previous)
-        for recipient in args.recipient:
-            require(
-                catalog.text(recipient, r"age1[0-9a-z]{58}", 62),
-                "use a native age recipient",
-            )
-        argv = [age, "--encrypt"]
-        for recipient in args.recipient:
-            argv.extend(["--recipient", recipient])
-        encrypted = process(argv, raw)
-        require(
-            encrypted.startswith(b"age-encryption.org/v1\n"), "unexpected age output"
-        )
-        new_private(args.output, encrypted)
-        return {
-            "status": "encrypted",
-            "generation": value["generation"],
-            "entries": len(value["entries"]),
-        }
-    value = catalog.decode(decrypt(args.catalog, args.identity, age))
-    if args.command in ("validate", "plan"):
-        result = catalog.plan(value)
-        result["status"] = "valid" if args.command == "validate" else "planned"
-        return result
-    if args.command == "oci-publish":
-        require(
-            not args.apply or args.generation == value["generation"],
-            "explicit matching generation required",
-        )
-        from .oci_api import SDK, publish
 
-        clients = {}
+def _oci_publish(args, value):
+    require(
+        not args.apply or args.generation == value["generation"],
+        "explicit matching generation required",
+    )
+    from .oci_api import SDK, publish
 
-        def get(region):
-            if region not in clients:
-                clients[region] = SDK(region, args.auth, args.config, args.profile)
-            return clients[region]
+    clients = {}
 
-        return publish(value, get, apply=args.apply, generation=args.generation)
+    def get(region):
+        if region not in clients:
+            clients[region] = SDK(region, args.auth, args.config, args.profile)
+        return clients[region]
+
+    return publish(value, get, apply=args.apply, generation=args.generation)
+
+
+def _hcp_run(args, value):
     from .hcp import run
 
     return run(
@@ -251,6 +260,34 @@ def execute(args):
         apply=args.command == "hcp-apply",
         generation=getattr(args, "generation", None),
     )
+
+
+DIRECT = {
+    "github-publish": _github_publish,
+    "catalog-materialize": _catalog_materialize,
+    "hcp-prepare": _hcp_prepare,
+    "drill": _drill,
+    "recovery-check": _recovery_check,
+    "fetch": _fetch,
+}
+
+
+def execute(args):
+    require(sys.version_info >= (3, 12), "Python 3.12 or newer required")
+    direct = DIRECT.get(args.command)
+    if direct is not None:
+        return direct(args)
+    age = tool(args.age)
+    if args.command == "encrypt":
+        return _encrypt(args, age)
+    value = catalog.decode(decrypt(args.catalog, args.identity, age))
+    if args.command in ("validate", "plan"):
+        result = catalog.plan(value)
+        result["status"] = "valid" if args.command == "validate" else "planned"
+        return result
+    if args.command == "oci-publish":
+        return _oci_publish(args, value)
+    return _hcp_run(args, value)
 
 
 def main(argv=None):
