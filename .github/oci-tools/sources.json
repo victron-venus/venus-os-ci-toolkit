@@ -66,11 +66,11 @@
     }
   },
   "trivy_db": {
-    "db_sha256": "da0da07ff086fd88a1bb78a0cbd38871a6ee4efa860cf561e18d23b504d6bb47",
-    "digest": "sha256:be13c2a6317c15b5061b91c67169d2cbf48a1616f8a8181070954167720ee677",
-    "next_update": "2026-12-06T07:03:35.145194976Z",
+    "db_sha256": "bcc6fab7e41b45e5c2ccb640cf6548da1a79057e9d355120482b3cf4c65aead3",
+    "digest": "sha256:6bc06d30bdb6e094ed657a60c6c2c20f207c99d2662a673d52515ae95be3b6a3",
+    "next_update": "2026-12-09T19:09:48.712879569Z",
     "repository": "ghcr.io/aquasecurity/trivy-db",
-    "updated_at": "2026-12-05T07:03:35.145195347Z",
+    "updated_at": "2026-12-08T19:09:48.71287982Z",
     "version": 2
   }
 }
