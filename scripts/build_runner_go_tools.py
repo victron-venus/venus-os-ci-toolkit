@@ -21,9 +21,13 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/containers/runner-go-tools.json"
 LOCKS = ROOT / ".github/containers/runner-go-tools"
+BUILDX_REPOSITORY = "docker/buildx"
+GO_MOD = "go.mod"
+GO_SUM = "go.sum"
+NAMESGENERATOR_DIR = "internal/namesgenerator"
 REPOSITORIES = {
     "containerd": "containerd/containerd",
-    "buildx": "docker/buildx",
+    "buildx": BUILDX_REPOSITORY,
     "compose": "docker/compose",
 }
 BUILD_ROOT = Path("/opt/victron-go-tools-build")
@@ -55,22 +59,8 @@ def bounded_readonly_command(command, *, env=None, maximum=65536, seconds=15):
     deadline = time.monotonic() + seconds
     process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, start_new_session=True)
-    output = bytearray()
     try:
-        with selectors.DefaultSelector() as selector:
-            selector.register(process.stdout, selectors.EVENT_READ)
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("Storage diagnostic timed out")
-                if not selector.select(remaining):
-                    continue
-                block = os.read(process.stdout.fileno(), 65536)
-                if not block:
-                    break
-                if len(output) + len(block) > maximum:
-                    raise ValueError("Storage diagnostic output exceeds limit")
-                output.extend(block)
+        output = read_bounded_output(process, deadline, maximum)
         while True:
             if time.monotonic() >= deadline:
                 raise TimeoutError("Storage diagnostic timed out")
@@ -80,7 +70,7 @@ def bounded_readonly_command(command, *, env=None, maximum=65536, seconds=15):
                         "Storage diagnostic command failed")
                 break
             time.sleep(min(0.01, max(0, deadline - time.monotonic())))
-        return bytes(output)
+        return output
     finally:
         try:
             # Even a successful leader may leave children that closed stdout.
@@ -97,6 +87,25 @@ def bounded_readonly_command(command, *, env=None, maximum=65536, seconds=15):
             process.stdout.close()
 
 
+def read_bounded_output(process, deadline, maximum):
+    """Drain one diagnostic stream until EOF under the shared deadline and limit."""
+    output = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Storage diagnostic timed out")
+            if not selector.select(remaining):
+                continue
+            block = os.read(process.stdout.fileno(), 65536)
+            if not block:
+                return bytes(output)
+            if len(output) + len(block) > maximum:
+                raise ValueError("Storage diagnostic output exceeds limit")
+            output.extend(block)
+
+
 def observe_image_storage(component, phase):
     """Print fixed-directory numeric diagnostics without obscuring build failures."""
     record = {"kind": "go-storage", "component": component, "phase": phase}
@@ -106,7 +115,8 @@ def observe_image_storage(component, phase):
         raw = bounded_readonly_command(["du", "-sk", "--", *paths], maximum=4096)
         rows = [line.split("\t", 1) for line in raw.decode().splitlines()]
         require(len(rows) == len(paths) and [row[1] for row in rows] == paths and
-                all(re.fullmatch(r"[0-9]+", row[0]) for row in rows), "Invalid directory-size output")
+                all(re.fullmatch(r"\d+", row[0], re.ASCII) for row in rows),
+                "Invalid directory-size output")
         record.update(status="observed", kib={path: int(size) for size, path in rows})
     except Exception as error:
         record.update(status="unavailable", error_type=type(error).__name__)
@@ -213,12 +223,12 @@ def install_locks(source, locks, spec):
             and binding.get("idna_test_fix") == spec.get("idna_test_fix")
             and binding.get("oci_error_test_fix") == spec.get("oci_error_test_fix"),
             "Lock preparation binding changed")
-    for name in ("go.mod", "go.sum"):
+    for name in (GO_MOD, GO_SUM):
         require(digest(source / name) == spec["original_locks"][name],
                 "Upstream lock identity changed")
         require(digest(locks / name) == spec["fixed_locks"][name],
                 "Reviewed lock identity changed")
-    for name in ("go.mod", "go.sum"):
+    for name in (GO_MOD, GO_SUM):
         shutil.copyfile(locks / name, source / name)
 
 
@@ -256,7 +266,7 @@ def fix_idna_test(source, spec):
     fix = spec.get("idna_test_fix")
     if fix is None:
         return
-    require(spec["repository"] == "docker/buildx", "Unexpected IDNA test owner")
+    require(spec["repository"] == BUILDX_REPOSITORY, "Unexpected IDNA test owner")
     path = source / "policy/validate_test.go"
     require(path.is_file() and not path.is_symlink() and digest(path) == fix["before_sha256"],
             "IDNA test source identity changed")
@@ -323,11 +333,11 @@ def retain_namesgenerator(source, spec):
     retained = spec.get("retained_namesgenerator")
     if retained is None:
         return
-    require(spec["repository"] == "docker/buildx", "Unexpected retained utility owner")
+    require(spec["repository"] == BUILDX_REPOSITORY, "Unexpected retained utility owner")
     require(set(retained["files"]) == {"names-generator.go", "LICENSE", "NOTICE"},
             "Retained utility inventory changed")
     vendor = source / "vendor/github.com/docker/docker"
-    target = source / "internal/namesgenerator"
+    target = source / NAMESGENERATOR_DIR
     require(not target.exists() and not target.is_symlink(), "Retained utility already exists")
     require(not target.parent.is_symlink(), "Retained utility parent is a symlink")
     payloads = {}
@@ -387,12 +397,12 @@ def retained_utility_notices(source, destination, spec, packages):
             "Retained utility import changed during build")
     directory = destination / "retained/namesgenerator"
     for name, expected in retained["files"].items():
-        path = source / "internal/namesgenerator" / name
+        path = source / NAMESGENERATOR_DIR / name
         require(path.is_file() and not path.is_symlink() and digest(path) == expected,
                 "Retained utility content changed")
     directory.mkdir(parents=True)
     for name in ("LICENSE", "NOTICE"):
-        path = source / "internal/namesgenerator" / name
+        path = source / NAMESGENERATOR_DIR / name
         shutil.copyfile(path, directory / name)
 
 
@@ -578,14 +588,14 @@ def build(name, manifest, build_root=BUILD_ROOT, output=OUTPUT):
     for command in commands:
         require(not Path(command[command.index("-o") + 1]).exists(), "Output already exists")
         run(command, source, architecture=architecture)
-    for lock in ("go.mod", "go.sum"):
+    for lock in (GO_MOD, GO_SUM):
         require(digest(source / lock) == spec["fixed_locks"][lock], "Build changed reviewed locks")
     verify_runtime_test(source, spec)
     verify_idna_test(source, spec)
     verify_oci_error_test(source, spec)
     preserve_notices(source, output / "notices" / name, name, spec, commands,
                      architecture, test_command, output, unit_dependencies)
-    for lock in ("go.mod", "go.sum"):
+    for lock in (GO_MOD, GO_SUM):
         require(digest(source / lock) == spec["fixed_locks"][lock], "Notice collection changed locks")
     shutil.rmtree(source)
 

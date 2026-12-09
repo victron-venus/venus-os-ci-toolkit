@@ -40,6 +40,32 @@ OWNER = 'io.victron.runner-artifact-owner'
 RUNC_PATH = 'usr/local/bin/runc'
 LIMITS = {'Memory': 4 * GIB, 'MemorySwap': 4 * GIB,
           'CpuQuota': 200000, 'CpuPeriod': 100000}
+PLATFORM = 'linux/amd64'
+GUARD_SENTINEL_PATH = 'deploy/runner-reserve/guard-ca.crt'
+DEV_NULL = '/dev/null'
+BUILD_PROVENANCE = 'build-provenance.json'
+SOURCE_MANIFEST = 'source-manifest.json'
+BUILD_INFO = 'package.buildinfo'
+DYNAMIC_SYMBOLS = 'dynamic-symbols.txt'
+BUILD_RECEIPT = 'build-receipt.json'
+CGROUP_VERIFICATION = 'cgroup-verification.json'
+IMAGE_ARCHIVE = 'image.oci.tar'
+OCI_VERIFICATION = 'oci-verification.json'
+SCAN_REPORT = 'scan.json'
+SCAN_SUMMARY = 'scan-summary.json'
+SCAN_INPUT = 'scan-input.json'
+SCAN_INPUT_PATH = '/input/image'
+SCAN_FILE_EVIDENCE = 'scan-file-evidence.json'
+SCAN_ACCEPTANCE = 'scan-acceptance.json'
+DB_METADATA = 'db/metadata.json'
+BIND_SOURCE = 'type=bind,source='
+FULL_COMMIT = r'[0-9a-f]{40}'
+FULL_DIGEST = r'[0-9a-f]{64}'
+GSTREAMER_SOURCE_PACKAGE = 'gst-plugins-bad1.0'
+GSTREAMER_LIBRARY_NAME = 'libgstcodecparsers-1.0.so.0.2402.0'
+LIB_GSTREAMER_PLUGINS_BAD = 'libgstreamer-plugins-bad1.0-0'
+GSTREAMER_PLUGINS_BAD = 'gstreamer1.0-plugins-bad'
+LIBBPF_SYMBOLS = 'debian-libbpf1.symbols'
 require = oci.require
 save = oci.save
 
@@ -100,12 +126,12 @@ SCAN_POLICY = {'schema': 1,
           'sha256': '266ee9ba59f57fd4285d64f2542641bf70f61aacf88b68dc42ab92ff2767ef46',
           'elf': True},
  'gstreamer': {'source_manifest': {'schema': 1,
-                     'source_package': 'gst-plugins-bad1.0',
+                     'source_package': GSTREAMER_SOURCE_PACKAGE,
                      'version': '1.24.2-1ubuntu4',
                      'downstream_version': '1.24.2-1ubuntu4+victron1',
                      'architectures': ['amd64', 'arm64'],
                      'source_date_epoch': 1792886400,
-                     'library': 'libgstcodecparsers-1.0.so.0.2402.0',
+                     'library': GSTREAMER_LIBRARY_NAME,
                      'soname': 'libgstcodecparsers-1.0.so.0',
                      'sources': {'gst-plugins-bad1.0_1.24.2.orig.tar.xz': {'url': 'https://archive.ubuntu.com/ubuntu/pool/universe/g/gst-plugins-bad1.0/gst-plugins-bad1.0_1.24.2.orig.tar.xz',
                                                                            'sha256': '448e32787bc82b586c6cb2f81c9a8ef404fea4f77f25566fe06e597a3f59136b',
@@ -145,13 +171,13 @@ SCAN_POLICY = {'schema': 1,
                      'original_library_sha256': {'amd64': 'f1d6e9fe6e0a648dae98ff11560bca9b1c414855ad2f212a2cc10821f264036f',
                                                  'arm64': '841ae4d85d2e85f6269deac782f937993d64ce22abaa80e0bcbe19b1a49f2927'}},
  'source_manifest_sha256': '361200a0384f0bab930307ef64ebe0ebdb7980820fe0ccfef0870459aa6ec75e',
- 'builder_sha256': '83673709321b28a55f3abfc30df7be5101f152ef351749eff34513a053e264a5',
- 'baselines': {'amd64': {'libgstreamer-plugins-bad1.0-0': {'payload_sha256': '7be90d716bb2ce333eab7b02eca28e5d3458ab15319ff57fd1707b342adc3883',
+ 'builder_sha256': 'ea69f9a492742f9605caaf11ff708810da21aa79f0e7e00e705d6ea0f28a0594',
+ 'baselines': {'amd64': {LIB_GSTREAMER_PLUGINS_BAD: {'payload_sha256': '7be90d716bb2ce333eab7b02eca28e5d3458ab15319ff57fd1707b342adc3883',
                                                            'entries': 65,
                                                            'symlinks': {'usr/lib/x86_64-linux-gnu/libgstadaptivedemux-1.0.so.0': 'libgstadaptivedemux-1.0.so.0.2402.0',
                                                                         'usr/lib/x86_64-linux-gnu/libgstanalytics-1.0.so.0': 'libgstanalytics-1.0.so.0.2402.0',
                                                                         'usr/lib/x86_64-linux-gnu/libgstbadaudio-1.0.so.0': 'libgstbadaudio-1.0.so.0.2402.0',
-                                                                        'usr/lib/x86_64-linux-gnu/libgstcodecparsers-1.0.so.0': 'libgstcodecparsers-1.0.so.0.2402.0',
+                                                                        'usr/lib/x86_64-linux-gnu/libgstcodecparsers-1.0.so.0': GSTREAMER_LIBRARY_NAME,
                                                                         'usr/lib/x86_64-linux-gnu/libgstcodecs-1.0.so.0': 'libgstcodecs-1.0.so.0.2402.0',
                                                                         'usr/lib/x86_64-linux-gnu/libgstcuda-1.0.so.0': 'libgstcuda-1.0.so.0.2402.0',
                                                                         'usr/lib/x86_64-linux-gnu/libgstdxva-1.0.so.0': 'libgstdxva-1.0.so.0.2402.0',
@@ -179,16 +205,16 @@ SCAN_POLICY = {'schema': 1,
                                                                                             'libgstbase-1.0.so.0',
                                                                                             'libgstreamer-1.0.so.0',
                                                                                             'libm.so.6']}},
-                         'gstreamer1.0-plugins-bad': {'payload_sha256': '011385d083895deeb7e6a282573290203422f9ada685f281b4a3b386d3aeb447',
+                         GSTREAMER_PLUGINS_BAD: {'payload_sha256': '011385d083895deeb7e6a282573290203422f9ada685f281b4a3b386d3aeb447',
                                                       'entries': 295,
                                                       'symlinks': {'usr/share/doc/gstreamer1.0-plugins-bad/changelog.Debian.gz': '../libgstreamer-plugins-bad1.0-0/changelog.Debian.gz'},
                                                       'preserved_control_sha256': '171f41ad58b6f0e78d53d44fda1841bb28d987e24081d1de1ad537673db3bba2'}},
-               'arm64': {'libgstreamer-plugins-bad1.0-0': {'payload_sha256': 'c6b099ca929a2602f08816cec653adf0953ea6a6580fee432398962c48e06bba',
+               'arm64': {LIB_GSTREAMER_PLUGINS_BAD: {'payload_sha256': 'c6b099ca929a2602f08816cec653adf0953ea6a6580fee432398962c48e06bba',
                                                            'entries': 65,
                                                            'symlinks': {'usr/lib/aarch64-linux-gnu/libgstadaptivedemux-1.0.so.0': 'libgstadaptivedemux-1.0.so.0.2402.0',
                                                                         'usr/lib/aarch64-linux-gnu/libgstanalytics-1.0.so.0': 'libgstanalytics-1.0.so.0.2402.0',
                                                                         'usr/lib/aarch64-linux-gnu/libgstbadaudio-1.0.so.0': 'libgstbadaudio-1.0.so.0.2402.0',
-                                                                        'usr/lib/aarch64-linux-gnu/libgstcodecparsers-1.0.so.0': 'libgstcodecparsers-1.0.so.0.2402.0',
+                                                                        'usr/lib/aarch64-linux-gnu/libgstcodecparsers-1.0.so.0': GSTREAMER_LIBRARY_NAME,
                                                                         'usr/lib/aarch64-linux-gnu/libgstcodecs-1.0.so.0': 'libgstcodecs-1.0.so.0.2402.0',
                                                                         'usr/lib/aarch64-linux-gnu/libgstcuda-1.0.so.0': 'libgstcuda-1.0.so.0.2402.0',
                                                                         'usr/lib/aarch64-linux-gnu/libgstdxva-1.0.so.0': 'libgstdxva-1.0.so.0.2402.0',
@@ -206,7 +232,7 @@ SCAN_POLICY = {'schema': 1,
                                                                         'usr/lib/aarch64-linux-gnu/libgstwebrtc-1.0.so.0': 'libgstwebrtc-1.0.so.0.2402.0',
                                                                         'usr/lib/aarch64-linux-gnu/libgstwebrtcnice-1.0.so.0': 'libgstwebrtcnice-1.0.so.0.2402.0'},
                                                            'preserved_control_sha256': 'd974914d6c3eef2b54d23e7c8c9f3628c753965589c5bb5628b1a7ebe2a70720'},
-                         'gstreamer1.0-plugins-bad': {'payload_sha256': '4e412ccaa2558b57798e6b3401d215eb6fffd2c1eda7654dd26c0e8313ece05a',
+                         GSTREAMER_PLUGINS_BAD: {'payload_sha256': '4e412ccaa2558b57798e6b3401d215eb6fffd2c1eda7654dd26c0e8313ece05a',
                                                       'entries': 293,
                                                       'symlinks': {'usr/share/doc/gstreamer1.0-plugins-bad/changelog.Debian.gz': '../libgstreamer-plugins-bad1.0-0/changelog.Debian.gz'},
                                                       'preserved_control_sha256': '3c5014c8ed3516693dd5bfdda94eaca2364dea38df6a5636029bfdc4eeeb39b4'}}},
@@ -258,7 +284,7 @@ SCAN_POLICY = {'schema': 1,
                               '--source-option=--no-unapply-patches'],
             'fixed_files': {'0001-restrict-core-poisoning.patch': '87751eaa64a8f7c410e7829da9c01ee18cb2b543f6cd19e387904b9f554b6365',
                             'src-libbpf.map': 'a6db7eb8328bf9c46814a670e28712590bf69a906e9324276bdb50c4b2a5aa3f',
-                            'debian-libbpf1.symbols': 'ab490f7bf94b224f4d5314c5d2600f5894a3b43df353d0d2981f5074b3e5f5b8'}},
+                            LIBBPF_SYMBOLS: 'ab490f7bf94b224f4d5314c5d2600f5894a3b43df353d0d2981f5074b3e5f5b8'}},
  'identities': {'headers': {'class': 'os-pkgs',
                             'type': 'ubuntu',
                             'package_id': 'linux-libc-dev@6.8.0-151.151',
@@ -1846,9 +1872,9 @@ def validate_event(env, event):
     require('https://github.com/' + repo['full_name'] == oci.SOURCE_URL, 'Canonical toolkit repository required')
     require(repo.get('default_branch') and env.get('GITHUB_REF') == 'refs/heads/' + repo['default_branch'],
             'Default branch required')
-    require(re.fullmatch(r'[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'Full source identity required')
+    require(re.fullmatch(FULL_COMMIT, env.get('GITHUB_SHA', '')), 'Full source identity required')
     for key in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'):
-        require(re.fullmatch(r'[1-9][0-9]*', env.get(key, '')), 'Invalid workflow identity')
+        require(re.fullmatch(r'[1-9]\d*', env.get(key, ''), re.ASCII), 'Invalid workflow identity')
     require(env.get('REVIEWED_COMMIT') == env['GITHUB_SHA'] and env['GITHUB_RUN_ATTEMPT'] == '1',
             'Exact reviewed first-attempt source required')
     return {'source_commit': env['GITHUB_SHA'], 'run_id': env['GITHUB_RUN_ID'],
@@ -1860,16 +1886,16 @@ def clean_env(home):
     return {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
             'HOME': str(home), 'DOCKER_CONFIG': str(home / 'docker'),
             'DOCKER_HOST': 'unix:///var/run/docker.sock', 'LANG': 'C.UTF-8',
-            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
+            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': DEV_NULL,
             'GIT_TERMINAL_PROMPT': '0', 'GIT_ASKPASS': '/bin/false'}
 
 
 def validate_manifest(data):
-    require(data.get('schema') == 1 and data.get('platform') == 'linux/amd64', 'Unexpected build manifest')
+    require(data.get('schema') == 1 and data.get('platform') == PLATFORM, 'Unexpected build manifest')
     require(type(data.get('scan_acceptance_schema')) is int and data['scan_acceptance_schema'] == 1,
             'Explicit scan acceptance schema required')
-    require(re.fullmatch(r'[0-9a-f]{40}', data.get('canonical_source', '')), 'Canonical source missing')
-    require(data.get('sentinel') == {'path': 'deploy/runner-reserve/guard-ca.crt',
+    require(re.fullmatch(FULL_COMMIT, data.get('canonical_source', '')), 'Canonical source missing')
+    require(data.get('sentinel') == {'path': GUARD_SENTINEL_PATH,
             'installed_path': '/opt/victron-ci-reserve/guard-ca.crt', 'text': SENTINEL.decode()},
             'Only invalid site sentinel allowed')
     require(set(data.get('contexts', {})) == {'public', 'private'}, 'Unexpected stages')
@@ -1879,7 +1905,7 @@ def validate_manifest(data):
         for path, item in spec['files'].items():
             require(not Path(path).is_absolute() and '..' not in Path(path).parts and
                     not any(c in path for c in '*?[]\\') and item['mode'] in {'100644', '100755'} and
-                    re.fullmatch(r'[0-9a-f]{64}', item['sha256']) and 0 < item['bytes'] < 2 * 1024**2,
+                    re.fullmatch(FULL_DIGEST, item['sha256']) and 0 < item['bytes'] < 2 * 1024**2,
                     'Unsafe context declaration')
     require(set(data['tools']) == {'buildkit', 'trivy'}, 'Unexpected tool inventory')
     lock = accepted.read_lock()
@@ -1906,12 +1932,12 @@ def prepare_context(root, destination, spec, sentinel, env):
         target.write_bytes(raw)
         target.chmod(0o755 if expected['mode'] == '100755' else 0o644)
     if sentinel:
-        target = destination / 'deploy/runner-reserve/guard-ca.crt'
+        target = destination / GUARD_SENTINEL_PATH
         target.write_bytes(SENTINEL)
         target.chmod(0o644)
     lines = (destination / (spec['recipe'] + '.dockerignore')).read_text().splitlines()
     actual = {line[1:] for line in lines if line.startswith('!')}
-    require(actual == set(spec['files']) | ({'deploy/runner-reserve/guard-ca.crt'} if sentinel else set()),
+    require(actual == set(spec['files']) | ({GUARD_SENTINEL_PATH} if sentinel else set()),
             'Dockerignore differs from sparse inventory')
     require([line for line in lines if line and not line.startswith('#')][0] == '**',
             'Context must deny all undeclared inputs')
@@ -1984,7 +2010,7 @@ def builder_identity(item, name, owner, image):
     require(item.get('Name') == '/buildx_buildkit_' + name + '0' and
             item.get('Config', {}).get('Image') == image and
             'RUNNER_ARTIFACT_OWNER=' + owner in item.get('Config', {}).get('Env', []) and
-            re.fullmatch(r'[0-9a-f]{64}', item.get('Id', '')), 'Foreign builder identity')
+            re.fullmatch(FULL_DIGEST, item.get('Id', '')), 'Foreign builder identity')
     require(all(item.get('HostConfig', {}).get(k) == v for k, v in LIMITS.items()), 'Builder resource limits differ')
     require(item.get('HostConfig', {}).get('RestartPolicy', {}).get('Name') == 'no', 'Builder restart policy differs')
     return item['Id']
@@ -2183,7 +2209,7 @@ def observe_builder_storage(sup, name, owner, image, record, phase):
 
 
 def build_command(stage, data, identity, builder, context, output, layout=None, base=None, *, tools_layout=None):
-    command = ['docker', 'buildx', 'build', '--builder', builder, '--platform', 'linux/amd64',
+    command = ['docker', 'buildx', 'build', '--builder', builder, '--platform', PLATFORM,
                '--progress', 'plain', '--provenance=mode=max', '--network=default',
                '--label', 'org.opencontainers.image.revision=' + identity['source_commit'],
                '--label', 'org.opencontainers.image.source=https://github.com/' + identity['repository'],
@@ -2205,7 +2231,7 @@ def patch_preflight_command(data, builder, context, component):
     # Same canonical stage, platform, context and bounded builder as the full
     # image. Cache-only output cannot be mistaken for a qualified final image.
     require(component in {'libbpf', 'gstreamer'}, 'Unknown canonical patch preflight')
-    return ['docker', 'buildx', 'build', '--builder', builder, '--platform', 'linux/amd64',
+    return ['docker', 'buildx', 'build', '--builder', builder, '--platform', PLATFORM,
             '--progress', 'plain', '--network=default', '--target', 'patched-' + component,
             '--output', 'type=cacheonly', '--file', str(context / data['contexts']['public']['recipe']),
             str(context)]
@@ -2297,25 +2323,25 @@ def scan_file_evidence(layout, selection, proof, check):
                     for package, baseline in spec['baselines']['amd64'].items()}
                 components[name] = {'packages': packages, 'library': record(oci.GSTREAMER_LIBRARY),
                     'files': {name: record(prefix + name) for name in
-                              ('source-manifest.json', 'backport.patch', 'build-provenance.json')},
-                    'source_manifest': oci.json_document(oci.effective_text(tree, prefix + 'source-manifest.json')),
-                    'provenance': oci.json_document(oci.effective_text(tree, prefix + 'build-provenance.json'))}
+                              (SOURCE_MANIFEST, 'backport.patch', BUILD_PROVENANCE)},
+                    'source_manifest': oci.json_document(oci.effective_text(tree, prefix + SOURCE_MANIFEST)),
+                    'provenance': oci.json_document(oci.effective_text(tree, prefix + BUILD_PROVENANCE))}
             else:
                 library = 'usr/lib/x86_64-linux-gnu/libbpf.so.1.3.0'
                 prefix = 'usr/local/share/victron-libbpf/'
                 package = oci.package_files(effective, 'libbpf1', 'amd64', '1:1.3.0-2build2+victron1',
                     {'usr/lib/x86_64-linux-gnu/libbpf.so.1': 'libbpf.so.1.3.0'})
                 metadata = {name: record(prefix + name) for name in (
-                    'build-provenance.json', 'source-manifest.json', 'package.buildinfo',
-                    'dynamic-symbols.txt', '0001-restrict-core-poisoning.patch',
-                    'debian-libbpf1.symbols', 'src-libbpf.map')}
+                    BUILD_PROVENANCE, SOURCE_MANIFEST, BUILD_INFO,
+                    DYNAMIC_SYMBOLS, '0001-restrict-core-poisoning.patch',
+                    LIBBPF_SYMBOLS, 'src-libbpf.map')}
                 components[name] = {'package': package, 'library': record(library), 'files': metadata,
-                    'provenance': oci.json_document(oci.effective_text(tree, prefix + 'build-provenance.json')),
-                    'source_manifest': oci.json_document(oci.effective_text(tree, prefix + 'source-manifest.json')),
-                    'buildinfo': oci.effective_text(tree, prefix + 'package.buildinfo'),
-                    'symbols': oci.effective_text(tree, prefix + 'dynamic-symbols.txt'),
-                    'debian_symbols': oci.effective_text(tree, prefix + 'debian-libbpf1.symbols')}
-        except (ValueError, KeyError, TypeError, UnicodeError):
+                    'provenance': oci.json_document(oci.effective_text(tree, prefix + BUILD_PROVENANCE)),
+                    'source_manifest': oci.json_document(oci.effective_text(tree, prefix + SOURCE_MANIFEST)),
+                    'buildinfo': oci.effective_text(tree, prefix + BUILD_INFO),
+                    'symbols': oci.effective_text(tree, prefix + DYNAMIC_SYMBOLS),
+                    'debian_symbols': oci.effective_text(tree, prefix + LIBBPF_SYMBOLS)}
+        except (ValueError, KeyError, TypeError):
             # A missing or changed component is evidence for a failed
             # prerequisite, not permission to omit it from the full scan.
             errors.append(name + '_evidence_invalid')
@@ -2326,6 +2352,55 @@ def scan_file_evidence(layout, selection, proof, check):
     perf_paths = {p: r for p, r in tree.items() if p.rsplit('/', 1)[-1] == 'perf'}
     return {'schema': 1, 'binding': binding, 'components': components, 'errors': errors,
             'kernel_paths': kernel_paths, 'perf_paths': perf_paths}
+
+
+def finding_target(result, os_info, expected_input):
+    """Validate one scan result target and its OS identity when present."""
+    require(isinstance(result.get('Target'), str) and result['Target'] and
+            result.get('Class') in {'os-pkgs', 'lang-pkgs'} and
+            isinstance(result.get('Type'), str) and result['Type'], 'Missing scan target identity')
+    if result['Class'] == 'os-pkgs':
+        require(os_info.get('Family') == result['Type'] and
+                isinstance(os_info.get('Name'), str) and os_info['Name'] and
+                result['Target'] == expected_input + ' (' + os_info['Family'] + ' ' + os_info['Name'] + ')',
+                'OS target does not match the verified scanner input')
+
+
+def finding_package(result, finding):
+    """Return the single scanned package record and URL that own one finding."""
+    required = ('VulnerabilityID', 'PkgID', 'PkgName', 'InstalledVersion')
+    require(all(isinstance(finding.get(key), str) and finding[key] for key in required),
+            'Missing finding identity')
+    purl = finding.get('PkgIdentifier', {}).get('PURL')
+    require(isinstance(purl, str) and purl.startswith('pkg:'), 'Missing finding package URL')
+    packages = [package for package in result.get('Packages') or []
+                if package.get('ID') == finding['PkgID']]
+    require(len(packages) == 1, 'Missing or ambiguous scanned package')
+    package = packages[0]
+    version = package.get('Version', '')
+    if package.get('Release'):
+        version += '-' + package['Release']
+    require(package.get('Name') == finding['PkgName'] and version == finding['InstalledVersion'] and
+            package.get('Identifier', {}).get('PURL') == purl, 'Finding/package identity differs')
+    return package, purl
+
+
+def finding_row(result, finding, package, purl, layer):
+    """Shape one blocking finding into the retained evidence row."""
+    # Preserve every advisory field, including future fields. Only
+    # image/package-location fields are excluded from its policy hash.
+    advisory = {key: value for key, value in finding.items() if key not in {
+        'PkgID', 'PkgName', 'PkgIdentifier', 'InstalledVersion', 'Layer', 'PkgPath', 'Fingerprint'}}
+    return {'target': result['Target'], 'class': result['Class'], 'type': result['Type'],
+            'vulnerability': finding['VulnerabilityID'], 'severity': finding['Severity'],
+            'package_id': finding['PkgID'], 'package': finding['PkgName'],
+            'version': finding['InstalledVersion'], 'purl': purl,
+            'source_package': package.get('SrcName'), 'source_version': package.get('SrcVersion'),
+            'source_release': package.get('SrcRelease'), 'architecture': package.get('Arch'),
+            'status': finding.get('Status'), 'fixed_version': finding.get('FixedVersion'),
+            'package_path': finding.get('PkgPath'), 'layer': layer,
+            'advisory_sha256': hashlib.sha256(json.dumps(advisory, sort_keys=True,
+                separators=(',', ':')).encode()).hexdigest()}
 
 
 def assessment_findings(data, proof, expected_input):
@@ -2346,45 +2421,12 @@ def assessment_findings(data, proof, expected_input):
         for finding in result.get('Vulnerabilities') or []:
             if finding.get('Severity') not in {'HIGH', 'CRITICAL'}:
                 continue
-            require(isinstance(result.get('Target'), str) and result['Target'] and
-                    result.get('Class') in {'os-pkgs', 'lang-pkgs'} and
-                    isinstance(result.get('Type'), str) and result['Type'], 'Missing scan target identity')
-            if result['Class'] == 'os-pkgs':
-                require(os_info.get('Family') == result['Type'] and
-                        isinstance(os_info.get('Name'), str) and os_info['Name'] and
-                        result['Target'] == expected_input + ' (' + os_info['Family'] + ' ' + os_info['Name'] + ')',
-                        'OS target does not match the verified scanner input')
-            required = ('VulnerabilityID', 'PkgID', 'PkgName', 'InstalledVersion')
-            require(all(isinstance(finding.get(key), str) and finding[key] for key in required),
-                    'Missing finding identity')
-            purl = finding.get('PkgIdentifier', {}).get('PURL')
-            require(isinstance(purl, str) and purl.startswith('pkg:'), 'Missing finding package URL')
-            packages = [package for package in result.get('Packages') or []
-                        if package.get('ID') == finding['PkgID']]
-            require(len(packages) == 1, 'Missing or ambiguous scanned package')
-            package = packages[0]
-            version = package.get('Version', '')
-            if package.get('Release'):
-                version += '-' + package['Release']
-            require(package.get('Name') == finding['PkgName'] and version == finding['InstalledVersion'] and
-                    package.get('Identifier', {}).get('PURL') == purl, 'Finding/package identity differs')
+            finding_target(result, os_info, expected_input)
+            package, purl = finding_package(result, finding)
             layer = finding.get('Layer', {})
             require(set(layer) == {'Digest', 'DiffID'} and (layer['Digest'], layer['DiffID']) in layer_pairs,
                     'Finding layer is not part of the verified image')
-            # Preserve every advisory field, including future fields. Only
-            # image/package-location fields are excluded from its policy hash.
-            advisory = {key: value for key, value in finding.items() if key not in {
-                'PkgID', 'PkgName', 'PkgIdentifier', 'InstalledVersion', 'Layer', 'PkgPath', 'Fingerprint'}}
-            row = {'target': result['Target'], 'class': result['Class'], 'type': result['Type'],
-                   'vulnerability': finding['VulnerabilityID'], 'severity': finding['Severity'],
-                   'package_id': finding['PkgID'], 'package': finding['PkgName'],
-                   'version': finding['InstalledVersion'], 'purl': purl,
-                   'source_package': package.get('SrcName'), 'source_version': package.get('SrcVersion'),
-                   'source_release': package.get('SrcRelease'), 'architecture': package.get('Arch'),
-                   'status': finding.get('Status'), 'fixed_version': finding.get('FixedVersion'),
-                   'package_path': finding.get('PkgPath'), 'layer': layer,
-                   'advisory_sha256': hashlib.sha256(json.dumps(advisory, sort_keys=True,
-                       separators=(',', ':')).encode()).hexdigest()}
+            row = finding_row(result, finding, package, purl, layer)
             key = (row['target'], row['class'], row['type'], row['package_id'], row['vulnerability'])
             require(key not in seen, 'Duplicate blocking finding')
             seen.add(key)
@@ -2393,23 +2435,8 @@ def assessment_findings(data, proof, expected_input):
     return findings
 
 
-def validate_scan_context(data, proof, context):
-    require(set(context) == {'source_commit', 'run_id', 'run_attempt', 'stage', 'artifact_name',
-                            'raw_scan_sha256', 'scan_input_sha256', 'scanner', 'databases'},
-            'Scan acceptance context differs')
-    require(context['source_commit'] == proof['source_commit'] and
-            re.fullmatch(r'[0-9a-f]{40}', context['source_commit']) and
-            all(isinstance(context[k], str) and re.fullmatch(r'[1-9][0-9]*', context[k])
-                for k in ('run_id', 'run_attempt')) and context['stage'] in {'public', 'private', 'site'},
-            'Scan acceptance source/run differs')
-    require(context['stage'] == proof['stage'] or
-            (context['stage'] == 'site' and proof['stage'] == 'private'), 'Scan acceptance stage differs')
-    require(isinstance(context['artifact_name'], str) and context['artifact_name'].startswith('/') and
-            data.get('ArtifactName') == context['artifact_name'], 'Scan acceptance input differs')
-    for key in ('raw_scan_sha256', 'scan_input_sha256'):
-        require(isinstance(context[key], str) and re.fullmatch(r'[0-9a-f]{64}', context[key]),
-                'Scan acceptance hash missing')
-    scanner = context['scanner']
+def scanner_identity(scanner):
+    """Validate the exact scanner image or native binary identity."""
     require(scanner.get('version') == '0.74.0', 'Scanner version differs')
     if scanner.get('kind') == 'oci-image':
         require(set(scanner) == {'kind', 'version', 'image'} and
@@ -2417,19 +2444,285 @@ def validate_scan_context(data, proof, context):
                 'Scanner image identity missing')
     else:
         require(set(scanner) == {'kind', 'version', 'binary_sha256'} and scanner.get('kind') == 'native' and
-                re.fullmatch(r'[0-9a-f]{64}', scanner['binary_sha256']), 'Native scanner identity missing')
-    databases = context['databases']
-    main = {'db/trivy.db', 'db/metadata.json'}
+                re.fullmatch(FULL_DIGEST, scanner['binary_sha256']), 'Native scanner identity missing')
+
+
+def database_identity(databases):
+    """Validate the scanner database inventory and digests; report a main-only set."""
+    main = {'db/trivy.db', DB_METADATA}
     java = {'java-db/trivy-java.db', 'java-db/metadata.json'}
     require(set(databases) in (main, main | java) and
-            all(isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v) for v in databases.values()),
+            all(isinstance(v, str) and re.fullmatch(FULL_DIGEST, v) for v in databases.values()),
             'Scanner database identity missing')
-    if set(databases) == main:
+    return set(databases) == main
+
+
+def scan_context_identity(data, context, proof):
+    """Validate the recorded scan invocation identity against this build proof."""
+    require(set(context) == {'source_commit', 'run_id', 'run_attempt', 'stage', 'artifact_name',
+                            'raw_scan_sha256', 'scan_input_sha256', 'scanner', 'databases'},
+            'Scan acceptance context differs')
+    require(context['source_commit'] == proof['source_commit'] and
+            re.fullmatch(FULL_COMMIT, context['source_commit']) and
+            all(isinstance(context[k], str) and re.fullmatch(r'[1-9]\d*', context[k], re.ASCII)
+                for k in ('run_id', 'run_attempt')) and context['stage'] in {'public', 'private', 'site'},
+            'Scan acceptance source/run differs')
+    require(context['stage'] == proof['stage'] or
+            (context['stage'] == 'site' and proof['stage'] == 'private'), 'Scan acceptance stage differs')
+    require(isinstance(context['artifact_name'], str) and context['artifact_name'].startswith('/') and
+            data.get('ArtifactName') == context['artifact_name'], 'Scan acceptance input differs')
+    for key in ('raw_scan_sha256', 'scan_input_sha256'):
+        require(isinstance(context[key], str) and re.fullmatch(FULL_DIGEST, context[key]),
+                'Scan acceptance hash missing')
+
+
+def validate_scan_context(data, proof, context):
+    scan_context_identity(data, context, proof)
+    scanner_identity(context['scanner'])
+    if database_identity(context['databases']):
         require(all(result.get('Type') in {'ubuntu', 'gobinary', 'dotnet-core', 'node-pkg'}
                     for result in data['Results']), 'Java database absence is not qualified for these targets')
     return {**context, 'archive_sha256': proof['archive_sha256'], 'archive_bytes': proof['archive_bytes'],
             'image_index': proof['image_index'], 'runtime_manifest': proof['platform']['manifest'],
             'config_digest': proof['platform']['config'], 'platform': {'os': 'linux', 'architecture': 'amd64'}}
+
+
+def assess_headers(item, file_evidence):
+    """Require the exact sanitized headers package and no kernel or perf payload."""
+    expected = SCAN_POLICY['headers']
+    require(all(item.get(k) == expected[k] for k in (
+        'package', 'architecture', 'version', 'source_package',
+        'filelist_sha256', 'md5sums_sha256', 'inventory_sha256')),
+        'Header package identity changed')
+    require(stable_digest(item['inventory']) == expected['inventory_sha256'],
+            'Header inventory changed')
+    selected = item['selected_header']
+    require(all(selected.get(k) == v for k, v in expected['selected_header'].items()),
+            'Sanitized exported header changed')
+    require(not file_evidence['kernel_paths'] and not file_evidence['perf_paths'],
+            'Kernel or perf payload requires review')
+
+
+def assess_runc(item):
+    """Require the exact installed runc binary."""
+    require(all(item.get(k) == v for k, v in SCAN_POLICY['runc'].items()),
+            'Actual runc binary changed')
+
+
+def gstreamer_library_path(spec):
+    """Return the installed path of the rebuilt GStreamer library."""
+    return 'usr/lib/x86_64-linux-gnu/' + spec['source_manifest']['library']
+
+
+def assess_gstreamer_source(item, spec):
+    """Require the exact GStreamer source files and build provenance."""
+    source, files, provenance = spec['source_manifest'], item['files'], item['provenance']
+    require(item['source_manifest'] == source and provenance['source'] == source and
+            files[SOURCE_MANIFEST]['sha256'] == spec['source_manifest_sha256'] and
+            files['backport.patch']['sha256'] == source['patch']['sha256'] and
+            all(record['type'] == 'regular' and record['mode'] == 420 and record['elf'] is False
+                for record in files.values()), 'GStreamer source evidence changed')
+    require(type(provenance['schema']) is int and provenance['schema'] == 1 and
+            provenance['architecture'] == 'amd64' and
+            provenance['uid'] == 10001 and provenance['builder_sha256'] == spec['builder_sha256'] and
+            provenance['build_command'] == spec['build_command'] and
+            provenance['patched_parser_sha256'] == source['patch']['after_sha256'] and
+            provenance['ordinary_parser_allocation_smoke_passed'] is True and
+            provenance['library_path'] == gstreamer_library_path(spec) and
+            provenance['soname'] == source['soname'],
+            'GStreamer build evidence changed')
+
+
+def assess_gstreamer_library(item, spec):
+    """Require the rebuilt library to be the pinned patched ELF payload."""
+    source, provenance, library = spec['source_manifest'], item['provenance'], item['library']
+    require(library['type'] == 'regular' and library['mode'] == 420 and library['elf'] is True and
+            0 < library['bytes'] <= 8 * 1024**2 and
+            library['sha256'] == provenance['library_sha256'] and
+            library['sha256'] != source['original_library_sha256']['amd64'] and
+            provenance['original_library_sha256'] == source['original_library_sha256']['amd64'] and
+            library['elf_info'] == spec['baselines']['amd64'][LIB_GSTREAMER_PLUGINS_BAD]['original_elf_info'],
+            'Actual fixed GStreamer ELF differs')
+
+
+def gstreamer_package_payload(package, baseline, item, spec):
+    """Require one baseline package to change only the rebuilt library payload."""
+    source, library = spec['source_manifest'], item['library']
+    relative = gstreamer_library_path(spec)
+    actual, declared = item['packages'][package], item['provenance']['packages'][package]
+    old, installed = declared['original_payload'], declared['installed_payload']
+    require(actual['package'] == package and actual['architecture'] == 'amd64' and
+            actual['version'] == source['downstream_version'] and
+            actual['source_package'] in {GSTREAMER_SOURCE_PACKAGE,
+                'gst-plugins-bad1.0 (' + source['downstream_version'] + ')'} and
+            stable_digest(actual['inventory']) == actual['inventory_sha256'] and
+            stable_digest(old) == baseline['payload_sha256'] and len(old) == baseline['entries'] and
+            declared['original_package_sha256'] == source['binaries'][
+                package + '_' + source['version'] + '_amd64.deb']['sha256'] and
+            re.fullmatch(FULL_DIGEST, declared['package_sha256']),
+            'Original or installed GStreamer package identity differs')
+    projected = {}
+    for path, record in actual['inventory'].items():
+        kind = record['type']
+        require(kind in {'regular', 'directory', 'symlink'}, 'GStreamer package file type differs')
+        value = {'type': 'file' if kind == 'regular' else kind, 'mode': record['mode']}
+        if kind == 'regular':
+            value.update(bytes=record['bytes'], sha256=record['sha256'])
+        elif kind == 'symlink':
+            value['target'] = record['target']
+        projected[path] = value
+    changed = [relative] if package == LIB_GSTREAMER_PLUGINS_BAD else []
+    require(projected == installed and set(old) == set(installed) and
+            declared['changed_payload'] == changed and
+            {path for path in old if old[path] != installed[path]} == set(changed),
+            'Unrelated GStreamer plugin payload changed')
+    if changed:
+        require(installed[relative] == {'type': 'file', 'mode': 420,
+                'bytes': library['bytes'], 'sha256': library['sha256']},
+                'Installed GStreamer library does not match package inventory')
+    return actual, declared
+
+
+def gstreamer_status_fields(text):
+    """Parse one Debian package status stanza into its fields."""
+    status, current = {}, None
+    for line in text.splitlines():
+        if line.startswith((' ', '\t')):
+            require(current is not None, 'Invalid package status continuation')
+            status[current] += '\n' + line
+        else:
+            key, separator, value = line.partition(': ')
+            require(separator and key not in status, 'Invalid package status field')
+            status[key], current = value, key
+    return status
+
+
+def gstreamer_package_control(package, baseline, actual, declared, spec):
+    """Require one baseline package control stanza to keep its reviewed metadata."""
+    source, control = spec['source_manifest'], declared['control']
+    status = gstreamer_status_fields(actual['status'])
+    require(status.get('Status') == 'install ok installed' and
+            all(status.get(key) == value for key, value in control.items() if key != 'Source') and
+            status.get('Source') == actual['source_package'] and
+            control['Source'] == 'gst-plugins-bad1.0 (' + source['downstream_version'] + ')' and
+            control['Maintainer'] == 'alvit <272257197+4alvit@users.noreply.github.com>',
+            'GStreamer installed control metadata differs')
+    preserved = {key: value for key, value in control.items()
+                 if key not in {'Source', 'Version', 'Maintainer', 'Installed-Size'}}
+    if package == GSTREAMER_PLUGINS_BAD:
+        dependency = 'libgstreamer-plugins-bad1.0-0 (= ' + source['downstream_version'] + ')'
+        require(preserved['Depends'].count(dependency) == 1, 'GStreamer paired dependency differs')
+        preserved['Depends'] = preserved['Depends'].replace(dependency,
+            'libgstreamer-plugins-bad1.0-0 (= ' + source['version'] + ')')
+    require(stable_digest(preserved) == baseline['preserved_control_sha256'],
+            'Unrelated GStreamer dependencies or metadata changed')
+
+
+def assess_gstreamer(item):
+    """Require the exact reviewed GStreamer backport payload and package pair."""
+    spec = SCAN_POLICY['gstreamer']
+    assess_gstreamer_source(item, spec)
+    assess_gstreamer_library(item, spec)
+    require(set(item['packages']) == set(item['provenance']['packages']) == set(spec['baselines']['amd64']),
+            'GStreamer package pair differs')
+    for package, baseline in spec['baselines']['amd64'].items():
+        actual, declared = gstreamer_package_payload(package, baseline, item, spec)
+        gstreamer_package_control(package, baseline, actual, declared, spec)
+
+
+def assess_libbpf_source(item, spec):
+    """Require the exact backport source files and rebuilt package identity."""
+    files, provenance, package = item['files'], item['provenance'], item['package']
+    require(item['source_manifest'] == spec['source_manifest'] and
+            files[SOURCE_MANIFEST]['sha256'] == spec['source_manifest_sha256'] and
+            provenance['source'] == spec['source_manifest'], 'Backport source changed')
+    require(package['package'] == 'libbpf1' and package['architecture'] == 'amd64' and
+            package['version'] == spec['source_manifest']['downstream_binary_version'] and
+            stable_digest(package['inventory']) == package['inventory_sha256'],
+            'Backported package identity changed')
+
+
+def assess_libbpf_library(item, spec):
+    """Require the installed library to be the rebuilt patched ELF payload."""
+    package, library, provenance = item['package'], item['library'], item['provenance']
+    installed = package['inventory']['usr/lib/x86_64-linux-gnu/libbpf.so.1.3.0']
+    require(installed == {k: v for k, v in library.items() if k != 'layer'} and
+            library['type'] == 'regular' and library['elf'] is True and library['mode'] == 420 and
+            0 < library['bytes'] <= 10 * 1024**2 and
+            library['sha256'] == provenance['library_sha256'] and
+            library['sha256'] != spec['unpatched_library_sha256'],
+            'Actual installed backport is absent')
+    require(provenance['architecture'] == 'amd64' and provenance['uid'] == 10001 and
+            provenance['soname'] == 'libbpf.so.1' and
+            provenance['ordinary_userspace_smoke_passed'] is True and
+            provenance['kernel_bpf_operations'] is False and
+            provenance['build_command'] == spec['build_command'] and
+            provenance['package_fields'] == ['Package: libbpf1',
+                'Version: ' + package['version'], 'Architecture: amd64'] and
+            re.fullmatch(FULL_DIGEST, provenance['package_sha256']),
+            'Backport build proof changed')
+
+
+def assess_libbpf_files(item, spec):
+    """Require the pinned backport source and build-output file evidence."""
+    files, provenance = item['files'], item['provenance']
+    for name, sha in spec['fixed_files'].items():
+        require(files[name]['type'] == 'regular' and files[name]['sha256'] == sha,
+                'Backport source evidence changed')
+    require(all(record['type'] == 'regular' and record['mode'] == 420 and
+                record['elf'] is False for record in files.values()), 'Backport metadata type or mode changed')
+    for name, key in [(BUILD_INFO, 'buildinfo_sha256'),
+                      (DYNAMIC_SYMBOLS, 'symbol_proof_sha256')]:
+        require(files[name]['sha256'] == provenance[key], 'Build output proof changed')
+    for name, key in [('src/relo_core.c', 'before_sha256')]:
+        require(provenance['original_source_files'][name] ==
+                [spec['source_manifest']['patch'][key], 420], 'Original source proof changed')
+    for text_key, name in [('buildinfo', BUILD_INFO), ('symbols', DYNAMIC_SYMBOLS),
+                           ('debian_symbols', LIBBPF_SYMBOLS)]:
+        raw = item[text_key].encode()
+        require(hashlib.sha256(raw).hexdigest() == files[name]['sha256'] and
+                len(raw) == files[name]['bytes'], 'ABI evidence text changed')
+
+
+def assess_libbpf_buildinfo(item, spec):
+    """Require the buildinfo checksum section to bind the rebuilt binary package."""
+    section = item['buildinfo'].split('\nChecksums-Sha256:\n')
+    require(len(section) == 2, 'Buildinfo package checksum section missing')
+    checksum_lines = []
+    for line in section[1].splitlines():
+        if not line.startswith(' '):
+            break
+        checksum_lines.append(line.split())
+    expected_deb = 'libbpf1_' + spec['source_manifest']['downstream_source_version'] + '_amd64.deb'
+    require(len([fields for fields in checksum_lines if len(fields) == 3 and
+                fields[0] == item['provenance']['package_sha256'] and fields[1].isdigit() and
+                int(fields[1]) > 0 and fields[2] == expected_deb]) == 1,
+            'Buildinfo does not bind the rebuilt binary package')
+
+
+def assess_libbpf_symbols(item):
+    """Require the versioned public ABI to match the Debian symbol file exactly."""
+    expected = {line.split()[0] for line in item['debian_symbols'].splitlines()
+                if line.startswith(' ')}
+    actual = set()
+    for line in item['symbols'].splitlines():
+        if line.strip():
+            symbol = line.split()[-1].replace('@@', '@')
+            if symbol.startswith('LIBBPF_') and '@' not in symbol:
+                symbol += '@' + symbol
+            actual.add(symbol)
+    require(expected and expected == actual and len(actual) == item['provenance']['abi_symbol_count'],
+            'Versioned public ABI differs')
+
+
+def assess_libbpf(item):
+    """Require the exact reviewed libbpf backport payload and ABI evidence."""
+    spec = SCAN_POLICY['libbpf']
+    assess_libbpf_source(item, spec)
+    assess_libbpf_library(item, spec)
+    assess_libbpf_files(item, spec)
+    assess_libbpf_buildinfo(item, spec)
+    assess_libbpf_symbols(item)
 
 
 def assess_components(file_evidence):
@@ -2438,177 +2731,77 @@ def assess_components(file_evidence):
     result = {}
     for component in ('headers', 'runc', 'libbpf', 'gstreamer'):
         try:
-            item = components[component]
             if component == 'headers':
-                expected = SCAN_POLICY['headers']
-                require(all(item.get(k) == expected[k] for k in (
-                    'package', 'architecture', 'version', 'source_package',
-                    'filelist_sha256', 'md5sums_sha256', 'inventory_sha256')),
-                    'Header package identity changed')
-                require(stable_digest(item['inventory']) == expected['inventory_sha256'],
-                        'Header inventory changed')
-                selected = item['selected_header']
-                require(all(selected.get(k) == v for k, v in expected['selected_header'].items()),
-                        'Sanitized exported header changed')
-                require(not file_evidence['kernel_paths'] and not file_evidence['perf_paths'],
-                        'Kernel or perf payload requires review')
+                assess_headers(components[component], file_evidence)
             elif component == 'runc':
-                require(all(item.get(k) == v for k, v in SCAN_POLICY['runc'].items()),
-                        'Actual runc binary changed')
-            elif component == 'gstreamer':
-                spec = SCAN_POLICY['gstreamer']
-                source, files, provenance = spec['source_manifest'], item['files'], item['provenance']
-                library = item['library']
-                relative = 'usr/lib/x86_64-linux-gnu/' + source['library']
-                require(item['source_manifest'] == source and provenance['source'] == source and
-                        files['source-manifest.json']['sha256'] == spec['source_manifest_sha256'] and
-                        files['backport.patch']['sha256'] == source['patch']['sha256'] and
-                        all(record['type'] == 'regular' and record['mode'] == 420 and record['elf'] is False
-                            for record in files.values()), 'GStreamer source evidence changed')
-                require(type(provenance['schema']) is int and provenance['schema'] == 1 and
-                        provenance['architecture'] == 'amd64' and
-                        provenance['uid'] == 10001 and provenance['builder_sha256'] == spec['builder_sha256'] and
-                        provenance['build_command'] == spec['build_command'] and
-                        provenance['patched_parser_sha256'] == source['patch']['after_sha256'] and
-                        provenance['ordinary_parser_allocation_smoke_passed'] is True and
-                        provenance['library_path'] == relative and provenance['soname'] == source['soname'],
-                        'GStreamer build evidence changed')
-                require(library['type'] == 'regular' and library['mode'] == 420 and library['elf'] is True and
-                        0 < library['bytes'] <= 8 * 1024**2 and
-                        library['sha256'] == provenance['library_sha256'] and
-                        library['sha256'] != source['original_library_sha256']['amd64'] and
-                        provenance['original_library_sha256'] == source['original_library_sha256']['amd64'] and
-                        library['elf_info'] == spec['baselines']['amd64']['libgstreamer-plugins-bad1.0-0']['original_elf_info'],
-                        'Actual fixed GStreamer ELF differs')
-                require(set(item['packages']) == set(provenance['packages']) == set(spec['baselines']['amd64']),
-                        'GStreamer package pair differs')
-                for package, baseline in spec['baselines']['amd64'].items():
-                    actual, declared = item['packages'][package], provenance['packages'][package]
-                    old, installed = declared['original_payload'], declared['installed_payload']
-                    require(actual['package'] == package and actual['architecture'] == 'amd64' and
-                            actual['version'] == source['downstream_version'] and
-                            actual['source_package'] in {'gst-plugins-bad1.0',
-                                'gst-plugins-bad1.0 (' + source['downstream_version'] + ')'} and
-                            stable_digest(actual['inventory']) == actual['inventory_sha256'] and
-                            stable_digest(old) == baseline['payload_sha256'] and len(old) == baseline['entries'] and
-                            declared['original_package_sha256'] == source['binaries'][
-                                package + '_' + source['version'] + '_amd64.deb']['sha256'] and
-                            re.fullmatch(r'[0-9a-f]{64}', declared['package_sha256']),
-                            'Original or installed GStreamer package identity differs')
-                    projected = {}
-                    for path, record in actual['inventory'].items():
-                        kind = record['type']
-                        require(kind in {'regular', 'directory', 'symlink'}, 'GStreamer package file type differs')
-                        value = {'type': 'file' if kind == 'regular' else kind, 'mode': record['mode']}
-                        if kind == 'regular':
-                            value.update(bytes=record['bytes'], sha256=record['sha256'])
-                        elif kind == 'symlink':
-                            value['target'] = record['target']
-                        projected[path] = value
-                    changed = [relative] if package == 'libgstreamer-plugins-bad1.0-0' else []
-                    require(projected == installed and set(old) == set(installed) and
-                            declared['changed_payload'] == changed and
-                            {path for path in old if old[path] != installed[path]} == set(changed),
-                            'Unrelated GStreamer plugin payload changed')
-                    if changed:
-                        require(installed[relative] == {'type': 'file', 'mode': 420,
-                                'bytes': library['bytes'], 'sha256': library['sha256']},
-                                'Installed GStreamer library does not match package inventory')
-                    control, status = declared['control'], {}
-                    current = None
-                    for line in actual['status'].splitlines():
-                        if line.startswith((' ', '\t')):
-                            require(current is not None, 'Invalid package status continuation')
-                            status[current] += '\n' + line
-                        else:
-                            key, separator, value = line.partition(': ')
-                            require(separator and key not in status, 'Invalid package status field')
-                            status[key], current = value, key
-                    require(status.get('Status') == 'install ok installed' and
-                            all(status.get(key) == value for key, value in control.items() if key != 'Source') and
-                            status.get('Source') == actual['source_package'] and
-                            control['Source'] == 'gst-plugins-bad1.0 (' + source['downstream_version'] + ')' and
-                            control['Maintainer'] == 'alvit <272257197+4alvit@users.noreply.github.com>',
-                            'GStreamer installed control metadata differs')
-                    preserved = {key: value for key, value in control.items()
-                                 if key not in {'Source', 'Version', 'Maintainer', 'Installed-Size'}}
-                    if package == 'gstreamer1.0-plugins-bad':
-                        dependency = 'libgstreamer-plugins-bad1.0-0 (= ' + source['downstream_version'] + ')'
-                        require(preserved['Depends'].count(dependency) == 1, 'GStreamer paired dependency differs')
-                        preserved['Depends'] = preserved['Depends'].replace(dependency,
-                            'libgstreamer-plugins-bad1.0-0 (= ' + source['version'] + ')')
-                    require(stable_digest(preserved) == baseline['preserved_control_sha256'],
-                            'Unrelated GStreamer dependencies or metadata changed')
+                assess_runc(components[component])
+            elif component == 'libbpf':
+                assess_libbpf(components[component])
             else:
-                spec, files, provenance = SCAN_POLICY['libbpf'], item['files'], item['provenance']
-                package, library = item['package'], item['library']
-                require(item['source_manifest'] == spec['source_manifest'] and
-                        files['source-manifest.json']['sha256'] == spec['source_manifest_sha256'] and
-                        provenance['source'] == spec['source_manifest'], 'Backport source changed')
-                require(package['package'] == 'libbpf1' and package['architecture'] == 'amd64' and
-                        package['version'] == spec['source_manifest']['downstream_binary_version'] and
-                        stable_digest(package['inventory']) == package['inventory_sha256'],
-                        'Backported package identity changed')
-                installed = package['inventory']['usr/lib/x86_64-linux-gnu/libbpf.so.1.3.0']
-                require(installed == {k: v for k, v in library.items() if k != 'layer'} and
-                        library['type'] == 'regular' and library['elf'] is True and library['mode'] == 420 and
-                        0 < library['bytes'] <= 10 * 1024**2 and
-                        library['sha256'] == provenance['library_sha256'] and
-                        library['sha256'] != spec['unpatched_library_sha256'],
-                        'Actual installed backport is absent')
-                require(provenance['architecture'] == 'amd64' and provenance['uid'] == 10001 and
-                        provenance['soname'] == 'libbpf.so.1' and
-                        provenance['ordinary_userspace_smoke_passed'] is True and
-                        provenance['kernel_bpf_operations'] is False and
-                        provenance['build_command'] == spec['build_command'] and
-                        provenance['package_fields'] == ['Package: libbpf1',
-                            'Version: ' + package['version'], 'Architecture: amd64'] and
-                        re.fullmatch(r'[0-9a-f]{64}', provenance['package_sha256']),
-                        'Backport build proof changed')
-                for name, sha in spec['fixed_files'].items():
-                    require(files[name]['type'] == 'regular' and files[name]['sha256'] == sha,
-                            'Backport source evidence changed')
-                require(all(record['type'] == 'regular' and record['mode'] == 420 and
-                            record['elf'] is False for record in files.values()), 'Backport metadata type or mode changed')
-                for name, key in [('package.buildinfo', 'buildinfo_sha256'),
-                                  ('dynamic-symbols.txt', 'symbol_proof_sha256')]:
-                    require(files[name]['sha256'] == provenance[key], 'Build output proof changed')
-                for name, key in [('src/relo_core.c', 'before_sha256')]:
-                    require(provenance['original_source_files'][name] ==
-                            [spec['source_manifest']['patch'][key], 420], 'Original source proof changed')
-                for text_key, name in [('buildinfo', 'package.buildinfo'), ('symbols', 'dynamic-symbols.txt'),
-                                       ('debian_symbols', 'debian-libbpf1.symbols')]:
-                    raw = item[text_key].encode()
-                    require(hashlib.sha256(raw).hexdigest() == files[name]['sha256'] and
-                            len(raw) == files[name]['bytes'], 'ABI evidence text changed')
-                section = item['buildinfo'].split('\nChecksums-Sha256:\n')
-                require(len(section) == 2, 'Buildinfo package checksum section missing')
-                lines = section[1].splitlines()
-                checksum_lines = []
-                for line in lines:
-                    if not line.startswith(' '):
-                        break
-                    checksum_lines.append(line.split())
-                expected_deb = 'libbpf1_' + spec['source_manifest']['downstream_source_version'] + '_amd64.deb'
-                require(len([fields for fields in checksum_lines if len(fields) == 3 and
-                            fields[0] == provenance['package_sha256'] and fields[1].isdigit() and
-                            int(fields[1]) > 0 and fields[2] == expected_deb]) == 1,
-                        'Buildinfo does not bind the rebuilt binary package')
-                expected = {line.split()[0] for line in item['debian_symbols'].splitlines()
-                            if line.startswith(' ')}
-                actual = set()
-                for line in item['symbols'].splitlines():
-                    if line.strip():
-                        symbol = line.split()[-1].replace('@@', '@')
-                        if symbol.startswith('LIBBPF_') and '@' not in symbol:
-                            symbol += '@' + symbol
-                        actual.add(symbol)
-                require(expected and expected == actual and len(actual) == provenance['abi_symbol_count'],
-                        'Versioned public ABI differs')
+                assess_gstreamer(components[component])
             result[component] = True
         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
             result[component] = False
     return result
+
+
+def acceptance_prerequisites(data, components):
+    """List the effective payload prerequisites that are not yet verified."""
+    failed = [] if components['libbpf'] else ['installed_libbpf_backport_not_verified']
+    if not components['gstreamer']:
+        failed.append('installed_gstreamer_backport_not_verified')
+    if not components['runc'] or runc_packages(data) != SCAN_POLICY['runc_packages']:
+        failed.append('accepted_runc_inventory_not_verified')
+    return failed
+
+
+def reviewed_gstreamer_finding(row, context, components, file_evidence):
+    """Assess the reviewed GStreamer advisory, or return it with a review reason."""
+    gst = SCAN_POLICY['gstreamer']
+    package, version = row['package'], gst['source_manifest']['downstream_version']
+    identity = {'class': 'os-pkgs', 'type': 'ubuntu', 'version': version,
+                'package_id': package + '@' + version, 'source_package': GSTREAMER_SOURCE_PACKAGE,
+                'source_version': '1.24.2', 'source_release': '1ubuntu4+victron1',
+                'architecture': 'amd64', 'package_path': None,
+                'purl': 'pkg:deb/ubuntu/' + package + '@' + version.replace('+', '%2B') +
+                        '?arch=amd64&distro=ubuntu-24.04'}
+    matches = (package in gst['baselines']['amd64'] and
+               row['target'] == context['artifact_name'] + ' (ubuntu 24.04)' and
+               all(row[key] == value for key, value in identity.items()))
+    if not matches:
+        return {**row, 'reason': 'finding_identity_changed'}
+    if row['advisory_sha256'] != gst['advisory_sha256']:
+        return {**row, 'reason': 'advisory_content_changed'}
+    if not components['gstreamer']:
+        return {**row, 'reason': 'effective_component_changed'}
+    return {**row, 'rule_id': 'installed_gstreamer_h265_backport',
+            'evidence_canonical_sha256': stable_digest(file_evidence['components']['gstreamer'])}
+
+
+def reviewed_policy_finding(row, context, components, file_evidence):
+    """Assess one reviewed policy advisory and require its effective component."""
+    policy = SCAN_POLICY['advisories'].get(row['vulnerability'])
+    if not policy:
+        return {**row, 'reason': 'unreviewed_advisory'}
+    component, expected_hash, rule = policy
+    identity = SCAN_POLICY['identities'][component]
+    target = context['artifact_name'] + ' (ubuntu 24.04)' if component == 'headers' else RUNC_PATH
+    matches = row['target'] == target and all(row[k] == v for k, v in identity.items())
+    if not matches:
+        return {**row, 'reason': 'finding_identity_changed'}
+    if row['advisory_sha256'] != expected_hash:
+        return {**row, 'reason': 'advisory_content_changed'}
+    valid = components[component]
+    if component == 'runc':
+        valid = valid and row['layer']['Digest'] == file_evidence['components'][component].get('layer')
+    if rule == 'headers_with_separately_repaired_libbpf':
+        valid = valid and components['libbpf']
+    if not valid:
+        return {**row, 'reason': 'effective_component_changed'}
+    evidence = {'component': file_evidence['components'][component]}
+    if rule == 'headers_with_separately_repaired_libbpf':
+        evidence['libbpf'] = file_evidence['components']['libbpf']
+    return {**row, 'rule_id': rule, 'evidence_canonical_sha256': stable_digest(evidence)}
 
 
 def scan_acceptance(data, proof, file_evidence, context):
@@ -2633,58 +2826,18 @@ def scan_acceptance(data, proof, file_evidence, context):
     # The scanner currently attributes this CVE to Linux headers, although a
     # separate installed library contains affected code. Require the actual
     # backport even if no scanner finding happens to mention that library.
-    failed = [] if components['libbpf'] else ['installed_libbpf_backport_not_verified']
-    if not components['gstreamer']:
-        failed.append('installed_gstreamer_backport_not_verified')
-    if not components['runc'] or runc_packages(data) != SCAN_POLICY['runc_packages']:
-        failed.append('accepted_runc_inventory_not_verified')
+    failed = acceptance_prerequisites(data, components)
     rows = assessment_findings(data, proof, context['artifact_name'])
     assessed, unresolved = [], []
     for row in rows:
-        gst = SCAN_POLICY['gstreamer']
-        if row['vulnerability'] == gst['advisory']:
-            package, version = row['package'], gst['source_manifest']['downstream_version']
-            identity = {'class': 'os-pkgs', 'type': 'ubuntu', 'version': version,
-                        'package_id': package + '@' + version, 'source_package': 'gst-plugins-bad1.0',
-                        'source_version': '1.24.2', 'source_release': '1ubuntu4+victron1',
-                        'architecture': 'amd64', 'package_path': None,
-                        'purl': 'pkg:deb/ubuntu/' + package + '@' + version.replace('+', '%2B') +
-                                '?arch=amd64&distro=ubuntu-24.04'}
-            matches = (package in gst['baselines']['amd64'] and
-                       row['target'] == context['artifact_name'] + ' (ubuntu 24.04)' and
-                       all(row[key] == value for key, value in identity.items()))
-            reason = ('finding_identity_changed' if not matches else
-                      'advisory_content_changed' if row['advisory_sha256'] != gst['advisory_sha256'] else
-                      'effective_component_changed')
-            if matches and row['advisory_sha256'] == gst['advisory_sha256'] and components['gstreamer']:
-                assessed.append({**row, 'rule_id': 'installed_gstreamer_h265_backport',
-                    'evidence_canonical_sha256': stable_digest(file_evidence['components']['gstreamer'])})
-            else:
-                unresolved.append({**row, 'reason': reason})
-            continue
-        policy = SCAN_POLICY['advisories'].get(row['vulnerability'])
-        reason = 'unreviewed_advisory'
-        if policy:
-            component, expected_hash, rule = policy
-            identity = SCAN_POLICY['identities'][component]
-            target = context['artifact_name'] + ' (ubuntu 24.04)' if component == 'headers' else RUNC_PATH
-            matches = row['target'] == target and all(row[k] == v for k, v in identity.items())
-            reason = 'finding_identity_changed' if not matches else 'advisory_content_changed'
-            if matches and row['advisory_sha256'] == expected_hash:
-                reason = 'effective_component_changed'
-                valid = components[component]
-                if component == 'runc':
-                    valid = valid and row['layer']['Digest'] == file_evidence['components'][component].get('layer')
-                if rule == 'headers_with_separately_repaired_libbpf':
-                    valid = valid and components['libbpf']
-                if valid:
-                    evidence = {'component': file_evidence['components'][component]}
-                    if rule == 'headers_with_separately_repaired_libbpf':
-                        evidence['libbpf'] = file_evidence['components']['libbpf']
-                    assessed.append({**row, 'rule_id': rule,
-                        'evidence_canonical_sha256': stable_digest(evidence)})
-                    continue
-        unresolved.append({**row, 'reason': reason})
+        if row['vulnerability'] == SCAN_POLICY['gstreamer']['advisory']:
+            outcome = reviewed_gstreamer_finding(row, context, components, file_evidence)
+        else:
+            outcome = reviewed_policy_finding(row, context, components, file_evidence)
+        if 'rule_id' in outcome:
+            assessed.append(outcome)
+        else:
+            unresolved.append(outcome)
     return {'schema': 1, 'policy_sha256': stable_digest(SCAN_POLICY),
             'binding': {**binding, 'file_evidence_canonical_sha256': stable_digest(file_evidence)},
             'raw_blocking_findings': len(rows), 'assessed_not_affected': assessed,
@@ -2720,7 +2873,7 @@ def check_patch_preflights(build, manifest):
 
 
 def validate_parent(parent, identity, manifest):
-    build = document(parent / 'build-receipt.json')
+    build = document(parent / BUILD_RECEIPT)
     for key, value in identity.items():
         require(build.get(key) == value, 'Public artifact belongs to another source/run/attempt')
     require(build.get('stage') == 'public' and build.get('build_success') is True and
@@ -2732,16 +2885,16 @@ def validate_parent(parent, identity, manifest):
     check_cgroup_receipt(build)
     accepted.check_receipt(build.get('accepted_builder', {}), accepted.read_lock(), 'amd64')
     check_patch_preflights(build, manifest)
-    require(document(parent / 'cgroup-verification.json') == build['cgroup_proof'], 'Parent cgroup proof differs')
+    require(document(parent / CGROUP_VERIFICATION) == build['cgroup_proof'], 'Parent cgroup proof differs')
     require(build.get('manifest_sha256') == oci.digest_file(MANIFEST), 'Public manifest binding differs')
     require(build.get('canonical_context') == manifest['contexts']['public']['files'] and
             build.get('canonical_source') == manifest['canonical_source'], 'Parent canonical inputs differ')
-    proof = oci.verify(parent / 'image.oci.tar', build['archive_sha256'], build['archive_bytes'],
+    proof = oci.verify(parent / IMAGE_ARCHIVE, build['archive_sha256'], build['archive_bytes'],
                        identity['source_commit'], 'public', SENTINEL)
-    require(proof == document(parent / 'oci-verification.json'), 'Public OCI evidence differs')
-    raw_scan = document(parent / 'scan.json', 128 * 1024**2)
-    require(oci.digest_file(parent / 'scan.json') == build['scan_sha256'], 'Public scan changed')
-    require(scan_summary(raw_scan, proof) == document(parent / 'scan-summary.json'), 'Public scan summary differs')
+    require(proof == document(parent / OCI_VERIFICATION), 'Public OCI evidence differs')
+    raw_scan = document(parent / SCAN_REPORT, 128 * 1024**2)
+    require(oci.digest_file(parent / SCAN_REPORT) == build['scan_sha256'], 'Public scan changed')
+    require(scan_summary(raw_scan, proof) == document(parent / SCAN_SUMMARY), 'Public scan summary differs')
     check_scan_receipt(parent, build, proof)
     check_scan_acceptance(parent, build, proof, manifest)
     return proof
@@ -2802,12 +2955,12 @@ def execute(stage, parent=None):
             base = validate_parent(parent, identity, data)
             layout = work / 'public-layout'
             sup.check(RESERVE + base['archive_bytes'], force_record=True)
-            oci.materialize(parent / 'image.oci.tar', base, layout, sup.check)
+            oci.materialize(parent / IMAGE_ARCHIVE, base, layout, sup.check)
             record['base_index'] = base['image_index']
             record['base_archive_sha256'] = base['archive_sha256']
             # Original remains durably in the prior job's artifact. Remove this owned
             # download only after complete validation/materialization to avoid 3 copies.
-            (parent / 'image.oci.tar').unlink()
+            (parent / IMAGE_ARCHIVE).unlink()
         config = work / 'buildkitd.toml'
         config.write_text('[worker.oci]\n  max-parallelism = 1\n')
         require(probe_volume(sup, state_volume(name)) is None, 'Builder state volume already exists')
@@ -2835,7 +2988,7 @@ def execute(stage, parent=None):
                 'Preflight source differs from canonical recipe')
         record['cgroup_proof'] = qualify_cgroup(sup, name, owner, image, observed, work, public_recipe, observe_cgroup,
                                                  cgroup_reader='/usr/bin/oci-cgroup-reader')
-        save(output / 'cgroup-verification.json', record['cgroup_proof'])
+        save(output / CGROUP_VERIFICATION, record['cgroup_proof'])
         def check_build():
             current = inspect_builder(sup, name, owner, image)
             require(current['Id'] == observed['Id'], 'Builder identity changed')
@@ -2843,7 +2996,7 @@ def execute(stage, parent=None):
         if stage == 'public':
             run_patch_preflights(sup, data, name, context, record, check_build)
         observe_builder_storage(sup, name, owner, image, record, 'before-build')
-        command = build_command(stage, data, identity, name, context, output / 'image.oci.tar', layout, base,
+        command = build_command(stage, data, identity, name, context, output / IMAGE_ARCHIVE, layout, base,
                                 tools_layout=builder_inputs / 'layout')
         record['command'] = command
         sup.run(command, seconds=2700, inspect=check_build)
@@ -2851,17 +3004,17 @@ def execute(stage, parent=None):
         final = inspect_builder(sup, name, owner, image)
         record['builder_state'] = {key: final['State'].get(key) for key in ('OOMKilled', 'ExitCode', 'Error')}
         record['build_success'] = True
-        record['archive_bytes'] = (output / 'image.oci.tar').stat().st_size
-        record['archive_sha256'] = oci.digest_file(output / 'image.oci.tar')
+        record['archive_bytes'] = (output / IMAGE_ARCHIVE).stat().st_size
+        record['archive_sha256'] = oci.digest_file(output / IMAGE_ARCHIVE)
         # Releasing only our builder's state reclaims compiled Go caches before scan.
         record['builder_cleanup_state'] = remove_builder(sup, name, owner, image,
                                                         volume_absent_before=volume_absent_before,
                                                         observations=record.setdefault('builder_cleanup_steps', []))
         created = False
         record['builder_removed'] = True
-        proof = oci.verify(output / 'image.oci.tar', record['archive_sha256'], record['archive_bytes'],
+        proof = oci.verify(output / IMAGE_ARCHIVE, record['archive_sha256'], record['archive_bytes'],
                            identity['source_commit'], stage, SENTINEL, base)
-        save(output / 'oci-verification.json', proof)
+        save(output / OCI_VERIFICATION, proof)
         record['oci_verified'] = True
         run_scan(sup, data, work, output, owner, proof, record)
     except BaseException as exc:
@@ -2888,7 +3041,7 @@ def execute(stage, parent=None):
         finally:
             record['minimum_free_bytes'] = sup.minimum
             record['finished_at'] = now()
-            save(output / 'build-receipt.json', record)
+            save(output / BUILD_RECEIPT, record)
 
 
 def probe_scanner(sup, name, owner, image):
@@ -2900,7 +3053,7 @@ def probe_scanner(sup, name, owner, image):
     require(len(items) == 1, 'Ambiguous scanner container')
     item = items[0]
     require(item['Config'].get('Labels', {}).get(OWNER) == owner and item['Name'] == '/' + name and
-            item['Config'].get('Image') == image and re.fullmatch(r'[0-9a-f]{64}', item.get('Id', '')),
+            item['Config'].get('Image') == image and re.fullmatch(FULL_DIGEST, item.get('Id', '')),
             'Foreign scanner container')
     return item
 
@@ -2920,7 +3073,7 @@ def remove_scanner(sup, name, owner, image, record):
 
 def retain_scan_databases(cache, output, check):
     """Hash the actual stopped scanner's DBs before any owned cache cleanup."""
-    names = ['db/trivy.db', 'db/metadata.json']
+    names = ['db/trivy.db', DB_METADATA]
     java = ['java-db/trivy-java.db', 'java-db/metadata.json']
     if any((cache / name).exists() or (cache / name).is_symlink() for name in java):
         names += java
@@ -2945,7 +3098,7 @@ def retain_scan_databases(cache, output, check):
             require(total == info.st_size and oci.identity(os.fstat(stream.fileno())) == oci.identity(info) and
                     oci.identity(path.stat(follow_symlinks=False)) == oci.identity(info), 'Database changed during hashing')
         hashes[name] = digest.hexdigest()
-        if name == 'db/metadata.json':
+        if name == DB_METADATA:
             oci.json_document(raw)
             with (output / 'scan-database.json').open('xb') as target:
                 target.write(raw)
@@ -2956,13 +3109,13 @@ def retain_scan_databases(cache, output, check):
 
 def hosted_scan_context(build, manifest):
     command = build['scan_command']
-    suffix = [manifest['tools']['trivy']['image'], 'image', '--input', '/input/image', '--cache-dir', '/cache',
+    suffix = [manifest['tools']['trivy']['image'], 'image', '--input', SCAN_INPUT_PATH, '--cache-dir', '/cache',
               '--scanners', 'vuln', '--pkg-types', 'os,library', '--list-all-pkgs', '--format', 'json',
               '--output', '/output/scan.json', '--timeout', '15m', '--parallel', '2',
-              '--ignorefile', '/dev/null', '--exit-code', '0']
+              '--ignorefile', DEV_NULL, '--exit-code', '0']
     require(command[-len(suffix):] == suffix, 'Hosted full-scan command differs')
     return {key: build[key] for key in ('source_commit', 'run_id', 'run_attempt', 'stage')} | {
-        'artifact_name': '/input/image', 'raw_scan_sha256': build['scan_sha256'],
+        'artifact_name': SCAN_INPUT_PATH, 'raw_scan_sha256': build['scan_sha256'],
         'scan_input_sha256': build['scan_input_sha256'],
         'scanner': {'kind': 'oci-image', 'version': manifest['tools']['trivy']['version'],
                     'image': manifest['tools']['trivy']['image']}, 'databases': build['scan_database_files']}
@@ -2973,9 +3126,9 @@ def run_scan(sup, data, work, output, owner, proof, record):
     # An OCI tar is not a Docker archive. Trivy requires an OCI directory;
     # select the already verified executable manifest, irrespective of order.
     sup.check(RESERVE + proof['archive_bytes'], force_record=True)
-    selection = oci.project_scan_input(output / 'image.oci.tar', proof, layout, sup.check)
-    save(output / 'scan-input.json', selection)
-    record['scan_input_sha256'] = oci.digest_file(output / 'scan-input.json')
+    selection = oci.project_scan_input(output / IMAGE_ARCHIVE, proof, layout, sup.check)
+    save(output / SCAN_INPUT, selection)
+    record['scan_input_sha256'] = oci.digest_file(output / SCAN_INPUT)
     cache = work / 'scan-cache'
     cache.mkdir()
     (cache / 'tmp').mkdir()
@@ -2986,14 +3139,14 @@ def run_scan(sup, data, work, output, owner, proof, record):
                '--user', str(os.getuid()) + ':' + str(os.getgid()), '--cpus', '2',
                '--memory', '4g', '--memory-swap', '4g', '--pids-limit', '256', '--read-only',
                '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
-               '--mount', 'type=bind,source=' + str(layout) + ',target=/input/image,readonly',
-               '--mount', 'type=bind,source=' + str(cache) + ',target=/cache',
-               '--mount', 'type=bind,source=' + str(scan_output) + ',target=/output',
+               '--mount', BIND_SOURCE + str(layout) + ',target=/input/image,readonly',
+               '--mount', BIND_SOURCE + str(cache) + ',target=/cache',
+               '--mount', BIND_SOURCE + str(scan_output) + ',target=/output',
                '--env', 'TMPDIR=/cache/tmp', data['tools']['trivy']['image'],
-               'image', '--input', '/input/image', '--cache-dir', '/cache',
+               'image', '--input', SCAN_INPUT_PATH, '--cache-dir', '/cache',
                '--scanners', 'vuln', '--pkg-types', 'os,library', '--list-all-pkgs',
                '--format', 'json', '--output', '/output/scan.json', '--timeout', '15m',
-               '--parallel', '2', '--ignorefile', '/dev/null', '--exit-code', '0']
+               '--parallel', '2', '--ignorefile', DEV_NULL, '--exit-code', '0']
     record['scan_command'] = command
     try:
         sup.run(command, seconds=1000)
@@ -3003,23 +3156,23 @@ def run_scan(sup, data, work, output, owner, proof, record):
     require(record.get('scanner_state', {}).get('ExitCode') == 0 and
             record['scanner_state'].get('Running') is False, 'Successful scanner exit was not observed')
     oci.verify_scan_input(layout, selection, proof, sup.check)
-    require(oci.digest_file(output / 'image.oci.tar') == record['archive_sha256'], 'Archive changed during scan')
-    require(not (output / 'scan.json').exists(), 'Scan output already exists')
-    (scan_output / 'scan.json').rename(output / 'scan.json')
-    raw = document(output / 'scan.json', 128 * 1024**2)
+    require(oci.digest_file(output / IMAGE_ARCHIVE) == record['archive_sha256'], 'Archive changed during scan')
+    require(not (output / SCAN_REPORT).exists(), 'Scan output already exists')
+    (scan_output / SCAN_REPORT).rename(output / SCAN_REPORT)
+    raw = document(output / SCAN_REPORT, 128 * 1024**2)
     summary = scan_summary(raw, proof)
-    save(output / 'scan-summary.json', summary)
-    record['scan_sha256'] = oci.digest_file(output / 'scan.json')
+    save(output / SCAN_SUMMARY, summary)
+    record['scan_sha256'] = oci.digest_file(output / SCAN_REPORT)
     record['scan_completed'] = True
     record['scan_gate_passed'] = summary['scan_gate_passed']
     record['scan_database_files'] = retain_scan_databases(cache, output, sup.check)
     try:
         evidence = scan_file_evidence(layout, selection, proof, sup.check)
-        save(output / 'scan-file-evidence.json', evidence)
-        record['scan_file_evidence_sha256'] = oci.digest_file(output / 'scan-file-evidence.json')
+        save(output / SCAN_FILE_EVIDENCE, evidence)
+        record['scan_file_evidence_sha256'] = oci.digest_file(output / SCAN_FILE_EVIDENCE)
         acceptance = scan_acceptance(raw, proof, evidence, hosted_scan_context(record, data))
-        save(output / 'scan-acceptance.json', acceptance)
-        record['scan_acceptance_sha256'] = oci.digest_file(output / 'scan-acceptance.json')
+        save(output / SCAN_ACCEPTANCE, acceptance)
+        record['scan_acceptance_sha256'] = oci.digest_file(output / SCAN_ACCEPTANCE)
         record['scan_acceptance_passed'] = acceptance['acceptance_passed']
     finally:
         shutil.rmtree(layout)
@@ -3027,22 +3180,22 @@ def run_scan(sup, data, work, output, owner, proof, record):
 
 
 def check_scan_receipt(directory, build, proof):
-    require(oci.digest_file(directory / 'scan-input.json') == build.get('scan_input_sha256'),
+    require(oci.digest_file(directory / SCAN_INPUT) == build.get('scan_input_sha256'),
             'Scan input receipt changed')
-    oci.check_scan_input(document(directory / 'scan-input.json'), proof)
+    oci.check_scan_input(document(directory / SCAN_INPUT), proof)
     require(build.get('scan_input_removed') is True, 'Owned scan input cleanup unconfirmed')
 
 
 def check_scan_acceptance(directory, build, proof, manifest):
-    for name, key in [('scan-file-evidence.json', 'scan_file_evidence_sha256'),
-                       ('scan-acceptance.json', 'scan_acceptance_sha256')]:
+    for name, key in [(SCAN_FILE_EVIDENCE, 'scan_file_evidence_sha256'),
+                       (SCAN_ACCEPTANCE, 'scan_acceptance_sha256')]:
         require(oci.digest_file(directory / name) == build.get(key), 'Scan acceptance evidence changed')
-    require(oci.digest_file(directory / 'scan-database.json') == build['scan_database_files']['db/metadata.json'],
+    require(oci.digest_file(directory / 'scan-database.json') == build['scan_database_files'][DB_METADATA],
             'Original scanner database metadata changed')
-    raw = document(directory / 'scan.json', 128 * 1024**2)
-    result = scan_acceptance(raw, proof, document(directory / 'scan-file-evidence.json'),
+    raw = document(directory / SCAN_REPORT, 128 * 1024**2)
+    result = scan_acceptance(raw, proof, document(directory / SCAN_FILE_EVIDENCE),
                              hosted_scan_context(build, manifest))
-    require(result == document(directory / 'scan-acceptance.json') and
+    require(result == document(directory / SCAN_ACCEPTANCE) and
             result['acceptance_passed'] is build.get('scan_acceptance_passed'), 'Scan acceptance changed')
     return result
 
@@ -3051,7 +3204,7 @@ def gate(directories):
     require(len(directories) == 2, 'Both stages required')
     manifest = document(MANIFEST)
     validate_manifest(manifest)
-    builds = [document(p / 'build-receipt.json') for p in directories]
+    builds = [document(p / BUILD_RECEIPT) for p in directories]
     require({b.get('stage') for b in builds} == {'public', 'private'}, 'Missing stage')
     for key in ('source_commit', 'run_id', 'run_attempt', 'manifest_sha256'):
         require(len({b.get(key) for b in builds}) == 1 and builds[0].get(key), 'Stage identity differs')
@@ -3060,11 +3213,11 @@ def gate(directories):
         accepted.check_receipt(build.get('accepted_builder', {}), accepted.read_lock(), 'amd64')
         if build['stage'] == 'public':
             check_patch_preflights(build, manifest)
-        require(document(directory / 'cgroup-verification.json') == build['cgroup_proof'], 'Cgroup proof differs')
-        summary = document(directory / 'scan-summary.json')
-        require(oci.digest_file(directory / 'scan.json') == build.get('scan_sha256'), 'Raw scan changed before gate')
-        proof = document(directory / 'oci-verification.json')
-        require(scan_summary(document(directory / 'scan.json', 128 * 1024**2), proof) == summary,
+        require(document(directory / CGROUP_VERIFICATION) == build['cgroup_proof'], 'Cgroup proof differs')
+        summary = document(directory / SCAN_SUMMARY)
+        require(oci.digest_file(directory / SCAN_REPORT) == build.get('scan_sha256'), 'Raw scan changed before gate')
+        proof = document(directory / OCI_VERIFICATION)
+        require(scan_summary(document(directory / SCAN_REPORT, 128 * 1024**2), proof) == summary,
                 'Scan summary changed')
         check_scan_receipt(directory, build, proof)
         require(build['manifest_sha256'] == oci.digest_file(MANIFEST), 'Gate source manifest differs')
