@@ -265,6 +265,8 @@ jobs:
       # The parent quality gate runs the complete Python suite in release-contracts.
       - name: Analyze Python source and tests
         run: python3 -m ruff check --config ruff.toml .
+      - name: Reject stale compact-delta pins
+        run: python3 scripts/check_release_distribution_pins.py
   python-action-contracts:
     uses: ./.github/workflows/python-action-tests.yml
   release-signer-contract:
