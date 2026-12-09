@@ -11,7 +11,7 @@ const { TextDecoder } = require('node:util');
 const VERSION = '44.215.0';
 const LIMITS = Object.freeze({ bytes: 256 * 1024 * 1024, line: 4 * 1024 * 1024,
   records: 2_000_000, repositories: 256, depth: 64, fields: 100_000 });
-const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const own = (object, key) => Object.hasOwn(object, key);
 
 class CompletionError extends Error {
   constructor(code, record = 0) {
@@ -53,6 +53,55 @@ function inspectFields(record, number) {
   }
 }
 
+function validateEnvelope(record, number) {
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+      record.name !== 'renovate' || record.v !== 0 ||
+      ![10, 20, 30, 40, 50, 60].includes(record.level) ||
+      typeof record.msg !== 'string' || typeof record.time !== 'string' ||
+      !Number.isFinite(Date.parse(record.time))) reject('INVALID_RECORD', number);
+  if (record.level >= 50 || ['error', 'fatal'].includes(record.oldLevel)) {
+    reject('ERROR_OR_FATAL', number);
+  }
+}
+
+function validateArtifactSignals(record, number) {
+  inspectFields(record, number);
+  if (record.msg === 'artifactErrors') reject('ARTIFACT_ERRORS', number);
+  if (record.msg === 'Artifact generation failed before PR decision' ||
+      (own(record, 'artifactErrorCount') && record.artifactErrorCount !== 0)) {
+    reject('ARTIFACT_ERRORS', number);
+  }
+}
+
+function validateSignals(record, number, expected) {
+  if (record.msg === 'Error updating branch' ||
+      record.msg === 'Error updating branch: update failure') reject('BRANCH_ERROR', number);
+  if (record.msg.startsWith('DRY-RUN:')) reject('DRY_RUN', number);
+  if (own(record, 'repository') && !expected.has(record.repository)) {
+    reject('UNEXPECTED_REPOSITORY', number);
+  }
+}
+
+function validateLifecycle(record, number, expected, started, finished) {
+  if (record.msg === 'Repository started') {
+    if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', number);
+    if (started.has(record.repository)) reject('DUPLICATE_START', number);
+    if (record.renovateVersion !== VERSION) reject('VERSION_MISMATCH', number);
+    started.add(record.repository);
+  } else if (record.msg === 'Repository finished') {
+    if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', number);
+    if (!started.has(record.repository)) reject('FINISH_WITHOUT_START', number);
+    if (finished.has(record.repository)) reject('DUPLICATE_FINISH', number);
+    // "done" can coexist with warn-level artifactErrors; both are checked.
+    // Disabled/onboarding/error/unknown/missing result never earn full credit.
+    if (record.result !== 'done' ||
+        !['activated', 'onboarded'].includes(record.status) ||
+        record.enabled !== true || record.onboarded !== true ||
+        record.exitCode !== 0) reject('UNSUCCESSFUL_FINISH', number);
+    finished.add(record.repository);
+  }
+}
+
 function validateRecords(records, repositories) {
   const expected = validateRoster(repositories);
   if (records == null || typeof records === 'string' ||
@@ -63,44 +112,11 @@ function validateRecords(records, repositories) {
   let warnings = 0;
   for (const record of records) {
     if (++count > LIMITS.records) reject('RECORD_COUNT_LIMIT');
-    if (!record || typeof record !== 'object' || Array.isArray(record) ||
-        record.name !== 'renovate' || record.v !== 0 ||
-        ![10, 20, 30, 40, 50, 60].includes(record.level) ||
-        typeof record.msg !== 'string' || typeof record.time !== 'string' ||
-        !Number.isFinite(Date.parse(record.time))) reject('INVALID_RECORD', count);
-    if (record.level >= 50 || ['error', 'fatal'].includes(record.oldLevel)) {
-      reject('ERROR_OR_FATAL', count);
-    }
+    validateEnvelope(record, count);
     if (record.level === 40) warnings++;
-    inspectFields(record, count);
-    if (record.msg === 'artifactErrors') reject('ARTIFACT_ERRORS', count);
-    if (record.msg === 'Artifact generation failed before PR decision' ||
-        (own(record, 'artifactErrorCount') && record.artifactErrorCount !== 0)) {
-      reject('ARTIFACT_ERRORS', count);
-    }
-    if (record.msg === 'Error updating branch' ||
-        record.msg === 'Error updating branch: update failure') reject('BRANCH_ERROR', count);
-    if (record.msg.startsWith('DRY-RUN:')) reject('DRY_RUN', count);
-    if (own(record, 'repository') && !expected.has(record.repository)) {
-      reject('UNEXPECTED_REPOSITORY', count);
-    }
-    if (record.msg === 'Repository started') {
-      if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', count);
-      if (started.has(record.repository)) reject('DUPLICATE_START', count);
-      if (record.renovateVersion !== VERSION) reject('VERSION_MISMATCH', count);
-      started.add(record.repository);
-    } else if (record.msg === 'Repository finished') {
-      if (!expected.has(record.repository)) reject('MISSING_REPOSITORY', count);
-      if (!started.has(record.repository)) reject('FINISH_WITHOUT_START', count);
-      if (finished.has(record.repository)) reject('DUPLICATE_FINISH', count);
-      // "done" can coexist with warn-level artifactErrors; both are checked.
-      // Disabled/onboarding/error/unknown/missing result never earn full credit.
-      if (record.result !== 'done' ||
-          !['activated', 'onboarded'].includes(record.status) ||
-          record.enabled !== true || record.onboarded !== true ||
-          record.exitCode !== 0) reject('UNSUCCESSFUL_FINISH', count);
-      finished.add(record.repository);
-    }
+    validateArtifactSignals(record, count);
+    validateSignals(record, count, expected);
+    validateLifecycle(record, count, expected, started, finished);
   }
   if (started.size !== expected.size || finished.size !== expected.size) {
     reject('INCOMPLETE_ROSTER');
