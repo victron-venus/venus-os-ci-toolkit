@@ -563,9 +563,8 @@ def resolve_addition(entry, identity, name):
         if addition_previous not in accepted:
             raise ValueError(INVALID_PREVIOUS_GENERATION + name)
         successor = generation == len(accepted) - 1
-    elif copy_layers or addition_layers:
-        if generation != len(accepted) - 1:
-            successor = False
+    elif (copy_layers or addition_layers) and generation != len(accepted) - 1:
+        successor = False
     if generation == len(accepted) - 1:
         return "current", successor, None
     return "current", successor, copied_source(
