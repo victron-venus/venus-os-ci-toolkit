@@ -51,7 +51,7 @@ jobs:
           SHA = re.compile(r"[0-9a-f]{40}")
 
 
-          def api(path, *, payload=None, paginate=False):
+          def api(path, *, payload=None, paginate=False):  # NOSONAR - Python keyword-only marker, not a shell glob.
               command = ["gh", "api", path]
               if paginate:
                   command.extend(["--paginate", "--slurp"])
@@ -209,7 +209,7 @@ jobs:
                       raise RuntimeError("Review evidence changed during evaluation; rerun required")
                   if snapshot(api(endpoint), repository, default_branch) != initial:
                       raise RuntimeError("Pull request changed before publishing review policy")
-                  publish(repository, sha, *fresh_verdict)
+                  publish(repository, sha, *fresh_verdict)  # NOSONAR - Python argument unpacking, not a shell glob.
                   print(f"PR #{number}: {fresh_verdict[1]}")
               except Exception:
                   publish(repository, sha, "failure", "Review policy evaluation failed; rerun required")

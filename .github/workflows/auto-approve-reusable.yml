@@ -68,6 +68,9 @@ jobs:
           import subprocess
           import time
 
+          # Review field that pins an approval to the evaluated head.
+          COMMIT_ID = "commit_id"
+
           def api(path, token, *, payload=None, paginate=False):
               command = ["gh", "api", path]
               if paginate:
@@ -209,7 +212,7 @@ jobs:
               marker = f"<!-- toolkit-approval-base:{base}:pr-base:{pr['base']['sha']} -->"
               same_head_approval = (
                   reviews and reviews[-1]["state"] == "APPROVED"
-                  and reviews[-1]["commit_id"] == head
+                  and reviews[-1][COMMIT_ID] == head
               )
               def last_push_approval_pending(snapshot):
                   # GitHub reports reviewDecision APPROVED while the branch rule
@@ -253,13 +256,13 @@ jobs:
                   # base, so the base marker recorded in its body can be stale while
                   # GitHub keeps counting the review for the new head.
                   if (not pat_reviews or pat_reviews[-1]["state"] != "APPROVED"
-                          or pat_reviews[-1]["commit_id"] != head):
+                          or pat_reviews[-1][COMMIT_ID] != head):
                       print("The current PAT approval is not retained; no supplementary review")
                       return
                   app_reviews = [review for review in current_reviews
                                  if review["user"]["login"].lower() == "github-actions[bot]"]
                   if (app_reviews and app_reviews[-1]["state"] == "APPROVED"
-                          and app_reviews[-1]["commit_id"] == head
+                          and app_reviews[-1][COMMIT_ID] == head
                           and marker in (app_reviews[-1].get("body") or "")):
                       print("The current head/base already has an independent Actions approval")
                       return
@@ -275,7 +278,7 @@ jobs:
                   if not last_push_approval_pending(latest):
                       return
                   api(f"{endpoint}/reviews", actions_token, payload={
-                      "event": "APPROVE", "commit_id": head,
+                      "event": "APPROVE", COMMIT_ID: head,
                       "body": f"Approved the current head against base commit {base}.\n\n{marker}",
                   })
                   print(f"Added independent Actions approval for pull request #{number} at {head}")
@@ -302,7 +305,7 @@ jobs:
                   print("The review requirement changed; no duplicate approval is needed")
                   return
               api(f"{endpoint}/reviews", token, payload={
-                  "event": "APPROVE", "commit_id": head,
+                  "event": "APPROVE", COMMIT_ID: head,
                   "body": f"Approved the current head against base commit {base}.\n\n{marker}",
               })
               print(f"Approved pull request #{number} at {head}")
