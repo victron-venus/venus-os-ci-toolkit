@@ -30,6 +30,11 @@ ENTRY = ['/opt/victron-ci-reserve/start-runner.sh']
 SOURCE_URL = 'https://github.com/victron-venus/venus-os-ci-toolkit'
 MAX_ARCHIVE = 8 * 1024**3
 MAX_UNPACKED = 20 * 1024**3
+BLOB_DIRECTORY = 'blobs/sha256'
+INDEX_FILE = 'index.json'
+LAYOUT_FILE = 'oci-layout'
+GZIP_SUFFIX = '+gzip'
+DIGEST_PREFIX = 'sha256:'
 def require(value, message):
     if not value:
         raise ValueError(message)
@@ -41,6 +46,12 @@ def digest_stream(stream):
     while block := stream.read(1024**2):
         digest.update(block)
     return digest.hexdigest()
+
+
+def drain(stream):
+    """Read a stream to its end so its counters stay bound to the whole blob."""
+    while stream.read(1024**2):
+        continue
 
 
 def digest_file(path):
@@ -87,17 +98,17 @@ class Archive:
                 require(name not in names, 'Duplicate OCI member')
                 names.add(name)
                 if member.isdir():
-                    require(name in {'blobs', 'blobs/sha256'}, 'Unexpected OCI directory')
+                    require(name in {'blobs', BLOB_DIRECTORY}, 'Unexpected OCI directory')
                     continue
                 require(member.isfile() and not member.issparse(), 'OCI links/special entries forbidden')
-                require(name in {'index.json', 'oci-layout'} or re.fullmatch(r'blobs/sha256/[0-9a-f]{64}', name),
+                require(name in {INDEX_FILE, LAYOUT_FILE} or re.fullmatch(BLOB_DIRECTORY + r'/[0-9a-f]{64}', name),
                         'Unexpected OCI file')
                 require(0 <= member.size <= MAX_ARCHIVE and len(names) <= 5000, 'OCI inventory bound exceeded')
                 self.files[name] = member
                 if name.startswith('blobs/'):
                     with self.tar.extractfile(member) as stream:
                         require(digest_stream(stream) == name.rsplit('/', 1)[1], 'Blob hash mismatch')
-            require({'index.json', 'oci-layout'} <= self.files.keys(), 'OCI metadata missing')
+            require({INDEX_FILE, LAYOUT_FILE} <= self.files.keys(), 'OCI metadata missing')
             self.used = set()
         except BaseException:
             self.stream.close()
@@ -114,7 +125,7 @@ class Archive:
                 isinstance(desc.get('size'), int) and not desc.get('urls'), 'Invalid/remote descriptor')
         if expected_type:
             require(desc.get('mediaType') == expected_type, 'Unexpected descriptor type')
-        name = 'blobs/sha256/' + desc['digest'][7:]
+        name = BLOB_DIRECTORY + '/' + desc['digest'][7:]
         require(name in self.files and self.files[name].size == desc['size'], 'Missing/wrong-size descriptor')
         self.used.add(name)
         return name
@@ -170,25 +181,25 @@ def sentinel_layer(archive, descriptor, state, sentinel):
     name = archive.descriptor(descriptor)
     target = 'opt/victron-ci-reserve/guard-ca.crt'
     ancestors = {'', 'opt/', 'opt/victron-ci-reserve/'}
-    with archive.tar.extractfile(archive.files[name]) as raw:
-        with tarfile.open(fileobj=raw, mode='r|*') as layer:
-            for member in layer:
-                original = member.name
-                require(not original.startswith('/') and '..' not in original.split('/'),
-                        'Unsafe layer path')
-                # POSIX tar writers may spell the same path using repeated '/'
-                # or './'. Normalize before every ancestor/whiteout comparison.
-                path = '/'.join(part for part in original.split('/') if part not in {'', '.'})
-                if any(path == parent + '.wh..wh..opq' for parent in ancestors):
-                    state = None
-                if path in {'opt/.wh.victron-ci-reserve', 'opt/victron-ci-reserve/.wh.guard-ca.crt', '.wh.opt'}:
-                    state = None
-                if path in {'opt', 'opt/victron-ci-reserve'}:
-                    require(member.isdir(), 'Site CA parent is not a directory')
-                if path == target:
-                    require(member.isfile() and not member.issparse() and member.size == len(sentinel),
-                            'Site CA must be the regular nondeployable sentinel')
-                    state = layer.extractfile(member).read()
+    with archive.tar.extractfile(archive.files[name]) as raw, \
+            tarfile.open(fileobj=raw, mode='r|*') as layer:
+        for member in layer:
+            original = member.name
+            require(not original.startswith('/') and '..' not in original.split('/'),
+                    'Unsafe layer path')
+            # POSIX tar writers may spell the same path using repeated '/'
+            # or './'. Normalize before every ancestor/whiteout comparison.
+            path = '/'.join(part for part in original.split('/') if part not in {'', '.'})
+            if any(path == parent + '.wh..wh..opq' for parent in ancestors):
+                state = None
+            if path in {'opt/.wh.victron-ci-reserve', 'opt/victron-ci-reserve/.wh.guard-ca.crt', '.wh.opt'}:
+                state = None
+            if path in {'opt', 'opt/victron-ci-reserve'}:
+                require(member.isdir(), 'Site CA parent is not a directory')
+            if path == target:
+                require(member.isfile() and not member.issparse() and member.size == len(sentinel),
+                        'Site CA must be the regular nondeployable sentinel')
+                state = layer.extractfile(member).read()
     return state
 
 
@@ -198,8 +209,8 @@ def verify(path, expected, size, source, stage, sentinel, base=None):
     require(sentinel == b'UNCONFIGURED SITE CA\n', 'Unexpected trust sentinel')
     archive = Archive(path, expected, size)
     try:
-        require(json_document(archive.read('oci-layout')) == {'imageLayoutVersion': '1.0.0'}, 'OCI layout differs')
-        index = json_document(archive.read('index.json'))
+        require(json_document(archive.read(LAYOUT_FILE)) == {'imageLayoutVersion': '1.0.0'}, 'OCI layout differs')
+        index = json_document(archive.read(INDEX_FILE))
         require(index.get('schemaVersion') == 2 and len(index['manifests']) == 1, 'Ambiguous OCI root')
         root = index['manifests'][0]
         image_index = archive.json_descriptor(root, INDEX)
@@ -251,15 +262,15 @@ def verify(path, expected, size, source, stage, sentinel, base=None):
                     'Layer/rootfs mismatch')
             for layer, expected_diff in zip(layers, config['rootfs']['diff_ids']):
                 name = archive.descriptor(layer)
-                require(layer['mediaType'] in {LAYER, LAYER+'+gzip'}, 'Unsupported compression')
+                require(layer['mediaType'] in {LAYER, LAYER + GZIP_SUFFIX}, 'Unsupported compression')
                 with archive.tar.extractfile(archive.files[name]) as raw:
-                    stream = gzip.GzipFile(fileobj=raw) if layer['mediaType'].endswith('+gzip') else raw
+                    stream = gzip.GzipFile(fileobj=raw) if layer['mediaType'].endswith(GZIP_SUFFIX) else raw
                     digest = hashlib.sha256()
                     while block := stream.read(1024**2):
                         unpacked += len(block)
                         require(unpacked <= MAX_UNPACKED, 'Uncompressed bound exceeded')
                         digest.update(block)
-                    require(expected_diff == 'sha256:' + digest.hexdigest(), 'Uncompressed digest mismatch')
+                    require(expected_diff == DIGEST_PREFIX + digest.hexdigest(), 'Uncompressed digest mismatch')
                 ca = sentinel_layer(archive, layer, ca, sentinel)
             evidence = {'manifest': desc['digest'], 'config': manifest['config']['digest'],
                         'layers': layers, 'diff_ids': config['rootfs']['diff_ids'], 'runtime_config': runtime}
@@ -269,7 +280,7 @@ def verify(path, expected, size, source, stage, sentinel, base=None):
                     if statement['predicate_type'].startswith('https://slsa.dev/provenance/')
                     for subject in statement['subject']}
         require(evidence['manifest'][7:] in subjects, 'Build provenance subject missing')
-        require(archive.used == set(archive.files) - {'index.json', 'oci-layout'}, 'Unreferenced OCI blobs')
+        require(archive.used == set(archive.files) - {INDEX_FILE, LAYOUT_FILE}, 'Unreferenced OCI blobs')
         if base:
             require(base['stage'] == 'public' and base['source_commit'] == source, 'Public base source differs')
             count = len(base['platform']['layers'])
@@ -324,16 +335,16 @@ def check_scan_input(selection, proof):
     require(config['mediaType'] == CONFIG and config['digest'] == proof['platform']['config'] and
             selection['layers'] == proof['platform']['layers'], 'Scan configuration or layers differ')
     files = selection['files']
-    expected = {'index.json', 'oci-layout'}
+    expected = {INDEX_FILE, LAYOUT_FILE}
     for desc in [runtime, config, *selection['layers']]:
         require(re.fullmatch(r'sha256:[0-9a-f]{64}', desc['digest']) and
                 type(desc['size']) is int and 0 < desc['size'] <= MAX_ARCHIVE, 'Invalid scan descriptor')
-        name = 'blobs/sha256/' + desc['digest'][7:]
+        name = BLOB_DIRECTORY + '/' + desc['digest'][7:]
         expected.add(name)
         require(files.get(name) == {'sha256': desc['digest'][7:], 'bytes': desc['size']},
                 'Scan blob binding differs')
     raw = scan_index(runtime)
-    require(files.get('index.json') == {'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)} and
+    require(files.get(INDEX_FILE) == {'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)} and
             set(files) == expected, 'Scan inventory differs')
 
 
@@ -345,7 +356,7 @@ def verify_scan_input(destination, selection, proof, check):
     for path in destination.rglob('*'):
         require(not path.is_symlink(), 'Scan input contains a symlink')
         if path.is_dir():
-            require(path.relative_to(destination).as_posix() in {'blobs', 'blobs/sha256'},
+            require(path.relative_to(destination).as_posix() in {'blobs', BLOB_DIRECTORY},
                     'Unexpected scan directory')
             continue
         name = path.relative_to(destination).as_posix()
@@ -363,14 +374,14 @@ def verify_scan_input(destination, selection, proof, check):
                     digest.hexdigest() == selection['files'][name]['sha256'], 'Scan bytes changed')
         actual.add(name)
     require(actual == set(selection['files']), 'Scan files missing')
-    require(json_document((destination / 'oci-layout').read_bytes()) == {'imageLayoutVersion': '1.0.0'},
+    require(json_document((destination / LAYOUT_FILE).read_bytes()) == {'imageLayoutVersion': '1.0.0'},
             'Scan OCI version differs')
     check()
 
 
 def runtime_descriptors(archive, proof):
     """Select the proof-bound runtime, without retaining import-name annotations."""
-    outer = json_document(archive.read('index.json'))
+    outer = json_document(archive.read(INDEX_FILE))
     require(outer.get('schemaVersion') == 2 and len(outer.get('manifests', [])) == 1,
             'Ambiguous scan archive root')
     root = outer['manifests'][0]
@@ -401,7 +412,7 @@ def project_scan_input(path, proof, destination, check):
         runtime, manifest = runtime_descriptors(archive, proof)
         selection = {'schema': 1, 'archive_sha256': proof['archive_sha256'], 'image_index': proof['image_index'],
                      'runtime': runtime, 'config': manifest['config'], 'layers': manifest['layers'], 'files': {}}
-        (destination / 'blobs/sha256').mkdir(mode=0o700, parents=True)
+        (destination / BLOB_DIRECTORY).mkdir(mode=0o700, parents=True)
         for desc in [runtime, manifest['config'], *manifest['layers']]:
             name = archive.descriptor(desc)
             if name in selection['files']:
@@ -419,7 +430,7 @@ def project_scan_input(path, proof, destination, check):
                 os.fsync(fd)
             require(count == desc['size'] and digest.hexdigest() == desc['digest'][7:], 'Scan copy differs')
             selection['files'][name] = {'sha256': digest.hexdigest(), 'bytes': count}
-        for name, raw in [('index.json', scan_index(runtime)), ('oci-layout', archive.read('oci-layout'))]:
+        for name, raw in [(INDEX_FILE, scan_index(runtime)), (LAYOUT_FILE, archive.read(LAYOUT_FILE))]:
             fd = os.open(destination / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, 'wb') as output:
                 output.write(raw)
@@ -476,7 +487,7 @@ def project_runtime_archive(path, proof, output, *, reserve_bytes=20 * 1024**3, 
         runtime, manifest = runtime_descriptors(archive, proof)
         descriptors = [runtime, manifest['config'], *manifest['layers']]
         names = {archive.descriptor(desc) for desc in descriptors}
-        small = {'index.json': scan_index(runtime), 'oci-layout': b'{"imageLayoutVersion":"1.0.0"}\n'}
+        small = {INDEX_FILE: scan_index(runtime), LAYOUT_FILE: b'{"imageLayoutVersion":"1.0.0"}\n'}
         bound()
         fd, name = tempfile.mkstemp(prefix='.runner-runtime-', suffix='.partial', dir=output.parent)
         temporary = Path(name)
@@ -501,7 +512,7 @@ def project_runtime_archive(path, proof, output, *, reserve_bytes=20 * 1024**3, 
         digest, size = digest_file(temporary), temporary.stat().st_size
         verification = Archive(temporary, digest, size)
         try:
-            require(json_document(verification.read('index.json')) == json_document(scan_index(runtime)),
+            require(json_document(verification.read(INDEX_FILE)) == json_document(scan_index(runtime)),
                     'Runtime transport index differs')
             require(set(verification.files) == names | set(small), 'Runtime transport inventory differs')
             for desc in descriptors:
@@ -770,9 +781,9 @@ def selected_elf_info(data):
 
 def read_effective_layer(raw, descriptor, remaining, check):
     """Hash an ordered layer in memory; retain only bounded metadata text."""
-    require(descriptor['mediaType'] in {LAYER, LAYER + '+gzip'}, 'Unsupported effective layer compression')
+    require(descriptor['mediaType'] in {LAYER, LAYER + GZIP_SUFFIX}, 'Unsupported effective layer compression')
     compressed = LayerDigestReader(raw, descriptor['size'], check)
-    decoded = gzip.GzipFile(fileobj=compressed) if descriptor['mediaType'].endswith('+gzip') else compressed
+    decoded = gzip.GzipFile(fileobj=compressed) if descriptor['mediaType'].endswith(GZIP_SUFFIX) else compressed
     plain = LayerDigestReader(decoded, remaining, check)
     entries, text_bytes = {}, 0
     try:
@@ -823,14 +834,12 @@ def read_effective_layer(raw, descriptor, remaining, check):
                 elif member.islnk():
                     record.update(type='hardlink', target=effective_path(member.linkname))
                 entries[path] = record
-        while plain.read(1024**2):
-            pass
+        drain(plain)
         # Gzip may read ahead, but every compressed byte must still be bound.
-        while compressed.read(1024**2):
-            pass
+        drain(compressed)
         require(compressed.count == descriptor['size'] and
-                'sha256:' + compressed.digest.hexdigest() == descriptor['digest'], 'Effective layer blob differs')
-        return entries, plain.count, 'sha256:' + plain.digest.hexdigest()
+                DIGEST_PREFIX + compressed.digest.hexdigest() == descriptor['digest'], 'Effective layer blob differs')
+        return entries, plain.count, DIGEST_PREFIX + plain.digest.hexdigest()
     finally:
         if decoded is not compressed:
             decoded.close()
@@ -842,7 +851,7 @@ def effective_files(destination, selection, proof, check):
     tree, unpacked, layers = {}, 0, []
     require(len(selection['layers']) == len(proof['platform']['diff_ids']), 'Effective layer count differs')
     for descriptor, expected_diff in zip(selection['layers'], proof['platform']['diff_ids'], strict=True):
-        path = destination / 'blobs/sha256' / descriptor['digest'][7:]
+        path = destination / BLOB_DIRECTORY / descriptor['digest'][7:]
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, 'rb') as raw:
             before = os.fstat(fd)
