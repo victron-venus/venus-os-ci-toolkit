@@ -488,6 +488,7 @@ class TransportTests(unittest.TestCase):
 
     def test_only_actual_404_can_skip_existing_vendor_branch_verification(self):
         path = "git/ref/heads/codex/vendor-" + "a" * 64
+        github = vu.GitHub("example/core", "dummy")
         for status in (401, 403, 404, 429, 503):
             result = subprocess.CompletedProcess(
                 [],
@@ -500,10 +501,10 @@ class TransportTests(unittest.TestCase):
                 patch.object(vu.subprocess, "run", return_value=result) as command,
             ):
                 if status == 404:
-                    self.assertIsNone(vu.GitHub("example/core", "dummy").optional(path))
+                    self.assertIsNone(github.optional(path))
                 else:
                     with self.assertRaises(vu.GitHubError) as error:
-                        vu.GitHub("example/core", "dummy").optional(path)
+                        github.optional(path)
                     self.assertFalse(error.exception.not_found)
                     self.assertEqual(str(error.exception), "GitHub request failed")
                 command.assert_called_once()
@@ -514,11 +515,11 @@ class TransportTests(unittest.TestCase):
 
     def test_missing_headers_do_not_establish_absent_vendor_branch(self):
         result = subprocess.CompletedProcess([], 1, b"", b"gh: Not Found (HTTP 404)")
+        github = vu.GitHub("example/core", "dummy")
+        path = "git/ref/heads/codex/vendor-" + "a" * 64
         with patch.object(vu.subprocess, "run", return_value=result) as command:
             with self.assertRaises(vu.GitHubError) as error:
-                vu.GitHub("example/core", "dummy").optional(
-                    "git/ref/heads/codex/vendor-" + "a" * 64
-                )
+                github.optional(path)
         self.assertFalse(error.exception.not_found)
         command.assert_called_once()
 

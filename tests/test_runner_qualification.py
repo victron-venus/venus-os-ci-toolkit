@@ -253,8 +253,9 @@ class QualificationRenderTests(unittest.TestCase):
                    'system:serviceaccount:arc:controller', 'system:node:nuc', 'line\nbreak']}
         for field, values in invalid.items():
             for value in values:
+                plan = canary()._replace(**{field: value})
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                    render(canary()._replace(**{field: value}))
+                    render(plan)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'plan.json'
             value = dict(canary()._asdict(), schema=1)
