@@ -90,10 +90,42 @@ trigger.
 
 Keep this branch separate from ordinary development-branch cleanup. It is
 expected to appear behind the default branch: the inherited source tree is not
-an unfinished implementation. Do not open a pull request to merge it, update it
-from `main`, rebase it, or delete it after a release. The release workflow reads
-and writes the ledger on this exact branch; copying its file into `main` does
-not replace that state. Exclude it from stale-branch deletion automation.
+an unfinished implementation. Do not open a pull request to merge it, rebase it,
+or delete it after a release. The release workflow reads and writes the ledger on
+this exact branch; copying its file into `main` does not replace that state.
+Exclude it from stale-branch deletion automation.
+
+### Refreshing the inherited tree
+
+Nothing regenerates the files this branch inherited at its first allocation, so
+its workflows drift away from the generator. A strict configuration reader that
+validates every branch push — `run.cloud / config`, for example — then rejects
+the branch with `unexpected indent`, `unexpected sequence item in mapping` or
+`expected key`, even though the default branch is clean. The failure says
+nothing about the ledger, and no release is blocked by it.
+
+Repair the branch by publishing the default branch's tree on it while keeping
+`release-version-state.json` byte for byte:
+
+```bash
+git fetch origin main release-version-state
+git checkout -B release-version-state origin/release-version-state
+git merge --no-ff origin/main
+# Unrelated history instead of a merge?
+#   git checkout --detach origin/main
+#   git show origin/release-version-state:release-version-state.json > release-version-state.json
+#   git add release-version-state.json && git write-tree
+#   git commit-tree <tree> -p origin/release-version-state -F message.txt
+#   git update-ref refs/heads/release-version-state <commit>
+git push origin release-version-state
+```
+
+Two invariants make this safe: the allocator reads and writes only the ledger
+file, so the rest of the tree carries no state, and the ledger must hash the same
+before and after. Never resolve a conflict by choosing a side of
+`release-version-state.json`; stop instead, because a rewritten ledger can
+reissue a consumed build number. Publishing the merge commit is not a release or
+deployment trigger.
 
 When `release_notes` selects `CHANGELOG.md`, preparation validates the exact
 source commit's base-version section before reserving a plan or starting builds.
