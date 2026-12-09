@@ -33,6 +33,7 @@ SCOPE_LABEL = 'private-runners.github.io/scope'
 ARCH_LABEL = 'kubernetes.io/arch'
 ADMISSION_API = 'admissionregistration.k8s.io/v1'
 FOUNDATIONS_FILE = 'foundations.json'
+JSON_SUFFIX = '.json'
 RUNTIME_CLASS_MATCH = 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
 PROFILE_LABEL = 'private-runners.github.io/profile'
 SERIAL_LABEL = 'private-runners.github.io/serial-domain'
@@ -1460,14 +1461,15 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
         variables = {'CI_RUNNER_MODE': 'self-hosted'}
         for profile in row['profiles']:
             release = name(scope, profile)
-            output[release + '.json'] = values(row, profile, sandbox_image, native_image, node_ip,
-                                               listener_node=listener_node, sandbox_runtime=sandbox_runtime)
+            values_name = release + JSON_SUFFIX
+            output[values_name] = values(row, profile, sandbox_image, native_image, node_ip,
+                                         listener_node=listener_node, sandbox_runtime=sandbox_runtime)
             target = NucKvmTarget(scope, profile)
             if plan is not None and target in plan.targets:
-                nuc_kvm_value(output[release + '.json'], plan)
-                selected_values[target] = output[release + '.json']
+                nuc_kvm_value(output[values_name], plan)
+                selected_values[target] = output[values_name]
             index.append({'repository': scope, 'profile': profile, 'namespace': 'arc-private-' + profile,
-                          'release': release, 'values': release + '.json'})
+                          'release': release, 'values': values_name})
             variable = {'ci': 'CI_RUNNER_LABELS', 'automation': 'CI_RUNNER_AUTOMATION_LABELS',
                         'release': 'CI_RUNNER_RELEASE_LABELS',
                         'lan': 'CI_RUNNER_RELEASE_LABELS', 'arm64': 'CI_RUNNER_ARM64_LABELS'}[profile]

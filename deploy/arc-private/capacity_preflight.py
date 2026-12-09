@@ -498,26 +498,58 @@ def reap(proc):
     proc.stderr.close()
 
 
+def _typed_list_kinds(obj):
+    """Return the accepted child kind map for one typed Kubernetes list."""
+    kinds = {'PodList': 'Pod', 'ResourceQuotaList': 'ResourceQuota',
+             'LimitRangeList': 'LimitRange', 'RuntimeClassList': 'RuntimeClass'}
+    require(obj.get('kind') in kinds, 'Unknown typed API list')
+    return kinds
+
+
+def _project_typed_list(obj):
+    """Project one typed list, inheriting identity only from its checked parent."""
+    kinds = _typed_list_kinds(obj)
+    require(isinstance(obj['items'], list), 'API list items must be an array')
+    children = []
+    for child in obj['items']:
+        require(isinstance(child, dict), 'Invalid typed list item')
+        require(child.get('kind', kinds[obj['kind']]) == kinds[obj['kind']]
+                and child.get('apiVersion', obj.get('apiVersion')) == obj.get('apiVersion'),
+                'Typed list item identity mismatch')
+        # Raw Kubernetes lists omit item TypeMeta; inherit only from this
+        # exact typed parent, already checked against a fixed capture route.
+        children.append(project_object({'kind': kinds[obj['kind']],
+                        'apiVersion': obj['apiVersion'], **child}))
+    return {**{k: obj[k] for k in ('kind', 'apiVersion', 'metadata') if k in obj},
+            'items': children}
+
+
+def _object_array(value, message):
+    """Require one array of API objects and return it unchanged."""
+    require(isinstance(value, list) and all(isinstance(c, dict) for c in value), message)
+    return value
+
+
+def _project_pod(obj, result):
+    """Keep only accounting fields of one Pod object."""
+    spec, status = obj.get('spec', {}), obj.get('status', {})
+    result['spec'] = {k: spec[k] for k in ('nodeName', 'runtimeClassName', 'overhead', 'resources', 'resourceClaims') if k in spec}
+    for group in ('containers', 'initContainers'):
+        if group in spec:
+            containers = _object_array(spec[group], 'Invalid API container array')
+            result['spec'][group] = [{k: c[k] for k in ('name', 'resources', 'restartPolicy', 'resizePolicy') if k in c} for c in containers]
+    result['status'] = {k: status[k] for k in ('phase', 'resize') if k in status}
+    for group in ('containerStatuses', 'initContainerStatuses'):
+        if group in status:
+            states = _object_array(status[group], 'Invalid API status array')
+            result['status'][group] = [{k: c[k] for k in ('allocatedResources', 'resources') if k in c} for c in states]
+
+
 def project_object(obj):
     """Persist accounting fields only; no environment, command, image, or annotations."""
     require(isinstance(obj, dict), 'API object must be an object')
     if 'items' in obj:
-        kinds = {'PodList': 'Pod', 'ResourceQuotaList': 'ResourceQuota',
-                 'LimitRangeList': 'LimitRange', 'RuntimeClassList': 'RuntimeClass'}
-        require(obj.get('kind') in kinds, 'Unknown typed API list')
-        require(isinstance(obj['items'], list), 'API list items must be an array')
-        children = []
-        for child in obj['items']:
-            require(isinstance(child, dict), 'Invalid typed list item')
-            require(child.get('kind', kinds[obj['kind']]) == kinds[obj['kind']]
-                    and child.get('apiVersion', obj.get('apiVersion')) == obj.get('apiVersion'),
-                    'Typed list item identity mismatch')
-            # Raw Kubernetes lists omit item TypeMeta; inherit only from this
-            # exact typed parent, already checked against a fixed capture route.
-            children.append(project_object({'kind': kinds[obj['kind']],
-                            'apiVersion': obj['apiVersion'], **child}))
-        return {**{k: obj[k] for k in ('kind', 'apiVersion', 'metadata') if k in obj},
-                'items': children}
+        return _project_typed_list(obj)
     meta = obj.get('metadata', {})
     require(isinstance(meta, dict), 'API metadata must be an object')
     for field in ('spec', 'status', 'overhead'):
@@ -526,17 +558,7 @@ def project_object(obj):
     result['metadata'] = {k: meta[k] for k in ('name', 'namespace', 'uid', 'resourceVersion', 'deletionTimestamp') if k in meta}
     kind = obj.get('kind')
     if kind == 'Pod':
-        spec, status = obj.get('spec', {}), obj.get('status', {})
-        result['spec'] = {k: spec[k] for k in ('nodeName', 'runtimeClassName', 'overhead', 'resources', 'resourceClaims') if k in spec}
-        for group in ('containers', 'initContainers'):
-            if group in spec:
-                require(isinstance(spec[group], list) and all(isinstance(c, dict) for c in spec[group]), 'Invalid API container array')
-                result['spec'][group] = [{k: c[k] for k in ('name', 'resources', 'restartPolicy', 'resizePolicy') if k in c} for c in spec[group]]
-        result['status'] = {k: status[k] for k in ('phase', 'resize') if k in status}
-        for group in ('containerStatuses', 'initContainerStatuses'):
-            if group in status:
-                require(isinstance(status[group], list) and all(isinstance(c, dict) for c in status[group]), 'Invalid API status array')
-                result['status'][group] = [{k: c[k] for k in ('allocatedResources', 'resources') if k in c} for c in status[group]]
+        _project_pod(obj, result)
     elif kind == 'Node':
         result['status'] = {k: obj.get('status', {})[k] for k in ('allocatable', 'nodeInfo') if k in obj.get('status', {})}
     else:

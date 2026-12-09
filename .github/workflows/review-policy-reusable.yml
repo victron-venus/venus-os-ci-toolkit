@@ -51,7 +51,8 @@ jobs:
           SHA = re.compile(r"[0-9a-f]{40}")
 
 
-          def api(path, *, payload=None, paginate=False):  # NOSONAR - Python keyword-only marker, not a shell glob.
+          # Pass `payload` and `paginate` by keyword at every call site.
+          def api(path, payload=None, paginate=False):
               command = ["gh", "api", path]
               if paginate:
                   command.extend(["--paginate", "--slurp"])
