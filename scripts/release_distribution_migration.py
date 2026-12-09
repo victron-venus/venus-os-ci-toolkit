@@ -20,6 +20,10 @@ HEADER = (
     "# ruff: noqa\n# mypy: ignore-errors\n# pylint: skip-file\n# fmt: off\n"
 )
 INVALID_COPIED_SOURCE_SUCCESSOR_CHAIN = "Invalid compact copied-source successor chain: "
+INVALID_PREVIOUS_GENERATION = "Invalid compact migration previous generation: "
+POSTIMAGE_CHANGED = "Compact migration postimage changed: "
+UNKNOWN_PREIMAGE = "Unknown compact migration preimage: "
+PARTIAL_BUNDLE = "Partially migrated compact bundle requires explicit review"
 
 
 def is_sha256(value: object) -> bool:
@@ -225,7 +229,7 @@ def successor_generation(entry, identity, layers, previous_generation, name):
         if identity == prior:
             generation = index
     if generation is None:
-        raise ValueError("Unknown compact migration preimage: " + name)
+        raise ValueError(UNKNOWN_PREIMAGE + name)
     successor = None
     if previous_generation is not None:
         # This file advances in the current round. Files that did not
@@ -253,13 +257,13 @@ def copied_addition(entry, identity, name):
     accepted = _copied_successor_hashes(copy_layers, entry["after_sha256"], name)
     addition_previous = entry.get("previous_after_sha256")
     if addition_previous is not None and addition_previous not in accepted:
-        raise ValueError("Invalid compact migration previous generation: " + name)
+        raise ValueError(INVALID_PREVIOUS_GENERATION + name)
     if identity is None:
         return addition_group, False, None, copied_source(
-            entry, accepted[-1], name, "Compact migration postimage changed: "
+            entry, accepted[-1], name, POSTIMAGE_CHANGED
         )
     if identity not in accepted:
-        raise ValueError("Unknown compact migration preimage: " + name)
+        raise ValueError(UNKNOWN_PREIMAGE + name)
     generation = accepted.index(identity)
     successor = None
     if addition_previous is not None:
@@ -354,7 +358,7 @@ def finish_change(source, layers, start_layer, overlay_groups, applied_overlay, 
 def check_bundle(states, successor_states, additions) -> None:
     """Refuse a bundle that mixes migrations of different rounds."""
     if len(states) > 1 or len(successor_states) > 1:
-        raise ValueError("Partially migrated compact bundle requires explicit review")
+        raise ValueError(PARTIAL_BUNDLE)
     for group, generations in additions.items():
         check_addition_group(group, generations, states, successor_states)
 
@@ -362,16 +366,16 @@ def check_bundle(states, successor_states, additions) -> None:
 def check_addition_group(group, generations, states, successor_states) -> None:
     """Refuse an addition group whose files disagree about their round."""
     if any(generations) != all(generations):
-        raise ValueError("Partially migrated compact bundle requires explicit review")
+        raise ValueError(PARTIAL_BUNDLE)
     if group == "default" and generations and generations[0]:
         # The helpers are installed; only a bundle that mixes original and
         # current files is inconsistent, while a bundle one round behind is
         # exactly the merge-base consumer this delta advances.
         if states != {"current"}:
-            raise ValueError("Partially migrated compact bundle requires explicit review")
+            raise ValueError(PARTIAL_BUNDLE)
     elif (group == "default" and generations and states == {"current"}
           and successor_states == {True}):
-        raise ValueError("Partially migrated compact bundle requires explicit review")
+        raise ValueError(PARTIAL_BUNDLE)
 
 
 def collect_change(directory: Path, name: str, entry: dict, bundle: dict) -> None:
@@ -393,7 +397,7 @@ def collect_change(directory: Path, name: str, entry: dict, bundle: dict) -> Non
         layers, entry["after_sha256"], name, "Invalid compact migration successor chain: "
     )
     if previous_generation is not None and previous_generation not in production_digests:
-        raise ValueError("Invalid compact migration previous generation: " + name)
+        raise ValueError(INVALID_PREVIOUS_GENERATION + name)
     overlay_groups = overlay_successors(test_layers, test_overlays, production_digests, name)
     applied_overlay = None
     if before is not None:
@@ -464,7 +468,7 @@ def checked_previous_generation(entry, name):
     """Read the optional previous generation digest of one entry."""
     previous_generation = entry.get("previous_after_sha256")
     if previous_generation is not None and not is_sha256(previous_generation):
-        raise ValueError("Invalid compact migration previous generation: " + name)
+        raise ValueError(INVALID_PREVIOUS_GENERATION + name)
     return previous_generation
 
 
@@ -476,7 +480,7 @@ def apply_entry_hunks(before, entry, name):
             raise ValueError("Compact migration hunk context changed: " + name)
         source = source.replace(hunk["before"], hunk["after"], 1)
     if digest(source.encode("utf-8")) != entry["after_sha256"]:
-        raise ValueError("Compact migration postimage changed: " + name)
+        raise ValueError(POSTIMAGE_CHANGED + name)
     return source
 
 
@@ -549,15 +553,15 @@ def resolve_addition(entry, identity, name):
     )
     accepted.extend(_copied_successor_hashes(copy_layers, accepted[-1], name)[1:])
     if identity is None:
-        return "original", None, copied_source(entry, accepted[-1], name, "Compact migration postimage changed: ")
+        return "original", None, copied_source(entry, accepted[-1], name, POSTIMAGE_CHANGED)
     if identity not in accepted:
-        raise ValueError("Unknown compact migration preimage: " + name)
+        raise ValueError(UNKNOWN_PREIMAGE + name)
     generation = accepted.index(identity)
     successor = None
     addition_previous = entry.get("previous_after_sha256")
     if addition_previous is not None:
         if addition_previous not in accepted:
-            raise ValueError("Invalid compact migration previous generation: " + name)
+            raise ValueError(INVALID_PREVIOUS_GENERATION + name)
         successor = generation == len(accepted) - 1
     elif copy_layers or addition_layers:
         if generation != len(accepted) - 1:
