@@ -138,6 +138,18 @@ def _lookup_eligible(candidate, cutoff):
             and timestamp(candidate.get("updated_at")) >= cutoff)
 
 
+def _updater_steps(job):
+    """Return the single producer and marker steps, rejecting malformed job data."""
+    steps = job.get("steps")
+    if not isinstance(steps, list) or any(not isinstance(step, dict) for step in steps):
+        raise MetadataError("Missing updater steps")
+    producer = [s for s in steps if s.get("name") == PRODUCER_STEP]
+    marker = [s for s in steps if s.get("name") == PRODUCTION_MARKER]
+    if len(producer) > 1 or len(marker) > 1:
+        raise MetadataError("Ambiguous updater steps")
+    return producer, marker
+
+
 def _production_completion(api, prefix, candidate):
     """Completion time of a run that produced a verified production sweep."""
     attempt = positive_id(candidate.get("run_attempt"))
@@ -146,19 +158,12 @@ def _production_completion(api, prefix, candidate):
     for job in jobs:
         if job.get("name") != "renovate" or job.get("conclusion") != "success":
             continue
-        steps = job.get("steps")
-        if not isinstance(steps, list) or any(not isinstance(step, dict) for step in steps):
-            raise MetadataError("Missing updater steps")
-        producer = [s for s in steps if s.get("name") == PRODUCER_STEP]
-        marker = [s for s in steps if s.get("name") == PRODUCTION_MARKER]
-        if len(producer) > 1 or len(marker) > 1:
-            raise MetadataError("Ambiguous updater steps")
+        producer, marker = _updater_steps(job)
         if not producer or producer[0].get("conclusion") != "success":
             continue
-        marked = bool(marker and marker[0].get("conclusion") == "success")
         # Prior exit-zero schedules/markers predate artifact completion checks.
         # Only the new source-bound verification marker earns cycle credit.
-        if not marked:
+        if not (marker and marker[0].get("conclusion") == "success"):
             continue
         return timestamp(producer[0].get("completed_at"))
     return None
