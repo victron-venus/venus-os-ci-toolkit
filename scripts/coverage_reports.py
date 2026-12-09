@@ -21,7 +21,8 @@ MAX_ARTIFACTS = 1000
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 FLAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-RUN = re.compile(r"[1-9]\d*", re.ASCII)
+POSITIVE_INTEGER = r"[1-9]\d*"
+RUN = re.compile(POSITIVE_INTEGER, re.ASCII)
 FORMATS = {"cobertura", "go", "lcov"}
 
 
@@ -57,11 +58,13 @@ def configuration(environment, event):
     require(FLAG.fullmatch(flag) is not None, "Invalid coverage flag")
     require(format_name in FORMATS, "Unsupported coverage format")
     require(
-        re.fullmatch(r"[1-9]\d*", attempt, flags=re.ASCII) is not None,
+        re.fullmatch(POSITIVE_INTEGER, attempt, flags=re.ASCII) is not None,
         "Invalid run attempt",
     )
     require(
-        re.fullmatch(r"[1-9]\d*", environment.get("GITHUB_RUN_ID", ""), flags=re.ASCII)
+        re.fullmatch(
+            POSITIVE_INTEGER, environment.get("GITHUB_RUN_ID", ""), flags=re.ASCII
+        )
         is not None,
         "Invalid run ID",
     )
