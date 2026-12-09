@@ -8,7 +8,13 @@ const uvObject = (value) => value !== null && typeof value === 'object' && !Arra
 const uvName = (value) => String(value).toLowerCase().replace(/[-_.]+/g, '-');
 function uvReject(reason) { throw new Error(`Native uv lock requires manual qualification: ${reason}`); }
 async function uvExists(file) {
-  try { await uvLstat(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  try {
+    await uvLstat(file);
+    return true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }
 }
 async function uvRegular(file, root) {
   if (file !== root && !file.startsWith(root + uvSep)) uvReject('input escapes repository');
@@ -17,7 +23,8 @@ async function uvRegular(file, root) {
   return info;
 }
 
-export async function assertStaticUvProject({ content, packageFileName, lockFileName, repoRoot, parseToml }) {
+// Resolve the declared project/lock pair inside the repository and read it back.
+async function qualifyProjectPaths({ content, packageFileName, lockFileName, repoRoot, parseToml }) {
   if (typeof content !== 'string' || Buffer.byteLength(content) > 1024 * 1024 || typeof parseToml !== 'function') uvReject('invalid raw project input');
   if (typeof repoRoot !== 'string' || !uvIsAbsolute(repoRoot)) uvReject('repository root must be absolute');
   const root = uvResolve(repoRoot);
@@ -36,8 +43,12 @@ export async function assertStaticUvProject({ content, packageFileName, lockFile
   const lockInfo = await uvRegular(lockFile, root);
   if (lockInfo.size > 32 * 1024 * 1024) uvReject('lockfile exceeds inspection limit');
   if (await uvReadFile(projectFile, 'utf8') !== content) uvReject('raw project differs from the file uv will read');
-  // uv discovers parent projects/config files automatically. Qualify each ancestor
-  // inside this repository; external projects and inherited UV settings stay denied.
+  return { root, directory, projectFile, lockFile };
+}
+
+// uv discovers parent projects/config files automatically. Qualify each ancestor
+// inside this repository; external projects and inherited UV settings stay denied.
+async function inspectParentProjects(directory, root, parseToml) {
   let parentProject;
   for (let current = directory, depth = 0; ; current = uvDirname(current), depth++) {
     if (depth > 128) uvReject('parent context exceeds inspection limit');
@@ -48,31 +59,37 @@ export async function assertStaticUvProject({ content, packageFileName, lockFile
     }
     if (uvDirname(current) === current) break;
   }
-  if (parentProject) {
-    const parentInfo = await uvRegular(parentProject, root);
-    if (parentInfo.size > 1024 * 1024) uvReject('parent project exceeds inspection limit');
-    const parentContent = await uvReadFile(parentProject, 'utf8');
-    let parentRaw;
-    try { parentRaw = parseToml(parentContent); } catch { uvReject('parent TOML cannot be parsed'); }
-    // Independent nested projects do not need inherited workspace, index, source,
-    // constraint or path settings. Do not silently accept those configurations.
-    if (!uvObject(parentRaw) || parentRaw.tool?.uv !== undefined) uvReject('parent UV configuration is not qualified');
-    const parentLock = uvResolve(uvDirname(parentProject), 'uv.lock');
-    if (!await uvExists(parentLock)) uvReject('parent lockfile is not qualified');
-    // The nearest ancestor recursively inspects its ancestors exactly once. Apply
-    // the same static metadata, backend, dependency, lockfile and symlink checks.
-    await assertStaticUvProject({
-      content: parentContent,
-      packageFileName: uvRelative(root, parentProject).split(uvSep).join('/'),
-      lockFileName: uvRelative(root, parentLock).split(uvSep).join('/'),
-      repoRoot: root,
-      parseToml,
-    });
-  }
+  if (!parentProject) return;
+  const parentInfo = await uvRegular(parentProject, root);
+  if (parentInfo.size > 1024 * 1024) uvReject('parent project exceeds inspection limit');
+  const parentContent = await uvReadFile(parentProject, 'utf8');
+  let parentRaw;
+  try { parentRaw = parseToml(parentContent); } catch { uvReject('parent TOML cannot be parsed'); }
+  // Independent nested projects do not need inherited workspace, index, source,
+  // constraint or path settings. Do not silently accept those configurations.
+  if (!uvObject(parentRaw) || parentRaw.tool?.uv !== undefined) uvReject('parent UV configuration is not qualified');
+  const parentLock = uvResolve(uvDirname(parentProject), 'uv.lock');
+  if (!await uvExists(parentLock)) uvReject('parent lockfile is not qualified');
+  // The nearest ancestor recursively inspects its ancestors exactly once. Apply
+  // the same static metadata, backend, dependency, lockfile and symlink checks.
+  await assertStaticUvProject({
+    content: parentContent,
+    packageFileName: uvRelative(root, parentProject).split(uvSep).join('/'),
+    lockFileName: uvRelative(root, parentLock).split(uvSep).join('/'),
+    repoRoot: root,
+    parseToml,
+  });
+}
+
+async function parseProjectDocuments(content, lockFile, parseToml) {
   let raw, lock;
   try { raw = parseToml(content); lock = parseToml(await uvReadFile(lockFile, 'utf8')); }
   catch { uvReject('raw TOML cannot be parsed'); }
   if (!uvObject(raw) || !uvObject(lock)) uvReject('invalid TOML document');
+  return { raw, lock };
+}
+
+function qualifyProjectMetadata(raw) {
   const project = raw.project;
   if (!uvObject(project) || typeof project.name !== 'string' || !project.name) uvReject('static project name is required');
   if (project.dynamic !== undefined && (!Array.isArray(project.dynamic) || project.dynamic.length)) uvReject('dynamic project metadata');
@@ -84,6 +101,10 @@ export async function assertStaticUvProject({ content, packageFileName, lockFile
   const uv = raw.tool?.uv ?? {};
   if (!uvObject(uv) || Object.hasOwn(uv, 'workspace')) uvReject('workspace metadata');
   if (uv.package === true && (typeof project.version !== 'string' || !project.version)) uvReject('static project version is required for buildable projects');
+  return { project, build, uv };
+}
+
+function requirementInspector(directory, root) {
   const wheel = async (reference) => {
     if (typeof reference !== 'string' || !reference || reference.includes('\\') || reference.includes('\0')) uvReject('invalid wheel path');
     let file;
@@ -106,49 +127,80 @@ export async function assertStaticUvProject({ content, packageFileName, lockFile
   const requirement = async (value) => {
     if (typeof value !== 'string' || !value.trim()) uvReject('invalid requirement');
     const at = value.indexOf('@');
-    if (at >= 0) await location(value.slice(at + 1).trim().split(/\s+;/)[0].trim());
-    else if (!/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\s|\[|[<=>!~]|$)/.test(value.trim())) uvReject('unqualified local or VCS requirement');
+    if (at >= 0) {
+      // Split off an environment marker only at whitespace before the semicolon.
+      const target = value.slice(at + 1).trim();
+      const marker = target.search(/\s;/);
+      await location((marker < 0 ? target : target.slice(0, marker)).trim());
+    } else if (!/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\s|\[|[<=>!~]|$)/.test(value.trim())) uvReject('unqualified local or VCS requirement');
   };
   const requirements = async (values) => {
     if (values === undefined) return;
     if (!Array.isArray(values)) uvReject('requirements must be an array');
-    for (const value of values) await requirement(value);
+    for (const value of values) await requirement(value); // NOSONAR - ordered static review: abort at the first offending requirement.
   };
+  return { wheel, location, requirement, requirements };
+}
+
+async function qualifyProjectRequirements(project, build, raw, inspector) {
+  const { requirement, requirements } = inspector;
   await requirements(project.dependencies);
   await requirements(build?.requires);
   if (project['optional-dependencies'] !== undefined && !uvObject(project['optional-dependencies'])) uvReject('invalid optional dependencies');
-  for (const values of Object.values(project['optional-dependencies'] ?? {})) await requirements(values);
+  for (const values of Object.values(project['optional-dependencies'] ?? {})) await requirements(values); // NOSONAR - ordered static review: abort at the first offending requirement.
   if (raw['dependency-groups'] !== undefined && !uvObject(raw['dependency-groups'])) uvReject('invalid dependency groups');
   for (const values of Object.values(raw['dependency-groups'] ?? {})) {
     if (!Array.isArray(values)) uvReject('invalid dependency group');
     for (const value of values) {
       if (uvObject(value) && Object.keys(value).length === 1 && typeof value['include-group'] === 'string') continue;
-      await requirement(value);
+      await requirement(value); // NOSONAR - ordered static review: abort at the first offending requirement.
     }
   }
-  for (const key of ['dev-dependencies', 'constraint-dependencies', 'override-dependencies', 'build-constraint-dependencies']) await requirements(uv[key]);
+}
+
+async function qualifyToolRequirements(uv, requirements) {
+  for (const key of ['dev-dependencies', 'constraint-dependencies', 'override-dependencies', 'build-constraint-dependencies']) await requirements(uv[key]); // NOSONAR - ordered static review: abort at the first offending requirement.
   if (uv['dependency-metadata'] !== undefined && !Array.isArray(uv['dependency-metadata'])) uvReject('invalid dependency metadata');
   for (const metadata of uv['dependency-metadata'] ?? []) {
     if (!uvObject(metadata)) uvReject('invalid dependency metadata');
-    await requirements(metadata['requires-dist']);
+    await requirements(metadata['requires-dist']); // NOSONAR - ordered static review: abort at the first offending requirement.
   }
-  if (uv.sources !== undefined && !uvObject(uv.sources)) uvReject('invalid uv sources');
-  for (const entries of Object.values(uv.sources ?? {})) for (const source of Array.isArray(entries) ? entries : [entries]) {
+}
+
+async function qualifyUvSources(sources, inspector) {
+  if (sources !== undefined && !uvObject(sources)) uvReject('invalid uv sources');
+  for (const entries of Object.values(sources ?? {})) for (const source of Array.isArray(entries) ? entries : [entries]) {
     if (!uvObject(source) || Object.keys(source).some(key => !['path', 'url', 'index', 'marker', 'extra', 'group'].includes(key))) uvReject('directory, VCS, editable or unknown uv source');
     const kinds = ['path', 'url', 'index'].filter(key => Object.hasOwn(source, key));
     if (kinds.length !== 1) uvReject('ambiguous uv source');
-    if (kinds[0] === 'path') await wheel(source.path);
-    if (kinds[0] === 'url') await location(source.url);
+    if (kinds[0] === 'path') await inspector.wheel(source.path); // NOSONAR - ordered static review: abort at the first offending source.
+    if (kinds[0] === 'url') await inspector.location(source.url); // NOSONAR - ordered static review: abort at the first offending source.
     if (kinds[0] === 'index' && typeof source.index !== 'string') uvReject('invalid index source');
   }
+}
+
+async function qualifyLockSources(lock, project, inspector) {
   if (!Array.isArray(lock.package)) uvReject('invalid lockfile package list');
   for (const pkg of lock.package) {
     if (!uvObject(pkg) || !uvObject(pkg.source) || Object.keys(pkg.source).length !== 1) uvReject('unqualified lockfile source');
     const [kind, reference] = Object.entries(pkg.source)[0];
     if (kind === 'registry' && typeof reference === 'string') continue;
-    if (kind === 'url') { await location(reference); continue; }
-    if (kind === 'path') { await wheel(reference); continue; }
+    if (kind === 'url') { await inspector.location(reference); continue; } // NOSONAR - ordered static review: abort at the first offending lock entry.
+    if (kind === 'path') { await inspector.wheel(reference); continue; } // NOSONAR - ordered static review: abort at the first offending lock entry.
     if (['editable', 'virtual', 'directory'].includes(kind) && reference === '.' && uvName(pkg.name) === uvName(project.name)) continue;
     uvReject('local directory, workspace or VCS lockfile source');
   }
+}
+
+export async function assertStaticUvProject(options) {
+  const { content, parseToml } = options;
+  const { root, directory, lockFile } = await qualifyProjectPaths(options);
+  await inspectParentProjects(directory, root, parseToml);
+  const { raw, lock } = await parseProjectDocuments(content, lockFile, parseToml);
+  const { project, build, uv } = qualifyProjectMetadata(raw);
+  const inspector = requirementInspector(directory, root);
+  await qualifyProjectRequirements(project, build, raw, inspector);
+  await qualifyToolRequirements(uv, inspector.requirements);
+  await qualifyUvSources(uv.sources, inspector);
+  await qualifyLockSources(lock, project, inspector);
 }
