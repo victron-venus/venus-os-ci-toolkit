@@ -41,6 +41,7 @@ HEX = re.compile(r"[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 REPOSITORY = REPO_RE
 MAIN_REF = "git/ref/heads/main"
+REGULAR_FILE = "100644 blob "
 OID = r"[0-9a-f]{40}"
 RELATIVE = r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
 VENDOR_BRANCH = r"codex/vendor-[0-9a-f]{64}"
@@ -620,7 +621,7 @@ def existing_commit(args, revision, files, manifest_hash):
         )
         require(
             git_text(args.target_dir, "ls-tree", revision, "--", path).startswith(
-                "100644 blob "
+                REGULAR_FILE
             ),
             "Unexpected vendor file mode",
         )
@@ -675,7 +676,7 @@ def target_matches(args, base, files):
     for name, path in paths.items():
         item = git_text(args.target_dir, "ls-tree", base, "--", path)
         require(
-            not item or item.startswith("100644 blob "),
+            not item or item.startswith(REGULAR_FILE),
             "Vendor destination is not a regular file",
         )
         matches.append(
@@ -691,7 +692,7 @@ def receipt_only_match(args, base, files):
         item = git_text(args.target_dir, "ls-tree", base, "--", path)
         if not item:
             return None
-        require(item.startswith("100644 blob "), "Vendor destination is not a regular file")
+        require(item.startswith(REGULAR_FILE), "Vendor destination is not a regular file")
         current[name] = git(args.target_dir, "show", f"{base}:{path}")
         if name != args.manifest and current[name] != files[name]:
             return None
