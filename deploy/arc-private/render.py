@@ -17,6 +17,8 @@ SPEC = importlib.util.spec_from_file_location('reserve_pool', ROOT.parent / 'run
 RESERVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RESERVE)
 PROFILES = ('ci', 'automation', 'release', 'lan', 'arm64')
+NUC_PROFILES = ('ci', 'automation', 'release')
+OPPORTUNISTIC_PROFILES = ('ci', 'automation')
 PINNED = re.compile(r'^[a-z0-9./:_-]+@sha256:[0-9a-f]{64}$')
 SCOPE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 RUNNER_HOME = '/home/runner'
@@ -28,6 +30,10 @@ EXCLUSIVE_RUNTIME = 'victron-private-exclusive'
 SANDBOX_RUNTIMES = (SHARED_RUNTIME, EXCLUSIVE_RUNTIME)
 NUC_RUNTIME = 'victron-private-nuc-kvm'
 SCOPE_LABEL = 'private-runners.github.io/scope'
+ARCH_LABEL = 'kubernetes.io/arch'
+ADMISSION_API = 'admissionregistration.k8s.io/v1'
+FOUNDATIONS_FILE = 'foundations.json'
+RUNTIME_CLASS_MATCH = 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
 PROFILE_LABEL = 'private-runners.github.io/profile'
 SERIAL_LABEL = 'private-runners.github.io/serial-domain'
 CONCURRENCY_LABEL = 'private-runners.github.io/concurrency'
@@ -123,149 +129,196 @@ def load_qualification_canary(path):
 
 def load_nuc_kvm_plan(path):
     """Read a strict plan, never an incremental patch or resource override."""
-    def unique_object(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('Duplicate key in NUC KVM plan')
-            result[key] = value
-        return result
+    data = json.loads(path.read_text(), object_pairs_hook=_unique_object)
+    require_plan_shape(data)
+    targets = plan_targets(data)
+    selections = {key: plan_scope_list(data, key) for key in SCOPE_SELECTIONS}
+    bounded_image = bounded_heavy_image(data, selections['bounded_heavy_ci_scopes'])
+    return NucKvmPlan(targets, data['image'], data['node_ip'],
+                      tuple(selections['light_ci_scopes']), tuple(selections['low_share_ci_scopes']),
+                      tuple(selections['bounded_heavy_ci_scopes']), bounded_image,
+                      tuple(selections['full_memory_ci_scopes']), plan_targets(data, 'opportunistic_cpu_targets'),
+                      tuple(selections['nonpreempting_automation_scopes']))
 
-    data = json.loads(path.read_text(), object_pairs_hook=unique_object)
+
+# Validated in this order so the first reported problem stays the most specific.
+SCOPE_SELECTIONS = ('nonpreempting_automation_scopes', 'light_ci_scopes', 'low_share_ci_scopes',
+                    'full_memory_ci_scopes', 'bounded_heavy_ci_scopes')
+PLAN_MESSAGES = {
+    'light_ci_scopes': 'light_ci_scopes must be an explicit list of repository scopes',
+    'low_share_ci_scopes': 'low_share_ci_scopes must be an explicit list of repository scopes',
+    'bounded_heavy_ci_scopes': 'bounded_heavy_ci_scopes must be an explicit list of repository scopes',
+    'full_memory_ci_scopes': 'full_memory_ci_scopes must be an explicit list of repository scopes',
+    'nonpreempting_automation_scopes':
+        'nonpreempting_automation_scopes requires an explicit list of repository scopes',
+}
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate key in NUC KVM plan')
+        result[key] = value
+    return result
+
+
+def require_plan_shape(data):
+    """Accept exactly the documented keys and explicit target structure."""
     required = {'targets', 'image', 'node_ip'}
     if (not isinstance(data, dict) or not required <= set(data)
-            or set(data) - required - {'light_ci_scopes', 'low_share_ci_scopes',
-                                      'bounded_heavy_ci_scopes', 'bounded_heavy_image',
-                                      'full_memory_ci_scopes', 'opportunistic_cpu_targets',
-                                      'nonpreempting_automation_scopes'}):
+            or set(data) - required - set(SCOPE_SELECTIONS) - {'bounded_heavy_image', 'opportunistic_cpu_targets'}):
         raise ValueError('NUC KVM plan requires targets, image and node_ip, with optional scoped selections')
     if not isinstance(data['targets'], list) or not data['targets']:
         raise ValueError('NUC KVM plan requires an explicit nonempty target list')
     if any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
            for target in data['targets']):
         raise ValueError('Each NUC KVM target requires exactly scope and profile')
-    opportunistic = data.get('opportunistic_cpu_targets', [])
-    if (not isinstance(opportunistic, list)
-            or any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
-                   for target in opportunistic)):
+
+
+def plan_targets(data, key='targets'):
+    """Parse one explicit scope/profile target list, rejecting partial entries."""
+    entries = data.get(key, []) if key != 'targets' else data['targets']
+    if key != 'targets' and (not isinstance(entries, list)
+                             or any(not isinstance(target, dict) or set(target) != {'scope', 'profile'}
+                                    for target in entries)):
         raise ValueError('opportunistic_cpu_targets requires an explicit list of scope/profile pairs')
-    automation_priority = data.get('nonpreempting_automation_scopes', [])
-    if not isinstance(automation_priority, list) or any(not isinstance(scope, str) for scope in automation_priority):
-        raise ValueError('nonpreempting_automation_scopes requires an explicit list of repository scopes')
-    light = data.get('light_ci_scopes', [])
-    if not isinstance(light, list) or any(not isinstance(scope, str) for scope in light):
-        raise ValueError('light_ci_scopes must be an explicit list of repository scopes')
-    low_share = data.get('low_share_ci_scopes', [])
-    if not isinstance(low_share, list) or any(not isinstance(scope, str) for scope in low_share):
-        raise ValueError('low_share_ci_scopes must be an explicit list of repository scopes')
-    full_memory = data.get('full_memory_ci_scopes', [])
-    if not isinstance(full_memory, list) or any(not isinstance(scope, str) for scope in full_memory):
-        raise ValueError('full_memory_ci_scopes must be an explicit list of repository scopes')
-    bounded = data.get('bounded_heavy_ci_scopes', [])
-    if not isinstance(bounded, list) or any(not isinstance(scope, str) for scope in bounded):
-        raise ValueError('bounded_heavy_ci_scopes must be an explicit list of repository scopes')
+    return tuple(NucKvmTarget(**target) for target in entries)
+
+
+def plan_scope_list(data, key):
+    """Read one optional selection as a list of literal repository scopes."""
+    scopes = data.get(key, [])
+    if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
+        raise ValueError(PLAN_MESSAGES[key])
+    return scopes
+
+
+def bounded_heavy_image(data, scopes):
+    """Bounded heavy scopes and their distinct image must be given together."""
     if ('bounded_heavy_ci_scopes' in data) != ('bounded_heavy_image' in data):
         raise ValueError('Bounded heavy scopes and image must be specified together')
-    if 'bounded_heavy_image' in data and (not bounded or data['bounded_heavy_image'] is None):
+    if 'bounded_heavy_image' in data and (not scopes or data['bounded_heavy_image'] is None):
         raise ValueError('Bounded heavy selection must not be empty')
-    return NucKvmPlan(tuple(NucKvmTarget(**target) for target in data['targets']),
-                      data['image'], data['node_ip'], tuple(light), tuple(low_share),
-                      tuple(bounded), data.get('bounded_heavy_image'), tuple(full_memory),
-                      tuple(NucKvmTarget(**target) for target in opportunistic), tuple(automation_priority))
+    return data.get('bounded_heavy_image')
 
 
 def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
     if config is None:
         return None
-    legacy = isinstance(config, NucKvmConfig)
-    if legacy:
+    plan, legacy = nuc_plan(config)
+    validate_plan_identity(plan)
+    validate_plan_selections(plan)
+    validate_plan_address(plan, sandbox_runtime, node_ip)
+    validate_plan_inventory(rows, plan, legacy)
+    return normalized_plan(plan)
+
+
+def nuc_plan(config):
+    """Accept the legacy three-field config or one complete typed plan."""
+    if isinstance(config, NucKvmConfig):
         if not all(isinstance(x, str) for x in config):
             raise ValueError('NUC KVM requires a typed scope, image and node address')
-        plan = NucKvmPlan((NucKvmTarget(config.scope, 'ci'),), config.image, config.node_ip)
-    elif isinstance(config, NucKvmPlan):
-        plan = config
-    else:
-        raise ValueError('NUC KVM requires a typed config or complete plan')
+        return NucKvmPlan((NucKvmTarget(config.scope, 'ci'),), config.image, config.node_ip), True
+    if isinstance(config, NucKvmPlan):
+        return config, False
+    raise ValueError('NUC KVM requires a typed config or complete plan')
+
+
+def validate_plan_identity(plan):
+    """The image, node address and explicit target list are all required."""
     if (not isinstance(plan.image, str) or not PINNED.fullmatch(plan.image)
             or not isinstance(plan.node_ip, str)):
         raise ValueError('NUC KVM requires a digest-pinned image and node address')
-    if (not isinstance(plan.targets, tuple) or not plan.targets
-            or any(not isinstance(target, NucKvmTarget)
-                   or not isinstance(target.scope, str) or not SCOPE.fullmatch(target.scope)
-                   or not isinstance(target.profile, str) or target.profile not in ('ci', 'automation', 'release')
-                   for target in plan.targets)):
+    if (not isinstance(plan.targets, tuple) or not plan.targets or not all_typed_targets(plan.targets, NUC_PROFILES)):
         raise ValueError('NUC KVM requires explicit typed CI, automation or release targets')
     if len(set(plan.targets)) != len(plan.targets):
         raise ValueError('Duplicate NUC KVM target')
-    if (not isinstance(plan.nonpreempting_automation_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.nonpreempting_automation_scopes)
-            or len(set(plan.nonpreempting_automation_scopes)) != len(plan.nonpreempting_automation_scopes)):
-        raise ValueError('nonpreempting_automation_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'automation') not in plan.targets
-           for scope in plan.nonpreempting_automation_scopes):
-        raise ValueError('Every priority scope must already be a selected NUC automation target')
-    if (not isinstance(plan.light_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.light_ci_scopes)
-            or len(set(plan.light_ci_scopes)) != len(plan.light_ci_scopes)):
-        raise ValueError('light_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.light_ci_scopes):
-        raise ValueError('Every light CI scope must already be a selected NUC CI target')
-    if (not isinstance(plan.low_share_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.low_share_ci_scopes)
-            or len(set(plan.low_share_ci_scopes)) != len(plan.low_share_ci_scopes)):
-        raise ValueError('low_share_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.low_share_ci_scopes):
-        raise ValueError('Every low-share CI scope must already be a selected NUC CI target')
+
+
+def all_typed_targets(targets, profiles):
+    return all(isinstance(target, NucKvmTarget)
+               and isinstance(target.scope, str) and SCOPE.fullmatch(target.scope)
+               and isinstance(target.profile, str) and target.profile in profiles
+               for target in targets)
+
+
+def typed_scopes(scopes):
+    return (isinstance(scopes, tuple)
+            and all(isinstance(scope, str) and SCOPE.fullmatch(scope) for scope in scopes)
+            and len(set(scopes)) == len(scopes))
+
+
+def validate_plan_selections(plan):
+    """Every optional selection must be typed, unique and already selected."""
+    validate_selection(plan, 'nonpreempting_automation_scopes',
+                       'Every priority scope must already be a selected NUC automation target', 'automation')
+    validate_selection(plan, 'light_ci_scopes',
+                       'Every light CI scope must already be a selected NUC CI target', 'ci')
+    validate_selection(plan, 'low_share_ci_scopes',
+                       'Every low-share CI scope must already be a selected NUC CI target', 'ci')
     if set(plan.light_ci_scopes) & set(plan.low_share_ci_scopes):
         raise ValueError('Light concurrency and low-share exclusive CI cannot overlap')
-    if (not isinstance(plan.opportunistic_cpu_targets, tuple)
-            or any(not isinstance(target, NucKvmTarget)
-                   or not isinstance(target.scope, str) or not SCOPE.fullmatch(target.scope)
-                   or not isinstance(target.profile, str) or target.profile not in ('ci', 'automation')
-                   for target in plan.opportunistic_cpu_targets)):
+    validate_opportunistic(plan)
+    validate_bounded_heavy(plan)
+    validate_selection(plan, 'full_memory_ci_scopes',
+                       'Every full-memory scope must already be a selected NUC CI target', 'ci')
+    if set(plan.full_memory_ci_scopes) & (set(plan.light_ci_scopes) | set(plan.bounded_heavy_ci_scopes)):
+        raise ValueError('Full-memory CI requires exclusive standard CI, not light or bounded heavy')
+
+
+def validate_selection(plan, key, subset_message, profile):
+    """One optional selection list: typed unique scopes that name selected targets."""
+    scopes = getattr(plan, key)
+    if not typed_scopes(scopes):
+        raise ValueError(key + ' requires unique typed repository scopes')
+    if any(NucKvmTarget(scope, profile) not in plan.targets for scope in scopes):
+        raise ValueError(subset_message)
+
+
+def validate_opportunistic(plan):
+    targets = plan.opportunistic_cpu_targets
+    if (not isinstance(targets, tuple) or not all_typed_targets(targets, OPPORTUNISTIC_PROFILES)):
         raise ValueError('opportunistic_cpu_targets requires typed CI or automation scope/profile pairs')
-    if len(set(plan.opportunistic_cpu_targets)) != len(plan.opportunistic_cpu_targets):
+    if len(set(targets)) != len(targets):
         raise ValueError('Duplicate opportunistic CPU target')
-    if any(target not in plan.targets for target in plan.opportunistic_cpu_targets):
+    if any(target not in plan.targets for target in targets):
         raise ValueError('Every opportunistic CPU target must already be a selected NUC target')
-    if {target.scope for target in plan.opportunistic_cpu_targets} & set(plan.light_ci_scopes):
+    if {target.scope for target in targets} & set(plan.light_ci_scopes):
         raise ValueError('Opportunistic CPU targets cannot share a scope with light concurrency')
-    if any(target.profile == 'ci' and target.scope in plan.low_share_ci_scopes
-           for target in plan.opportunistic_cpu_targets):
+    if any(target.profile == 'ci' and target.scope in plan.low_share_ci_scopes for target in targets):
         raise ValueError('Opportunistic and low-share CPU selections cannot overlap for the same CI target')
-    if (not isinstance(plan.bounded_heavy_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.bounded_heavy_ci_scopes)
-            or len(set(plan.bounded_heavy_ci_scopes)) != len(plan.bounded_heavy_ci_scopes)):
+
+
+def validate_bounded_heavy(plan):
+    """Bounded heavy scopes need their own distinct, digest-pinned image."""
+    if not typed_scopes(plan.bounded_heavy_ci_scopes):
         raise ValueError('bounded_heavy_ci_scopes requires unique typed repository scopes')
     if bool(plan.bounded_heavy_ci_scopes) != (plan.bounded_heavy_image is not None):
         raise ValueError('Bounded heavy scopes and image must be specified together')
-    if plan.bounded_heavy_ci_scopes:
-        if (not isinstance(plan.bounded_heavy_image, str)
-                or not PINNED.fullmatch(plan.bounded_heavy_image)
-                or plan.bounded_heavy_image == plan.image):
-            raise ValueError('Bounded heavy requires its distinct digest-pinned derivative image')
-        if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.bounded_heavy_ci_scopes):
-            raise ValueError('Every bounded heavy scope must already be a selected NUC CI target')
-        if set(plan.bounded_heavy_ci_scopes) & set(plan.light_ci_scopes):
-            raise ValueError('Bounded heavy cannot use light concurrency')
-    if (not isinstance(plan.full_memory_ci_scopes, tuple)
-            or any(not isinstance(scope, str) or not SCOPE.fullmatch(scope)
-                   for scope in plan.full_memory_ci_scopes)
-            or len(set(plan.full_memory_ci_scopes)) != len(plan.full_memory_ci_scopes)):
-        raise ValueError('full_memory_ci_scopes requires unique typed repository scopes')
-    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.full_memory_ci_scopes):
-        raise ValueError('Every full-memory scope must already be a selected NUC CI target')
-    if set(plan.full_memory_ci_scopes) & (set(plan.light_ci_scopes) | set(plan.bounded_heavy_ci_scopes)):
-        raise ValueError('Full-memory CI requires exclusive standard CI, not light or bounded heavy')
+    if not plan.bounded_heavy_ci_scopes:
+        return
+    if (not isinstance(plan.bounded_heavy_image, str)
+            or not PINNED.fullmatch(plan.bounded_heavy_image)
+            or plan.bounded_heavy_image == plan.image):
+        raise ValueError('Bounded heavy requires its distinct digest-pinned derivative image')
+    if any(NucKvmTarget(scope, 'ci') not in plan.targets for scope in plan.bounded_heavy_ci_scopes):
+        raise ValueError('Every bounded heavy scope must already be a selected NUC CI target')
+    if set(plan.bounded_heavy_ci_scopes) & set(plan.light_ci_scopes):
+        raise ValueError('Bounded heavy cannot use light concurrency')
+
+
+def validate_plan_address(plan, sandbox_runtime, node_ip):
+    """The guard address must be unicast and separate from the shared runtime."""
     address = ipaddress.IPv4Address(plan.node_ip)
     if address.is_unspecified or address.is_loopback or address.is_multicast or address.is_link_local:
         raise ValueError('NUC guard requires a unicast node address')
     if str(address) == node_ip or sandbox_runtime != SHARED_RUNTIME:
         raise ValueError('NUC must be separate from the existing shared node/runtime')
+
+
+def validate_plan_inventory(rows, plan, legacy):
+    """Each target must match exactly one explicitly private inventory row."""
     for target in plan.targets:
         selected = [row for row in rows if row['name'] == target.scope]
         if len(selected) != 1 or selected[0].get('visibility') != 'private':
@@ -274,22 +327,31 @@ def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
         if target.profile not in row['profiles']:
             raise ValueError('NUC KVM target profile must be declared in its inventory row')
         if target.profile == 'ci':
-            mode = (row.get('ci_resource_class', 'standard'), validate_ci_storage(row))
-            if legacy and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Legacy NUC KVM supports only explicit standard CI tmpfs-2gi')
-            if mode not in (('standard', 'tmpfs-2gi'), ('heavy', 'tmpfs-6gi-heavy')):
-                raise ValueError('NUC KVM CI requires standard tmpfs-2gi or heavy tmpfs-6gi-heavy')
-            if target.scope in plan.light_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Light concurrency supports only standard CI with tmpfs-2gi')
-            if target.scope in plan.bounded_heavy_ci_scopes and mode != ('heavy', 'tmpfs-6gi-heavy'):
-                raise ValueError('Bounded heavy requires an explicitly heavy CI inventory row')
-            if target.scope in plan.full_memory_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
-                raise ValueError('Full-memory CI requires standard CI with tmpfs-2gi')
-            # Low-share keeps the exclusive worker contract and changes only
-            # CPU reservation; both validated storage/resource pairs retain
-            # their full memory, disk and tmpfs budgets.
+            validate_ci_target(plan, target, row, legacy)
         elif target.profile == 'automation' and validate_automation_storage(row) != 'tmpfs-3gi':
             raise ValueError('NUC KVM automation requires explicit tmpfs-3gi')
+
+
+def validate_ci_target(plan, target, row, legacy):
+    """Standard, light, low-share, full-memory and bounded heavy CI storage pairs."""
+    mode = (row.get('ci_resource_class', 'standard'), validate_ci_storage(row))
+    if legacy and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Legacy NUC KVM supports only explicit standard CI tmpfs-2gi')
+    if mode not in (('standard', 'tmpfs-2gi'), ('heavy', 'tmpfs-6gi-heavy')):
+        raise ValueError('NUC KVM CI requires standard tmpfs-2gi or heavy tmpfs-6gi-heavy')
+    if target.scope in plan.light_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Light concurrency supports only standard CI with tmpfs-2gi')
+    if target.scope in plan.bounded_heavy_ci_scopes and mode != ('heavy', 'tmpfs-6gi-heavy'):
+        raise ValueError('Bounded heavy requires an explicitly heavy CI inventory row')
+    if target.scope in plan.full_memory_ci_scopes and mode != ('standard', 'tmpfs-2gi'):
+        raise ValueError('Full-memory CI requires standard CI with tmpfs-2gi')
+    # Low-share keeps the exclusive worker contract and changes only CPU
+    # reservation; both validated storage/resource pairs retain their full
+    # memory, disk and tmpfs budgets.
+
+
+def normalized_plan(plan):
+    """Canonical, sorted form of every explicitly selected target and scope."""
     return NucKvmPlan(tuple(sorted(plan.targets)), plan.image, plan.node_ip,
                       tuple(sorted(plan.light_ci_scopes)), tuple(sorted(plan.low_share_ci_scopes)),
                       tuple(sorted(plan.bounded_heavy_ci_scopes)), plan.bounded_heavy_image,
@@ -374,79 +436,130 @@ def validate_inventory(inventory):
 
 def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', listener_node='mp',
            sandbox_runtime=SHARED_RUNTIME):
+    storage, automation_storage = values_inputs(row, profile, sandbox_image, native_image, sandbox_runtime)
+    result = reserve_values(row, profile, sandbox_image, node_ip, listener_node)
+    labels = result['template']['metadata']['labels']
+    labels[SCOPE_LABEL] = name(row['name'], 'scope')
+    labels[PROFILE_LABEL] = profile
+    spec = result['template']['spec']
+    spec['restartPolicy'] = 'Never'
+    spec['serviceAccountName'] = 'reserve-worker' if profile in SANDBOX_PROFILES else 'private-worker'
+    spec['containers'][0]['resources'] = workload_resources(profile)
+    if profile in SANDBOX_PROFILES:
+        heavy = profile == 'ci' and row.get('ci_resource_class') == 'heavy'
+        sandbox_worker(result, profile, heavy, storage, automation_storage, sandbox_runtime)
+    else:
+        native_worker(result, profile, native_image, arm_node)
+    return result
+
+
+SANDBOX_PROFILES = ('ci', 'automation', 'release')
+
+
+def values_inputs(row, profile, sandbox_image, native_image, sandbox_runtime):
+    """Validate the storage, runtime, profile and pinned images for one worker."""
     storage = validate_ci_storage(row)
     automation_storage = validate_automation_storage(row)
     if (storage != 'disk' or automation_storage != 'disk') and sandbox_runtime != SHARED_RUNTIME:
         raise ValueError('The tmpfs candidate requires the unchanged shared runtime')
     if sandbox_runtime not in SANDBOX_RUNTIMES:
         raise ValueError('Unknown private sandbox runtime')
-    scope = row['name']
     if profile not in row['profiles'] or not all(PINNED.fullmatch(i) for i in (sandbox_image, native_image)):
         raise ValueError('Declared profile and digest-pinned images required')
-    # Reuse the reviewed reserve bootstrap, runtime and worker isolation contract.
+    return storage, automation_storage
+
+
+def reserve_values(row, profile, sandbox_image, node_ip, listener_node):
+    """Reuse the reviewed reserve bootstrap, runtime and worker isolation contract."""
+    scope = row['name']
     fake_inventory = {'organizations': [], 'repositories': [{'name': scope}],
                       'profiles': {profile: name(scope, profile)}}
     result = RESERVE.pool_values(scope, profile, sandbox_image, 'mp', node_ip, fake_inventory)
     result.update({'runnerScaleSetName': name(scope, profile),
                    'scaleSetLabels': [name(scope, profile)],
                    'githubConfigSecret': 'private-runner-app-' + scope.split('/')[0].lower()})
-    listener = result['listenerTemplate']['spec']['containers'][0]
-    result['listenerTemplate']['spec']['securityContext'] = {
-        'seccompProfile': {'type': 'RuntimeDefault'}}
-    result['listenerTemplate']['spec']['nodeSelector'] = {
+    listener_spec = result['listenerTemplate']['spec']
+    listener_spec['securityContext'] = {'seccompProfile': {'type': 'RuntimeDefault'}}
+    listener_spec['nodeSelector'] = {
         HOSTNAME_LABEL: validate_listener_node(row.get('listener_node', listener_node))}
-    listener['resources'] = {'requests': {'cpu': '5m', 'memory': '32Mi'},
-                             'limits': {'cpu': '100m', 'memory': '192Mi'}}
+    listener_spec['containers'][0]['resources'] = {'requests': {'cpu': '5m', 'memory': '32Mi'},
+                                                   'limits': {'cpu': '100m', 'memory': '192Mi'}}
+    return result
+
+
+def workload_resources(profile):
+    """Default worker resources before any profile-specific override."""
+    if profile == 'ci':
+        request_cpu, request_memory, limit_cpu = '1900m', '1Gi', '4'
+    else:
+        request_cpu = '50m'
+        request_memory = '1Gi' if profile == 'automation' else '512Mi'
+        limit_cpu = '1'
+    return {'requests': {'cpu': request_cpu, 'memory': request_memory, 'ephemeral-storage': '1Gi'},
+            'limits': {'cpu': limit_cpu,
+                       'memory': {'ci': '6Gi', 'automation': '4Gi'}.get(profile, '2Gi'),
+                       'ephemeral-storage': '20Gi'}}
+
+
+def sandbox_worker(result, profile, heavy, storage, automation_storage, sandbox_runtime):
+    """Apply the sandbox runtime, Docker scratch and exact tmpfs opt-in mode."""
     spec = result['template']['spec']
-    result['template']['metadata']['labels']['private-runners.github.io/scope'] = name(scope, 'scope')
-    result['template']['metadata']['labels']['private-runners.github.io/profile'] = profile
-    spec['restartPolicy'] = 'Never'
-    spec['serviceAccountName'] = 'reserve-worker' if profile in ('ci', 'automation', 'release') else 'private-worker'
-    spec['containers'][0]['resources'] = {
-        'requests': {'cpu': '1900m' if profile == 'ci' else '50m',
-                     'memory': '1Gi' if profile in ('ci', 'automation') else '512Mi', 'ephemeral-storage': '1Gi'},
-        'limits': {'cpu': '4' if profile == 'ci' else '1',
-                   'memory': {'ci': '6Gi', 'automation': '4Gi'}.get(profile, '2Gi'),
-                   'ephemeral-storage': '20Gi'}}
-    if profile == 'ci' and row.get('ci_resource_class') == 'heavy':
+    spec['runtimeClassName'] = sandbox_runtime
+    spec['volumes'] = [{'name': 'docker-data', 'emptyDir': {'sizeLimit': DOCKER_SCRATCH_SIZE}}]
+    spec['containers'][0]['volumeMounts'] = [{'name': 'docker-data', 'mountPath': DOCKER_DATA}]
+    if heavy:
         # Covers native build/test suites formerly split between a large runner
         # and Docker sidecar. Namespace limits admit only one heavy worker and
         # reject a concurrent standard worker while it is present.
         spec['containers'][0]['resources'] = {
             'requests': {'cpu': '1500m', 'memory': '13Gi', 'ephemeral-storage': '2Gi'},
             'limits': {'cpu': '3', 'memory': '16Gi', 'ephemeral-storage': '30Gi'}}
-    if profile in ('ci', 'automation', 'release'):
-        spec['runtimeClassName'] = sandbox_runtime
-        spec['volumes'] = [{'name': 'docker-data', 'emptyDir': {'sizeLimit': DOCKER_SCRATCH_SIZE}}]
-        spec['containers'][0]['volumeMounts'] = [{'name': 'docker-data', 'mountPath': DOCKER_DATA}]
-        mode = None
-        runner = spec['containers'][0]
-        if profile == 'ci' and storage == 'tmpfs-2gi':
-            mode = 'ci-tmpfs-2gi'
-            runner['resources']['requests']['memory'] = '3Gi'
-        elif profile == 'ci' and storage == 'tmpfs-6gi-heavy':
-            mode = 'ci-heavy-tmpfs-6gi'
-        elif profile == 'automation' and automation_storage == 'tmpfs-3gi':
-            mode = 'automation-tmpfs-3gi'
-            runner['resources']['requests']['memory'] = '5Gi'
-            runner['resources']['limits']['memory'] = '6Gi'
-        runner['env'].append({'name': 'RUNNER_DOCKER_STORAGE_DRIVER',
-                              'value': 'overlayfs' if mode else 'overlay2'})
-        if mode:
-            runner['env'] += [
-                {'name': 'RUNNER_PRIVATE_DOCKER_STORAGE', 'value': mode},
-                {'name': 'RUNNER_PRIVATE_NAMESPACE', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.namespace'}}},
-                {'name': 'RUNNER_PRIVATE_PROFILE', 'valueFrom': {'fieldRef': {
-                    'fieldPath': "metadata.labels['private-runners.github.io/profile']"}}},
-                *[{'name': 'RUNNER_PRIVATE_MEMORY_' + suffix, 'valueFrom': {'resourceFieldRef': {
-                    'containerName': 'runner', 'resource': resource + '.memory', 'divisor': '1'}}}
-                  for suffix, resource in [('LIMIT', 'limits'), ('REQUEST', 'requests')]],
-            ]
-        return result
-    spec.pop('runtimeClassName')
+    mode = tmpfs_mode(profile, storage, automation_storage)
+    runner = spec['containers'][0]
+    if mode == 'ci-tmpfs-2gi':
+        runner['resources']['requests']['memory'] = '3Gi'
+    elif mode == 'automation-tmpfs-3gi':
+        runner['resources']['requests']['memory'] = '5Gi'
+        runner['resources']['limits']['memory'] = '6Gi'
+    runner['env'].append({'name': 'RUNNER_DOCKER_STORAGE_DRIVER',
+                          'value': 'overlayfs' if mode else 'overlay2'})
+    if mode:
+        runner['env'] += private_storage_env(mode)
+
+
+def tmpfs_mode(profile, storage, automation_storage):
+    """Return the exact private Docker storage mode this worker opts into."""
+    if profile == 'ci' and storage == 'tmpfs-2gi':
+        return 'ci-tmpfs-2gi'
+    if profile == 'ci' and storage == 'tmpfs-6gi-heavy':
+        return 'ci-heavy-tmpfs-6gi'
+    if profile == 'automation' and automation_storage == 'tmpfs-3gi':
+        return 'automation-tmpfs-3gi'
+    return None
+
+
+def private_storage_env(mode):
+    return [
+        {'name': 'RUNNER_PRIVATE_DOCKER_STORAGE', 'value': mode},
+        {'name': 'RUNNER_PRIVATE_NAMESPACE', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.namespace'}}},
+        {'name': 'RUNNER_PRIVATE_PROFILE', 'valueFrom': {'fieldRef': {
+            'fieldPath': "metadata.labels['private-runners.github.io/profile']"}}},
+        *[{'name': 'RUNNER_PRIVATE_MEMORY_' + suffix, 'valueFrom': {'resourceFieldRef': {
+            'containerName': 'runner', 'resource': resource + '.memory', 'divisor': '1'}}}
+          for suffix, resource in [('LIMIT', 'limits'), ('REQUEST', 'requests')]],
+    ]
+
+
+def native_worker(result, profile, native_image, arm_node):
+    """Replace the sandbox worker with the native, disposable-filesystem worker."""
+    spec = result['template']['spec']
     result['template']['metadata']['labels'].pop(RESERVE.LABEL)
-    spec['nodeSelector'] = {HOSTNAME_LABEL: arm_node if profile == 'arm64' else 'mp',
-                            'kubernetes.io/arch': 'arm64' if profile == 'arm64' else 'amd64'}
+    spec.pop('runtimeClassName')
+    if profile == 'arm64':
+        node, arch = arm_node, 'arm64'
+    else:
+        node, arch = 'mp', 'amd64'
+    spec['nodeSelector'] = {HOSTNAME_LABEL: node, ARCH_LABEL: arch}
     spec['securityContext'] = {'runAsUser': 1001, 'runAsGroup': 121, 'fsGroup': 121,
                                'seccompProfile': {'type': 'RuntimeDefault'}}
     security = {'runAsNonRoot': True, 'allowPrivilegeEscalation': False,
@@ -464,34 +577,42 @@ def values(row, profile, sandbox_image, native_image, node_ip, arm_node='h7', li
                             'limits': {'cpu': '2', 'memory': '3Gi', 'ephemeral-storage': '12Gi'}},
               'volumeMounts': [{'name': k, 'mountPath': v} for k, v in mounts.items()]}
     spec['containers'] = [runner]
-    spec['volumes'] = [{'name': k, 'emptyDir': {'sizeLimit': '12Gi' if k == 'home' else '2Gi'}} for k in mounts]
+    spec['volumes'] = [{'name': k, 'emptyDir': {'sizeLimit': '12Gi' if k == 'home' else '2Gi'}}
+                       for k in mounts]
     if profile == 'arm64':
-        # This trusted private architecture profile retains native Docker support;
-        # no host socket, host path, persistent disk or Kubernetes identity is used.
-        runner['env'].append({'name': 'DOCKER_HOST', 'value': 'unix:///docker-socket/docker.sock'})
-        runner['volumeMounts'].append({'name': 'docker-socket', 'mountPath': '/docker-socket'})
-        spec['initContainers'] = [{
-            'name': 'docker', 'restartPolicy': 'Always', 'image': native_image,
-            'command': ['/bin/bash', '-c'],
-            'args': [NATIVE_DOCKER_BOOT],
-            'securityContext': {'privileged': True, 'runAsUser': 0, 'runAsGroup': 0},
-            'resources': {'requests': {'cpu': '50m', 'memory': '512Mi', 'ephemeral-storage': '512Mi'},
-                          'limits': {'cpu': '1', 'memory': '2Gi', 'ephemeral-storage': '16Gi'}},
-            'volumeMounts': [{'name': 'docker-socket', 'mountPath': '/docker-socket'},
-                             {'name': 'docker-data', 'mountPath': '/docker-data'},
-                             {'name': 'home', 'mountPath': RUNNER_HOME}]}]
-        spec['volumes'] += [{'name': 'docker-socket', 'emptyDir': {'sizeLimit': '64Mi'}},
-                            {'name': 'docker-data', 'emptyDir': {'sizeLimit': '16Gi'}}]
-    return result
+        native_docker_sidecar(spec, runner, native_image)
+
+
+def native_docker_sidecar(spec, runner, native_image):
+    """Trusted private arm64 keeps native Docker support without host access."""
+    runner['env'].append({'name': 'DOCKER_HOST', 'value': 'unix:///docker-socket/docker.sock'})
+    runner['volumeMounts'].append({'name': 'docker-socket', 'mountPath': '/docker-socket'})
+    spec['initContainers'] = [{
+        'name': 'docker', 'restartPolicy': 'Always', 'image': native_image,
+        'command': ['/bin/bash', '-c'],
+        'args': [NATIVE_DOCKER_BOOT],
+        'securityContext': {'privileged': True, 'runAsUser': 0, 'runAsGroup': 0},
+        'resources': {'requests': {'cpu': '50m', 'memory': '512Mi', 'ephemeral-storage': '512Mi'},
+                      'limits': {'cpu': '1', 'memory': '2Gi', 'ephemeral-storage': '16Gi'}},
+        'volumeMounts': [{'name': 'docker-socket', 'mountPath': '/docker-socket'},
+                         {'name': 'docker-data', 'mountPath': '/docker-data'},
+                         {'name': 'home', 'mountPath': RUNNER_HOME}]}]
+    spec['volumes'] += [{'name': 'docker-socket', 'emptyDir': {'sizeLimit': '64Mi'}},
+                        {'name': 'docker-data', 'emptyDir': {'sizeLimit': '16Gi'}}]
 
 
 def sandbox_quota(profile, automation_tmpfs=False):
     # ARC keeps listeners in its controller namespace. This bounds aggregate
     # worker demand, including RuntimeClass overhead, across all repositories.
     budget = {'ci': ('8200m', '17Gi'), 'automation': ('2200m', '9Gi'), 'release': ('2200m', '5Gi')}[profile]
+    if profile == 'ci':
+        request_memory = '14Gi'
+    elif profile == 'automation' and automation_tmpfs:
+        request_memory = '6Gi'
+    else:
+        request_memory = '3Gi'
     return {'pods': '2', 'requests.cpu': '2000m' if profile == 'ci' else '1000m',
-            'requests.memory': ('14Gi' if profile == 'ci' else
-                                '6Gi' if profile == 'automation' and automation_tmpfs else '3Gi'),
+            'requests.memory': request_memory,
             'limits.cpu': budget[0], 'limits.memory': budget[1],
             'requests.ephemeral-storage': '3Gi', 'limits.ephemeral-storage': '40Gi'}
 
@@ -508,8 +629,7 @@ def private_sandbox_foundation(source, sandbox_runtime=SHARED_RUNTIME, automatio
             for rule in item['spec']['validations']:
                 if rule['message'] == 'gVisor is mandatory':
                     rule['expression'] = (
-                        "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "
-                        + json.dumps(EXCLUSIVE_RUNTIME))
+                        RUNTIME_CLASS_MATCH + json.dumps(EXCLUSIVE_RUNTIME))
             item['spec']['validations'].extend([
                 {'expression': "has(object.spec.restartPolicy) && object.spec.restartPolicy == 'Never'",
                  'message': 'Exclusive bind mounts require one container lifetime'},
@@ -537,8 +657,7 @@ def exclusive_runtime_resources(private_policy):
     guard['spec']['matchConstraints'].pop('namespaceSelector')
     guard['spec']['matchConditions'] = [{
         'name': 'exclusive-runtime',
-        'expression': "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "
-                      + json.dumps(EXCLUSIVE_RUNTIME)}]
+        'expression': RUNTIME_CLASS_MATCH + json.dumps(EXCLUSIVE_RUNTIME)}]
     guard['spec']['validations'].insert(0, {
         'expression': "request.namespace in ['arc-private-ci', 'arc-private-automation', 'arc-private-release']",
         'message': 'The exclusive runtime is restricted to private sandbox namespaces'})
@@ -547,9 +666,9 @@ def exclusive_runtime_resources(private_policy):
         'metadata': {'name': EXCLUSIVE_RUNTIME}, 'handler': EXCLUSIVE_RUNTIME,
         'overhead': {'podFixed': {'cpu': '100m', 'memory': '128Mi'}},
         'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'mp',
-                                        'kubernetes.io/arch': 'amd64'}}}
+                                        ARCH_LABEL: 'amd64'}}}
     binding = {
-        'apiVersion': 'admissionregistration.k8s.io/v1',
+        'apiVersion': ADMISSION_API,
         'kind': 'ValidatingAdmissionPolicyBinding',
         'metadata': {'name': 'private-exclusive-runtime-use'},
         'spec': {'policyName': 'private-exclusive-runtime-use', 'validationActions': ['Deny']}}
@@ -644,7 +763,7 @@ def native_foundations(profile, network_policy):
 def lan_policy(row):
     return {'apiVersion': 'networking.k8s.io/v1', 'kind': 'NetworkPolicy',
             'metadata': {'name': name(row['name'], 'lan'), 'namespace': 'arc-private-lan'},
-            'spec': {'podSelector': {'matchLabels': {'private-runners.github.io/scope': name(row['name'], 'scope')}},
+            'spec': {'podSelector': {'matchLabels': {SCOPE_LABEL: name(row['name'], 'scope')}},
                      'policyTypes': ['Egress'], 'egress': [
                          {'to': [{'ipBlock': {'cidr': d['cidr']}}],
                           'ports': [{'port': d['port'], 'protocol': 'TCP'}]} for d in row['lan_egress']]}}
@@ -715,17 +834,15 @@ def nuc_kvm_value(value, config):
     """Change only a selected worker; keep route, listener and bootstrap."""
     spec = value['template']['spec']
     spec['runtimeClassName'] = NUC_RUNTIME
-    spec['nodeSelector'] = {HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'}
+    spec['nodeSelector'] = {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}
     spec['schedulerName'] = 'default-scheduler'
     labels = value['template']['metadata']['labels']
-    light = (labels[PROFILE_LABEL] == 'ci' and labels[SCOPE_LABEL]
-             in {name(scope, 'scope') for scope in config.light_ci_scopes})
-    low_share = (labels[PROFILE_LABEL] == 'ci' and labels[SCOPE_LABEL]
-                 in {name(scope, 'scope') for scope in config.low_share_ci_scopes})
+    profile, scope_label = labels[PROFILE_LABEL], labels[SCOPE_LABEL]
+    light = profile == 'ci' and scope_label in selected_scope_labels(config.light_ci_scopes)
+    low_share = profile == 'ci' and scope_label in selected_scope_labels(config.low_share_ci_scopes)
     spec['affinity'] = nuc_serial_affinity(light)
     labels[SERIAL_LABEL] = 'nuc-kvm'
-    if (labels[PROFILE_LABEL] == 'automation'
-            and labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.nonpreempting_automation_scopes}):
+    if profile == 'automation' and scope_label in selected_scope_labels(config.nonpreempting_automation_scopes):
         spec['priorityClassName'] = AUTOMATION_PRIORITY_CLASS
         spec['preemptionPolicy'] = 'Never'
     if light:
@@ -733,25 +850,43 @@ def nuc_kvm_value(value, config):
         value['maxRunners'] = 2
     runner = spec['containers'][0]
     runner['image'] = config.image
-    if labels[PROFILE_LABEL] == 'ci':
-        runner['resources']['requests']['cpu'] = '200m' if light else ('100m' if low_share else '600m')
-        runner['resources']['limits']['cpu'] = '1' if light else '2'
-        if labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.full_memory_ci_scopes}:
-            runner['resources']['requests']['memory'] = '6Gi'
-        if labels[SCOPE_LABEL] in {name(scope, 'scope') for scope in config.bounded_heavy_ci_scopes}:
-            runner['image'] = config.bounded_heavy_image
-            runner['resources']['requests']['memory'] = '9Gi'
-            runner['resources']['limits']['memory'] = '12Gi'
-            for env in runner['env']:
-                if env['name'] == 'RUNNER_PRIVATE_DOCKER_STORAGE':
-                    env['value'] = 'ci-bounded-heavy-v1-tmpfs-6gi'
-    if (labels[SCOPE_LABEL], labels[PROFILE_LABEL]) in {
-            (name(target.scope, 'scope'), target.profile)
-            for target in config.opportunistic_cpu_targets}:
+    if profile == 'ci':
+        nuc_ci_resources(runner, config, scope_label, light, low_share)
+    opportunistic = {(name(target.scope, 'scope'), target.profile)
+                     for target in config.opportunistic_cpu_targets}
+    if (scope_label, profile) in opportunistic:
         runner['resources']['requests']['cpu'] = '25m'
-    for env in runner['env']:
-        if env['name'] == 'RUNNER_RESERVE_NODE_IP':
-            env['value'] = config.node_ip
+    set_env_value(runner['env'], 'RUNNER_RESERVE_NODE_IP', config.node_ip)
+
+
+def selected_scope_labels(scopes):
+    """Worker scope labels for one explicit selection list."""
+    return {name(scope, 'scope') for scope in scopes}
+
+
+def set_env_value(env, key, value):
+    for entry in env:
+        if entry['name'] == key:
+            entry['value'] = value
+
+
+def nuc_ci_resources(runner, config, scope_label, light, low_share):
+    """Apply the exact standard, light, low-share, full-memory or heavy CI tier."""
+    if light:
+        request_cpu, limit_cpu = '200m', '1'
+    elif low_share:
+        request_cpu, limit_cpu = '100m', '2'
+    else:
+        request_cpu, limit_cpu = '600m', '2'
+    runner['resources']['requests']['cpu'] = request_cpu
+    runner['resources']['limits']['cpu'] = limit_cpu
+    if scope_label in selected_scope_labels(config.full_memory_ci_scopes):
+        runner['resources']['requests']['memory'] = '6Gi'
+    if scope_label in selected_scope_labels(config.bounded_heavy_ci_scopes):
+        runner['image'] = config.bounded_heavy_image
+        runner['resources']['requests']['memory'] = '9Gi'
+        runner['resources']['limits']['memory'] = '12Gi'
+        set_env_value(runner['env'], 'RUNNER_PRIVATE_DOCKER_STORAGE', 'ci-bounded-heavy-v1-tmpfs-6gi')
 
 
 def nuc_environment_validation(expected):
@@ -873,52 +1008,91 @@ def nuc_kvm_foundations(document, config, values_by_target):
     items = document['items']
     private = next(x for x in items if x['kind'] == 'ValidatingAdmissionPolicy'
                    and x['metadata']['name'] == PRIVATE_ADMISSION)
-    guard = copy.deepcopy(private)
-    concurrency_key = json.dumps(CONCURRENCY_LABEL)
-    light_check = (concurrency_key + ' in object.metadata.labels && object.metadata.labels['
-                   + concurrency_key + '] == "light"')
-    scheduling = nuc_serial_validation()
-    if config.light_ci_scopes:
-        scheduling = ('has(object.metadata.labels) && (((' + light_check + ') && ('
-                      + nuc_serial_validation(light=True) + ')) || (!('
-                      + concurrency_key + ' in object.metadata.labels) && (' + scheduling + ')))')
-    guard['metadata']['name'] = NUC_RUNTIME + '-workers'
-    guard['spec']['matchConstraints'].pop('namespaceSelector')
-    runtime_match = "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME)
-    old_runtime_match = ("oldObject != null && has(oldObject.spec.runtimeClassName) && "
-                         "oldObject.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME))
-    runtime_in_request = '(' + runtime_match + ') || (' + old_runtime_match + ')'
-    scope_matches = []
+    scopes_by_namespace = nuc_scopes_by_namespace(config)
+    guard = nuc_worker_guard(private, config, values_by_target)
+    runtime, aliases, binding_guard = nuc_guard_documents(guard, scopes_by_namespace)
+    for policy in (guard, aliases, binding_guard):
+        items += [policy, admission_binding(policy['metadata']['name'])]
+    items += [runtime, *nuc_isolation_networks(items, config, scopes_by_namespace)]
+    if config.nonpreempting_automation_scopes:
+        items += automation_priority_documents(guard, config)
+
+
+def nuc_scopes_by_namespace(config):
+    """Selected worker scope labels grouped by their private namespace."""
     scopes_by_namespace = {}
     for target in config.targets:
-        namespace = 'arc-private-' + target.profile
-        selected_scope = name(target.scope, 'scope')
-        scopes_by_namespace.setdefault(namespace, []).append(selected_scope)
+        scopes_by_namespace.setdefault('arc-private-' + target.profile, []).append(name(target.scope, 'scope'))
+    return scopes_by_namespace
+
+
+def admission_binding(policy_name):
+    return {
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicyBinding',
+        'metadata': {'name': policy_name}, 'spec': {
+            'policyName': policy_name, 'validationActions': ['Deny']}}
+
+
+def nuc_runtime_match():
+    """Match the current or previous NUC runtime class in one request expression."""
+    runtime_match = RUNTIME_CLASS_MATCH + json.dumps(NUC_RUNTIME)
+    old_runtime_match = ("oldObject != null && has(oldObject.spec.runtimeClassName) && "
+                         "oldObject.spec.runtimeClassName == " + json.dumps(NUC_RUNTIME))
+    return runtime_match, f'({runtime_match}) || ({old_runtime_match})'
+
+
+def nuc_scope_matches(config):
+    """One exact namespace/label match per selected target, for current and old objects."""
+    scope_matches = []
+    for target in config.targets:
+        namespace = json.dumps('arc-private-' + target.profile)
+        selected_scope = json.dumps(name(target.scope, 'scope'))
         for obj in ('object', 'oldObject'):
             scope_matches.append(
-                f'(request.namespace == {json.dumps(namespace)} && {obj} != null && '
+                f'(request.namespace == {namespace} && {obj} != null && '
                 f'has({obj}.metadata.labels) && {json.dumps(SCOPE_LABEL)} in {obj}.metadata.labels && '
-                f'{obj}.metadata.labels[{json.dumps(SCOPE_LABEL)}] == {json.dumps(selected_scope)})')
-    selected_in_request = ' || '.join(scope_matches)
+                f'{obj}.metadata.labels[{json.dumps(SCOPE_LABEL)}] == {selected_scope})')
+    return scope_matches
+
+
+def nuc_worker_guard(private, config, values_by_target):
+    """Copy the private policy into the global NUC worker contract."""
+    guard = copy.deepcopy(private)
+    guard['metadata']['name'] = NUC_RUNTIME + '-workers'
+    guard['spec']['matchConstraints'].pop('namespaceSelector')
+    runtime_match, runtime_in_request = nuc_runtime_match()
+    selected_in_request = ' || '.join(nuc_scope_matches(config))
     guard['spec']['matchConditions'] = [{
         'name': 'nuc-runtime-or-selected-scope',
-        'expression': '(' + runtime_in_request + ') || (' + selected_in_request + ')'}]
+        'expression': f'({runtime_in_request}) || ({selected_in_request})'}]
     # PodStatusStrategy resets spec/ownerReferences, but leaves labels mutable.
     # Run the complete contract on status writes, not only ordinary Pod updates.
     guard['spec']['matchConstraints']['resourceRules'].append({
         'apiGroups': [''], 'apiVersions': ['v1'], 'operations': ['UPDATE'], 'resources': ['pods/status']})
-    # Existing mp workers retain every original rule. The new global guard also
-    # protects namespaces that do not carry the private admission label.
+    nuc_private_fallbacks(private, config, runtime_in_request)
+    nuc_rewrite_validations(guard, config, values_by_target, runtime_match)
+    guard['spec']['validations'].extend(nuc_lifecycle_validations(config))
+    return guard
+
+
+def nuc_private_fallbacks(private, config, runtime_in_request):
+    """Existing mp workers retain every original rule and lose only NUC fallbacks."""
     private['spec']['matchConditions'] = [{'name': 'not-nuc-runtime',
-                                          'expression': '!(' + runtime_in_request + ')'}]
+                                           'expression': f'!({runtime_in_request})'}]
     for target in config.targets:
         # Do not condition this denial on the caller-controlled profile label.
+        namespace = json.dumps('arc-private-' + target.profile)
+        selected_scope = json.dumps(name(target.scope, 'scope'))
+        label = "'" + SCOPE_LABEL + "'"
         private['spec']['validations'].append({
-            'expression': "!has(object.metadata.labels) || !('" + SCOPE_LABEL
-                          + "' in object.metadata.labels) || object.metadata.labels['" + SCOPE_LABEL
-                          + "'] != " + json.dumps(name(target.scope, 'scope'))
-                          + ' || request.namespace != ' + json.dumps('arc-private-' + target.profile),
+            'expression': f"!has(object.metadata.labels) || !({label} in object.metadata.labels) "
+                          f'|| object.metadata.labels[{label}] != {selected_scope} '
+                          f'|| request.namespace != {namespace}',
             'message': 'The selected NUC scope cannot fall back to an mp worker in this namespace'})
+
+
+def nuc_rewrite_validations(guard, config, values_by_target, runtime_match):
+    """Replace the shared sandbox rules that the NUC contract must tighten."""
     for rule in guard['spec']['validations']:
         if rule['message'] == 'gVisor is mandatory':
             rule['expression'] = runtime_match
@@ -932,25 +1106,32 @@ def nuc_kvm_foundations(document, config, values_by_target):
             # Dynamic Quantity maps retain the Kubernetes 1.31 advisory workaround.
             rule['expression'] = nuc_targets_validation(values_by_target)
             rule['message'] = 'NUC workers require one exact scope, namespace, profile, resource and environment tuple'
-    guard['spec']['validations'].extend([
+
+
+def nuc_lifecycle_validations(config):
+    """The fixed NUC lifecycle, placement, scheduling and bootstrap rules."""
+    if config.light_ci_scopes:
+        concurrency_key = json.dumps(CONCURRENCY_LABEL)
+        concurrency_check = (f' && (({concurrency_key} in oldObject.metadata.labels) == ('
+                             f'{concurrency_key} in object.metadata.labels)) && (!('
+                             f'{concurrency_key} in oldObject.metadata.labels) || '
+                             f'object.metadata.labels[{concurrency_key}] == '
+                             f'oldObject.metadata.labels[{concurrency_key}])')
+        scheduling = nuc_light_scheduling()
+        scheduling_message = 'NUC workers require bounded light concurrency or exclusive execution'
+    else:
+        concurrency_check = ''
+        scheduling = nuc_serial_validation()
+        scheduling_message = 'NUC workers require cross-namespace serialization'
+    return [
         {'expression': "request.operation != 'UPDATE' || (oldObject != null && "
                        "has(oldObject.metadata.labels) && has(object.metadata.labels) && "
-                       + ' && '.join(
-                           f'{json.dumps(key)} in oldObject.metadata.labels && '
-                           f'{json.dumps(key)} in object.metadata.labels && '
-                           f'object.metadata.labels[{json.dumps(key)}] == oldObject.metadata.labels[{json.dumps(key)}]'
-                           for key in (SCOPE_LABEL, PROFILE_LABEL, 'runner-reserve.github.io/role', SERIAL_LABEL))
-                       + ((' && ((' + concurrency_key + ' in oldObject.metadata.labels) == ('
-                           + concurrency_key + ' in object.metadata.labels)) && (!('
-                           + concurrency_key + ' in oldObject.metadata.labels) || '
-                           'object.metadata.labels[' + concurrency_key + '] == '
-                           'oldObject.metadata.labels[' + concurrency_key + '])')
-                          if config.light_ci_scopes else '')
+                       + nuc_preserved_labels() + concurrency_check
                        + " && (!has(oldObject.spec.nodeName) || oldObject.spec.nodeName == '' || "
                        "(has(object.spec.nodeName) && object.spec.nodeName == oldObject.spec.nodeName)))",
          'message': 'NUC updates preserve scope, profile, worker identity and the bound node'},
         {'expression': "has(object.spec.nodeSelector) && object.spec.nodeSelector == "
-                       + json.dumps({HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'})
+                       + json.dumps({HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'})
                        + " && has(object.spec.schedulerName) && object.spec.schedulerName == 'default-scheduler' && ("
                        "(request.operation == 'CREATE' && (!has(object.spec.nodeName) || object.spec.nodeName == '')) || "
                        "(request.operation == 'UPDATE' && oldObject != null && ("
@@ -959,9 +1140,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                        "(has(oldObject.spec.nodeName) && oldObject.spec.nodeName == 'nuc' && "
                        "has(object.spec.nodeName) && object.spec.nodeName == oldObject.spec.nodeName))))",
          'message': 'NUC KVM cannot select another node or scheduler'},
-        {'expression': scheduling,
-         'message': ('NUC workers require bounded light concurrency or exclusive execution'
-                     if config.light_ci_scopes else 'NUC workers require cross-namespace serialization')},
+        {'expression': scheduling, 'message': scheduling_message},
         {'expression': "has(object.spec.restartPolicy) && object.spec.restartPolicy == 'Never' && "
                        "has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds == 14400 && "
                        "has(object.spec.terminationGracePeriodSeconds) && object.spec.terminationGracePeriodSeconds == 30 && "
@@ -976,21 +1155,45 @@ def nuc_kvm_foundations(document, config, values_by_target):
                        "(!has(c.terminationMessagePath) || c.terminationMessagePath == '/dev/termination-log') && "
                        "(!has(c.terminationMessagePolicy) || c.terminationMessagePolicy == 'File'))",
          'message': 'NUC workers keep the pinned-image and sandbox bootstrap contract'},
-    ])
+    ]
+
+
+def nuc_preserved_labels():
+    return ' && '.join(
+        f'{json.dumps(key)} in oldObject.metadata.labels && '
+        f'{json.dumps(key)} in object.metadata.labels && '
+        f'object.metadata.labels[{json.dumps(key)}] == oldObject.metadata.labels[{json.dumps(key)}]'
+        for key in (SCOPE_LABEL, PROFILE_LABEL, 'runner-reserve.github.io/role', SERIAL_LABEL))
+
+
+def nuc_light_scheduling():
+    """Allow either bounded light concurrency or strict cross-namespace exclusion."""
+    concurrency_key = json.dumps(CONCURRENCY_LABEL)
+    light_check = (concurrency_key + ' in object.metadata.labels && object.metadata.labels['
+                   + concurrency_key + '] == "light"')
+    light_scheduling = nuc_serial_validation(light=True)
+    scheduling = nuc_serial_validation()
+    return (f'has(object.metadata.labels) && ((({light_check}) && ({light_scheduling})) || '
+            f'(!({concurrency_key} in object.metadata.labels) && ({scheduling})))')
+
+
+def nuc_guard_documents(guard, scopes_by_namespace):
+    """The runtime class, alias policy and scheduler-binding guard for this runtime."""
     runtime = {
         'apiVersion': 'node.k8s.io/v1', 'kind': 'RuntimeClass',
         'metadata': {'name': NUC_RUNTIME}, 'handler': NUC_RUNTIME,
         'overhead': {'podFixed': {'cpu': '100m', 'memory': '128Mi'}},
-        'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'nuc', 'kubernetes.io/arch': 'amd64'}}}
+        'scheduling': {'nodeSelector': {HOSTNAME_LABEL: 'nuc', ARCH_LABEL: 'amd64'}}}
+    names = json.dumps([NUC_RUNTIME, 'harness-pr-repair-nuc'])
     aliases = {
-        'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
         'metadata': {'name': NUC_RUNTIME + '-class'}, 'spec': {
             'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
                 'apiGroups': ['node.k8s.io'], 'apiVersions': ['v1'],
                 'operations': ['CREATE', 'UPDATE'], 'resources': ['runtimeclasses']}]},
             'matchConditions': [{'name': 'nuc-class-or-handler',
-                                 'expression': f'object.metadata.name in {json.dumps([NUC_RUNTIME, "harness-pr-repair-nuc"])} || object.handler == {json.dumps(NUC_RUNTIME)}'}],
-            'validations': [{'expression': f'object.metadata.name in {json.dumps([NUC_RUNTIME, "harness-pr-repair-nuc"])} && object.handler == {json.dumps(NUC_RUNTIME)} && '
+                                 'expression': f'object.metadata.name in {names} || object.handler == {json.dumps(NUC_RUNTIME)}'}],
+            'validations': [{'expression': f'object.metadata.name in {names} && object.handler == {json.dumps(NUC_RUNTIME)} && '
                              'has(object.overhead) && has(dyn(object.overhead).podFixed) && dyn(object.overhead).podFixed == '
                              + json.dumps(runtime['overhead']['podFixed']) + ' && has(object.scheduling) && '
                              'object.scheduling.nodeSelector == ' + json.dumps(runtime['scheduling']['nodeSelector'])
@@ -999,7 +1202,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
     # Binding objects have no parent Pod spec available to CEL. Protect the
     # affected namespaces, including legacy bindings, without label selectors.
     binding_guard = {
-        'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
         'metadata': {'name': NUC_RUNTIME + '-binding'}, 'spec': {
             'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
                 'apiGroups': [''], 'apiVersions': ['v1'], 'operations': ['CREATE'],
@@ -1008,8 +1211,11 @@ def nuc_kvm_foundations(document, config, values_by_target):
                                  'expression': 'request.namespace in ' + json.dumps(sorted(scopes_by_namespace))}],
             'validations': [{'expression': "request.userInfo.username == 'system:kube-scheduler'",
                              'message': 'Only the default scheduler may bind Pods in NUC worker namespaces'}]}}
-    # NetworkPolicies are additive. Exclude every selected scope from its old
-    # namespace policy, then select precisely that set in the NUC guard policy.
+    return runtime, aliases, binding_guard
+
+
+def nuc_isolation_networks(items, config, scopes_by_namespace):
+    """Exclude selected scopes from their old policy and isolate them in a NUC policy."""
     nuc_networks = []
     for namespace, scopes in sorted(scopes_by_namespace.items()):
         network = next(x for x in items if x['kind'] == 'NetworkPolicy'
@@ -1025,53 +1231,48 @@ def nuc_kvm_foundations(document, config, values_by_target):
             if any(port['port'] == 19999 for port in rule.get('ports', [])):
                 rule['to'] = [{'ipBlock': {'cidr': config.node_ip + '/32'}}]
         nuc_networks.append(nuc_network)
-    for policy in (guard, aliases, binding_guard):
-        items += [policy, {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',
-            'metadata': {'name': policy['metadata']['name']}, 'spec': {
-                'policyName': policy['metadata']['name'], 'validationActions': ['Deny']}}]
-    items += [runtime, *nuc_networks]
-    if config.nonpreempting_automation_scopes:
-        selected = ("request.namespace == 'arc-private-automation' && has(object.metadata.labels) && "
-                    + json.dumps(PROFILE_LABEL) + " in object.metadata.labels && object.metadata.labels["
-                    + json.dumps(PROFILE_LABEL) + "] == 'automation' && " + json.dumps(SCOPE_LABEL)
-                    + " in object.metadata.labels && object.metadata.labels[" + json.dumps(SCOPE_LABEL)
-                    + "] in " + json.dumps(sorted(name(scope, 'scope') for scope in config.nonpreempting_automation_scopes)))
-        exact = ('has(object.spec.priorityClassName) && object.spec.priorityClassName == '
-                 + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                 + ' && has(object.spec.priority) && object.spec.priority == ' + str(AUTOMATION_PRIORITY_VALUE)
-                 + ' && has(object.spec.preemptionPolicy) && object.spec.preemptionPolicy == "Never"')
-        # Existing Pods keep their exact original priority tuple on status/spec
-        # UPDATE. A new template never changes an already admitted/running Pod.
-        preserved = ' && '.join(
-            '(has(object.spec.' + field + ') == has(oldObject.spec.' + field + ')) && '
-            '(!has(object.spec.' + field + ') || object.spec.' + field + ' == oldObject.spec.' + field + ')'
-            for field in ('priorityClassName', 'priority', 'preemptionPolicy'))
-        guard['spec']['validations'].append({
-            'expression': ('(request.operation == "CREATE" && (((' + selected + ') && (' + exact + ')) || (!('
-                           + selected + ') && (!has(object.spec.priorityClassName) || object.spec.priorityClassName != '
-                           + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')))) || (request.operation == "UPDATE" && '
-                           'oldObject != null && (' + preserved + '))'),
-            'message': 'Only explicitly selected automation workers receive the fixed non-preempting priority'})
-        priority_guard = {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicy',
-            'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
-                'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
-                    'apiGroups': ['scheduling.k8s.io'], 'apiVersions': ['v1'],
-                    'operations': ['CREATE', 'UPDATE'], 'resources': ['priorityclasses']}]},
-                'matchConditions': [{'name': 'exact-automation-priority-class',
-                    'expression': 'object.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                    + ' || (oldObject != null && oldObject.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')'}],
-                'validations': [{'expression': 'object.metadata.name == ' + json.dumps(AUTOMATION_PRIORITY_CLASS)
-                    + ' && object.value == ' + str(AUTOMATION_PRIORITY_VALUE)
-                    + ' && (!has(object.globalDefault) || !object.globalDefault)'
-                    + ' && has(object.preemptionPolicy) && object.preemptionPolicy == "Never"',
-                    'message': 'Automation preference has an exact bounded value, never preempts and is not global default'}]}}
-        items += [automation_priority_class(), priority_guard, {
-            'apiVersion': 'admissionregistration.k8s.io/v1', 'kind': 'ValidatingAdmissionPolicyBinding',
-            'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
-                'policyName': AUTOMATION_PRIORITY_CLASS, 'validationActions': ['Deny']}}]
+    return nuc_networks
 
+
+def automation_priority_documents(guard, config):
+    """Opt-in non-preempting automation priority and its exact guard documents."""
+    selected = ("request.namespace == 'arc-private-automation' && has(object.metadata.labels) && "
+                + json.dumps(PROFILE_LABEL) + " in object.metadata.labels && object.metadata.labels["
+                + json.dumps(PROFILE_LABEL) + "] == 'automation' && " + json.dumps(SCOPE_LABEL)
+                + " in object.metadata.labels && object.metadata.labels[" + json.dumps(SCOPE_LABEL)
+                + "] in " + json.dumps(sorted(name(scope, 'scope') for scope in config.nonpreempting_automation_scopes)))
+    exact = ('has(object.spec.priorityClassName) && object.spec.priorityClassName == '
+             + json.dumps(AUTOMATION_PRIORITY_CLASS)
+             + ' && has(object.spec.priority) && object.spec.priority == ' + str(AUTOMATION_PRIORITY_VALUE)
+             + ' && has(object.spec.preemptionPolicy) && object.spec.preemptionPolicy == "Never"')
+    # Existing Pods keep their exact original priority tuple on status/spec
+    # UPDATE. A new template never changes an already admitted/running Pod.
+    preserved = ' && '.join(
+        '(has(object.spec.' + field + ') == has(oldObject.spec.' + field + ')) && '
+        '(!has(object.spec.' + field + ') || object.spec.' + field + ' == oldObject.spec.' + field + ')'
+        for field in ('priorityClassName', 'priority', 'preemptionPolicy'))
+    guard['spec']['validations'].append({
+        'expression': ('(request.operation == "CREATE" && (((' + selected + ') && (' + exact + ')) || (!('
+                       + selected + ') && (!has(object.spec.priorityClassName) || object.spec.priorityClassName != '
+                       + json.dumps(AUTOMATION_PRIORITY_CLASS) + ')))) || (request.operation == "UPDATE" && '
+                       'oldObject != null && (' + preserved + '))'),
+        'message': 'Only explicitly selected automation workers receive the fixed non-preempting priority'})
+    priority_name = json.dumps(AUTOMATION_PRIORITY_CLASS)
+    priority_guard = {
+        'apiVersion': ADMISSION_API, 'kind': 'ValidatingAdmissionPolicy',
+        'metadata': {'name': AUTOMATION_PRIORITY_CLASS}, 'spec': {
+            'failurePolicy': 'Fail', 'matchConstraints': {'resourceRules': [{
+                'apiGroups': ['scheduling.k8s.io'], 'apiVersions': ['v1'],
+                'operations': ['CREATE', 'UPDATE'], 'resources': ['priorityclasses']}]},
+            'matchConditions': [{'name': 'exact-automation-priority-class',
+                'expression': 'object.metadata.name == ' + priority_name
+                + ' || (oldObject != null && oldObject.metadata.name == ' + priority_name + ')'}],
+            'validations': [{'expression': 'object.metadata.name == ' + priority_name
+                + ' && object.value == ' + str(AUTOMATION_PRIORITY_VALUE)
+                + ' && (!has(object.globalDefault) || !object.globalDefault)'
+                + ' && has(object.preemptionPolicy) && object.preemptionPolicy == "Never"',
+                'message': 'Automation preference has an exact bounded value, never preempts and is not global default'}]}}
+    return [automation_priority_class(), priority_guard, admission_binding(AUTOMATION_PRIORITY_CLASS)]
 
 
 def automation_priority_class():
@@ -1178,9 +1379,10 @@ def qualification_foundations(document, config, pod):
                  and item['metadata']['name'] == NUC_RUNTIME + '-workers')
     spec = guard['spec']
     spec['variables'] = [{'name': 'qualificationCanary', 'expression': qualification_identity(config, pod)}]
-    mentioned = '(' + qualification_mentions(config) + ') || (' + qualification_mentions(config, 'oldObject') + ')'
+    mentioned = (f'({qualification_mentions(config)}) || '
+                f'({qualification_mentions(config, "oldObject")})')
     condition = spec['matchConditions'][0]
-    condition['expression'] = '(' + condition['expression'] + ') || (' + mentioned + ')'
+    condition['expression'] = f"({condition['expression']}) || ({mentioned})"
     runner = pod['spec']['containers'][0]
     resource_check = ('object.spec.containers.all(c, has(c.resources) && '
                       'has(dyn(c.resources).requests) && has(dyn(c.resources).limits) && '
@@ -1193,7 +1395,7 @@ def qualification_foundations(document, config, pod):
     alternatives = {
         'Only the reviewed pinned worker image is allowed': 'true',
         'NUC workers require one exact scope, namespace, profile, resource and environment tuple':
-            '(' + resource_check + ') && (' + environment_check + ')',
+            f'({resource_check}) && ({environment_check})',
         'NUC workers keep the bounded single-job lifecycle':
             'object.spec.restartPolicy == "Never" && object.spec.activeDeadlineSeconds == 600 && '
             'object.spec.terminationGracePeriodSeconds == 15 && '
@@ -1250,7 +1452,7 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
     ipaddress.IPv4Address(node_ip)
     validate_listener_node(listener_node)
     plan = validate_nuc_kvm(rows, nuc_kvm, sandbox_runtime, node_ip)
-    output = {'foundations.json': foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
+    output = {FOUNDATIONS_FILE: foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
     index, routing = [], {}
     selected_values = {}
     for row in rows:
@@ -1273,10 +1475,10 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
         routing[scope] = variables
     output.update({'index.json': index, 'repository-variables.json': routing})
     if plan is not None:
-        nuc_kvm_foundations(output['foundations.json'], plan, selected_values)
+        nuc_kvm_foundations(output[FOUNDATIONS_FILE], plan, selected_values)
     if qualification is not None:
         pod = qualification_pod(qualification, plan, rows, selected_values)
-        qualification_foundations(output['foundations.json'], qualification, pod)
+        qualification_foundations(output[FOUNDATIONS_FILE], qualification, pod)
         output['qualification-canary.json'] = pod
         output['qualification-priority-class.json'] = qualification_priority_class()
     return output
@@ -1306,8 +1508,12 @@ def main():
     if any(x is not None for x in nuc_args) and not all(x is not None for x in nuc_args):
         parser.error('All three --nuc-kvm-* arguments are required together')
     try:
-        nuc_kvm = (load_nuc_kvm_plan(args.nuc_kvm_plan) if args.nuc_kvm_plan is not None else
-                   NucKvmConfig(*nuc_args) if all(x is not None for x in nuc_args) else None)
+        if args.nuc_kvm_plan is not None:
+            nuc_kvm = load_nuc_kvm_plan(args.nuc_kvm_plan)
+        elif all(x is not None for x in nuc_args):
+            nuc_kvm = NucKvmConfig(*nuc_args)
+        else:
+            nuc_kvm = None
         qualification = (load_qualification_canary(args.qualification_canary_plan)
                          if args.qualification_canary_plan is not None else None)
     except (ValueError, OSError) as error:
