@@ -1010,7 +1010,7 @@ def nuc_kvm_foundations(document, config, values_by_target):
                    and x['metadata']['name'] == PRIVATE_ADMISSION)
     scopes_by_namespace = nuc_scopes_by_namespace(config)
     guard = nuc_worker_guard(private, config, values_by_target)
-    runtime, aliases, binding_guard = nuc_guard_documents(guard, config, scopes_by_namespace)
+    runtime, aliases, binding_guard = nuc_guard_documents(guard, scopes_by_namespace)
     for policy in (guard, aliases, binding_guard):
         items += [policy, admission_binding(policy['metadata']['name'])]
     items += [runtime, *nuc_isolation_networks(items, config, scopes_by_namespace)]
@@ -1177,7 +1177,7 @@ def nuc_light_scheduling():
             f'(!({concurrency_key} in object.metadata.labels) && ({scheduling})))')
 
 
-def nuc_guard_documents(guard, config, scopes_by_namespace):
+def nuc_guard_documents(guard, scopes_by_namespace):
     """The runtime class, alias policy and scheduler-binding guard for this runtime."""
     runtime = {
         'apiVersion': 'node.k8s.io/v1', 'kind': 'RuntimeClass',
