@@ -22,15 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Harden the runner (Audit all outbound calls)
-      uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
-      with:
-        egress-policy: audit
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
 
-    - name: Use the gated release policy
-      run: 'echo "This legacy entry point is retired. Install the reviewed release policy and build-only adapter;
-        see docs/release-workflow.md and docs/FLEET_ROLLOUT.md." >&2
-
-        exit 1
-
-        '
+      - name: Use the gated release policy
+        run: |
+          echo "This legacy entry point is retired. Install the reviewed release policy and build-only adapter; see docs/release-workflow.md and docs/FLEET_ROLLOUT.md." >&2
+          exit 1

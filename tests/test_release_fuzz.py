@@ -9,8 +9,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 import venv
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -33,6 +35,173 @@ def config():
 
 
 class FuzzContracts(unittest.TestCase):
+    def test_opted_in_rc_publication_separates_authenticated_fuzz_receipt(self):
+        """Publish a complete RC while keeping validation outside build inventory."""
+        import test_versioned_release as fixtures
+
+        fixture = fixtures.LifecycleTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        fixture.policy["fuzzing"] = {"toolkit_ref": "a" * 40}
+        fixture.require_build_receipts(["release-inputs-linux.json"])
+        fixture.start_run("rc", 100)
+        fixture.gh.jobs.append({"id": 200, "name": fuzz.JOB, "head_sha": fixtures.SHA,
+                                "status": "completed", "conclusion": "success"})
+        lifecycle.prepare(fixture.args)
+        fixture.build_current()
+        assets = Path(fixture.args.assets)
+        with tempfile.TemporaryDirectory(dir=fixture.root) as temporary:
+            package = Path(temporary)
+            (package / fuzz.REPORT).write_text("synthetic report verified by the separate report contracts")
+            version_receipt.create_receipt(lifecycle.PLAN, fixture.root / ".release-inputs.json",
+                                           package, package / "release-inputs-fuzz.json")
+            for name in (fuzz.REPORT, "release-inputs-fuzz.json"):
+                (assets / name).write_bytes((package / name).read_bytes())
+        with patch.object(fuzz, "verify_report") as verify_report:
+            result = lifecycle.publish_versioned(fixture.args)
+        verify_report.assert_called_once_with(
+            ANY, fixture.root.resolve(), fixtures.REPO, fixtures.SHA, 100, 1
+        )
+        self.assertEqual(result["status"], "published")
+        manifest = json.loads(fixtures.rc.EVIDENCE.read_bytes())
+        self.assertEqual([item["name"] for item in manifest["build_receipts"]],
+                         ["release-inputs-linux.json"])
+        self.assertEqual([item["name"] for item in manifest["validation_receipts"]],
+                         ["release-inputs-fuzz.json"])
+        self.assertEqual({item["name"] for item in manifest["assets"]},
+                         {"app.json", "release-inputs-linux.json", fuzz.REPORT,
+                          "release-inputs-fuzz.json"})
+        self.assertTrue(fixture.gh.writes)
+
+    def test_rc_validation_receipt_is_separate_from_required_builds(self):
+        policy = {"fuzzing": {}, "versioning": {"required_build_receipts": ["release-inputs-linux.json"]}}
+        records = [{"name": "release-inputs-linux.json"},
+                   {"name": "release-inputs-fuzz.json", "inputs": {"artifacts": [{"name": "fuzz-report.json"}]}}]
+        packages, validation = lifecycle.candidate_fuzz_receipts(policy, "rc", records)
+        version_receipt.verify_required_build_receipts(packages, policy)
+        self.assertEqual([x["name"] for x in validation], ["release-inputs-fuzz.json"])
+        with self.assertRaisesRegex(ValueError, "unexpected=.*release-inputs-fuzz"):
+            version_receipt.verify_required_build_receipts(records, policy)
+
+    def test_evidence_modes_keep_candidate_checks_out_of_release_qualification(self):
+        fuzz.evidence_contract("release", "release-plan-1")
+        fuzz.evidence_contract("candidate", "")
+        for mode, plan in (("release", ""), ("candidate", "release-plan-1"),
+                           ("", ""), ("other", "")):
+            with self.subTest(mode=mode, plan=plan), self.assertRaises(ValueError):
+                fuzz.evidence_contract(mode, plan)
+
+    def test_standalone_workflow_preserves_default_release_binding_and_rc_guards(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/fuzz.yml").read_text())
+        inputs = workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["evidence-mode"]["default"], "release")
+        job = workflow["jobs"]["campaign"]
+        for condition in ("repository.private == false", "workflow_dispatch", "channel == 'rc'", "default_branch"):
+            self.assertIn(condition, job["if"])
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertEqual(job["timeout-minutes"], 30)
+        steps = {step["name"]: step for step in job["steps"]}
+        for name in ("Download frozen RC plan", "Bind report to the release plan",
+                     "Export successful RC report for release inventory"):
+            self.assertEqual(steps[name]["if"], "${{ inputs.evidence-mode == 'release' }}")
+        candidate = steps["Export successful standalone candidate evidence"]
+        self.assertEqual(candidate["if"], "${{ inputs.evidence-mode == 'candidate' }}")
+        self.assertEqual(candidate["with"]["name"], "fuzz-candidate-${{ github.run_attempt }}")
+        self.assertNotIn("release-assets", candidate["with"]["path"])
+        self.assertIn('--release-plan-artifact "$FUZZ_RELEASE_PLAN_ARTIFACT"',
+                      steps["Validate public RC event and target contract"]["run"])
+
+    def test_candidate_report_is_source_bound_and_rejected_by_release_verifier(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / ".github").mkdir()
+            manifest = config()
+            manifest["setup"] = []
+            (root / fuzz.MANIFEST).write_text(json.dumps(manifest))
+            event = root / "event.json"
+            event.write_text(json.dumps({"inputs": {"channel": "rc"}, "repository": {
+                "private": False, "full_name": "owner/repo", "default_branch": "main"}}))
+            environment = {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "workflow_dispatch",
+                           "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "owner/repo",
+                           "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2"}
+            target = {"name": "parse", "engine": "go", "seconds": 60, "exit_code": 0, "executions": 100}
+            output = root / "evidence"
+            with patch.dict(os.environ, environment), patch.object(fuzz.subprocess, "check_output", return_value="a" * 40), \
+                    patch.object(fuzz, "run_preflight", return_value={"commands": 0, "python_targets": []}), \
+                    patch.object(fuzz, "run_target", return_value=target):
+                fuzz.campaign(root, output, "candidate")
+            report = json.loads((output / fuzz.REPORT).read_text())
+            self.assertEqual(report["schema"], 3)
+            self.assertEqual(report["evidence_mode"], "candidate")
+            self.assertEqual(report["source_sha"], "a" * 40)
+            self.assertEqual((report["run_id"], report["run_attempt"]), (42, 2))
+            self.assertEqual(report["status"], "passed")
+            with self.assertRaisesRegex(ValueError, "cannot qualify a release"):
+                fuzz.verify_report(output, root, "owner/repo", "a" * 40, 42, 2)
+            # Even removing the explicit mode cannot make the distinct schema
+            # acceptable to old or current release-verification code.
+            del report["evidence_mode"]
+            (output / fuzz.REPORT).write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "identity or outcome mismatch"):
+                fuzz.verify_report(output, root, "owner/repo", "a" * 40, 42, 2)
+
+    def test_jvm_workflow_provisions_java_only_for_jvm_manifests(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/fuzz.yml").read_text())
+        steps = workflow["jobs"]["campaign"]["steps"]
+        java = [step for step in steps if step.get("uses", "").startswith("actions/setup-java@")]
+        self.assertEqual(len(java), 1)
+        self.assertEqual(java[0]["if"], "${{ steps.config.outputs.language == 'jvm' }}")
+        self.assertRegex(java[0]["uses"], r"^actions/setup-java@[0-9a-f]{40}$")
+        self.assertEqual(java[0]["with"], {"distribution": "temurin", "java-version": "17"})
+        self.assertLess(steps.index(java[0]), next(i for i, step in enumerate(steps)
+                                                if step["name"] == "Build and run isolated bounded targets"))
+
+    def test_jvm_target_uses_shared_libfuzzer_budget_and_execution_proof(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / ".github").mkdir()
+            target = {"name": "parser", "engine": "libfuzzer", "seconds": 60,
+                      "command": ["./jazzer", "--cp=build/target.jar", "--target_class=example.ParserFuzz"]}
+            (root / fuzz.MANIFEST).write_text(json.dumps(
+                {"schema": 1, "language": "jvm", "setup": [], "targets": [target]}))
+            self.assertEqual(fuzz.manifest(root)["language"], "jvm")
+
+            def executed(command, cwd, output, timeout, isolated):
+                self.assertEqual(command[:3], target["command"])
+                self.assertIn("-max_total_time=60", command)
+                self.assertIn("-timeout=10", command)
+                self.assertIn("-rss_limit_mb=2048", command)
+                self.assertEqual(cwd, root)
+                self.assertEqual(timeout, 360)
+                self.assertTrue(isolated)
+                output.write_text("Done 123 runs in 60 second(s)\n")
+                return 0, 60.0
+
+            with patch.object(fuzz, "execute", side_effect=executed):
+                self.assertEqual(fuzz.run_target(root, root, target)["exit_code"], 0)
+
+    def test_isolated_environment_retains_jdk_location_without_ambient_jvm_options(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real_popen = subprocess.Popen
+
+            def namespace_stub(command, **kwargs):
+                self.assertIn("--net", command)
+                self.assertIn(f"--setuid={os.getuid()}", command)
+                return real_popen(command[command.index("/usr/bin/env"):], **kwargs)
+
+            environment = {"JAVA_HOME": "/synthetic/jdk-17", "JAVA_TOOL_OPTIONS": "-Xmx99g",
+                           "JDK_JAVA_OPTIONS": "--invalid-option", "GH_TOKEN": "synthetic-test-value"}
+            probe = root / "probe.py"
+            probe.write_text("import json,os; print(json.dumps({k:os.environ.get(k) for k in " + repr(list(environment)) + "}))")
+            output = root / "run.log"
+            with patch.dict(os.environ, environment), patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
+                result, _ = fuzz.execute([sys.executable, "probe.py"], root, output, 20, True)
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(output.read_text()), {
+                "JAVA_HOME": "/synthetic/jdk-17", "JAVA_TOOL_OPTIONS": None,
+                "JDK_JAVA_OPTIONS": None, "GH_TOKEN": None})
+
     def test_isolated_command_preserves_real_virtual_environment_entrypoint(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -47,13 +216,26 @@ class FuzzContracts(unittest.TestCase):
                 # privileged Linux namespaces on a developer's macOS machine.
                 return real_popen(command[command.index("/usr/bin/env"):], **kwargs)
 
+            probe = root / "probe.py"
+            probe.write_text("import sys; print(sys.prefix)")
             output = root / "run.log"
             with patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
-                code, _ = fuzz.execute([".fuzz-venv/bin/python", "-c", "import sys; print(sys.prefix)"], root, output, 20, True)
+                code, _ = fuzz.execute([".fuzz-venv/bin/python", "probe.py"], root, output, 20, True)
             self.assertEqual(code, 0)
             self.assertEqual(output.read_text().strip(), str(environment))
             self.assertIn("--net", commands[0])
             self.assertIn(f"--setuid={os.getuid()}", commands[0])
+
+    def test_documented_go_selectors_stay_literal_argv_tokens(self):
+        for command in (
+            ["go", "test", "./internal/parser", "-run=^$", "-fuzz=^FuzzParse$"],
+            ["go", "test", "-c", "-fuzz=^FuzzParse$", "-o", "/tmp/parse-fuzz.test",
+             "./internal/parser"],
+        ):
+            self.assertEqual(fuzz.reviewed_argv(command), command)
+        for command in (["sh", "-c", "echo hi"], ["python", "a b"]):
+            with self.assertRaisesRegex(ValueError, "non-literal"):
+                fuzz.reviewed_argv(command)
 
     def test_fuzz_receipt_is_verified_but_not_a_final_platform_build(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -128,8 +310,9 @@ class FuzzContracts(unittest.TestCase):
         self.assertIsNone(fuzz.configuration({}))
         fuzz.configuration(policy())
         for key, value in (("visibility", "private"), ("mode", "validation-only"), ("ci_execution", "local"), ("versioning", None), ("fuzzing", {"toolkit_ref": "main"})):
+            altered = {**policy(), key: value}
             with self.subTest(key=key), self.assertRaises(ValueError):
-                fuzz.configuration({**policy(), key: value})
+                fuzz.configuration(altered)
 
     def test_manifest_rejects_escape_unbounded_commands_and_duplicate_targets(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -207,7 +390,10 @@ class FuzzContracts(unittest.TestCase):
             path = root / fuzz.REPORT
             path.write_text(json.dumps(report))
             fuzz.verify_report(root, root, "owner/repo", "a" * 40, 42, 2)
-            for key, value in (("source_sha", "b" * 40), ("run_attempt", 1), ("targets", []), ("targets", [{"name": "parse", "seconds": 60, "exit_code": False}]), ("status", "failed"), ("private", 0)):
+            # A failed-only rerun keeps the campaign its earlier attempt recorded.
+            path.write_text(json.dumps({**report, "run_attempt": 1}))
+            fuzz.verify_report(root, root, "owner/repo", "a" * 40, 42, 2)
+            for key, value in (("source_sha", "b" * 40), ("run_attempt", 3), ("run_attempt", 0), ("run_attempt", True), ("targets", []), ("targets", [{"name": "parse", "seconds": 60, "exit_code": False}]), ("status", "failed"), ("private", 0)):
                 path.write_text(json.dumps({**report, key: value}))
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     fuzz.verify_report(root, root, "owner/repo", "a" * 40, 42, 2)

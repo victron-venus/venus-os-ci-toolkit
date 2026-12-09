@@ -1,0 +1,76 @@
+{
+  "components": {
+    "buildkit": {
+      "allowed_symlinks": {
+        "examples/kube-consistent-hash": "kubernetes/consistenthash"
+      },
+      "archive_sha256": "114a26e1a3d30fdb875ac869b404c09264b8f7bd7a085106b89b18dabd8dd651",
+      "commit": "8c579433824224dc64a158cf8734495b6e2b186a",
+      "compressed_bytes": 12147502,
+      "downstream_version": "v0.34.2+victron.security.2",
+      "locked_files": {
+        "go.mod": "64be837bd33c4a13c1a7acd1042b3486bf6352567d51f0d814274ef0787d4032",
+        "go.sum": "26284fe4c1bfb8b3582515f6593d2ec0d6c3a8ea5bdea6e629fca11cfab169ca",
+        "modules.json": "9416a5102a989244a1c6217bcb164a6f002c5fa32d79da6cdd17312405ae2daa"
+      },
+      "original_locks": {
+        "go.mod": "4eb5c9ccb202ca5031f7a9ba12a00f8ca49915b65e1e633a1fc22408883a12fe",
+        "go.sum": "7531653b198978d003580b312f5b7ad4b874c88f3a95adf4dcef8084dcbe6437"
+      },
+      "release_tag": "v0.34.2",
+      "repository": "moby/buildkit",
+      "root": "buildkit-8c579433824224dc64a158cf8734495b6e2b186a",
+      "vendor_sha256": "d7dc181c966ee3393ea2088f8fa3451923777c3499d1913b8eff703dc466a806"
+    },
+    "runc": {
+      "allowed_symlinks": {
+        "libcontainer/nsenter/test/escape.c": "../escape.c"
+      },
+      "archive_sha256": "5386e1968f70cc1482b4b2a93dc1a88ea7fa5517fba49b9e0fafe614d5a4c97a",
+      "commit": "29dd3dc2b13b4123162e5fe132504bb4b15569f1",
+      "compressed_bytes": 2666129,
+      "downstream_version": "v1.5.2+victron.security.2",
+      "locked_files": {
+        "go.mod": "e58a4888d2fe0a7ae0abdd1ab2936c2680b408d139a33b72a820dc7cc7eb5df1",
+        "go.sum": "b279aff47638491fc31214571090858efdc0da30964ac0b1481e4b549870e301",
+        "modules.json": "ba623d1b86dfce254c164445cd7c1e5764d4d5edd417648a2ffd917aa48c1a64"
+      },
+      "original_locks": {
+        "go.mod": "8a0003c2cffd24dbd449e6a891ae03d62f56f43151c5844f327268261eb6e8e7",
+        "go.sum": "b75a468d05b1bfedde110814da1d6f91a84f97d512a86fa27cd5ee3f49e473e6"
+      },
+      "release_tag": "v1.5.2",
+      "repository": "opencontainers/runc",
+      "root": "runc-29dd3dc2b13b4123162e5fe132504bb4b15569f1",
+      "vendor_sha256": "1e9f8b38ce08797173c98587e93c7c72fe74b9192d85d4ae49bcc603f885a62c"
+    }
+  },
+  "go_version": "go1.27.4",
+  "header_disposition_sha256": "8ab3b063d0d50216a36d6c190b4fd9e63da9656b59731b0729a7b527c1107fba",
+  "locks_reviewed": true,
+  "native_locks": {
+    "amd64": "95cc0a3074df51b97995cb2a4e69807454d4e56f0092f0a0526b655569c631f9",
+    "arm64": "1f5cac4505c95e3bf290215a037efde5bea53953f4615ceb9e40f7c1a8ecc74a"
+  },
+  "schema": 1,
+  "trivy": {
+    "amd64": {
+      "sha256": "2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a",
+      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.74.0/trivy_0.74.0_Linux-64bit.tar.gz",
+      "version": "0.74.0"
+    },
+    "arm64": {
+      "sha256": "b94ce1976bbf3c15b514b605ee88be7c6d94a29be2302847ff01cb794d47aad5",
+      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.74.0/trivy_0.74.0_Linux-ARM64.tar.gz",
+      "version": "0.74.0"
+    }
+  },
+  "trivy_db": {
+    "db_sha256": "bcc6fab7e41b45e5c2ccb640cf6548da1a79057e9d355120482b3cf4c65aead3",
+    "digest": "sha256:6bc06d30bdb6e094ed657a60c6c2c20f207c99d2662a673d52515ae95be3b6a3",
+    "next_update": "2026-12-09T19:09:48.712879569Z",
+    "repository": "ghcr.io/aquasecurity/trivy-db",
+    "updated_at": "2026-12-08T19:09:48.71287982Z",
+    "version": 2
+  }
+}

@@ -1,6 +1,26 @@
 # Native auto-merge for protected CI gates
 
-The reusable `auto-merge.yml` keeps its existing check-waiting behavior by default.
+The reusable `auto-merge.yml` waits for stable successful checks by default.
+It reads the repository's `allow_auto_merge` setting after verifying PR eligibility.
+When enabled, the existing native request behavior is unchanged. When disabled,
+the default mode instead requires a same-repository PR, at least one successful
+independent check, all observed checks completed without failure, successful
+explicitly named checks, and an independent trusted approval of the current head.
+The base, head, checks and reviews must stay unchanged across the final observations.
+It then issues an ordinary protected merge with `--match-head-commit`, never
+`--admin`. Existing GitHub review, status-check and freshness rules still apply.
+Unknown, missing or denied capability metadata fails closed; verify repository
+visibility and token access to [merge settings](https://docs.github.com/en/rest/repos/repos#get-a-repository).
+
+The fallback does not create branch protections or infer a project's required CI
+from check names. Keep the repository's existing required checks and review rules;
+use explicit `required-status-checks` to strengthen the default observed-check gate.
+Unprotected repositories should still configure reviewed mode with exact check
+names. A final metadata race remains subject to GitHub's server-side protection.
+Withdrawal-only mode does not read or depend on native merge capability.
+Explicit native mode fails with a configuration error when the setting is disabled;
+it never silently changes the requested mode.
+
 Set `native-auto-merge: true` only after every required PR validator is included in
 `quality-gate.yml` and the repository requires `CI gate` with strict branch freshness.
 This mode verifies the effective GitHub branch rules, re-reads PR eligibility and the
@@ -16,6 +36,44 @@ caller: the reusable workflow disables an existing auto-merge request when eligi
 is withdrawn. Approval remains a separate workflow: Dependabot uses `GITHUB_TOKEN`;
 human PRs use the independent bot's `BOT_PAT`.
 
+The example caller sends label removal, draft conversion and retargeting away
+from the default branch to a separate `withdrawal-only: true` job. It listens to
+`pull_request_target`, which also runs for conflicted PRs, and verifies the default
+workflow ref. The mode is incompatible with native, reviewed and single-pass
+merge modes: it only considers the event's PR and can disable an existing request;
+it cannot enable auto-merge, approve, merge or scan other PRs. Returning to the
+default branch still wakes the normal positive evaluator.
+
+Each withdrawal event has its own concurrency group, including while pending.
+Later unrelated labels or edits cannot cancel or replace the only copy of that
+evidence. Ordinary positive evaluations still coalesce; the cancellation-only job
+has a five-minute timeout instead of holding a check-waiting runner.
+
+The cancellation-only path binds the webhook repository, PR number, author, head,
+base and fork identity to fresh API metadata. The request must strictly predate
+the event's PR update time. A second metadata read must confirm the same head,
+base, author and request, with eligibility still withdrawn. Missing timestamps,
+equal-second ambiguity, a restored label, a changed identity or a newer manual
+request leave the request untouched. Cancellation also needs an explicit
+withdrawal event with current `automerge` opt-in, the matching label-removal event,
+or the same request previously observed while eligible. An already running
+positive evaluator cannot claim a different request (including one created after
+it observed no request), and an older queued positive event cannot revoke a
+manual request merely because the label remains. GitHub has no atomic
+read-and-cancel operation, so a final concurrent metadata change remains possible.
+
+GitHub's current `pull_request_target` behavior uses the base repository's
+**default-branch workflow**, even when the PR targets another branch. The earlier
+warning that an off-default target alone selected another workflow context was
+incorrect; see [GitHub's event documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)
+and [security guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target).
+The shared workflow performs metadata queries only, with no checkout, cache
+restore, dependency installation or PR-code execution. Keep that boundary and
+pin it to a reviewed full SHA. The positive merge route still requires the
+default target; off-default events can only request cancellation. Installing both
+the new shared pin and caller routing addresses the cases tracked by
+[issue #330](https://github.com/victron-venus/venus-os-ci-toolkit/issues/330).
+
 `single_entry_ci: true` in `.release-policy.json` installs required CI configuration
 contracts. Callable validators keep `workflow_call` (and optional manual dispatch),
 while Quality gate or Release pipeline owns automatic triggers. Dependency Review
@@ -27,7 +85,7 @@ covered by a required gate. This migration does not change release approval poli
 
 A private repository may have no branch protection on its current GitHub plan.
 For these repositories, `reviewed-merge: true` provides an opt-in bot gate while
-leaving existing native and legacy consumers unchanged. It is mutually exclusive
+retaining the same checks used by the default mode's disabled-native fallback. It is mutually exclusive
 with `native-auto-merge: true` and requires an explicit, nonempty
 `required-status-checks` list of exact check names.
 
@@ -66,10 +124,17 @@ once, using GitHub's paginated PR list. Pending, missing or failed validation an
 missing reviews defer that PR without sleeping; other candidates are still
 examined. The job has a five-minute timeout. API, authentication and malformed
 identity errors fail visibly instead of being reported as a successful check.
-An unsuccessful merge command is never retried within the same evaluation;
-other candidates still receive fresh checks, and the run fails after the scan
-with the affected PR numbers. Metadata/read failures, including authentication
-failures during those reads, stop immediately.
+GitHub's `mergeStateStatus` must be recognized: `CLEAN`, `HAS_HOOKS` and
+`UNSTABLE` permit a candidate to proceed to the existing check, review and
+identity gates; they do not replace those gates. A failed check or missing
+review still defers that PR. Known blocked, behind, dirty, draft and unknown
+states defer it as well. An unsuccessful merge command is never retried within
+the same evaluation. The evaluator performs one read-only reconciliation; if
+identity, eligibility, checks, review or mergeability changed, that candidate
+is deferred and the queue continues. An unchanged mergeable candidate remains
+a visible failure after other candidates are examined. Metadata/read failures,
+including authentication failures during reconciliation, stop immediately.
+A successful queue evaluation therefore does not mean every candidate merged.
 Existing consumers keep their polling behavior until explicitly migrated.
 
 The caller must provide future wakeups; otherwise a deferred PR will remain open:
@@ -177,6 +242,12 @@ trusted-author, default-base, open/non-draft and independent-reviewer checks and
 also requires a same-repository head on both metadata reads. A different or
 changed head is never approved. This interface adds approval only, not merge.
 
+Manual dispatch has no PR author in its event payload. Recovery first reads the
+PR metadata, then uses `GITHUB_TOKEN` for Dependabot or the configured independent
+PAT for other trusted authors. A missing installation token never falls back to
+a PAT for a Dependabot review. The final metadata read also verifies the author
+has not changed before submitting the exact-head approval.
+
 Use a reviewed dispatchable caller with the exact pinned toolkit revision and a
 trusted runner; never execute PR source in the metadata job. A recovery caller
 should validate its dispatched commit through its ordinary CI gate before the
@@ -191,3 +262,15 @@ actual bot review references the requested head, then merge only after the norma
 checks pass. After migration, run the ordinary approval workflow on another ready
 PR to verify the new runner path. A dispatch from an unreviewed branch is not an
 acceptable bootstrap procedure.
+
+## Dependabot event context
+
+Dependabot `pull_request` runs cannot read repository Actions secrets. The shared
+caller examples route its metadata jobs through `pull_request_target` only when
+the base is the repository default branch; they never check out or execute PR
+code. Approval still uses the automatic `GITHUB_TOKEN`, while merge automation
+receives the explicitly forwarded `BOT_PAT`. Other trusted same-repository
+writers retain their existing `pull_request` path.
+
+Update the caller condition as well as the pinned reusable revision. A pin-only
+update cannot change event selection. See [GitHub's Dependabot Actions restrictions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions).

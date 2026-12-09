@@ -16,8 +16,13 @@
   },
   {
     "packageName": "actions/setup-python",
-    "version": "v7.0.0",
-    "digest": "5fda3b95a4ea91299a34e894583c3862153e4b97"
+    "version": "v7.1.0",
+    "digest": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+  },
+  {
+    "packageName": "actions/setup-node",
+    "version": "v7.2.0",
+    "digest": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
   },
   {
     "packageName": "codecov/codecov-action",
@@ -26,17 +31,27 @@
   },
   {
     "packageName": "step-security/harden-runner",
-    "version": "v2.22.1",
-    "digest": "ccd8616d44fd3846e67624a50d5aad6d37bf2d25"
+    "version": "v2.24.0",
+    "digest": "a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
   },
   {
     "packageName": "sigstore/cosign-installer",
-    "version": "v4.1.2",
-    "digest": "6f9f17788090df1f26f669e9d70d6ae9567deba6"
+    "version": "v4.1.4",
+    "digest": "881c63bd87e38389154debd8331404ce7ca8a3ab"
   },
   {
     "packageName": "astral-sh/setup-uv",
-    "version": "v10.3.0",
-    "digest": "1c37ad07a6a961277cf70c0d37d6f313000f5884"
+    "version": "v10.4.2",
+    "digest": "36300bab3f61b84e19f32b6bd26b7897f3c7e951"
+  },
+  {
+    "packageName": "actions/setup-go",
+    "version": "v7.1.0",
+    "digest": "d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
+  },
+  {
+    "packageName": "aquasecurity/trivy-action",
+    "version": "v0.36.0",
+    "digest": "ed142fd0673e97e23eac54620cfb913e5ce36c25"
   }
 ]

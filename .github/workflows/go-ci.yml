@@ -20,7 +20,7 @@ on:
       go-version:
         description: 'Go version'
         type: string
-        default: '1.26.9'
+        default: '1.26.11'
       golangci-lint-major:
         description: 'golangci-lint configuration major version (1 or 2)'
         type: string
@@ -73,7 +73,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: victron-venus/venus-os-ci-toolkit/actions/setup-go@413248b9fdb724e787097c5c56802412a49e9467 # main
+        uses: victron-venus/venus-os-ci-toolkit/actions/setup-go@815827a27674ca813f66757fbdba2ac60e729e26 # main
         with:
           go-version: ${{ inputs.go-version }}
           golangci-lint-major: ${{ inputs.golangci-lint-major }}

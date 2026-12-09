@@ -13,6 +13,7 @@ logs
 # Virtual environments
 venv/
 .venv/
+.fuzz-venv/
 env/
 
 # IDE
@@ -72,3 +73,6 @@ operator-config/
 
 # Local source candidate build output.
 /release-dist/
+A*S.md
+
+AGENTS.md

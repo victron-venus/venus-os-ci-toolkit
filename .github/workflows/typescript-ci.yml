@@ -19,6 +19,10 @@ on:
         description: 'Node.js version'
         type: string
         default: '22'
+      run-node-ci:
+        description: 'Run the existing lint/typecheck/build/test job; disable for a browser-only caller'
+        type: boolean
+        default: true
       working-directory:
         description: 'Working directory for the project'
         type: string
@@ -59,6 +63,62 @@ on:
         description: 'Test command'
         type: string
         default: 'npm test'
+      browser-matrix:
+        description: 'Opt-in JSON array of reviewed browser targets; see docs/BROWSER_COMPATIBILITY.md'
+        type: string
+        default: '[]'
+      browser-matrix-file:
+        description: 'Optional checkout-relative JSON file instead of the inline browser matrix'
+        type: string
+        default: ''
+      browser-extended:
+        description: 'Include extended targets for scheduled, manual and RC qualification'
+        type: boolean
+        default: false
+      browser-platform-scope:
+        description: 'Browser runtime scope: all, linux reserve, or explicit windows-only qualification; package builds are unchanged'
+        type: string
+        default: 'all'
+      browser-release-channel:
+        description: 'Release qualification: declared required profile, or full scoped inventory for rc/stable; omitted platforms are reported'
+        type: string
+        default: ''
+      browser-required-profile:
+        description: 'Required target profile: baseline or windows-firefox-1.62.1 (adds the exact historical Windows Firefox target)'
+        type: string
+        default: 'baseline'
+      browser-prepare-command:
+        description: 'Prepare the application and synthetic fixtures in each browser job'
+        type: string
+        default: 'npm ci --ignore-scripts'
+      browser-evidence-prefix:
+        description: 'Unique artifact namespace when this workflow is called more than once per run'
+        type: string
+        default: 'browser-compatibility'
+      browser-evidence-upload-retry:
+        description: 'Opt in to one same-attempt browser evidence upload retry with exact artifact read-back verification'
+        type: boolean
+        default: false
+      browser-success-report-retention-days:
+        description: 'Retention for ordinary browser reports in any status (1..14 days); release qualification retains 14 days'
+        type: number
+        default: 14
+      browser-artifact-id:
+        description: 'Optional exact artifact ID produced earlier in this workflow run'
+        type: string
+        default: ''
+      browser-artifact-path:
+        description: 'Checkout-relative destination for the exact candidate artifact'
+        type: string
+        default: ''
+      browser-test-command:
+        description: 'Application acceptance command using CI_PLAYWRIGHT_MODULE and writing CI_BROWSER_EVIDENCE'
+        type: string
+        default: ''
+    outputs:
+      browser-coverage:
+        description: 'Verified selected scope and explicitly skipped browser targets; never certifies omitted platforms'
+        value: ${{ jobs.browser-gate.outputs.coverage }}
 
 permissions:
   contents: read
@@ -72,15 +132,15 @@ jobs:
       required-paths: ${{ inputs.required-paths }}
   ci:
     needs: change-scope
-    if: ${{ needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only' }}
+    if: ${{ inputs.run-node-ci && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only') }}
     name: CI
-    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_LABELS || '[]') || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '["ubuntu-latest"]')) }}
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -89,7 +149,7 @@ jobs:
 
       - name: Setup Node
         if: ${{ inputs.install-dependencies }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
@@ -113,3 +173,939 @@ jobs:
       - name: Test
         if: ${{ inputs.run-tests }}
         run: ${{ inputs.test-command }}
+  browser-plan:
+    needs: change-scope
+    if: ${{ (inputs.browser-matrix != '[]' || inputs.browser-matrix-file != '') && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only') }}
+    name: Validate browser compatibility targets
+    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_LABELS || '[]') || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '["ubuntu-latest"]')) }}
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      coverage: ${{ steps.plan.outputs.coverage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Validate and select the explicit compatibility inventory
+        id: plan
+        env:
+          BROWSER_MATRIX: ${{ inputs.browser-matrix }}
+          BROWSER_MATRIX_FILE: ${{ inputs.browser-matrix-file }}
+          BROWSER_EXTENDED: ${{ inputs.browser-extended }}
+          BROWSER_PLATFORM_SCOPE: ${{ inputs.browser-platform-scope }}
+          CI_HOSTED_RUNNERS_ENABLED: ${{ vars.CI_HOSTED_RUNNERS_ENABLED }}
+          CI_RUNNER_MODE: ${{ vars.CI_RUNNER_MODE }}
+          CI_RUNNER_LABELS: ${{ vars.CI_RUNNER_LABELS }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          BROWSER_RELEASE_CHANNEL: ${{ inputs.browser-release-channel }}
+          BROWSER_REQUIRED_PROFILE: ${{ inputs.browser-required-profile }}
+          BROWSER_COMMAND: ${{ inputs.browser-test-command }}
+          BROWSER_ARTIFACT_ID: ${{ inputs.browser-artifact-id }}
+          BROWSER_EVIDENCE_PREFIX: ${{ inputs.browser-evidence-prefix }}
+          BROWSER_SUCCESS_REPORT_RETENTION_DAYS: ${{ inputs.browser-success-report-retention-days }}
+          BROWSER_ARTIFACT_PATH: ${{ inputs.browser-artifact-path }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          let source = process.env.BROWSER_MATRIX;
+          if (process.env.BROWSER_MATRIX_FILE) {
+            if (source !== '[]') throw new Error('Use either matrix JSON or a matrix file');
+            const root = fs.realpathSync(process.cwd());
+            const file = fs.realpathSync(path.resolve(root, process.env.BROWSER_MATRIX_FILE));
+            if (!file.startsWith(root + path.sep)) throw new Error('Matrix file escapes the checkout');
+            source = fs.readFileSync(file, 'utf8');
+          }
+          if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(process.env.BROWSER_EVIDENCE_PREFIX)) throw new Error('Artifact evidence prefix must be a safe unique identifier');
+          const reportRetention = Number(process.env.BROWSER_SUCCESS_REPORT_RETENTION_DAYS ?? '14');
+          if (!Number.isSafeInteger(reportRetention) || reportRetention < 1 || reportRetention > 14) throw new Error('Successful browser report retention must be an integer from 1 to 14 days');
+          const artifactId = process.env.BROWSER_ARTIFACT_ID || '';
+          const artifactPath = process.env.BROWSER_ARTIFACT_PATH || '';
+          if (artifactId || artifactPath) {
+            if (!/^[1-9][0-9]*$/.test(artifactId) || !/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(artifactPath)) throw new Error('Candidate artifact requires one exact numeric ID and a relative directory without traversal');
+          }
+          const rows = JSON.parse(source);
+          const fail = message => { throw new Error(message); };
+          if (!Array.isArray(rows) || !rows.length || rows.length > 96) fail('Expected 1..96 browser targets');
+          if (!process.env.BROWSER_COMMAND.trim()) fail('Application acceptance command is required');
+          const systems = new Set(['ubuntu-latest', 'ubuntu-24.04', 'ubuntu-26.04', 'windows-2022', 'macos-15', 'macos-15-intel']);
+          const ids = new Set();
+          const allowed = new Set(['id', 'os', 'engine', 'playwright', 'browser_version', 'toolchain', 'tier', 'channel']);
+          for (const row of rows) {
+            if (!row || Array.isArray(row) || typeof row !== 'object' || Object.keys(row).some(key => !allowed.has(key))) fail('Unknown browser target fields');
+            if (typeof row.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(row.id) || ids.has(row.id)) fail('Invalid or duplicate target id');
+            ids.add(row.id);
+            if (!systems.has(row.os) || !['chromium', 'firefox', 'webkit'].includes(row.engine)) fail('Unsupported platform or engine');
+            if (typeof row.playwright !== 'string' || !/^\d+\.\d+\.\d+$/.test(row.playwright)) fail('Playwright must be an exact version');
+            if (!['required', 'extended'].includes(row.tier)) fail('Target tier is required or extended');
+            if (typeof row.toolchain !== 'string' || !/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(row.toolchain)) fail('Toolchain must be a relative directory without traversal');
+            row.channel ??= '';
+            if (!['', 'chrome', 'chrome-beta', 'msedge', 'msedge-beta'].includes(row.channel) || (row.channel && row.engine !== 'chromium')) fail('Invalid branded browser channel');
+            if (row.channel ? row.browser_version !== 'installed' : typeof row.browser_version !== 'string' || !/^\d+(?:\.\d+){1,3}$/.test(row.browser_version)) fail('Pin the bundled browser version, or record the installed branded channel');
+          }
+          const requiredProfile = process.env.BROWSER_REQUIRED_PROFILE ?? 'baseline';
+          if (!['baseline', 'windows-firefox-1.62.1'].includes(requiredProfile)) fail('Unknown browser required profile');
+          const regressionProfile = requiredProfile === 'windows-firefox-1.62.1';
+          const requiredCount = regressionProfile ? 6 : 5;
+          const isRegression = row => row.os === 'windows-2022' && row.engine === 'firefox' && row.playwright === '1.62.1' && !row.channel;
+          if (regressionProfile && (rows.filter(isRegression).length !== 1 || rows.find(isRegression).tier !== 'required')) fail('The historical Windows Firefox profile requires its exact target');
+          const requestedScope = process.env.BROWSER_PLATFORM_SCOPE ?? 'all';
+          if (!['all', 'linux', 'windows'].includes(requestedScope)) fail('Browser platform scope must be all, linux or windows');
+          const hostedSetting = process.env.CI_HOSTED_RUNNERS_ENABLED || 'true';
+          if (!['true', 'false'].includes(hostedSetting)) fail('CI_HOSTED_RUNNERS_ENABLED must be true or false');
+          const hostedEnabled = hostedSetting === 'true';
+          if (!hostedEnabled) {
+            let labels;
+            try { labels = JSON.parse(process.env.CI_RUNNER_LABELS || '[]'); } catch { fail('Invalid CI_RUNNER_LABELS'); }
+            if (!['self-hosted', 'k3s'].includes(process.env.CI_RUNNER_MODE) || !Array.isArray(labels) || !labels.length || labels.some(label => typeof label !== 'string' || !label.trim()) || process.env.RUNNER_ENVIRONMENT !== 'self-hosted') fail('Disabled hosted runners require a configured self-hosted CI runner');
+          }
+          if (requestedScope === 'windows' && !hostedEnabled) fail('Windows qualification requires hosted Windows runners; Linux fallback is forbidden');
+          const platformScope = hostedEnabled ? requestedScope : 'linux';
+          const requested = rows.filter(row => row.tier === 'required' || process.env.BROWSER_EXTENDED === 'true');
+          const selected = requested.filter(row => platformScope === 'all' || (platformScope === 'windows' ? row.os === 'windows-2022' : row.os === 'ubuntu-latest'));
+          if (!selected.some(row => row.tier === 'required')) fail('At least one required target in the selected platform scope is mandatory');
+          const releaseChannel = process.env.BROWSER_RELEASE_CHANNEL || '';
+          if (!['', 'nightly', 'beta', 'rc', 'stable'].includes(releaseChannel)) fail('Unknown browser release channel');
+          if (releaseChannel && requestedScope === 'linux') fail('Release inventory selection requires all platforms or explicit Windows scope; use the explicit hosted budget policy for unavailable runners');
+          if (releaseChannel) {
+            const full = ['rc', 'stable'].includes(releaseChannel);
+            if (rows.length !== 35 || rows.filter(row => row.tier === 'required').length !== requiredCount) fail('Release qualification requires the reviewed 35-target inventory and declared required profile');
+            if ((process.env.BROWSER_EXTENDED === 'true') !== full || requested.length !== (full ? 35 : requiredCount)) fail('Release channel does not match the required qualification breadth');
+            const platformIdentity = os => os === 'macos-15-intel' ? 'macos-15' : os === 'ubuntu-26.04' ? 'ubuntu-latest' : os;
+            const identity = row => JSON.stringify([platformIdentity(row.os), row.engine, row.playwright, row.channel]);
+            const identities = new Set(rows.map(identity));
+            if (identities.size !== rows.length) fail('Release inventory must not repeat a browser/platform/version identity');
+            const bundled = rows.filter(row => !row.channel);
+            const versions = [...new Set(bundled.map(row => row.playwright))].sort((a, b) => {
+              const left = a.split('.').map(Number), right = b.split('.').map(Number);
+              return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+            });
+            if (versions.length !== 3) fail('Release qualification requires three exact Playwright generations');
+            const current = versions.at(-1);
+            const platforms = ['ubuntu-latest', 'windows-2022', 'macos-15'];
+            const engines = ['chromium', 'firefox', 'webkit'];
+            const expected = new Map();
+            for (const version of versions) for (const os of platforms) for (const engine of engines) {
+              const required = version === current && (os === 'ubuntu-latest' || (os === 'windows-2022' && engine === 'chromium') || (os === 'macos-15' && engine === 'webkit'));
+              expected.set(identity({os, engine, playwright: version, channel: ''}), required ? 'required' : 'extended');
+            }
+            for (const os of platforms) for (const channel of (os === 'ubuntu-latest' ? ['chrome', 'msedge', 'chrome-beta', 'msedge-beta'] : ['chrome', 'msedge'])) {
+              expected.set(identity({os, engine: 'chromium', playwright: current, channel}), 'extended');
+            }
+            if (regressionProfile) {
+              const regressionIdentity = identity({os: 'windows-2022', engine: 'firefox', playwright: '1.62.1', channel: ''});
+              if (expected.get(regressionIdentity) !== 'extended') fail('Historical regression must add a distinct target to the baseline');
+              expected.set(regressionIdentity, 'required');
+            }
+            if (rows.some(row => expected.get(identity(row)) !== row.tier) || expected.size !== rows.length) fail('Release inventory must cover the complete three-OS, three-engine, three-generation product and current branded channels');
+            for (const engine of engines) {
+              const generations = versions.map(version => new Set(bundled.filter(row => row.engine === engine && row.playwright === version).map(row => row.browser_version)));
+              if (generations.some(pins => pins.size !== 1) || new Set(generations.map(pins => [...pins][0])).size !== 3) fail('Each engine needs three distinct browser generations with consistent pins across OS targets');
+            }
+          }
+          console.log(JSON.stringify({platformScope, selectedTargetIds: selected.map(row => row.id)}));
+          const selectedIds = new Set(selected.map(row => row.id));
+          const coverage = {schema: 1, hostedRunnersEnabled: hostedEnabled, platformScope, requestedScope, releaseChannel,
+            selectedTargetIds: [...selectedIds], skippedTargets: requested.filter(row => !selectedIds.has(row.id)).map(row => ({id: row.id, os: row.os, reason: hostedEnabled ? 'platform-scope' : 'hosted-runners-disabled'}))};
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({include: selected})}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `coverage=${JSON.stringify(coverage)}\n`);
+          NODE
+  browser:
+    name: Browser (${{ matrix.id }})
+    needs: [change-scope, browser-plan]
+    if: ${{ needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.browser-plan.outputs.matrix) }}
+    # Only the default Linux target may use the already-qualified Linux reserve.
+    # Native OS targets must not silently collapse onto that pool.
+    runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && (vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_LABELS || '[]') || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || format('["{0}"]', matrix.os))) }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      CI_BROWSER_TARGET: ${{ toJSON(matrix) }}
+      CI_BROWSER_ENGINE: ${{ matrix.engine }}
+      CI_BROWSER_CHANNEL: ${{ matrix.channel }}
+      CI_BROWSER_EXPECTED_VERSION: ${{ matrix.browser_version }}
+      CI_PLAYWRIGHT_VERSION: ${{ matrix.playwright }}
+      CI_BROWSER_TARGET_ID: ${{ matrix.id }}
+      CI_BROWSER_RELEASE_CHANNEL: ${{ inputs.browser-release-channel }}
+      CI_BROWSER_CANDIDATE_ARTIFACT_ID: ${{ inputs.browser-artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Validate the isolated lock and actual runner platform
+        id: lock
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const row = JSON.parse(process.env.CI_BROWSER_TARGET);
+          const expected = row.os.startsWith('ubuntu-') ? 'linux' : row.os.startsWith('windows-') ? 'win32' : 'darwin';
+          if (process.platform !== expected) throw new Error('Runner platform does not match the reviewed target');
+          if (row.os === 'macos-15-intel' && process.arch !== 'x64') throw new Error('Intel macOS target requires an x64 runner');
+          let runnerPlatform;
+          if (row.os === 'ubuntu-26.04') {
+            const release = fs.readFileSync('/etc/os-release', 'utf8');
+            if (process.arch !== 'x64' || !/^ID=(?:ubuntu|"ubuntu")$/m.test(release) || !/^VERSION_ID=(?:26\.04|"26\.04")$/m.test(release)) throw new Error('Ubuntu 26.04 target requires the actual Ubuntu 26.04 x64 runtime');
+            runnerPlatform = {runnerArchitecture: process.arch, runnerOsId: 'ubuntu', runnerOsVersion: '26.04'};
+          }
+          const root = fs.realpathSync(process.cwd());
+          const directory = fs.realpathSync(path.resolve(root, row.toolchain));
+          if (!directory.startsWith(root + path.sep)) throw new Error('Toolchain escapes the application directory');
+          const pkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json')));
+          const lock = JSON.parse(fs.readFileSync(path.join(directory, 'package-lock.json')));
+          if (Object.keys(pkg.dependencies || {}).join() !== 'playwright' || pkg.dependencies.playwright !== row.playwright || Object.keys(pkg.devDependencies || {}).length) throw new Error('Toolchain must contain only exact Playwright');
+          if (lock.lockfileVersion !== 3 || lock.packages?.['']?.dependencies?.playwright !== row.playwright) throw new Error('Missing matching npm lockfile v3');
+          if (Object.keys(lock.packages).some(name => !['', 'node_modules/playwright', 'node_modules/playwright-core', 'node_modules/fsevents'].includes(name))) throw new Error('Unexpected packages in isolated browser toolchain');
+          for (const name of ['playwright', 'playwright-core']) {
+            const entry = lock.packages?.['node_modules/' + name];
+            if (entry?.version !== row.playwright || entry.resolved !== `https://registry.npmjs.org/${name}/-/${name}-${row.playwright}.tgz` || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity || '')) throw new Error('Missing exact version and npm integrity for ' + name);
+          }
+          const output = path.resolve(root, '.compatibility', row.id);
+          fs.mkdirSync(output, {recursive: true});
+          const variables = {CI_PLAYWRIGHT_MODULE: path.join(directory, 'node_modules/playwright'), CI_BROWSER_EVIDENCE: path.join(output, 'result.json'), CI_BROWSER_DIAGNOSTICS: output, PLAYWRIGHT_BROWSERS_PATH: path.join(process.env.RUNNER_TEMP, 'compatibility-browsers'), CI_BROWSER_TOOLCHAIN: directory};
+          for (const [key, value] of Object.entries(variables)) {
+            if (/[\r\n]/.test(value)) throw new Error('Invalid environment value');
+            fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
+          }
+          fs.writeFileSync(path.join(output, 'target.json'), JSON.stringify(row, null, 2));
+          if (runnerPlatform) fs.writeFileSync(path.join(output, 'runner-platform.json'), JSON.stringify(runnerPlatform, null, 2));
+          NODE
+      - name: Validate candidate artifact destination
+        if: ${{ inputs.browser-artifact-id != '' }}
+        env:
+          BROWSER_ARTIFACT_PATH: ${{ inputs.browser-artifact-path }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = fs.realpathSync(process.env.GITHUB_WORKSPACE);
+          const relative = process.env.BROWSER_ARTIFACT_PATH;
+          if (!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(relative)) throw new Error('Invalid artifact destination');
+          let current = root;
+          for (const component of relative.split('/')) {
+            current = path.join(current, component);
+            try {
+              const stat = fs.lstatSync(current);
+              if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Artifact destination contains a link or non-directory');
+              if (!fs.realpathSync(current).startsWith(root + path.sep)) throw new Error('Artifact destination escapes checkout');
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          }
+          NODE
+      - name: Download the exact candidate artifact from this workflow run
+        if: ${{ inputs.browser-artifact-id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.browser-artifact-id }}
+          path: ${{ inputs.browser-artifact-path }}
+          merge-multiple: true
+      - name: Prepare application acceptance fixtures
+        env:
+          PREPARE_COMMAND: ${{ inputs.browser-prepare-command }}
+        run: bash -e -o pipefail -c "$PREPARE_COMMAND"
+      - name: Install exact locked browser toolchain
+        run: npm ci --prefix "$CI_BROWSER_TOOLCHAIN" --ignore-scripts --omit=optional --no-audit --no-fund
+      # Playwright installs the Windows Media Foundation feature only through
+      # its Chromium dependency group, but WebKit video playback needs it too.
+      - name: Install Windows WebKit media dependencies
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Windows' && matrix.engine == 'webkit' }}
+        run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps chromium
+      # A regional package archive mirror (Azure or any regional EC2 archive
+      # endpoint) can serve continuously too slowly to trigger APT's idle timeout.
+      # Use only the HTTPS fallback already provisioned by the image.
+      # See https://github.com/actions/runner-images/issues/14823.
+      - name: Prefer the provisioned Ubuntu archive fallback
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' }}
+        run: |
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" "$(command -v node)" <<'NODE'
+          if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.env.RUNNER_OS !== 'Linux') {
+            console.log('Ubuntu mirror preparation does not apply to this runner');
+            process.exit(0);
+          }
+          const fs = require('node:fs');
+          const mirrorFile = '/etc/apt/apt-mirrors.txt';
+          let stat;
+          try {
+            stat = fs.lstatSync(mirrorFile);
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            console.log('No image-provisioned Ubuntu mirror list; leaving APT unchanged');
+            process.exit(0);
+          }
+          if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Ubuntu mirror list is not a regular file');
+          const original = fs.readFileSync(mirrorFile);
+          const text = original.toString('utf8');
+          if (!Buffer.from(text).equals(original)) throw new Error('Ubuntu mirror list is not valid UTF-8');
+          const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
+          const entries = lines.map((line, index) => ({index, fields: line.trim().split(/[ \t]+/)}))
+            .filter(({fields}) => fields[0] && !fields[0].startsWith('#'));
+          // The image picks its regional archive endpoint, so recognize the Azure
+          // host and any single-label EC2 region rather than one fixed region.
+          const slowArchive = /^http:\/\/(?:azure|[a-z0-9-]+\.ec2)\.archive\.ubuntu\.com\/ubuntu\/$/;
+          const preferred = entries.filter(({fields}) => slowArchive.test(fields[0]));
+          if (!preferred.length) {
+            console.log('No recognized slow Ubuntu mirror is configured; leaving APT unchanged');
+            process.exit(0);
+          }
+          const fallback = entries.filter(({fields}) => fields[0] === 'https://archive.ubuntu.com/ubuntu/');
+          if (preferred.length !== 1 || preferred[0].fields.length !== 2 || preferred[0].fields[1] !== 'priority:1' ||
+              fallback.length !== 1 || fallback[0].fields.length !== 2 || fallback[0].fields[1] !== 'priority:2') {
+            console.log('::warning::Unrecognized Ubuntu mirror configuration; leaving APT unchanged');
+            process.exit(0);
+          }
+          const updated = lines.filter((_, index) => index !== preferred[0].index).join('');
+          if (!fs.readFileSync(mirrorFile).equals(original)) throw new Error('Ubuntu mirror list changed during preparation');
+          fs.writeFileSync(mirrorFile, updated);
+          console.log(`Removed the recognized preferred Ubuntu mirror (${preferred[0].fields[0]}); retained the image-provisioned HTTPS fallback`);
+          NODE
+      - name: Install hosted Linux WebKit system dependencies
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
+        # The image-provisioned HTTPS fallback can spend several minutes on a
+        # slow mirror before apt finishes; a ten-minute budget aborted real runs.
+        timeout-minutes: 20
+        run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install-deps webkit
+      - name: Install hosted Linux WebKit browser
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
+        timeout-minutes: 5
+        run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install webkit
+      - name: Install selected browser and hosted system dependencies
+        if: ${{ runner.environment == 'github-hosted' && !(runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '') }}
+        run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install --with-deps "${CI_BROWSER_CHANNEL:-$CI_BROWSER_ENGINE}"
+      # Branded installers may run a system package manager even without --with-deps.
+      # Reserve images must provision those channels before accepting jobs.
+      - name: Install bundled browser on the prepared reserve
+        if: ${{ runner.environment == 'self-hosted' && matrix.channel == '' }}
+        run: node "$CI_PLAYWRIGHT_MODULE/cli.js" install "${CI_BROWSER_CHANNEL:-$CI_BROWSER_ENGINE}"
+      - name: Check installed runtime identity
+        id: identity
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          (async () => {
+            const modulePath = process.env.CI_PLAYWRIGHT_MODULE;
+            const version = require(path.join(modulePath, 'package.json')).version;
+            if (version !== process.env.CI_PLAYWRIGHT_VERSION) throw new Error('Installed Playwright version differs from target');
+            if (require(path.join(modulePath, '../playwright-core/package.json')).version !== version) throw new Error('Installed Playwright core version differs from target');
+            const browser = await require(modulePath)[process.env.CI_BROWSER_ENGINE].launch({headless: true, ...(process.env.CI_BROWSER_CHANNEL ? {channel: process.env.CI_BROWSER_CHANNEL} : {})});
+            try {
+              const browserVersion = browser.version();
+              if (!/^\d+(?:\.\d+){1,3}$/.test(browserVersion)) throw new Error('Browser did not report a version');
+              if (!process.env.CI_BROWSER_CHANNEL && browserVersion !== process.env.CI_BROWSER_EXPECTED_VERSION) throw new Error(`Browser version differs: ${browserVersion}`);
+              const receipt = {schema: 1, target: process.env.CI_BROWSER_TARGET_ID, engine: process.env.CI_BROWSER_ENGINE, channel: process.env.CI_BROWSER_CHANNEL, playwrightVersion: version, browserVersion, platform: process.platform, sourceSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, releaseChannel: process.env.CI_BROWSER_RELEASE_CHANNEL || '', candidateArtifactId: process.env.CI_BROWSER_CANDIDATE_ARTIFACT_ID || ''};
+              if (JSON.parse(process.env.CI_BROWSER_TARGET || '{}').os === 'ubuntu-26.04') {
+                const runner = JSON.parse(fs.readFileSync(path.join(process.env.CI_BROWSER_DIAGNOSTICS, 'runner-platform.json')));
+                if (runner.runnerArchitecture !== 'x64' || runner.runnerOsId !== 'ubuntu' || runner.runnerOsVersion !== '26.04') throw new Error('Missing qualified Ubuntu 26.04 runtime identity');
+                Object.assign(receipt, {runnerArchitecture: runner.runnerArchitecture, runnerOsId: runner.runnerOsId, runnerOsVersion: runner.runnerOsVersion});
+              }
+              fs.writeFileSync(path.join(process.env.CI_BROWSER_DIAGNOSTICS, 'runtime.json'), JSON.stringify(receipt, null, 2));
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+      - name: Run application browser acceptance
+        env:
+          ACCEPTANCE_COMMAND: ${{ inputs.browser-test-command }}
+        run: |
+          rm -f "$CI_BROWSER_EVIDENCE"
+          bash -e -o pipefail -c "$ACCEPTANCE_COMMAND"
+      - name: Require actual application test evidence
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const runtime = JSON.parse(fs.readFileSync(path.join(process.env.CI_BROWSER_DIAGNOSTICS, 'runtime.json')));
+          const result = JSON.parse(fs.readFileSync(process.env.CI_BROWSER_EVIDENCE));
+          for (const [key, expected] of Object.entries(runtime)) {
+            if (result[key] !== expected) throw new Error(`Application evidence differs from actual runtime: ${key}`);
+          }
+          if (!Number.isSafeInteger(result.testsPassed) || result.testsPassed < 1 || result.testsFailed !== 0) throw new Error('No passing application acceptance tests, or failed tests remain');
+          if (!Array.isArray(result.scenarios) || result.scenarios.length !== result.testsPassed || result.scenarios.some(value => typeof value !== 'string' || !value.trim()) || new Set(result.scenarios).size !== result.scenarios.length) throw new Error('Each passed application scenario must be named exactly once');
+          NODE
+      - name: Prepare bounded browser evidence recovery helper
+        id: evidence_helper
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.lock.outcome == 'success' }}
+        timeout-minutes: 1
+        env:
+          BROWSER_EVIDENCE_DIRECTORY: .compatibility/${{ matrix.id }}
+          BROWSER_EVIDENCE_SNAPSHOT: ${{ runner.temp }}/browser-evidence-${{ matrix.id }}.json
+          BROWSER_EVIDENCE_READBACK: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
+          BROWSER_EVIDENCE_TARGET_ID: ${{ matrix.id }}
+          BROWSER_EVIDENCE_HELPER: ${{ runner.temp }}/browser-evidence-recovery-${{ matrix.id }}.cjs
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          set -o noclobber
+          cat > "$BROWSER_EVIDENCE_HELPER" <<'NODE'
+          'use strict';
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const MAX_FILES = 4096;
+          const MAX_ENTRIES = 8192;
+          const MAX_BYTES = 512 * 1024 * 1024;
+          const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
+          const MAX_DEPTH = 32;
+          const fail = message => { throw new Error(`Browser evidence recovery: ${message}`); };
+          function sameFileIdentity(before, after) {
+            return before.dev === after.dev && before.ino === after.ino && before.mode === after.mode &&
+              before.nlink === after.nlink && before.size === after.size && before.mtimeMs === after.mtimeMs &&
+              before.ctimeMs === after.ctimeMs;
+          }
+          function collect(root) {
+            const rootStat = fs.lstatSync(root);
+            if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) fail('evidence root must be a real directory');
+            const files = [];
+            const names = new Set();
+            let totalBytes = 0;
+            let totalEntries = 0;
+            function visit(directory, relative, depth) {
+              if (depth > MAX_DEPTH) fail('evidence directory depth exceeds the limit');
+              const openedDirectory = fs.opendirSync(directory);
+              try {
+                let entry;
+                while ((entry = openedDirectory.readSync()) !== null) {
+                  totalEntries += 1;
+                  if (totalEntries > MAX_ENTRIES) fail('evidence exceeds entry limit');
+                  if (!entry.name || entry.name === '.' || entry.name === '..' || /[\\/:\0]/.test(entry.name)) fail('invalid evidence filename');
+                  const name = relative ? `${relative}/${entry.name}` : entry.name;
+                  if (names.has(name)) fail('duplicate normalized evidence path');
+                  names.add(name);
+                  const filename = path.join(directory, entry.name);
+                  const before = fs.lstatSync(filename);
+                  if (before.isSymbolicLink()) fail('symbolic links are not permitted in browser evidence');
+                  if (before.isDirectory()) {
+                    visit(filename, name, depth + 1);
+                    const after = fs.lstatSync(filename);
+                    if (!sameFileIdentity(before, after)) fail('evidence directory changed while being read');
+                    continue;
+                  }
+                  if (!before.isFile() || before.nlink !== 1) fail('evidence must contain only singly-linked regular files and directories');
+                  if (files.length >= MAX_FILES || before.size > MAX_BYTES - totalBytes) fail('evidence exceeds file or byte limits');
+                  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+                  const fd = fs.openSync(filename, flags);
+                  const hash = crypto.createHash('sha256');
+                  let bytes = 0;
+                  try {
+                    const opened = fs.fstatSync(fd);
+                    if (!opened.isFile() || !sameFileIdentity(before, opened)) fail('evidence file changed before hashing');
+                    const buffer = Buffer.allocUnsafe(64 * 1024);
+                    for (;;) {
+                      const count = fs.readSync(fd, buffer, 0, buffer.length, null);
+                      if (count === 0) break;
+                      bytes += count;
+                      if (bytes > before.size || bytes > MAX_BYTES - totalBytes) fail('evidence file grew beyond the byte limit');
+                      hash.update(buffer.subarray(0, count));
+                    }
+                    const after = fs.fstatSync(fd);
+                    if (bytes !== before.size || !sameFileIdentity(before, after)) fail('evidence file changed while being read');
+                  } finally {
+                    fs.closeSync(fd);
+                  }
+                  totalBytes += bytes;
+                  files.push({path: name, size: bytes, sha256: hash.digest('hex')});
+                }
+              } finally {
+                openedDirectory.closeSync();
+              }
+            }
+            visit(root, '', 0);
+            const rootAfter = fs.lstatSync(root);
+            if (!sameFileIdentity(rootStat, rootAfter)) fail('evidence root changed while being read');
+            files.sort((a, b) => a.path.localeCompare(b.path));
+            if (files.length === 0) fail('evidence tree is empty');
+            return {schema: 1, fileCount: files.length, totalBytes, files};
+          }
+          function isWithin(parent, candidate) {
+            const relative = path.relative(parent, candidate);
+            return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+          }
+          function evidenceRoot() {
+            const workspace = fs.realpathSync(process.env.GITHUB_WORKSPACE);
+            const workingDirectory = fs.realpathSync(process.cwd());
+            if (!isWithin(workspace, workingDirectory)) fail('working directory escapes the checkout');
+            const root = path.resolve(workingDirectory, process.env.BROWSER_EVIDENCE_DIRECTORY);
+            if (!isWithin(workingDirectory, root) || !isWithin(workspace, root)) fail('evidence directory escapes the checkout');
+            let cursor = root;
+            for (;;) {
+              const stat = fs.lstatSync(cursor);
+              if (stat.isSymbolicLink()) fail('symlinked evidence paths are not permitted');
+              if (cursor === workspace) break;
+              const parent = path.dirname(cursor);
+              if (parent === cursor || !isWithin(workspace, parent)) fail('evidence path has an unsafe checkout ancestor');
+              cursor = parent;
+            }
+            return root;
+          }
+          function ownedTempPath(candidate, expectedName) {
+            const tempRoot = fs.realpathSync(process.env.RUNNER_TEMP);
+            const resolved = path.resolve(candidate);
+            if (fs.realpathSync(path.dirname(resolved)) !== tempRoot || path.basename(resolved) !== expectedName) fail('temporary evidence path is outside the runner temp directory');
+            return resolved;
+          }
+          function expectedTempNames() {
+            const target = process.env.BROWSER_EVIDENCE_TARGET_ID;
+            if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(target || '')) fail('invalid browser target ID');
+            return {snapshot: `browser-evidence-${target}.json`, readback: `browser-evidence-readback-${target}`};
+          }
+          function snapshot() {
+            const names = expectedTempNames();
+            const snapshotPath = ownedTempPath(process.env.BROWSER_EVIDENCE_SNAPSHOT, names.snapshot);
+            const readbackPath = ownedTempPath(process.env.BROWSER_EVIDENCE_READBACK, names.readback);
+            if (fs.existsSync(snapshotPath) || fs.existsSync(readbackPath)) fail('snapshot or read-back destination already exists');
+            const inventory = collect(evidenceRoot());
+            const contents = `${JSON.stringify(inventory)}\n`;
+            if (Buffer.byteLength(contents) > MAX_MANIFEST_BYTES) fail('evidence snapshot exceeds manifest limit');
+            const fd = fs.openSync(snapshotPath, 'wx', 0o600);
+            try { fs.writeFileSync(fd, contents); } finally { fs.closeSync(fd); }
+            fs.mkdirSync(readbackPath, {mode: 0o700});
+            console.log(`Snapshotted ${inventory.fileCount} files (${inventory.totalBytes} bytes)`);
+          }
+          function readSnapshot(snapshotPath) {
+            const before = fs.lstatSync(snapshotPath);
+            if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > MAX_MANIFEST_BYTES) fail('snapshot manifest file is unsafe or oversized');
+            const fd = fs.openSync(snapshotPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+            try {
+              const opened = fs.fstatSync(fd);
+              if (!opened.isFile() || !sameFileIdentity(before, opened)) fail('snapshot manifest changed before reading');
+              const bytes = Buffer.alloc(before.size + 1);
+              let length = 0;
+              while (length < bytes.length) {
+                const count = fs.readSync(fd, bytes, length, bytes.length - length, null);
+                if (count === 0) break;
+                length += count;
+              }
+              const after = fs.fstatSync(fd);
+              if (length !== before.size || !sameFileIdentity(before, after)) fail('snapshot manifest changed while being read');
+              return JSON.parse(bytes.subarray(0, length).toString('utf8'));
+            } finally {
+              fs.closeSync(fd);
+            }
+          }
+          function verify() {
+            const names = expectedTempNames();
+            const snapshotPath = ownedTempPath(process.env.BROWSER_EVIDENCE_SNAPSHOT, names.snapshot);
+            const readbackPath = ownedTempPath(process.env.BROWSER_EVIDENCE_READBACK, names.readback);
+            const expected = readSnapshot(snapshotPath);
+            if (expected.schema !== 1 || !Array.isArray(expected.files) || expected.files.length !== expected.fileCount || expected.fileCount < 1 || expected.fileCount > MAX_FILES || !Number.isSafeInteger(expected.totalBytes) || expected.totalBytes < 0 || expected.totalBytes > MAX_BYTES) fail('snapshot manifest is invalid');
+            let manifestBytes = 0;
+            const manifestPaths = new Set();
+            for (const item of expected.files) {
+              if (!item || typeof item.path !== 'string' || item.path.startsWith('/') || item.path.includes('\\') || item.path.split('/').some(part => !part || part === '.' || part === '..') || !Number.isSafeInteger(item.size) || item.size < 0 || !/^[a-f0-9]{64}$/.test(item.sha256 || '') || manifestPaths.has(item.path)) fail('snapshot manifest contains an invalid file entry');
+              manifestPaths.add(item.path);
+              manifestBytes += item.size;
+              if (!Number.isSafeInteger(manifestBytes) || manifestBytes > MAX_BYTES) fail('snapshot manifest exceeds the byte limit');
+            }
+            if (manifestBytes !== expected.totalBytes || expected.files.some((item, index) => index > 0 && expected.files[index - 1].path.localeCompare(item.path) >= 0)) fail('snapshot manifest totals or ordering are invalid');
+            const source = collect(evidenceRoot());
+            if (JSON.stringify(source) !== JSON.stringify(expected)) fail('original evidence changed after its snapshot');
+            const readback = collect(readbackPath);
+            if (JSON.stringify(readback) !== JSON.stringify(expected)) fail('downloaded artifact does not exactly match the snapshotted evidence');
+            console.log(`Verified exact browser evidence artifact (${expected.fileCount} files, ${expected.totalBytes} bytes)`);
+          }
+          const command = process.argv[2];
+          if (command === 'snapshot') snapshot();
+          else if (command === 'check') {
+            const inventory = collect(evidenceRoot());
+            console.log(`Evidence tree is uploadable (${inventory.fileCount} files, ${inventory.totalBytes} bytes)`);
+          }
+          else if (command === 'verify') verify();
+          else fail('expected snapshot, check or verify command');
+          NODE
+      - name: Snapshot browser evidence for optional upload recovery
+        id: evidence_snapshot
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_helper.outcome == 'success' && steps.lock.outcome == 'success' }}
+        timeout-minutes: 1
+        env:
+          BROWSER_EVIDENCE_DIRECTORY: .compatibility/${{ matrix.id }}
+          BROWSER_EVIDENCE_SNAPSHOT: ${{ runner.temp }}/browser-evidence-${{ matrix.id }}.json
+          BROWSER_EVIDENCE_READBACK: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
+          BROWSER_EVIDENCE_TARGET_ID: ${{ matrix.id }}
+          BROWSER_EVIDENCE_HELPER: ${{ runner.temp }}/browser-evidence-recovery-${{ matrix.id }}.cjs
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: node "$BROWSER_EVIDENCE_HELPER" snapshot
+      - name: Recheck the evidence tree before uploading without a snapshot
+        id: evidence_tree_check
+        # The snapshot is also the tree validator, and the upload action follows
+        # directory symlinks. When the snapshot fails, this recheck keeps the link,
+        # hard-link, special-file and bounds rejection between the tree and the
+        # upload instead of publishing files reached through a link.
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_helper.outcome == 'success' && steps.lock.outcome == 'success' && steps.evidence_snapshot.outcome != 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          BROWSER_EVIDENCE_DIRECTORY: .compatibility/${{ matrix.id }}
+          BROWSER_EVIDENCE_TARGET_ID: ${{ matrix.id }}
+          BROWSER_EVIDENCE_HELPER: ${{ runner.temp }}/browser-evidence-recovery-${{ matrix.id }}.cjs
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: node "$BROWSER_EVIDENCE_HELPER" check
+      - name: Preserve browser versions and synthetic failure diagnostics
+        id: evidence_upload
+        # Recovery snapshots can fail permanently (unsupported tree, size limit),
+        # so the upload must not depend on the snapshot alone: evidence is preserved
+        # after the safe-tree recheck and an unavailable snapshot fails the job
+        # afterwards.
+        if: ${{ always() && steps.lock.outcome == 'success' && (inputs.browser-evidence-upload-retry != true || steps.evidence_snapshot.outcome == 'success' || steps.evidence_tree_check.outcome == 'success') }}
+        continue-on-error: ${{ inputs.browser-evidence-upload-retry }}
+        timeout-minutes: ${{ inputs.browser-evidence-upload-retry && 3 || 35 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          path: ${{ inputs.working-directory }}/.compatibility/${{ matrix.id }}/
+          include-hidden-files: true
+          overwrite: false
+          if-no-files-found: error
+          retention-days: ${{ inputs.browser-release-channel == '' && inputs.browser-success-report-retention-days || 14 }}
+      - name: Retry browser evidence upload once without overwriting
+        id: evidence_upload_retry
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.lock.outcome == 'success' && steps.evidence_upload.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          path: ${{ inputs.working-directory }}/.compatibility/${{ matrix.id }}/
+          include-hidden-files: true
+          overwrite: false
+          if-no-files-found: error
+          retention-days: ${{ inputs.browser-release-channel == '' && inputs.browser-success-report-retention-days || 14 }}
+      - name: Read back browser evidence after optional upload recovery
+        id: evidence_readback
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_snapshot.outcome == 'success' && steps.lock.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
+      - name: Wait for artifact indexing before the named read-back retry
+        id: evidence_readback_wait
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_snapshot.outcome == 'success' && steps.lock.outcome == 'success' && steps.evidence_readback.outcome == 'failure' }}
+        timeout-minutes: 1
+        run: |
+          # Upload finalisation can precede artifact indexing, so an immediate
+          # read-back by name fails with "Artifact not found". Listing artifacts
+          # over REST needs "actions: read", which this reusable workflow must not
+          # request from its callers, so indexing is waited on by retrying only the
+          # named download. The read-back below still verifies exact bytes.
+          sleep 30
+      - name: Retry the named browser evidence read-back once
+        id: evidence_readback_retry
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_snapshot.outcome == 'success' && steps.lock.outcome == 'success' && steps.evidence_readback.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
+      - name: Require exact browser evidence read-back
+        id: evidence_verify
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.evidence_snapshot.outcome == 'success' && steps.lock.outcome == 'success' }}
+        timeout-minutes: 1
+        env:
+          EVIDENCE_UPLOAD_OUTCOME: ${{ steps.evidence_upload.outcome }}
+          EVIDENCE_UPLOAD_RETRY_OUTCOME: ${{ steps.evidence_upload_retry.outcome }}
+          EVIDENCE_READBACK_OUTCOME: ${{ steps.evidence_readback.outcome }}
+          EVIDENCE_READBACK_RETRY_OUTCOME: ${{ steps.evidence_readback_retry.outcome }}
+          BROWSER_EVIDENCE_DIRECTORY: .compatibility/${{ matrix.id }}
+          BROWSER_EVIDENCE_SNAPSHOT: ${{ runner.temp }}/browser-evidence-${{ matrix.id }}.json
+          BROWSER_EVIDENCE_READBACK: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
+          BROWSER_EVIDENCE_TARGET_ID: ${{ matrix.id }}
+          BROWSER_EVIDENCE_HELPER: ${{ runner.temp }}/browser-evidence-recovery-${{ matrix.id }}.cjs
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          if [[ "$EVIDENCE_READBACK_OUTCOME" != "success" && "$EVIDENCE_READBACK_RETRY_OUTCOME" != "success" ]]; then
+            if [[ "$EVIDENCE_UPLOAD_OUTCOME" != "success" && "$EVIDENCE_UPLOAD_RETRY_OUTCOME" != "success" ]]; then
+              echo "Both browser evidence upload attempts reported failure and no current-run artifact could be read back by its exact name after the indexing pause" >&2
+            else
+              echo "Uploaded browser evidence artifact could not be read back by its exact name after the indexing pause" >&2
+            fi
+            exit 1
+          fi
+          node "$BROWSER_EVIDENCE_HELPER" verify
+          if [[ -n "$GITHUB_OUTPUT" ]]; then echo "verified=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Fail after preserving evidence when the recovery snapshot was unavailable
+        id: evidence_snapshot_failure
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.lock.outcome == 'success' && steps.evidence_snapshot.outcome != 'success' }}
+        timeout-minutes: 1
+        env:
+          EVIDENCE_SNAPSHOT_OUTCOME: ${{ steps.evidence_snapshot.outcome }}
+          EVIDENCE_TREE_CHECK_OUTCOME: ${{ steps.evidence_tree_check.outcome }}
+          EVIDENCE_UPLOAD_OUTCOME: ${{ steps.evidence_upload.outcome }}
+          EVIDENCE_UPLOAD_RETRY_OUTCOME: ${{ steps.evidence_upload_retry.outcome }}
+        run: |
+          echo "Browser evidence recovery snapshot did not succeed ($EVIDENCE_SNAPSHOT_OUTCOME)" >&2
+          if [[ "$EVIDENCE_TREE_CHECK_OUTCOME" != "success" ]]; then
+            echo "The evidence tree did not pass the link and bounds check (${EVIDENCE_TREE_CHECK_OUTCOME}), so it was not uploaded" >&2
+          elif [[ "$EVIDENCE_UPLOAD_OUTCOME" == "success" || "$EVIDENCE_UPLOAD_RETRY_OUTCOME" == "success" ]]; then
+            echo "The immutable evidence upload ran and is preserved without exact verification" >&2
+          else
+            echo "The immutable evidence upload also failed, so no artifact was preserved" >&2
+          fi
+          exit 1
+      - name: Summarize browser evidence recovery outcomes
+        id: evidence_recovery_summary
+        if: ${{ always() && inputs.browser-evidence-upload-retry && steps.lock.outcome == 'success' }}
+        timeout-minutes: 1
+        env:
+          EVIDENCE_SNAPSHOT_OUTCOME: ${{ steps.evidence_snapshot.outcome }}
+          EVIDENCE_TREE_CHECK_OUTCOME: ${{ steps.evidence_tree_check.outcome }}
+          EVIDENCE_UPLOAD_OUTCOME: ${{ steps.evidence_upload.outcome }}
+          EVIDENCE_UPLOAD_RETRY_OUTCOME: ${{ steps.evidence_upload_retry.outcome }}
+          EVIDENCE_READBACK_OUTCOME: ${{ steps.evidence_readback.outcome }}
+          EVIDENCE_READBACK_RETRY_OUTCOME: ${{ steps.evidence_readback_retry.outcome }}
+          EVIDENCE_VERIFIED: ${{ steps.evidence_verify.outputs.verified }}
+        run: |
+          STEP_SUCCEEDED=success
+          if [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "$STEP_SUCCEEDED" && "$EVIDENCE_TREE_CHECK_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
+            cause="the recovery snapshot was unavailable (${EVIDENCE_SNAPSHOT_OUTCOME}) and the evidence tree did not pass the link and bounds check, so nothing was uploaded"
+          elif [[ "$EVIDENCE_SNAPSHOT_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
+            cause="the recovery snapshot was unavailable (${EVIDENCE_SNAPSHOT_OUTCOME}); evidence preservation depended on the upload alone"
+          elif [[ "$EVIDENCE_READBACK_OUTCOME" != "$STEP_SUCCEEDED" && "$EVIDENCE_READBACK_RETRY_OUTCOME" != "$STEP_SUCCEEDED" ]]; then
+            cause="the uploaded artifact could not be read back by its exact name after the indexing pause"
+          elif [[ "$EVIDENCE_VERIFIED" != "true" ]]; then
+            cause="the downloaded artifact did not match the snapshotted evidence"
+          else
+            cause="the exact evidence read-back verified"
+          fi
+          echo "Browser evidence recovery: $cause"
+          if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
+            {
+              echo "### Browser evidence recovery"
+              echo
+              echo "| Step | Outcome |"
+              echo "| --- | --- |"
+              echo "| Snapshot | \`$EVIDENCE_SNAPSHOT_OUTCOME\` |"
+              echo "| Upload | \`$EVIDENCE_UPLOAD_OUTCOME\` |"
+              echo "| Upload retry | \`$EVIDENCE_UPLOAD_RETRY_OUTCOME\` |"
+              echo "| Read-back | \`$EVIDENCE_READBACK_OUTCOME\` |"
+              echo "| Read-back retry | \`$EVIDENCE_READBACK_RETRY_OUTCOME\` |"
+              echo
+              echo "Cause: $cause"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+  browser-gate:
+    name: Verify selected browser scope
+    needs: [change-scope, browser-plan, browser]
+    if: ${{ !cancelled() && (inputs.browser-matrix != '[]' || inputs.browser-matrix-file != '') }}
+    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_LABELS || '[]') || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '["ubuntu-latest"]')) }}
+    # Allow cold Node tool-cache downloads before the lightweight receipt check.
+    timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.verify.outputs.coverage }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Require selected browser checks and report omitted platforms
+        id: verify
+        env:
+          PLAN_RESULT: ${{ needs.browser-plan.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          CHANGE_RESULT: ${{ needs.change-scope.result }}
+          CHANGE_RUN: ${{ needs.change-scope.outputs.run }}
+          CHANGE_REASON: ${{ needs.change-scope.outputs.reason }}
+          BROWSER_COVERAGE: ${{ needs.browser-plan.outputs.coverage }}
+          CI_HOSTED_RUNNERS_ENABLED: ${{ vars.CI_HOSTED_RUNNERS_ENABLED }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const fail = message => { throw new Error(message); };
+          if (process.env.CHANGE_RESULT !== 'success') fail('Change-scope check did not succeed');
+          let coverage;
+          if (process.env.CHANGE_RUN === 'false' && process.env.CHANGE_REASON === 'documentation-only') {
+            coverage = {schema: 1, status: 'documentation-only', selectedTargetIds: [], skippedTargets: []};
+          } else {
+            if (process.env.PLAN_RESULT !== 'success' || process.env.BROWSER_RESULT !== 'success') fail('Every selected browser check must succeed');
+            coverage = JSON.parse(process.env.BROWSER_COVERAGE);
+            if (coverage.schema !== 1 || !Array.isArray(coverage.selectedTargetIds) || !coverage.selectedTargetIds.length || !Array.isArray(coverage.skippedTargets)) fail('Missing selected browser scope');
+            if (coverage.hostedRunnersEnabled !== (process.env.CI_HOSTED_RUNNERS_ENABLED !== 'false')) fail('Browser runner policy changed');
+            coverage.status = 'selected-targets-passed';
+          }
+          const omitted = coverage.skippedTargets.map(row => `${row.id} (${row.os}: ${row.reason})`);
+          const summary = `### Browser coverage\n\nStatus: ${coverage.status}. Selected checks: ${coverage.selectedTargetIds.length}.\n\n` +
+            (omitted.length ? `Skipped without a platform result:\n\n${omitted.map(row => `- ${row}`).join('\n')}\n` : 'No targets omitted from the requested scope.\n');
+          if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `coverage=${JSON.stringify(coverage)}\n`);
+          NODE
+  browser-verdict:
+    name: Verify release browser qualification
+    needs: [browser-plan, browser]
+    if: ${{ !cancelled() && inputs.browser-release-channel != '' }}
+    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_LABELS || '[]') || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '["ubuntu-latest"]')) }}
+    timeout-minutes: 5
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Require all browser jobs to succeed
+        env:
+          PLAN_RESULT: ${{ needs.browser-plan.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: test "$PLAN_RESULT" = success && test "$BROWSER_RESULT" = success
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Download qualification evidence from this run and attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.browser-evidence-prefix }}-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-release-evidence
+          merge-multiple: false
+      - name: Bind a singleton download to its exact artifact name
+        if: ${{ fromJSON(needs.browser-plan.outputs.matrix).include[1] == null }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ format('{0}-{1}-{2}', inputs.browser-evidence-prefix, fromJSON(needs.browser-plan.outputs.matrix).include[0].id, github.run_attempt) }}
+          path: ${{ runner.temp }}/browser-release-singleton
+          digest-mismatch: error
+      - name: Verify the exact release target set and evidence identity
+        env:
+          BROWSER_MATRIX: ${{ needs.browser-plan.outputs.matrix }}
+          BROWSER_COVERAGE: ${{ needs.browser-plan.outputs.coverage }}
+          BROWSER_PLATFORM_SCOPE: ${{ inputs.browser-platform-scope }}
+          CI_HOSTED_RUNNERS_ENABLED: ${{ vars.CI_HOSTED_RUNNERS_ENABLED }}
+          BROWSER_RELEASE_CHANNEL: ${{ inputs.browser-release-channel }}
+          BROWSER_REQUIRED_PROFILE: ${{ inputs.browser-required-profile }}
+          BROWSER_ARTIFACT_ID: ${{ inputs.browser-artifact-id }}
+          BROWSER_EVIDENCE_PREFIX: ${{ inputs.browser-evidence-prefix }}
+          BROWSER_EVIDENCE_DIRECTORY: ${{ runner.temp }}/browser-release-evidence
+          BROWSER_SINGLETON_EVIDENCE_DIRECTORY: ${{ runner.temp }}/browser-release-singleton
+          BROWSER_VERDICT_FILE: ${{ runner.temp }}/browser-release-verdict.json
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+          const fail = message => { throw new Error(message); };
+          const releaseChannel = process.env.BROWSER_RELEASE_CHANNEL;
+          if (!['nightly', 'beta', 'rc', 'stable'].includes(releaseChannel)) fail('Unknown release channel');
+          const rows = JSON.parse(process.env.BROWSER_MATRIX).include;
+          const requiredProfile = process.env.BROWSER_REQUIRED_PROFILE ?? 'baseline';
+          if (!['baseline', 'windows-firefox-1.62.1'].includes(requiredProfile)) fail('Unknown browser required profile');
+          const regressionProfile = requiredProfile === 'windows-firefox-1.62.1';
+          const requiredCount = regressionProfile ? 6 : 5;
+          const full = ['rc', 'stable'].includes(releaseChannel);
+          const requestedScope = process.env.BROWSER_PLATFORM_SCOPE ?? 'all';
+          if (!['all', 'windows'].includes(requestedScope)) fail('Release verdict requires all or explicit Windows scope');
+          const windows = requestedScope === 'windows';
+          const reduced = process.env.CI_HOSTED_RUNNERS_ENABLED === 'false';
+          if (windows && reduced) fail('Windows qualification cannot use Linux fallback');
+          const selectedRequiredCount = windows ? (regressionProfile ? 2 : 1) : reduced ? 3 : requiredCount;
+          const selectedCount = windows ? (full ? 11 : selectedRequiredCount) : reduced ? (full ? 13 : 3) : (full ? 35 : requiredCount);
+          const coverage = JSON.parse(process.env.BROWSER_COVERAGE || 'null');
+          if (!Array.isArray(rows) || rows.length !== selectedCount || new Set(rows.map(row => row.id)).size !== rows.length) fail('Incorrect or duplicate release target set');
+          if (rows.filter(row => row.tier === 'required').length !== selectedRequiredCount || (!full && rows.some(row => row.tier !== 'required'))) fail('Incorrect required release targets');
+          if (reduced && (rows.some(row => row.os !== 'ubuntu-latest') || coverage?.hostedRunnersEnabled !== false || coverage.platformScope !== 'linux' || coverage.releaseChannel !== releaseChannel || JSON.stringify(coverage.selectedTargetIds) !== JSON.stringify(rows.map(row => row.id)) || coverage.skippedTargets?.length !== (full ? 22 : requiredCount - 3))) fail('Missing explicit reduced-platform evidence');
+          if (windows && (rows.some(row => row.os !== 'windows-2022') || coverage?.hostedRunnersEnabled !== true || coverage.requestedScope !== 'windows' || coverage.platformScope !== 'windows' || coverage.releaseChannel !== releaseChannel || JSON.stringify(coverage.selectedTargetIds) !== JSON.stringify(rows.map(row => row.id)) || coverage.skippedTargets?.length !== (full ? 24 : 4) || new Set(coverage.skippedTargets.map(row => row.id)).size !== coverage.skippedTargets.length || coverage.skippedTargets.some(row => !['ubuntu-latest', 'ubuntu-26.04', 'macos-15', 'macos-15-intel'].includes(row.os) || row.reason !== 'platform-scope' || rows.some(selected => selected.id === row.id)))) fail('Missing explicit Windows-only qualification evidence');
+          if (regressionProfile && !reduced) {
+            const matches = rows.filter(row => row.os === 'windows-2022' && row.engine === 'firefox' && row.playwright === '1.62.1' && !row.channel);
+            if (matches.length !== 1 || matches[0].tier !== 'required') fail('Missing exact historical Windows Firefox result');
+          }
+          const binding = {schema: 1, sourceSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, releaseChannel, candidateArtifactId: process.env.BROWSER_ARTIFACT_ID || ''};
+          const directory = process.env.BROWSER_EVIDENCE_DIRECTORY;
+          const artifactName = row => `${process.env.BROWSER_EVIDENCE_PREFIX}-${row.id}-${binding.runAttempt}`;
+          const expectedNames = rows.map(artifactName).sort();
+          let actualNames = fs.readdirSync(directory).sort();
+          // v8 flattens one pattern match even with merge-multiple:false. Bind that
+          // payload to a second exact-name download before restoring the strict layout.
+          if (rows.length === 1 && JSON.stringify(expectedNames) !== JSON.stringify(actualNames)) {
+            const collect = root => {
+              const tree = [];
+              let entries = 0, bytes = 0, files = 0;
+              const visit = (folder, relative, depth) => {
+                const parent = fs.lstatSync(folder);
+                if (depth > 16 || !parent.isDirectory() || parent.isSymbolicLink()) fail('Invalid singleton evidence directory');
+                const opened = fs.opendirSync(folder);
+                try {
+                  let entry;
+                  while ((entry = opened.readSync()) !== null) {
+                    if (++entries > 8192 || /[\\/:\0]/.test(entry.name)) fail('Invalid or excessive singleton evidence entries');
+                    const name = relative ? `${relative}/${entry.name}` : entry.name;
+                    const file = path.join(folder, entry.name);
+                    const stat = fs.lstatSync(file);
+                    if (stat.isSymbolicLink()) fail('Singleton evidence must not contain links');
+                    if (stat.isDirectory()) {
+                      tree.push({path: name, type: 'directory'});
+                      visit(file, name, depth + 1);
+                    } else {
+                      if (!stat.isFile() || stat.nlink !== 1 || ++files > 4096 || stat.size > 512 * 1024 * 1024 - bytes) fail('Singleton evidence exceeds regular-file bounds');
+                      bytes += stat.size;
+                      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+                      try {
+                        const same = current => current.dev === stat.dev && current.ino === stat.ino && current.mode === stat.mode && current.nlink === stat.nlink && current.size === stat.size && current.mtimeMs === stat.mtimeMs && current.ctimeMs === stat.ctimeMs;
+                        if (!same(fs.fstatSync(fd))) fail('Singleton evidence changed before reading');
+                        const hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(64 * 1024);
+                        let remaining = stat.size;
+                        while (remaining) {
+                          const count = fs.readSync(fd, buffer, 0, Math.min(buffer.length, remaining), null);
+                          if (!count) fail('Singleton evidence was truncated');
+                          hash.update(buffer.subarray(0, count));
+                          remaining -= count;
+                        }
+                        if (fs.readSync(fd, buffer, 0, 1, null) || !same(fs.fstatSync(fd))) fail('Singleton evidence changed while reading');
+                        tree.push({path: name, type: 'file', size: stat.size, sha256: hash.digest('hex')});
+                      } finally { fs.closeSync(fd); }
+                    }
+                  }
+                } finally { opened.closeSync(); }
+              };
+              visit(root, '', 0);
+              if (!files) fail('Singleton evidence is empty');
+              return tree.sort((a, b) => a.path.localeCompare(b.path));
+            };
+            if (JSON.stringify(collect(directory)) !== JSON.stringify(collect(process.env.BROWSER_SINGLETON_EVIDENCE_DIRECTORY))) fail('Singleton pattern and exact-name evidence differ');
+            const holding = directory + '-flat';
+            if (fs.existsSync(holding)) fail('Singleton normalization destination already exists');
+            fs.renameSync(directory, holding);
+            fs.mkdirSync(directory);
+            fs.renameSync(holding, path.join(directory, expectedNames[0]));
+            actualNames = fs.readdirSync(directory).sort();
+          }
+          if (JSON.stringify(expectedNames) !== JSON.stringify(actualNames)) fail('Missing, duplicate or unexpected qualification evidence');
+          const read = (folder, name) => {
+            const file = path.join(folder, name);
+            const stat = fs.lstatSync(file);
+            if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) fail('Evidence must be a bounded regular JSON file');
+            const bytes = fs.readFileSync(file);
+            return {data: JSON.parse(bytes), digest: crypto.createHash('sha256').update(bytes).digest('hex')};
+          };
+          const targets = rows.map(row => {
+            const folder = path.join(directory, artifactName(row));
+            if (!fs.lstatSync(folder).isDirectory() || fs.lstatSync(folder).isSymbolicLink()) fail('Evidence directory must not be a link');
+            const target = read(folder, 'target.json').data;
+            if (Object.keys(target).length !== Object.keys(row).length || Object.entries(row).some(([key, value]) => target[key] !== value)) fail('Evidence target differs from the admitted inventory');
+            const runtime = read(folder, 'runtime.json').data;
+            const {data: result, digest} = read(folder, 'result.json');
+            const platform = row.os.startsWith('ubuntu-') ? 'linux' : row.os.startsWith('windows-') ? 'win32' : 'darwin';
+            const expected = {...binding, target: row.id, engine: row.engine, channel: row.channel, playwrightVersion: row.playwright, platform};
+            if (row.os === 'ubuntu-26.04') Object.assign(expected, {runnerArchitecture: 'x64', runnerOsId: 'ubuntu', runnerOsVersion: '26.04'});
+            for (const [key, value] of Object.entries(expected)) {
+              if (runtime[key] !== value || result[key] !== value) fail(`Qualification identity mismatch: ${row.id}/${key}`);
+            }
+            if (!/^\d+(?:\.\d+){1,3}$/.test(runtime.browserVersion) || (!row.channel && runtime.browserVersion !== row.browser_version) || result.browserVersion !== runtime.browserVersion) fail('Wrong actual browser version');
+            if (!Number.isSafeInteger(result.testsPassed) || result.testsPassed < 1 || result.testsFailed !== 0 || !Array.isArray(result.scenarios) || result.scenarios.length !== result.testsPassed || new Set(result.scenarios).size !== result.scenarios.length || result.scenarios.some(name => typeof name !== 'string' || !name.trim())) fail('Missing or failed application scenarios');
+            return {id: row.id, os: row.os, engine: row.engine, channel: row.channel, playwrightVersion: runtime.playwrightVersion, browserVersion: runtime.browserVersion, testsPassed: result.testsPassed, scenarios: result.scenarios, evidenceSha256: digest};
+          });
+          fs.writeFileSync(process.env.BROWSER_VERDICT_FILE, JSON.stringify({...binding, requiredProfile, targets, platformCoverage: windows ? 'windows-only' : reduced ? 'reduced-linux' : 'all-requested', fullPlatformQualified: !windows && !reduced, skippedTargets: coverage?.skippedTargets || []}, null, 2) + '\n');
+          NODE
+      - name: Preserve verified release qualification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.browser-evidence-prefix }}-verdict-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-release-verdict.json
+          if-no-files-found: error
+          retention-days: 14

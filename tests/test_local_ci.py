@@ -1,6 +1,7 @@
 """Verify local-only private CI without GitHub or paid runner dependencies."""
 
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
@@ -73,6 +74,131 @@ class LocalCITests(unittest.TestCase):
         with mock.patch("sys.argv", ["release.py", "check"]):
             self.assertEqual(local.main(), 1)
         self.assertFalse((self.root / "result").exists())
+
+    def test_self_hosted_policy_runs_the_same_local_commands(self):
+        """Private-pool dependency validation must not disable the local gate."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.policy["validation_workflows"] = ["dependency-validation.yml"]
+        self.save()
+        with mock.patch("sys.argv", ["release.py", "check"]):
+            self.assertEqual(local.main(), 0)
+        self.assertEqual((self.root / "result").read_text(), "first")
+
+    def test_unknown_execution_mode_is_refused_before_any_command(self):
+        """An unsupported mode fails instead of silently running a partial gate."""
+        self.policy["ci_execution"] = "hosted-only"
+        self.save()
+        with mock.patch("sys.argv", ["release.py", "check"]):
+            self.assertEqual(local.main(), 1)
+        self.assertFalse((self.root / "result").exists())
+
+    def test_status_reports_the_declared_execution_mode(self):
+        """Status must not hardcode a mode the policy does not declare."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.save()
+        with (
+            mock.patch("sys.argv", ["release.py", "status"]),
+            mock.patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(local.main(), 0)
+        self.assertEqual(json.loads(output.getvalue())["ci_execution"], "self-hosted")
+
+    def workflow(self, name, text):
+        """Write one reviewed workflow file into the fixture repository."""
+        path = self.root / ".github/workflows" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def self_hosted(self, declared=("dependency-validation.yml",)):
+        """Declare the private pool validators and write the declared files."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.policy["validation_workflows"] = list(declared)
+        for name in declared:
+            self.workflow(
+                name,
+                "on:\n  pull_request:\npermissions:\n  contents: read\n"
+                "jobs:\n  validate:\n    runs-on: [self-hosted, ci]\n    steps:\n"
+                "      - run: true\n",
+            )
+        self.save()
+
+    def test_self_hosted_render_keeps_the_local_client_and_runbook(self):
+        """Rendering for the private pool writes the same two local files."""
+        self.self_hosted()
+        files = installer.render(self.root)
+        self.assertEqual(set(files), {"scripts/release.py", "docs/release-workflow.md"})
+        self.assertIn('"self-hosted"', files["scripts/release.py"])
+        self.assertIn(
+            "dependency validation on the isolated private CI pool",
+            files["docs/release-workflow.md"],
+        )
+
+    def test_self_hosted_accepts_declared_validators_and_manual_workflows(self):
+        """A declared validator and a manual self-hosted job are both allowed."""
+        self.self_hosted()
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\npermissions:\n  contents: read\n"
+            "jobs:\n  smoke:\n    runs-on: >-\n"
+            "      ${{ (vars.CI_RUNNER_MODE == 'self-hosted') && fromJSON(vars.CI_RUNNER_LABELS) }}\n"
+            "    steps:\n      - run: true\n",
+        )
+        self.assertEqual(len(installer.render(self.root)), 2)
+
+    def test_self_hosted_refuses_an_undeclared_automatic_workflow(self):
+        """A new automatic workflow needs a reviewed policy declaration."""
+        self.self_hosted()
+        self.workflow(
+            "auto-merge.yml",
+            "on:\n  pull_request_target:\njobs:\n  merge:\n    uses: owner/repo/.github/workflows/merge.yml@main\n",
+        )
+        with self.assertRaisesRegex(ValueError, "validation_workflows"):
+            installer.render(self.root)
+
+    def test_self_hosted_refuses_a_missing_declared_workflow(self):
+        """The declaration cannot name a file the repository does not have."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.policy["validation_workflows"] = ["dependency-validation.yml"]
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Declared workflow is missing"):
+            installer.render(self.root)
+
+    def test_self_hosted_refuses_a_hosted_manual_workflow(self):
+        """A manual job on a hosted runner still leaves the private pool."""
+        self.self_hosted()
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n    runs-on: ubuntu-24.04\n"
+            "    steps:\n      - run: true\n",
+        )
+        with self.assertRaisesRegex(ValueError, "hosted workflow"):
+            installer.render(self.root)
+
+    def test_self_hosted_requires_a_caller_for_a_reusable_workflow(self):
+        """An archived reusable workflow must stay reachable from a declared file."""
+        self.self_hosted()
+        self.workflow("reusable.yml", "on:\n  workflow_call:\njobs:\n  work:\n    runs-on: [self-hosted, ci]\n")
+        with self.assertRaisesRegex(ValueError, "not called by a declared workflow"):
+            installer.render(self.root)
+        self.workflow(
+            "auto-approve.yml",
+            "on:\n  pull_request_target:\njobs:\n  approve:\n"
+            "    uses: ./.github/workflows/reusable.yml\n",
+        )
+        self.policy["validation_workflows"].append("auto-approve.yml")
+        self.save()
+        self.assertEqual(len(installer.render(self.root)), 2)
+
+    def test_self_hosted_render_refuses_a_hosted_quality_gate(self):
+        """A leftover hosted gate would claim a status this policy does not have."""
+        self.policy["ci_execution"] = "self-hosted"
+        self.save()
+        gate = self.root / ".github/workflows/quality-gate.yml"
+        gate.parent.mkdir(parents=True)
+        gate.write_text("name: gate\n")
+        with self.assertRaisesRegex(ValueError, "quality-gate"):
+            installer.render(self.root)
 
     def test_render_has_no_hosted_workflow_and_preserves_publication_boundary(self):
         """Local rendering emits only the nonpublishing client and local runbook."""

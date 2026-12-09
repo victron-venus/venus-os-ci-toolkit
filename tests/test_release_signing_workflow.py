@@ -40,8 +40,14 @@ class SigningWorkflowTests(unittest.TestCase):
         self.assertNotIn("id-token", jobs["build"]["permissions"])
         self.assertIn("sign", jobs["gate"]["needs"])
         self.assertIn("github.repository == 'example/project'", jobs["sign"]["if"])
-        for name in ("candidate", "stable", "final"):
-            self.assertTrue(any(s.get("uses") == install_release.ACTION_REFS["sigstore/cosign-installer"] for s in jobs[name]["steps"]))
+        for name in ("sign", "candidate", "stable", "final"):
+            steps = jobs[name]["steps"]
+            checkout = next(s for s in steps if s.get("with", {}).get("repository") == "sigstore/cosign")
+            self.assertEqual(checkout["with"]["ref"], release_signing_workflow.COSIGN_SOURCE)
+            self.assertFalse(checkout["with"]["persist-credentials"])
+            builder = next(s for s in steps if s.get("name") == "Build the reviewed patched release signer")
+            self.assertIn('GODEBUG=fips140=on', builder["run"])
+            self.assertFalse(any("cosign-installer" in s.get("uses", "") for s in steps))
 
     def test_generated_collection_executes_and_excludes_previous_signature_artifact(self):
         steps = install_release.release(self.policy)["jobs"]["sign"]["steps"]
@@ -54,10 +60,11 @@ class SigningWorkflowTests(unittest.TestCase):
             original = root / ".release-download/release-assets-linux"
             original.mkdir(parents=True)
             (original / "application.tar.gz").write_bytes(b"original reviewed build")
-            previous = root / ".release-download/release-assets-signature"
+            previous = root / ".release-download/release-assets-signature-run-123-attempt-2"
             previous.mkdir()
             (previous / "release-signatures.json").write_text("stale retry")
-            subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command], cwd=root, check=True)
+            subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command], cwd=root, check=True,
+                           env={**os.environ, "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2"})
             assets = root / ".release-assets"
             self.assertEqual([path.name for path in assets.iterdir()], ["application.tar.gz"])
             self.assertEqual((assets / "application.tar.gz").read_bytes(), b"original reviewed build")
@@ -68,11 +75,12 @@ class SigningWorkflowTests(unittest.TestCase):
         results = {name: {"result": "success"} for name in ("prepare", "checks", "build", "sign")}
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
             exec(compile(code, "generated-gate", "exec"), {})
+        compiled = compile(code, "generated-gate", "exec")
         for status in ("failure", "skipped", "cancelled"):
             broken = copy.deepcopy(results)
             broken["sign"]["result"] = status
             with patch.dict(os.environ, {"RESULTS": json.dumps(broken)}), self.assertRaises(SystemExit):
-                exec(compile(code, "generated-gate", "exec"), {})
+                exec(compiled, {})
         results["prepare"]["outputs"] = {"status": "version-required"}
         results["build"]["result"] = results["sign"]["result"] = "skipped"
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
@@ -89,10 +97,12 @@ class SigningWorkflowTests(unittest.TestCase):
                 raise AssertionError("API must not be called")
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             Path(".release-policy.json").write_text(json.dumps(self.policy))
+            nowrites = NoWrites()
+            assets = Path(directory)
             with patch.object(release_control, "RELEASE_SIGNATURES_REQUIRED", True), \
                  patch.object(release_signing, "verify", side_effect=ValueError("bad signature")), \
                  self.assertRaisesRegex(ValueError, "bad signature"):
-                release_control._publish_prepared(NoWrites(), "v1.2.3", "a" * 40, Path(directory), False, "notes")
+                release_control._publish_prepared(nowrites, "v1.2.3", "a" * 40, assets, False, "notes")
 
 
 if __name__ == "__main__":

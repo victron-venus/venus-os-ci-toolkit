@@ -1,0 +1,48 @@
+name: Review deadline expiry
+
+# A time-boxed Trivy disposition, or the pinned Trivy database, must surface
+# while its review can still be scheduled, not on the next pull request that
+# happens to touch the file. The guards that enforce this also run in the
+# quality gate and the OCI qualification; this run keeps them running on the
+# default branch when no pull request is open. Both checks are read-only,
+# offline and use only the standard library.
+#
+# Two runs a week: the scanner-database guard fails once the review deadline is
+# at most five days away and warns a day earlier, so a seven-day period let the
+# deadline arrive as a warning first. Monday and Thursday cut the longest gap to
+# four days, which stays strictly inside the five-day failure window.
+on:
+  schedule:
+    - cron: '23 6 * * 1,4'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: review-deadline-expiry
+  cancel-in-progress: false
+jobs:
+  reviewed-deadlines:
+    name: Reviewed deadlines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Fail before any reviewed Trivy disposition expires
+        run: python3 scripts/check_trivy_ignore_expiry.py
+
+      - name: Fail before the pinned Trivy database passes its review deadline
+        run: python3 scripts/build_oci_tools.py validate

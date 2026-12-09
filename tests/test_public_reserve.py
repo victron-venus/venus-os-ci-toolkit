@@ -1,10 +1,15 @@
 """Public workers must be fenced before admission, without affecting private pools."""
 import importlib.util
+import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import tomllib
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('node_guard', ROOT / 'deploy/runner-reserve/node_guard.py')
@@ -14,6 +19,14 @@ WORKER = {'ip': '10.42.3.250', 'interface': 'vethabc123', 'uid': 'pod-1', 'mac':
 
 
 class NetworkAdmissionTests(unittest.TestCase):
+    def test_guest_sudo_keeps_the_sandbox_runtime_boundary(self):
+        config = tomllib.loads((ROOT / 'deploy/runner-reserve/runsc.toml').read_text())
+        self.assertEqual(config['binary_name'], '/opt/victron-ci-reserve/gvisor-20260928/runsc')
+        self.assertEqual(config['runsc_config'], {
+            'platform': 'systrap', 'net-raw': 'true',
+            'allow-packet-socket-write': 'true', 'allow-suid': 'true',
+        })
+
     def test_fence_checks_l2_and_source_identity_before_service_exceptions(self):
         rules = guard_module.rules([WORKER], '10.66.10.2', '10.43.0.10', ('129.159.41.15/32',), exists=True)
         self.assertTrue(rules.startswith('delete table bridge victron_ci_reserve\n'))
@@ -76,9 +89,135 @@ class NetworkAdmissionTests(unittest.TestCase):
             self.assertTrue(server.slots.acquire(blocking=False))
 
 
+class SafeFailureCodeTests(unittest.TestCase):
+    @staticmethod
+    def errors():
+        private = 'TOKEN=never-log-this\nhttps://example.invalid/private /private/path ' * 1024
+        return [
+            (FileNotFoundError(2, private, '/private/cni-cache'), 'dependency_missing'),
+            (PermissionError(13, private, '/private/config'), 'permission_denied'),
+            (subprocess.TimeoutExpired(['private-command', private], 15,
+                                       output=private, stderr=private), 'command_timeout'),
+            (OSError(private), 'os_error'),
+            (ValueError(private), 'invalid_data'),
+            (json.JSONDecodeError(private, private, 0), 'invalid_data'),
+            (KeyError(private), 'missing_field'),
+            (IndexError(private), 'invalid_index'),
+            (TypeError(private), 'invalid_type'),
+            (StopIteration(private), 'missing_item'),
+            (RuntimeError(private), 'sync_runtime_error'),
+        ]
+
+    def test_categories_and_subclass_precedence_are_fixed(self):
+        for error, expected in self.errors():
+            with self.subTest(code=expected):
+                self.assertEqual(guard_module.sync_error_code(error), expected)
+
+    def test_unknown_and_hostile_exception_names_or_formatters_are_not_used(self):
+        def forbidden_format(_self):
+            raise AssertionError('exception formatting must never run')
+        for parent, expected in [(RuntimeError, 'sync_runtime_error'), (Exception, 'sync_error')]:
+            error_type = type('TOKEN=hidden\n/private/class', (parent,), {
+                '__str__': forbidden_format, '__repr__': forbidden_format})
+            self.assertEqual(guard_module.sync_error_code(error_type()), expected)
+
+    def test_loop_keeps_refusal_expiry_reset_and_cadence_without_logging_payloads(self):
+        for error, code in self.errors():
+            with self.subTest(code=code):
+                guard = guard_module.Guard({})
+                guard.admitted = {WORKER['ip']: WORKER['uid']}
+                guard.admitted_until = guard.next_discovery = guard.next_firewall = 123
+                stop = Mock()
+                with patch.object(guard, '_sync', side_effect=error) as sync, \
+                        patch.object(guard_module.time, 'sleep', side_effect=KeyboardInterrupt) as sleep, \
+                        patch('sys.stdout', new_callable=io.StringIO) as output:
+                    with self.assertRaises(KeyboardInterrupt):
+                        guard.loop(stop)
+                expected = ('Node guard unavailable; reason=' + code +
+                            '; new workers remain stopped\n')
+                self.assertEqual(output.getvalue(), expected)
+                self.assertLess(len(output.getvalue()), 160)
+                self.assertEqual(guard.admitted, {})
+                self.assertEqual(guard.admitted_until, 0)
+                self.assertEqual(guard.next_discovery, 0)
+                self.assertEqual(guard.next_firewall, 0)
+                sync.assert_called_once_with()
+                sleep.assert_called_once_with(guard.poll_interval)
+                stop.assert_not_called()
+                request = Mock(path='/ready/' + WORKER['uid'],
+                               client_address=(WORKER['ip'], 1234), wfile=io.BytesIO())
+                guard_module.handler(guard).do_GET(request)
+                request.send_response.assert_called_once_with(503)
+                self.assertIs(json.loads(request.wfile.getvalue())['admitted'], False)
+
+    def test_loop_does_not_format_an_exception_when_reporting_it(self):
+        class UnprintableError(RuntimeError):
+            def __str__(self):
+                raise AssertionError('must not stringify exception')
+
+            def __repr__(self):
+                raise AssertionError('must not represent exception')
+
+        guard = guard_module.Guard({})
+        with patch.object(guard, '_sync', side_effect=UnprintableError()), \
+                patch.object(guard_module.time, 'sleep', side_effect=KeyboardInterrupt), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            with self.assertRaises(KeyboardInterrupt):
+                guard.loop(Mock())
+        self.assertEqual(output.getvalue(), 'Node guard unavailable; reason=sync_runtime_error; '
+                         'new workers remain stopped\n')
+
+    def test_recovery_keeps_same_loop_and_does_not_log_success(self):
+        guard = guard_module.Guard({})
+        stop = Mock()
+        with patch.object(guard, '_sync', side_effect=[ValueError('private'), None]) as sync, \
+                patch.object(guard_module.time, 'sleep', side_effect=[None, KeyboardInterrupt]) as sleep, \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            with self.assertRaises(KeyboardInterrupt):
+                guard.loop(stop)
+        self.assertEqual(sync.call_count, 2)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(guard.poll_interval,)] * 2)
+        self.assertEqual(output.getvalue(), 'Node guard unavailable; reason=invalid_data; '
+                         'new workers remain stopped\n')
+        stop.assert_not_called()
+
+    def test_listener_failure_still_stops_without_sleep_or_generic_classification(self):
+        guard = guard_module.Guard({})
+        guard.admitted = {WORKER['ip']: WORKER['uid']}
+        guard.admitted_until = 123
+        stop = Mock()
+        with patch.object(guard, '_sync', side_effect=guard_module.ListenerProtectionError('private')), \
+                patch.object(guard_module, 'sync_error_code') as classify, \
+                patch.object(guard_module.time, 'sleep') as sleep, \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            guard.loop(stop)
+        self.assertEqual(output.getvalue(), 'Host listener protection unavailable; stopping listener\n')
+        self.assertEqual(guard.admitted, {})
+        self.assertEqual(guard.admitted_until, 0)
+        stop.assert_called_once_with()
+        sleep.assert_not_called()
+        classify.assert_not_called()
+
+    def test_readiness_still_rejects_expired_or_wrong_identity_without_socket(self):
+        for uid, until, expected in [('pod-1', 101, 200), ('pod-1', 100, 503), ('other', 101, 503)]:
+            with self.subTest(uid=uid, expiry=until):
+                guard = guard_module.Guard({})
+                guard.admitted = {WORKER['ip']: WORKER['uid']}
+                guard.admitted_until = until
+                request = Mock(path='/ready/' + uid, client_address=(WORKER['ip'], 1234),
+                               wfile=io.BytesIO())
+                with patch.object(guard_module.time, 'monotonic', return_value=100):
+                    guard_module.handler(guard).do_GET(request)
+                request.send_response.assert_called_once_with(expected)
+                self.assertIs(json.loads(request.wfile.getvalue())['admitted'], expected == 200)
+
+
 class GuardReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.guard = guard_module.Guard({'node_ip': '10.66.10.2', 'dns_ip': '10.43.0.10'})
+        # These retain the bridge/worker contract; listener integration is
+        # exercised independently below, including the actual sync/loop paths.
+        self.enterContext(patch.object(self.guard, 'protect_listener'))
         self.objects = [{'table': {'family': 'bridge', 'name': guard_module.TABLE}},
                         {'chain': {'family': 'bridge', 'table': guard_module.TABLE,
                                    'name': 'ingress', 'type': 'filter', 'hook': 'prerouting',
@@ -212,6 +351,186 @@ class GuardReconciliationTests(unittest.TestCase):
                 guard_module.Guard({'discovery_interval_seconds': value})
 
 
+class ListenerProtectionTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {'node_ip': '192.0.2.10', 'dns_ip': '192.0.2.53'}
+        self.guard = guard_module.Guard(self.config)
+        self.objects = [
+            {'table': {'family': 'inet', 'name': guard_module.LISTENER_TABLE}},
+            {'chain': {'family': 'inet', 'table': guard_module.LISTENER_TABLE,
+                       'name': 'input', 'type': 'filter', 'hook': 'input',
+                       'prio': -310, 'policy': 'accept'}},
+            {'rule': {'family': 'inet', 'table': guard_module.LISTENER_TABLE,
+                      'chain': 'input', 'expr': [
+                          {'match': {'op': '==', 'left': {'payload': {
+                              'protocol': 'ip', 'field': 'protocol'}}, 'right': 6}},
+                          {'match': {'op': '==', 'left': {'payload': {
+                              'protocol': 'ip', 'field': 'daddr'}}, 'right': '192.0.2.10'}},
+                          {'match': {'op': '==', 'left': {'payload': {
+                              'protocol': 'tcp', 'field': 'dport'}}, 'right': 19999}},
+                          {'match': {'op': '>', 'left': {'payload': {
+                              'protocol': 'ip', 'field': 'hdrlength'}}, 'right': 5}},
+                          {'counter': {}}, {'drop': None}]}}]
+        self.echo = json.dumps({'nftables': [{'add': row} for row in self.objects]})
+        self.snapshot = self.enterContext(patch.object(
+            guard_module, 'listener_snapshot', return_value=self.objects))
+        self.apply = self.enterContext(patch.object(
+            guard_module, 'apply_firewall', return_value=self.echo))
+
+    def test_exact_endpoint_filter_has_no_worker_state_or_tcp_option_dependency(self):
+        expected = ('table inet victron_ci_guard_ipv4 {\nchain input {\n'
+                    'type filter hook input priority -310; policy accept;\n'
+                    'ip protocol tcp ip daddr 192.0.2.10 tcp dport 19999 '
+                    'ip hdrlength > 5 counter drop\n}\n}\n')
+        self.assertEqual(guard_module.listener_rules('192.0.2.10'), expected)
+        self.assertEqual(guard_module.listener_rules('192.0.2.10', exists=True),
+                         'delete table inet victron_ci_guard_ipv4\n' + expected)
+        self.assertNotIn('drop', guard_module.rules([], '192.0.2.10', '192.0.2.53'))
+        for value in ('::1', '192.0.2.10; flush ruleset', '192.0.2.10\naccept', ''):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                guard_module.listener_rules(value)
+
+    def test_first_install_attests_and_unchanged_rules_are_not_rewritten(self):
+        self.snapshot.side_effect = [None, self.objects, self.objects]
+        self.guard.protect_listener()
+        self.assertEqual(self.guard.listener_firewall, self.objects)
+        self.assertNotIn('delete', self.apply.call_args.args[0])
+        self.guard.protect_listener()
+        self.apply.assert_called_once()
+
+    def test_each_filter_attribute_drift_is_repaired_from_our_transaction(self):
+        variants = []
+        for key, value in [('hook', 'forward'), ('prio', 0), ('policy', 'drop')]:
+            changed = json.loads(json.dumps(self.objects))
+            changed[1]['chain'][key] = value
+            variants.append(changed)
+        for index, value in [(0, 17), (1, '192.0.2.11'), (2, 443), (3, 6)]:
+            changed = json.loads(json.dumps(self.objects))
+            changed[2]['rule']['expr'][index]['match']['right'] = value
+            variants.append(changed)
+        changed = json.loads(json.dumps(self.objects))
+        changed[2]['rule']['expr'][-1] = {'accept': None}
+        variants.extend([changed, self.objects[:-1], None])
+        for actual in variants:
+            with self.subTest(actual=actual):
+                self.guard.listener_firewall = self.objects
+                self.guard.admitted = {'old': 'worker'}
+                self.snapshot.side_effect = [actual, self.objects]
+                self.apply.reset_mock()
+                self.guard.protect_listener()
+                self.apply.assert_called_once()
+                self.assertEqual(self.guard.admitted, {})
+                self.assertEqual(self.guard.listener_firewall, self.objects)
+
+    def test_wrong_readback_or_echo_never_becomes_accepted_identity(self):
+        for echo, after in [(self.echo, self.objects[:-1]), ('{}', self.objects),
+                            ('{"nftables": []}', self.objects), ('private failure', self.objects)]:
+            with self.subTest(echo=echo):
+                self.guard.listener_firewall = None
+                self.guard.admitted = {'old': 'worker'}
+                self.guard.admitted_until = 123
+                self.snapshot.side_effect = [None, after]
+                self.apply.return_value = echo
+                with self.assertRaisesRegex(guard_module.ListenerProtectionError,
+                                            '^Host listener protection unavailable$'):
+                    self.guard.protect_listener()
+                self.assertEqual(self.guard.admitted, {})
+                self.assertEqual(self.guard.admitted_until, 0)
+                self.assertIsNone(self.guard.listener_firewall)
+
+    def test_command_failures_are_sanitized_and_cannot_admit(self):
+        for error in [OSError('private command output'),
+                      subprocess.TimeoutExpired('private argv', 15),
+                      RuntimeError('private stderr')]:
+            with self.subTest(error=type(error).__name__):
+                self.snapshot.side_effect = error
+                with self.assertRaises(guard_module.ListenerProtectionError) as caught:
+                    self.guard.sync()
+                self.assertEqual(str(caught.exception), 'Host listener protection unavailable')
+                self.assertTrue(caught.exception.__suppress_context__)
+                self.assertEqual(self.guard.admitted, {})
+                self.apply.assert_not_called()
+
+    def test_listener_check_precedes_cri_failure(self):
+        self.snapshot.side_effect = [None, self.objects]
+        with patch.object(guard_module, 'discover', side_effect=RuntimeError('CRI unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'CRI unavailable'):
+                self.guard.sync()
+        self.apply.assert_called_once()
+        self.assertEqual(self.guard.listener_firewall, self.objects)
+        self.assertEqual(self.guard.admitted, {})
+
+    def test_no_workers_still_get_protection_and_periodic_integrity_checks(self):
+        with patch.object(guard_module, 'discover', return_value=[]), \
+                patch.object(guard_module, 'validate_workers'), \
+                patch.object(guard_module, 'firewall_snapshot', return_value=self.objects), \
+                patch.object(guard_module.time, 'monotonic', return_value=100) as clock:
+            self.guard.sync()
+            self.assertEqual(self.guard.admitted, {})
+            self.snapshot.assert_called()
+            self.snapshot.reset_mock()
+            clock.return_value = 110
+            self.guard.sync()
+            self.snapshot.assert_called_once()
+
+    def test_table_reads_are_exact_and_keep_timeout(self):
+        # Bypass this class's snapshot mock to inspect the actual command.
+        with patch.object(guard_module.subprocess, 'run', return_value=Mock(
+                returncode=0, stdout=json.dumps({'nftables': self.objects}))) as run:
+            result = guard_module.table_snapshot('inet', guard_module.LISTENER_TABLE)
+        self.assertEqual(result, self.objects)
+        self.assertEqual(run.call_args.args[0], ['nft', '--json', '--stateless', 'list',
+                                              'table', 'inet', 'victron_ci_guard_ipv4'])
+        self.assertEqual(run.call_args.kwargs, {
+            'text': True, 'capture_output': True, 'check': False, 'timeout': 15})
+
+    def test_detected_protection_loss_stops_listener_without_retry_or_sleep(self):
+        stop = Mock()
+        self.guard.listener_firewall = self.objects
+        self.guard.admitted = {'old': 'worker'}
+        self.snapshot.side_effect = OSError('nft unavailable after startup')
+        with patch.object(guard_module.time, 'sleep') as sleep, \
+                patch('sys.stdout', new=io.StringIO()):
+            self.guard.loop(stop)
+        stop.assert_called_once_with()
+        sleep.assert_not_called()
+        self.assertEqual(self.guard.admitted, {})
+
+    def test_other_sync_errors_keep_existing_recovery_loop(self):
+        stop = Mock()
+        with patch.object(self.guard, 'sync', side_effect=RuntimeError('CRI unavailable')), \
+                patch.object(guard_module.time, 'sleep', side_effect=KeyboardInterrupt), \
+                patch('sys.stdout', new=io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.guard.loop(stop)
+        stop.assert_not_called()
+
+    def test_startup_install_failure_never_creates_thread_or_listening_socket(self):
+        self.snapshot.side_effect = OSError('not allowed')
+        with patch.object(guard_module, 'ReadinessServer') as server, \
+                patch.object(guard_module.threading, 'Thread') as thread:
+            with self.assertRaises(guard_module.ListenerProtectionError):
+                guard_module.serve_guard(self.config, object())
+        server.assert_not_called()
+        thread.assert_not_called()
+
+    def test_startup_installs_before_listening_and_closes_after_shutdown(self):
+        events = []
+        self.snapshot.side_effect = lambda: events.append('readback') or self.objects
+        self.apply.side_effect = lambda _rules: events.append('apply') or self.echo
+        with patch.object(guard_module, 'ReadinessServer') as server_factory, \
+                patch.object(guard_module.threading, 'Thread') as thread:
+            server = server_factory.return_value.__enter__.return_value
+            server_factory.side_effect = lambda *_args, **_kwargs: (
+                events.append('listen') or server_factory.return_value)
+            server.serve_forever.side_effect = lambda: events.append('serve')
+            guard_module.serve_guard(self.config, object())
+            self.assertEqual(events, ['readback', 'apply', 'readback', 'listen', 'serve'])
+            self.assertEqual(thread.call_args.kwargs['args'], (server.shutdown,))
+            thread.return_value.start.assert_called_once()
+            server_factory.return_value.__exit__.assert_called_once()
+
+
 class LocalIdentityTests(unittest.TestCase):
     def test_local_identity_rejects_reused_veth_and_changed_or_missing_cni(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -300,8 +619,8 @@ class StandbyPoolTests(unittest.TestCase):
                              'containerd clears every bootstrap capability for add/drop ALL')
 
     def test_shared_routing_labels_do_not_collide_in_kubernetes(self):
-        scopes = ['victron-venus'] + [r['name'] for r in self.inventory['repositories']
-                                      if r['name'].startswith('4alvit/')]
+        scopes = self.inventory['organizations'] + [r['name'] for r in self.inventory['repositories']
+                    if r['name'].split('/')[0] not in self.inventory['organizations']]
         names = set()
         for scope in scopes:
             for profile, label in self.inventory['profiles'].items():
@@ -310,7 +629,57 @@ class StandbyPoolTests(unittest.TestCase):
                 self.assertLessEqual(len(values['runnerScaleSetName']), 45)
                 names.add(values['runnerScaleSetName'])
                 self.assertEqual(values['scaleSetLabels'], [label])
-        self.assertEqual(len(names), 51)
+        self.assertEqual(len(names), len(scopes) * len(self.inventory['profiles']))
+
+    def test_held_pools_preserve_everything_except_maximum(self):
+        for scope in [*self.inventory['organizations'], '4alvit/mcp-venus-os']:
+            for profile in self.inventory['profiles']:
+                active = self.values(scope, profile)
+                held = pool_module.pool_values(scope, profile, self.image, 'mp', '10.66.10.2',
+                                               self.inventory, held=True)
+                self.assertEqual(held['minRunners'], 0)
+                self.assertEqual(held['maxRunners'], 0)
+                held['maxRunners'] = 1
+                self.assertEqual(active, held)
+        with self.assertRaises(ValueError):
+            pool_module.pool_values('victron-venus', 'ci', self.image, 'mp', '10.66.10.2',
+                                    self.inventory, held='false')
+
+    def test_organizations_have_separate_explicit_installation_secrets(self):
+        secrets = [self.values(scope)['githubConfigSecret']
+                   for scope in self.inventory['organizations']]
+        self.assertEqual(len(set(secrets)), len(self.inventory['organizations']))
+        self.assertEqual(self.values('victron-venus')['githubConfigSecret'], 'reserve-org-app')
+        for overrides in [None, {}, {'victron-venus': 'shared'},
+                          dict.fromkeys(self.inventory['organizations'], 'shared')]:
+            inventory = dict(self.inventory, organization_secrets=overrides)
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                pool_module.pool_values('victron-venus', 'ci', self.image, 'mp', '10.66.10.2',
+                                        inventory)
+
+    def test_app_specs_keep_each_owner_and_permission_boundary_explicit(self):
+        apps = json.loads((ROOT / 'deploy/runner-reserve/github-apps.json').read_text())
+        self.assertEqual(set(apps['organizations']), set(self.inventory['organizations']))
+        specs = [*apps['organizations'].values(), apps['personal']]
+        self.assertEqual(len({spec['name'].casefold() for spec in specs}), len(specs))
+        for owner, spec in apps['organizations'].items():
+            with self.subTest(owner=owner):
+                self.assertTrue(spec['name'].startswith(owner + ' '))
+                self.assertEqual(spec['default_permissions'], {'organization_self_hosted_runners': 'write'})
+        self.assertEqual(apps['personal']['default_permissions'], {'administration': 'write'})
+        for spec in specs:
+            self.assertLessEqual(len(spec['name']), 34)
+            self.assertIs(spec['public'], False)
+            self.assertEqual(spec['default_events'], [])
+            self.assertEqual(spec['hook_attributes'], {'active': False})
+
+    def test_original_single_organization_inventory_remains_supported(self):
+        inventory = dict(self.inventory, organizations=['victron-venus'])
+        inventory.pop('organization_secrets')
+        values = pool_module.pool_values('victron-venus', 'ci', self.image, 'mp', '10.66.10.2',
+                                         inventory)
+        self.assertEqual(values['githubConfigSecret'], 'reserve-org-app')
+        self.assertEqual(values['maxRunners'], 1)
 
     def test_foundations_fail_closed_and_preserve_three_profile_boundaries(self):
         docs = pool_module.foundations(self.inventory['profiles'], self.image, '10.66.10.2')['items']
@@ -324,8 +693,127 @@ class StandbyPoolTests(unittest.TestCase):
         admission = next(d for d in docs if d['kind'] == 'ValidatingAdmissionPolicy')
         self.assertEqual(admission['spec']['failurePolicy'], 'Fail')
         self.assertIn(self.image, json.dumps(admission))
+        expressions = '\n'.join(v['expression'] for v in admission['spec']['validations'])
+        self.assertIn('!has(e.valueFrom.secretKeyRef)', expressions)
+        self.assertIn('!has(e.valueFrom.configMapKeyRef)', expressions)
+        self.assertIn("e.name == 'ACTIONS_RUNNER_INPUT_JITCONFIG'", expressions)
+        self.assertIn('e.valueFrom.secretKeyRef.name == object.metadata.name', expressions)
+        self.assertIn("e.valueFrom.secretKeyRef.key == 'jitToken'", expressions)
+        self.assertIn("o.kind == 'EphemeralRunner'", expressions)
+        self.assertIn('!e.valueFrom.secretKeyRef.optional', expressions)
+        self.assertIn("size(c.env.filter(e, e.name == 'ACTIONS_RUNNER_INPUT_JITCONFIG')) <= 1", expressions)
         binding = next(d for d in docs if d['kind'] == 'ValidatingAdmissionPolicyBinding')
         self.assertEqual(binding['spec']['validationActions'], ['Deny'])
+
+
+class ListenerPlacementTests(unittest.TestCase):
+    def setUp(self):
+        self.inventory = json.loads((ROOT / 'deploy/runner-reserve/repositories.json').read_text())
+        self.scopes = [*self.inventory['organizations'], *[
+            entry['name'] for entry in self.inventory['repositories']
+            if entry['name'].split('/')[0] not in self.inventory['organizations']]]
+        self.plan = {'schema': 1, 'placements': {
+            scope: {profile: 'listener-node' for profile in self.inventory['profiles']}
+            for scope in self.scopes}}
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / 'placement.json'
+
+    def render(self, output, extra=()):
+        args = ['render_pool.py', '--worker-image', 'localhost/reserve@sha256:' + 'a' * 64,
+                '--node', 'mp', '--node-ip', '192.0.2.1', '--held', '--output', str(output),
+                *extra]
+        with patch('sys.argv', args), patch('sys.stdout', new_callable=io.StringIO):
+            pool_module.main()
+
+    def test_complete_map_changes_only_listener_placement(self):
+        self.path.write_text(json.dumps(self.plan))
+        default, placed = self.root / 'default', self.root / 'placed'
+        self.render(default)
+        self.render(placed, ['--listener-placement', str(self.path)])
+        self.assertEqual({p.name for p in default.iterdir()}, {p.name for p in placed.iterdir()})
+        index = json.loads((placed / 'index.json').read_text())
+        self.assertEqual(len(index), len(self.scopes) * len(self.inventory['profiles']))
+        for name in ('index.json', 'foundations.json'):
+            self.assertEqual((default / name).read_bytes(), (placed / name).read_bytes())
+        for entry in index:
+            before = json.loads((default / entry['values']).read_text())
+            after = json.loads((placed / entry['values']).read_text())
+            self.assertEqual((after['minRunners'], after['maxRunners']), (0, 0))
+            selector = after['listenerTemplate']['spec']['nodeSelector']
+            self.assertEqual(selector['kubernetes.io/hostname'], 'listener-node')
+            selector['kubernetes.io/hostname'] = 'mp'
+            self.assertEqual(before, after)
+
+    def test_explicit_default_map_preserves_every_output_byte(self):
+        for profiles in self.plan['placements'].values():
+            profiles.update(dict.fromkeys(profiles, 'mp'))
+        self.path.write_text(json.dumps(self.plan))
+        default, placed = self.root / 'default', self.root / 'placed'
+        self.render(default)
+        self.render(placed, ['--listener-placement', str(self.path)])
+        for path in default.iterdir():
+            self.assertEqual(path.read_bytes(), (placed / path.name).read_bytes())
+
+    def test_invalid_plans_fail_before_output_creation(self):
+        scope = self.scopes[0]
+        invalid = [None, [], {}, {'schema': True, 'placements': self.plan['placements']},
+                   {**self.plan, 'extra': True}, {**self.plan, 'schema': 2},
+                   {**self.plan, 'placements': {}},
+                   {**self.plan, 'placements': {**self.plan['placements'], 'unknown/repo': {}}}]
+        for entries in (None, [], {}, {'ci': 'node'},
+                        {**self.plan['placements'][scope], 'unknown': 'node'}):
+            invalid.append({**self.plan, 'placements': {**self.plan['placements'], scope: entries}})
+        for node in ('', 'bad node', '-node', 'node-', 'node..name', 'node.', 'A', 'a' * 64,
+                     'node/x', True, None, [], {}):
+            invalid.append({**self.plan, 'placements': {**self.plan['placements'], scope: {
+                **self.plan['placements'][scope], 'ci': node}}})
+        for number, plan in enumerate(invalid):
+            with self.subTest(plan=plan):
+                self.path.write_text(json.dumps(plan))
+                output = self.root / str(number)
+                with patch('sys.stderr', new_callable=io.StringIO), self.assertRaises(SystemExit) as error:
+                    self.render(output, ['--listener-placement', str(self.path)])
+                self.assertEqual(error.exception.code, 2)
+                self.assertFalse(output.exists())
+
+    def test_duplicate_keys_at_every_level_are_rejected(self):
+        raw = json.dumps(self.plan)
+        scope = self.scopes[0]
+        for duplicate in (raw.replace('"schema": 1', '"schema": 1, "schema": 1'),
+                          raw.replace('"placements": {', '"placements": {' + json.dumps(scope) + ': {},'),
+                          raw.replace('"ci": "listener-node"',
+                                      '"ci": "listener-node", "ci": "listener-node"', 1)):
+            self.path.write_text(duplicate)
+            with self.assertRaisesRegex(ValueError, 'Duplicate'):
+                pool_module.load_listener_placement(self.path, self.scopes, self.inventory['profiles'])
+
+    def test_oversized_or_malformed_json_is_rejected(self):
+        for raw in (b' ' * 131073, b'{', b'\xff'):
+            self.path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                pool_module.load_listener_placement(self.path, self.scopes, self.inventory['profiles'])
+
+    def test_direct_pool_call_rejects_invalid_listener_node(self):
+        with self.assertRaisesRegex(ValueError, 'listener node'):
+            pool_module.pool_values(self.scopes[0], 'ci', 'localhost/reserve@sha256:' + 'a' * 64,
+                                    'mp', '192.0.2.1', self.inventory, listener_node='node-')
+
+    def test_nonregular_inputs_fail_without_blocking_or_output(self):
+        self.path.write_text(json.dumps(self.plan))
+        link = self.root / 'link.json'
+        link.symlink_to(self.path)
+        fifo = self.root / 'pipe.json'
+        os.mkfifo(fifo)
+        for number, path in enumerate((link, fifo, self.root, Path(os.devnull))):
+            with self.subTest(path=path):
+                output = self.root / ('refused-' + str(number))
+                result = subprocess.run([
+                    sys.executable, str(ROOT / 'deploy/runner-reserve/render_pool.py'),
+                    '--worker-image', 'localhost/reserve@sha256:' + 'a' * 64,
+                    '--node-ip', '192.0.2.1', '--output', str(output),
+                    '--listener-placement', str(path)], capture_output=True, timeout=3, check=False)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(output.exists())
 
 
 class TLSAdmissionTests(unittest.TestCase):

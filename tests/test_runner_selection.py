@@ -19,6 +19,52 @@ from runner_selection import ACTIVE_WORKFLOWS, render_consumer, render_workflows
 
 
 class RunnerSelectionTests(unittest.TestCase):
+    def test_documentation_workflow_uses_the_existing_ci_profile(self):
+        workflow = yaml.load((ROOT / '.github/workflows/docs-check.yml').read_text(),
+                             Loader=yaml.BaseLoader)
+        self.assertEqual(workflow['jobs']['docs']['runs-on'], runner_labels('ci'))
+
+    def test_budget_expression_does_not_allocate_hosted_or_untrusted_reserve(self):
+        # Execute the generated expression: these fixed boolean/string fixtures
+        # use the same &&, ||, == and JSON semantics in Actions and JavaScript.
+        expression = runner_labels(hosted_budget=True).removeprefix("${{ ").removesuffix(" }}")
+        javascript = """
+const p = JSON.parse(process.argv[1]);
+const evaluate = new Function('github', 'vars', 'fromJSON', 'toJSON', 'contains', 'format', 'inputs', 'return ' + p.expression);
+console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify,
+  (values, value) => values.includes(value), (s, value) => s.replace('{0}', value), p.inputs)));
+"""
+        variables = {"CI_HOSTED_RUNNERS_ENABLED": "false", "CI_RUNNER_MODE": "self-hosted",
+                     "CI_RUNNER_LABELS": '["reviewed-ci"]'}
+        github = {"event_name": "workflow_dispatch", "ref": "refs/heads/reviewed-branch",
+                  "repository": "owner/project", "event": {"repository": {"private": True, "default_branch": "main"},
+                  "pull_request": {"head": {"repo": {"full_name": "owner/project"}}}}}
+
+        def selected(event, values, runner=None):
+            evaluated = expression if runner is None else runner_labels(
+                explicit_input="runner", scalar=True, hosted_budget=True).removeprefix("${{ ").removesuffix(" }}")
+            result = subprocess.run(["node", "-e", javascript, json.dumps({
+                "expression": evaluated, "github": event, "vars": values, "inputs": {"runner": runner}})],
+                capture_output=True, text=True, check=True)
+            return json.loads(result.stdout)
+
+        self.assertEqual(selected(github, variables), ["reviewed-ci"])
+        for changed in ({"CI_RUNNER_LABELS": ""}, {"CI_RUNNER_MODE": "github"}):
+            self.assertEqual(selected(github, variables | changed), [])
+        public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
+        self.assertEqual(selected(public, variables), [])
+        self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["reviewed-ci"])
+        fork = github | {"event_name": "pull_request", "event": github["event"] | {
+            "pull_request": {"head": {"repo": {"full_name": "other/fork"}}}}}
+        self.assertEqual(selected(fork, variables), [])
+        self.assertEqual(selected(github | {"event_name": "pull_request_target"}, variables), [])
+        for runner in ("windows-2022", "macos-15", "ubuntu-24.04", "reviewed-ci"):
+            self.assertEqual(selected(github, variables, runner), ["reviewed-ci"])
+            self.assertEqual(selected(fork, variables, runner), [])
+            self.assertEqual(selected(github, variables | {"CI_RUNNER_LABELS": ""}, runner), [])
+        for enabled in ("", "true"):
+            self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}), ["ubuntu-latest"])
+
     def test_shared_workflows_and_nested_classifier_use_canonical_routing(self):
         for path, expected in render_workflows().items():
             self.assertEqual(path.read_text(), expected, path.name)
@@ -29,8 +75,20 @@ class RunnerSelectionTests(unittest.TestCase):
                 elif job.get("uses") == "./.github/workflows/change-scope.yml":
                     self.assertNotIn("runner", job.get("with", {}))
         classifier = yaml.load((ROOT / ".github/workflows/change-scope.yml").read_text(), Loader=yaml.BaseLoader)
-        self.assertEqual(classifier["jobs"]["scope"]["runs-on"], runner_labels(explicit_input="runner", scalar=True))
+        self.assertEqual(classifier["jobs"]["scope"]["runs-on"], runner_labels(explicit_input="runner", scalar=True, hosted_budget=True))
         self.assertNotIn("deploy", ACTIVE_WORKFLOWS)
+
+    def test_python_hosted_pin_survives_canonical_rendering(self):
+        """Keep the Python APT suite pinned without changing other CI defaults."""
+        rendered = render_workflows()
+        python = ROOT / ".github/workflows/python-ci.yml"
+        self.assertEqual(rendered[python], python.read_text())
+        workflow = yaml.load(rendered[python], Loader=yaml.BaseLoader)
+        self.assertEqual(workflow["jobs"]["ci"]["runs-on"],
+                         runner_labels("ci").replace('["ubuntu-latest"]', '["ubuntu-24.04"]'))
+        go = ROOT / ".github/workflows/go-ci.yml"
+        go_workflow = yaml.load(rendered[go], Loader=yaml.BaseLoader)
+        self.assertEqual(go_workflow["jobs"]["ci"]["runs-on"], runner_labels("ci"))
 
     def test_no_checkout_in_metadata_jobs(self):
         for name in ("auto-merge.yml", "auto-approve-reusable.yml", "coderabbit-review-reusable.yml", "coderabbit-autofix-reusable.yml"):
@@ -40,6 +98,40 @@ class RunnerSelectionTests(unittest.TestCase):
                     if "uses" in step:
                         self.assertEqual(step["uses"], HARDEN_RUNNER)
                     self.assertNotIn("checkout", step.get("run", ""))
+
+    def test_rc_fuzz_routes_candidate_code_to_ci_and_keeps_event_boundary(self):
+        workflow = yaml.load((ROOT / ".github/workflows/fuzz.yml").read_text(), Loader=yaml.BaseLoader)
+        job = workflow['jobs']['campaign']
+        self.assertEqual(ACTIVE_WORKFLOWS['fuzz.yml'], 'ci')
+        self.assertEqual(job['runs-on'], runner_labels('ci'))
+        self.assertEqual(workflow['permissions'], {'contents': 'read'})
+        self.assertEqual(job['permissions'], {'contents': 'read'})
+        javascript = """
+const p = JSON.parse(process.argv[1]);
+const evaluate = source => new Function('github', 'vars', 'fromJSON', 'contains', 'format',
+  'return ' + source)(p.github, p.vars, JSON.parse,
+  (values, value) => values.includes(value), (s, value) => s.replace('{0}', value));
+console.log(JSON.stringify([evaluate(p.condition), evaluate(p.runner)]));
+"""
+        github = {'event_name': 'workflow_dispatch', 'ref': 'refs/heads/main', 'repository': 'owner/project',
+                  'event': {'inputs': {'channel': 'rc'}, 'repository': {'private': False, 'default_branch': 'main'}}}
+        cases = [(github, 'self-hosted', True, ['candidate-ci']),
+                 (github, 'github', True, ['ubuntu-latest']),
+                 (github | {'ref': 'refs/heads/topic'}, 'self-hosted', False, ['ubuntu-latest']),
+                 (github | {'event_name': 'schedule'}, 'self-hosted', False, ['candidate-ci']),
+                 (github | {'event': github['event'] | {'inputs': {'channel': 'beta'}}},
+                  'self-hosted', False, ['candidate-ci']),
+                 (github | {'event': github['event'] | {'repository': {'private': True, 'default_branch': 'main'}}},
+                  'self-hosted', False, ['candidate-ci'])]
+        for event, mode, enabled, labels in cases:
+            payload = {'github': event, 'vars': {'CI_RUNNER_MODE': mode, 'CI_RUNNER_LABELS': '["candidate-ci"]',
+                       'CI_RUNNER_RELEASE_LABELS': '["privileged-release"]'},
+                       'condition': job['if'].removeprefix('${{ ').removesuffix(' }}'),
+                       'runner': job['runs-on'].removeprefix('${{ ').removesuffix(' }}')}
+            with self.subTest(event=event, mode=mode):
+                result = subprocess.run(['node', '-e', javascript, json.dumps(payload)],
+                                        capture_output=True, text=True, check=True)
+                self.assertEqual(json.loads(result.stdout), [enabled, labels])
 
 
 class ConsumerRunnerAdoptionTests(unittest.TestCase):

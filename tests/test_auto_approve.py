@@ -370,6 +370,31 @@ class AutoApproveContract(unittest.TestCase):
         self.configure_bot_actions_fallback()
         self.test_bot_author_uses_independent_fallback()
 
+    def test_stale_approval_pat_does_not_block_bot_fallback(self):
+        """A configured but invalid second secret cannot fail an approvable PR."""
+        self.configure_bot_actions_fallback()
+        self.environment["APPROVAL_PAT"] = "test-stale-token"
+        original_process = self.api_process
+
+        def reject_stale_token(command, **kwargs):
+            if kwargs["env"]["GH_TOKEN"] == "test-stale-token":
+                raise subprocess.CalledProcessError(
+                    1, command, stderr="Bad credentials"
+                )
+            return original_process(command, **kwargs)
+
+        with patch.object(self, "api_process", side_effect=reject_stale_token):
+            self.execute()
+        self.assert_posts(1)
+        self.assertEqual(
+            [
+                kwargs["env"]["GH_TOKEN"]
+                for command, kwargs in self.calls
+                if command[2] == f"{ENDPOINT}/reviews"
+            ],
+            ["test-actions-token"],
+        )
+
     def test_actions_fallback_rejects_fork_or_unknown_repository(self):
         """Never expand the bot fallback beyond a verified same-repository head."""
         for repository in (None, {}, {"full_name": "fork/project"}):
@@ -643,6 +668,52 @@ class ManualApprovalRecoveryTests(unittest.TestCase):
         self.execute()
         self.assert_posts(1)
 
+    def test_dependabot_dispatch_uses_actions_without_pat(self):
+        """Recovery derives the author from API metadata and needs no PAT."""
+        self.environment.pop("BOT_PAT")
+        self.environment.update({
+            "GITHUB_TOKEN": "test-actions-token",
+            "TRUSTED_AUTHORS": '["dependabot[bot]"]',
+        })
+        self.pr["user"]["login"] = "dependabot[bot]"
+        self.current["user"]["login"] = "dependabot[bot]"
+        self.execute()
+        self.assert_posts(1)
+        self.assertNotIn("user", [command[2] for command, _ in self.harness.calls])
+        self.assertTrue(all(kwargs["env"]["GH_TOKEN"] == "test-actions-token"
+                            for _, kwargs in self.harness.calls))
+
+    def test_dependabot_dispatch_never_falls_back_to_pat(self):
+        """A metadata read using a PAT must not authorize a PAT review."""
+        self.environment["TRUSTED_AUTHORS"] = '["dependabot[bot]"]'
+        self.pr["user"]["login"] = "dependabot[bot]"
+        with self.assertRaisesRegex(RuntimeError, "GITHUB_TOKEN is missing"):
+            self.execute()
+        self.assert_posts(0)
+
+    def test_human_dispatch_keeps_independent_pat(self):
+        """Discovery may use Actions, but human reviews retain their PAT identity."""
+        self.environment["GITHUB_TOKEN"] = "test-actions-token"
+        self.execute()
+        self.assert_posts(1)
+        for command, kwargs in self.harness.calls:
+            if command[2] == f"{ENDPOINT}/reviews":
+                self.assertEqual(kwargs["env"]["GH_TOKEN"], "test-bot-token")
+
+    def test_human_dispatch_requires_independent_pat(self):
+        """Recovery must not silently use Actions to replace a missing reviewer."""
+        self.environment.pop("BOT_PAT")
+        self.environment["GITHUB_TOKEN"] = "test-actions-token"
+        with self.assertRaisesRegex(RuntimeError, "Configure BOT_PAT or APPROVAL_PAT"):
+            self.execute()
+        self.assert_posts(0)
+
+    def test_recovery_rejects_author_change_before_review(self):
+        """Final author metadata must agree with the selected approval identity."""
+        self.current["user"]["login"] = "4alvit"
+        self.execute()
+        self.assert_posts(0)
+
     def test_recovery_requires_complete_dispatch_inputs(self):
         """No partial selector, shell payload or non-dispatch trigger is accepted."""
         for changes in (
@@ -708,3 +779,211 @@ class ManualApprovalRecoveryTests(unittest.TestCase):
         self.current["head"]["sha"] = "b" * 40
         self.execute()
         self.assert_posts(0)
+
+
+class LastPushApprovalTests(unittest.TestCase):
+    """Keep CODEOWNER approval and independently meet GitHub's last-push rule."""
+
+    def setUp(self):
+        self.harness = AutoApproveContract()
+        self.harness.setUp()
+        self.harness.reviewer = "4alvit"
+        self.harness.environment.update({
+            "GITHUB_ACTOR": "4alvit", "PR_AUTHOR": "californiantiramisu",
+            "GITHUB_TOKEN": "test-actions-token", "GITHUB_EVENT_NAME": "pull_request",
+        })
+        self.harness.pr["head"]["repo"] = {"full_name": REPOSITORY}
+        self.harness.current = copy.deepcopy(self.harness.pr)
+        self.harness.base_reads = [BASE] * 10
+        self.harness.decisions = ["REVIEW_REQUIRED"] * 10
+        self.after_pat = None
+        original = self.harness.api_process
+
+        def process(command, **kwargs):
+            result = original(command, **kwargs)
+            if command[2] == f"{ENDPOINT}/reviews":
+                token = kwargs["env"]["GH_TOKEN"]
+                user = "github-actions[bot]" if token == "test-actions-token" else "4alvit"
+                review = self.harness.review(user=user)
+                review["body"] = json.loads(kwargs["input"])["body"]
+                self.harness.pages[-1].append(review)
+                if token == "test-bot-token" and self.after_pat:
+                    self.after_pat()
+            return result
+
+        self.harness.api_process = process
+
+    def retained_pat(self):
+        review = self.harness.review()
+        review["body"] = f"<!-- toolkit-approval-base:{BASE}:pr-base:{BASE} -->"
+        self.harness.pages = [[review]]
+
+    def post_tokens(self):
+        return [kwargs["env"]["GH_TOKEN"] for command, kwargs in self.harness.calls
+                if command[2] == f"{ENDPOINT}/reviews"]
+
+    def test_first_pat_approval_is_retained_before_actions_supplement(self):
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-bot-token", "test-actions-token"])
+        self.assertEqual([r["user"]["login"] for r in self.harness.pages[0]],
+                         ["4alvit", "github-actions[bot]"])
+        self.assertEqual(self.harness.read_count, 3)
+
+    def test_self_author_bot_falls_back_to_codeowner_then_actions(self):
+        self.harness.environment["APPROVAL_PAT"] = "test-owner-token"
+        self.harness.token_reviewers = {
+            "test-bot-token": "californiantiramisu", "test-owner-token": "4alvit",
+        }
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-owner-token", "test-actions-token"])
+        self.assertEqual([r["user"]["login"] for r in self.harness.pages[0]],
+                         ["4alvit", "github-actions[bot]"])
+
+    def test_existing_pat_marker_does_not_skip_actions_supplement(self):
+        self.retained_pat()
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def blocked_head(self, state="blocked"):
+        """Model a branch rule that still needs approval of the last push."""
+        self.harness.pr["mergeable_state"] = state
+        self.harness.current["mergeable_state"] = state
+
+    def test_approved_head_behind_a_blocked_merge_gets_the_actions_approval(self):
+        """reviewDecision stays APPROVED while last-push approval is missing."""
+        self.retained_pat()
+        self.blocked_head()
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_rebased_approval_with_a_stale_base_marker_is_still_supplemented(self):
+        """A rebase advances the base while the approval keeps covering the head."""
+        review = self.harness.review()
+        review["body"] = "<!-- toolkit-approval-base:old-base:pr-base:old-base -->"
+        self.harness.pages = [[review]]
+        self.blocked_head()
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_unknown_merge_state_is_rechecked_before_supplementing(self):
+        """GitHub computes mergeability lazily after a push."""
+        self.retained_pat()
+        self.harness.pr["mergeable_state"] = "unknown"
+        self.harness.current["mergeable_state"] = "blocked"
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_mergeable_head_does_not_get_a_second_approval(self):
+        """An approved head that is not blocked needs no supplementary review."""
+        self.retained_pat()
+        self.blocked_head("clean")
+        self.harness.decisions = ["APPROVED"] * 10
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
+    def test_current_head_base_actions_approval_is_idempotent(self):
+        self.retained_pat()
+        review = self.harness.review(user="github-actions[bot]")
+        review["body"] = self.harness.pages[0][0]["body"]
+        self.harness.pages[0].append(review)
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
+    def test_actions_approval_for_another_head_or_base_is_not_reused(self):
+        for head, marker in (("b" * 40, f"<!-- toolkit-approval-base:{BASE}:pr-base:{BASE} -->"),
+                             (HEAD, "<!-- toolkit-approval-base:old:pr-base:old -->")):
+            with self.subTest(head=head, marker=marker):
+                self.setUp()
+                self.retained_pat()
+                review = self.harness.review(head=head, user="github-actions[bot]")
+                review["body"] = marker
+                self.harness.pages[0].append(review)
+                self.harness.execute()
+                self.assertEqual(self.post_tokens(), ["test-actions-token"])
+
+    def test_missing_actions_token_fails_closed(self):
+        self.retained_pat()
+        self.harness.environment.pop("GITHUB_TOKEN")
+        with self.assertRaisesRegex(RuntimeError, "GITHUB_TOKEN is missing"):
+            self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
+    def test_dismissed_pat_after_publication_cannot_authorize_supplement(self):
+        self.after_pat = lambda: self.harness.pages[0][-1].update(state="DISMISSED")
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-bot-token"])
+
+    def test_changed_metadata_after_pat_prevents_actions_supplement(self):
+        variants = (
+            {"head": {"sha": "c" * 40, "repo": {"full_name": REPOSITORY}}},
+            {"head": {"sha": HEAD, "repo": {"full_name": "fork/project"}}},
+            {"base": {"sha": "e" * 40, "ref": "stable", "repo": {"full_name": REPOSITORY}}},
+            {"base": {"sha": BASE, "ref": "other", "repo": {"full_name": REPOSITORY}}},
+            {"user": {"login": "4alvit"}}, {"draft": True}, {"state": "closed"},
+        )
+        for changes in variants:
+            with self.subTest(changes=changes):
+                self.setUp()
+                self.after_pat = lambda: self.harness.current.update(changes)
+                self.harness.execute()
+                self.assertEqual(self.post_tokens(), ["test-bot-token"])
+
+    def test_changed_default_tip_after_pat_prevents_supplement(self):
+        self.harness.base_reads = [BASE, BASE, "e" * 40]
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-bot-token"])
+
+    def test_other_actor_or_event_author_cannot_enable_supplement(self):
+        for changes in ({"GITHUB_ACTOR": "someone-else"}, {"PR_AUTHOR": "4alvit"}):
+            with self.subTest(changes=changes):
+                self.setUp()
+                self.retained_pat()
+                self.harness.environment.update(changes)
+                self.harness.execute()
+                self.assertEqual(self.post_tokens(), [])
+
+    def test_fork_does_not_enable_supplement(self):
+        self.retained_pat()
+        self.harness.pr["head"]["repo"] = {"full_name": "fork/project"}
+        self.harness.current = copy.deepcopy(self.harness.pr)
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
+    def test_recovery_never_enables_supplement(self):
+        self.retained_pat()
+        self.harness.environment.update({"GITHUB_EVENT_NAME": "workflow_dispatch",
+                                         "EXPLICIT_PR_NUMBER": "17", "EXPECTED_HEAD": HEAD})
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), [])
+
+    def test_other_review_decision_never_enables_supplement(self):
+        for decision in ("APPROVED", "CHANGES_REQUESTED", None):
+            with self.subTest(decision=decision):
+                self.setUp()
+                self.retained_pat()
+                self.harness.decisions = [decision] * 10
+                self.harness.execute()
+                self.assertEqual(self.post_tokens(), [])
+
+    def test_requirement_resolved_during_recheck_prevents_supplement(self):
+        self.harness.decisions = ["REVIEW_REQUIRED", "APPROVED"]
+        self.harness.execute()
+        self.assertEqual(self.post_tokens(), ["test-bot-token"])
+
+    def test_actions_api_error_fails_closed_without_disclosing_token(self):
+        self.retained_pat()
+        original = self.harness.api_process
+
+        def failing(command, **kwargs):
+            if command[2] == f"{ENDPOINT}/reviews" and kwargs["env"]["GH_TOKEN"] == "test-actions-token":
+                raise subprocess.CalledProcessError(1, command, stderr="Denied test-actions-token")
+            return original(command, **kwargs)
+
+        self.harness.api_process = failing
+        with self.assertRaisesRegex(RuntimeError, "Denied \*\*\*") as raised:
+            self.harness.execute()
+        self.assertNotIn("test-actions-token", str(raised.exception))
+        self.assertEqual(self.post_tokens(), [])
