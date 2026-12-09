@@ -15,6 +15,40 @@ secret or Actions variable is created by the toolkit. The existing reusable
 workflows evaluate routing directly when GitHub dispatches each job, including
 the nested change-scope classifier and coverage uploader.
 
+## Provider priority
+
+Prefer, in order: GitHub-hosted runners (included minutes), the configured
+run.cloud pool, Blacksmith, and only then a private pool. Hosted is the default:
+leave `CI_RUNNER_MODE` empty or `github` unless a job genuinely needs the private
+image or the private network.
+
+`CI_RUNNER_MODE=self-hosted` is a break-glass switch. It sends every profile in
+that repository to its configured labels, including the approval and merge jobs
+that run fine on hosted, so a repository in that mode without a documented
+private requirement is misconfigured. Keep the mode off and select only the
+profile that needs isolation, for example `CI_RUNNER_RELEASE_LABELS` for signed
+publication.
+
+The label variables accept any existing label, so one profile can move to hosted
+without editing a workflow: `CI_RUNNER_AUTOMATION_LABELS=["ubuntu-latest"]` runs
+approval and merge on hosted while CI keeps its private toolchain. A job that
+asserts tools only the private image carries (`actionlint`, `uv`, `trivy`,
+`terraform`, `gh` 2.106) cannot move until the hosted job installs them. Remove
+`CI_HOSTED_RUNNERS_ENABLED=false` when hosted is wanted; it exists to stop
+hosted spend, not to select a private pool.
+
+Where the reusable [runner ladder](../.github/workflows/runner-ladder.yml) is
+adopted, it tries the run.cloud tier where `CI_RUNNER_CLOUD_LABELS` is set, then
+GitHub-hosted, then Blacksmith, then the private pool. The ladder puts run.cloud
+first only because its gate needs a provider that starts even when hosted minutes
+are refused; with no cloud label configured the hosted tier is first. Blacksmith
+offers organization runners only, so personal-account repositories skip it.
+
+A host-local private pool is a single worker by design: `maxRunners` is per
+scale set, so every repository sharing that node serializes behind whichever job
+holds it. Routine CI and routine merge work must not depend on it, or one
+repository's matrix starves every other queue.
+
 ## Configuration
 
 Configure Actions variables in the **calling repository or its organization**:
