@@ -486,8 +486,9 @@ class RunnerArtifactsTests(unittest.TestCase):
         path = self.root / 'outer.tar'
         path.write_bytes(layer_bytes([(r'notes\entry.txt', b'not an OCI member')]))
         digest = oci.digest_file(path)
+        size = path.stat().st_size
         with self.assertRaisesRegex(ValueError, 'Noncanonical OCI path'):
-            oci.Archive(path, digest, path.stat().st_size)
+            oci.Archive(path, digest, size)
 
     def test_effective_files_reject_changed_layout_before_using_metadata(self):
         proof = self.verify(additional=([('var/lib/dpkg/status', b'Package: example\n')],))
