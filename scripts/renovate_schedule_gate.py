@@ -164,6 +164,38 @@ def _production_completion(api, prefix, candidate):
     return None
 
 
+def _completed_production(api, prefix, candidate, now):
+    """Completion time of a candidate sweep, rejecting impossible timestamps."""
+    completed = _production_completion(api, prefix, candidate)
+    if completed is None:
+        return None
+    if completed > now + dt.timedelta(minutes=5):
+        raise MetadataError("Production completion is unexpectedly in the future")
+    return completed
+
+
+def _history_verdict(api, prefix, workflow_id, branch, now, cutoff, run_id,
+                     current_created):
+    """Return why an earlier run blocks this cycle, or None when none does."""
+    lookups = 0
+    for candidate in _history(api, prefix, workflow_id, branch, now):
+        candidate_id = positive_id(candidate.get("id"))
+        if candidate_id == run_id or candidate.get("head_branch") != branch:
+            continue
+        active = _earlier_active(candidate, candidate_id, current_created)
+        if active is not None:
+            return f"earlier-run-still-active:{active}"
+        if not _lookup_eligible(candidate, cutoff):
+            continue
+        lookups += 1
+        if lookups > MAX_JOB_LOOKUPS:
+            raise MetadataError("Too many recent successful runs to inspect safely")
+        completed = _completed_production(api, prefix, candidate, now)
+        if completed is not None and completed >= cutoff:
+            return f"production-in-current-cycle:{candidate_id}"
+    return None
+
+
 def decide(event, repository, run_id, branch, api, now, primary_time="09:23"):
     # Dispatch retains its explicit dry-run/production input and never needs history.
     if event == "workflow_dispatch":
@@ -176,26 +208,11 @@ def decide(event, repository, run_id, branch, api, now, primary_time="09:23"):
     workflow_id, current_created = _schedule_context(api, prefix, run_id, branch)
     run_id = positive_id(run_id)
     cutoff = cycle_start(now, primary_time)
-    lookups = 0
-    for candidate in _history(api, prefix, workflow_id, branch, now):
-        candidate_id = positive_id(candidate.get("id"))
-        if candidate_id == run_id or candidate.get("head_branch") != branch:
-            continue
-        active = _earlier_active(candidate, candidate_id, current_created)
-        if active is not None:
-            return False, f"earlier-run-still-active:{active}"
-        if not _lookup_eligible(candidate, cutoff):
-            continue
-        lookups += 1
-        if lookups > MAX_JOB_LOOKUPS:
-            raise MetadataError("Too many recent successful runs to inspect safely")
-        completed = _production_completion(api, prefix, candidate)
-        if completed is None:
-            continue
-        if completed > now + dt.timedelta(minutes=5):
-            raise MetadataError("Production completion is unexpectedly in the future")
-        if completed >= cutoff:
-            return False, f"production-in-current-cycle:{candidate_id}"
+    blocked = _history_verdict(
+        api, prefix, workflow_id, branch, now, cutoff, run_id, current_created
+    )
+    if blocked is not None:
+        return False, blocked
     return True, "no-production-in-current-cycle"
 
 
