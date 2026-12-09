@@ -121,15 +121,17 @@ class ScheduleGateTests(unittest.TestCase):
         self.assertTrue(self.decide(API([run(id=20), run(head_branch="feature")], [job()]))[0])
 
     def test_completed_future_timestamp_fails(self):
+        api = API([run()], [job(completed=iso(-1))])
         with self.assertRaises(gate.MetadataError):
-            self.decide(API([run()], [job(completed=iso(-1))]))
+            self.decide(api)
 
     def test_api_failure_is_not_a_permit(self):
         class Broken(API):
             def get(self, _):
                 raise gate.MetadataError("unavailable")
+        api = Broken()
         with self.assertRaises(gate.MetadataError):
-            self.decide(Broken())
+            self.decide(api)
 
     def test_incomplete_metadata_is_not_a_permit(self):
         class Broken(API):
@@ -137,8 +139,9 @@ class ScheduleGateTests(unittest.TestCase):
                 if "/workflows/" in path:
                     return {"workflow_runs": None}
                 return super().get(path)
+        api = Broken()
         with self.assertRaises(gate.MetadataError):
-            self.decide(Broken())
+            self.decide(api)
 
     def test_bounded_pagination_fails_instead_of_truncating(self):
         api = API([run()] * 100)
@@ -147,8 +150,9 @@ class ScheduleGateTests(unittest.TestCase):
         self.assertEqual(len(api.calls), gate.MAX_PAGES + 1)
 
     def test_candidate_job_lookups_are_bounded(self):
+        api = API([run(id=i, event="workflow_dispatch") for i in range(30, 50)], [job(marked=False)])
         with self.assertRaises(gate.MetadataError):
-            self.decide(API([run(id=i, event="workflow_dispatch") for i in range(30, 50)], [job(marked=False)]))
+            self.decide(api)
 
     def test_attempt_specific_jobs_are_used(self):
         api = API([run(run_attempt=3)], [job()])
@@ -162,18 +166,21 @@ class ScheduleGateTests(unittest.TestCase):
                 if path.endswith("/runs/20"):
                     value["path"] = ".github/workflows/other.yml"
                 return value
+        api = Wrong()
         with self.assertRaises(gate.MetadataError):
-            self.decide(Wrong())
+            self.decide(api)
 
     def test_incomplete_job_steps_fail(self):
+        api = API([run()], [dict(name="renovate", conclusion="success", steps=None)])
         with self.assertRaises(gate.MetadataError):
-            self.decide(API([run()], [dict(name="renovate", conclusion="success", steps=None)]))
+            self.decide(api)
 
     def test_duplicate_named_steps_fail(self):
         value = job()
         value["steps"] *= 2
+        api = API([run()], [value])
         with self.assertRaises(gate.MetadataError):
-            self.decide(API([run()], [value]))
+            self.decide(api)
 
 
 if __name__ == "__main__":

@@ -59,9 +59,10 @@ RUSTDOC_LINK = re.compile(r'^(struct|enum|trait|fn|mod|type|const|static|macro|u
 
 LINK = re.compile(r'!?\[[^\]]*\]\((?P<target>[^)\s]+)(?:\s+"[^"]*")?\)')
 HTML_HREF = re.compile(r'href="(?P<target>[^"]+)"')
-HEADING = re.compile(r'^#{1,6}\s+(?P<title>.+)$', re.M)
-EXPLICIT_ANCHOR = re.compile(r'<a\s+[^>]*(?:id|name)="(?P<id>[^"]+)"')
-FENCE = re.compile(r'^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
+EXPLICIT_ANCHOR = re.compile(r'<a\s[^>]*(?:id|name)="(?P<id>[^"]+)"')
+MAX_HEADING_HASHES = 6
+MAX_FENCE_INDENT = 3
+FENCE_MARKERS = '`~'
 MERMAID_TYPES = re.compile(
     r'^\s*(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|'
     r'erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|'
@@ -93,6 +94,26 @@ def slugify(title: str) -> str:
     return re.sub(r'\s', '-', text)
 
 
+def fence_line(line: str) -> tuple[str, str] | None:
+    """Return one opening or closing fence marker and info string, if present.
+
+    A fence is up to three leading spaces, a run of at least three backticks or
+    tildes, then the info string. Scanning the run directly avoids a backtracking
+    expression while matching the same lines.
+    """
+    indent = len(line) - len(line.lstrip(' '))
+    if indent > MAX_FENCE_INDENT:
+        return None
+    rest = line[indent:]
+    if not rest or rest[0] not in FENCE_MARKERS:
+        return None
+    char = rest[0]
+    length = len(rest) - len(rest.lstrip(char))
+    if length < 3:
+        return None
+    return rest[:length], rest[length:]
+
+
 def markdown_parts(text: str) -> tuple[str, list[tuple[str, str]], bool]:
     """Separate prose and fenced blocks, respecting marker type and length."""
     plain: list[str] = []
@@ -110,10 +131,10 @@ def markdown_parts(text: str) -> tuple[str, list[tuple[str, str]], bool]:
                 body.append(line)
             plain.append('\n')
             continue
-        match = FENCE.fullmatch(line.rstrip('\r\n'))
-        if match and not (match['marker'][0] == '`' and '`' in match['info']):
-            marker = match['marker']
-            info = match['info'].strip()
+        fence = fence_line(line.rstrip('\r\n'))
+        if fence and not (fence[0][0] == '`' and '`' in fence[1]):
+            marker = fence[0]
+            info = fence[1].strip()
             body = []
             plain.append('\n')
         else:
@@ -130,20 +151,104 @@ def prose(text: str) -> str:
 # about HTML is a code sample. They are stripped for link discovery only; anchors
 # still read them because a heading such as ``### `python-minimal/` `` slugs to
 # the text inside the backticks.
-INLINE_CODE = re.compile(r'(`+)(?!`).*?(?<!`)\1(?!`)')
+BACKTICK = '`'
+
+
+def _backtick_run(text: str, start: int) -> int:
+    """Return the index past the maximal backtick run beginning at start."""
+    end = start
+    while end < len(text) and text[end] == BACKTICK:
+        end += 1
+    return end
+
+
+def _matching_backtick_run(text: str, start: int, limit: int, length: int) -> int:
+    """Return the index past a same-length closing run before limit, or -1.
+
+    Runs are scanned forward so the whole span is resolved in one pass instead
+    of retrying every split of the opening run.
+    """
+    position = start
+    while position < limit:
+        opening = text.find(BACKTICK, position, limit)
+        if opening < 0:
+            return -1
+        closing = _backtick_run(text, opening)
+        if closing - opening == length:
+            return closing
+        position = closing
+    return -1
+
+
+def strip_inline_code(text: str) -> str:
+    """Remove inline code spans, matching only runs on the same line."""
+    kept: list[str] = []
+    index = 0
+    while index < len(text):
+        opening = text.find(BACKTICK, index)
+        if opening < 0:
+            break
+        kept.append(text[index:opening])
+        run_end = _backtick_run(text, opening)
+        line_end = text.find('\n', run_end)
+        if line_end < 0:
+            line_end = len(text)
+        closing = _matching_backtick_run(text, run_end, line_end, run_end - opening)
+        kept.append(text[opening:run_end] if closing < 0 else '')
+        index = run_end if closing < 0 else closing
+    kept.append(text[index:])
+    return ''.join(kept)
 
 
 def linkable(text: str) -> str:
     """Prose with inline code spans removed, for link discovery."""
-    return INLINE_CODE.sub('', prose(text))
+    return strip_inline_code(prose(text))
+
+
+def heading_titles(text: str) -> list[str]:
+    """Yield each ATX heading title from prose in one forward pass.
+
+    The heading marker may be followed by whitespace that continues onto later
+    lines; a title starts at the next non-whitespace character and ends with its
+    line, which keeps the scan equivalent to the previous expression.
+    """
+    titles: list[str] = []
+    lines = text.split('\n')
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        hashes = len(line) - len(line.lstrip('#'))
+        if not 1 <= hashes <= MAX_HEADING_HASHES:
+            index += 1
+            continue
+        rest = line[hashes:]
+        if rest and not rest[0].isspace():
+            index += 1
+            continue
+        title = rest.lstrip()
+        while not title and index + 1 < len(lines):
+            index += 1
+            title = lines[index].lstrip()
+        if title:
+            titles.append(title)
+        index += 1
+    return titles
+
+
+def strip_closing_hashes(title: str) -> str:
+    """Drop a trailing `` ###`` ATX closing sequence without a backtracking regex."""
+    trimmed = title.rstrip()
+    body = trimmed.rstrip('#')
+    if body == trimmed or not body or not body[-1].isspace():
+        return title
+    return body.rstrip()
 
 
 def anchors(text: str) -> set[str]:
     text = prose(text)
     found: set[str] = set()
-    for match in HEADING.finditer(text):
-        title = re.sub(r'\s+#+\s*$', '', match.group('title'))
-        base = slugify(title)
+    for title in heading_titles(text):
+        base = slugify(strip_closing_hashes(title))
         candidate = base
         number = 0
         while candidate in found:
@@ -157,6 +262,7 @@ def anchors(text: str) -> set[str]:
 # A published site links its pages by route, not by filesystem path. Recognise
 # the page directories of the common static-site layouts; a route is accepted
 # only when the page source is really there.
+README = 'README.md'
 PAGE_DIRS = {'pages', 'app'}
 PAGE_SUFFIXES = ('.md', '.mdx', '.tsx', '.jsx', '.js', '.ts', '.html')
 SKIP_WALK = {'.git', 'node_modules', 'vendor', 'dist', 'build', 'out', 'target'}
@@ -175,6 +281,21 @@ def page_roots(root: Path) -> list[Path]:
     return found
 
 
+def _first_existing(candidates) -> Path | None:
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def _page_for_base(base: Path) -> Path | None:
+    """A route resolves to a suffixed page file or a directory index."""
+    suffixed = _first_existing(base.with_name(base.name + suffix) for suffix in PAGE_SUFFIXES)
+    return suffixed or _first_existing(base / f'index{suffix}' for suffix in PAGE_SUFFIXES)
+
+
+def _generated_source(base: Path) -> Path | None:
+    """Sites that emit ``guide.html`` from ``guide.md`` link the generated route."""
+    return _first_existing(base.with_suffix(suffix) for suffix in PAGE_SUFFIXES)
+
+
 def route_target(destination: str, discover_pages: Callable[[], list[Path]]) -> Path | None:
     """Resolve a site route such as ``/getting-started`` to its page source.
 
@@ -186,25 +307,21 @@ def route_target(destination: str, discover_pages: Callable[[], list[Path]]) -> 
     if not segments or any(part in {'.', '..'} for part in segments):
         return None
     bases = [pages.joinpath(*segments) for pages in discover_pages()]
+    exact = next((base for base in bases
+                  if base.suffix in PAGE_SUFFIXES and base.is_file()), None)
+    if exact is not None:
+        return exact
     for base in bases:
-        if base.suffix in PAGE_SUFFIXES and base.is_file():
-            return base
-    for base in bases:
-        for candidate in (base.with_name(base.name + suffix) for suffix in PAGE_SUFFIXES):
-            if candidate.is_file():
-                return candidate
-        for suffix in PAGE_SUFFIXES:
-            entry = base / f'index{suffix}'
-            if entry.is_file():
-                return entry
+        found = _page_for_base(base)
+        if found is not None:
+            return found
     # Some sites generate guide.html from guide.md. Other suffixes are part of
     # the requested route, such as a dotted slug or a missing download.
     if Path(segments[-1]).suffix == '.html':
         for base in bases:
-            for suffix in PAGE_SUFFIXES:
-                source = base.with_suffix(suffix)
-                if source.is_file():
-                    return source
+            found = _generated_source(base)
+            if found is not None:
+                return found
     return None
 
 
@@ -216,8 +333,12 @@ def local_target(
     if url.scheme or url.netloc:
         return None
     destination = unquote(url.path)
-    target = (root / destination.lstrip('/') if destination.startswith('/')
-              else source.parent / destination) if destination else source
+    if not destination:
+        target = source
+    elif destination.startswith('/'):
+        target = root / destination.lstrip('/')
+    else:
+        target = source.parent / destination
     if not target.exists() and destination.startswith('/'):
         route = route_target(destination, discover_pages)
         if route is not None:
@@ -226,8 +347,8 @@ def local_target(
     # README. Resolve to the README only when one exists, so anchor and index
     # checks still see a document; otherwise keep the directory itself, which
     # ``check_links`` accepts because it exists.
-    if target.is_dir() and (target / 'README.md').is_file():
-        target = target / 'README.md'
+    if target.is_dir() and (target / README).is_file():
+        target = target / README
     return target
 
 
@@ -251,13 +372,8 @@ def regular_document(root: Path, path: Path) -> bool:
     return True
 
 
-def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Path]:
-    """Prove equivalent local pages behind immutable self-permalinks, offline.
-
-    Batch metadata/content reads keep the Git process count independent of the
-    number of links. Unknown commits, replacements and lazy fetches cannot supply
-    evidence. Unsupported Git versions simply do not prove a permalink.
-    """
+def _permalink_candidates(root: Path, documents: dict[Path, str]) -> dict[str, tuple[str, str]]:
+    """Same-repository GitHub blob links to regular tracked pages."""
     candidates: dict[str, tuple[str, str]] = {}
     for text in documents.values():
         for link in LINK.findall(text) + HTML_HREF.findall(text):
@@ -272,8 +388,11 @@ def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Pa
                     or path.resolve() not in documents or not regular_document(root, path)):
                 continue
             candidates[link] = ('/'.join(parts[:2]), parts[3].lower() + ':' + parts[4])
-    if not candidates:
-        return {}
+    return candidates
+
+
+def _git_reader(root: Path) -> Callable[..., bytes]:
+    """Batched, environment-isolated Git reads with lazy fetch disabled."""
     environment = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     environment.update(GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0',
                        GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
@@ -285,34 +404,83 @@ def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Pa
             input=data, stderr=subprocess.DEVNULL, env=environment, timeout=10,
         )
 
+    return read
+
+
+def _repository(origin: str) -> str | None:
+    """The ``owner/name`` of a GitHub origin, or None for any other remote."""
+    if origin.startswith('git@github.com:'):
+        return origin.removeprefix('git@github.com:').removesuffix('.git')
+    if origin.startswith('https://github.com/'):
+        return origin.removeprefix('https://github.com/').removesuffix('.git')
+    return None
+
+
+def _tracked_paths(read: Callable[..., bytes]) -> set[str]:
+    tracked = set()
+    for row in read('ls-files', '--stage', '-z').split(b'\0'):
+        if row:
+            metadata, path = row.split(b'\t', 1)
+            mode, _, stage = metadata.split()
+            if mode in {b'100644', b'100755'} and stage == b'0':
+                tracked.add(path.decode())
+    return tracked
+
+
+def _batch_check(read: Callable[..., bytes], requests: list[str]):
+    """Object type/mode/size rows keyed by request, or None when incomplete."""
+    metadata = read('cat-file', '--batch-check=%(objectname)\t%(objecttype)\t%(objectmode)\t%(objectsize)',
+                    data=''.join(x + '\n' for x in requests).encode()).splitlines()
+    if len(metadata) != len(requests):
+        return None
+    return {request: line.split(b'\t') for request, line in zip(requests, metadata)}
+
+
+def _blob_contents(read: Callable[..., bytes], objects: list[bytes]):
+    """Exact blob payloads keyed by object id, or None when the stream is odd."""
+    payload = read('cat-file', '--batch', data=b''.join(oid + b'\n' for oid in objects))
+    contents = {}
+    offset = 0
+    for oid in objects:
+        end = payload.index(b'\n', offset)
+        actual, kind, size = payload[offset:end].split()
+        size = int(size)
+        offset = end + 1
+        if (actual != oid or kind != b'blob' or len(payload) < offset + size + 1
+                or payload[offset + size:offset + size + 1] != b'\n'):
+            return None
+        contents[oid] = payload[offset:offset + size]
+        offset += size + 1
+    return contents if offset == len(payload) else None
+
+
+def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Path]:
+    """Prove equivalent local pages behind immutable self-permalinks, offline.
+
+    Batch metadata/content reads keep the Git process count independent of the
+    number of links. Unknown commits, replacements and lazy fetches cannot supply
+    evidence. Unsupported Git versions simply do not prove a permalink.
+    """
+    candidates = _permalink_candidates(root, documents)
+    if not candidates:
+        return {}
+    read = _git_reader(root)
     try:
-        origin = read('config', '--local', '--get', 'remote.origin.url').decode().strip()
-        if origin.startswith('git@github.com:'):
-            repository = origin.removeprefix('git@github.com:').removesuffix('.git')
-        elif origin.startswith('https://github.com/'):
-            repository = origin.removeprefix('https://github.com/').removesuffix('.git')
-        else:
+        repository = _repository(read('config', '--local', '--get', 'remote.origin.url')
+                                 .decode().strip())
+        if repository is None:
             return {}
         matched = {link: spec for link, (repo, spec) in candidates.items()
                    if repo.casefold() == repository.casefold()}
         if not matched:
             return {}
-        tracked_paths = set()
-        for row in read('ls-files', '--stage', '-z').split(b'\0'):
-            if row:
-                metadata, path = row.split(b'\t', 1)
-                mode, _, stage = metadata.split()
-                if mode in {b'100644', b'100755'} and stage == b'0':
-                    tracked_paths.add(path.decode())
+        tracked_paths = _tracked_paths(read)
         specs = sorted({spec for spec in matched.values()
                         if spec.split(':', 1)[1] in tracked_paths})
         revisions = sorted({spec.split(':', 1)[0] for spec in specs})
-        requests = revisions + specs
-        metadata = read('cat-file', '--batch-check=%(objectname)\t%(objecttype)\t%(objectmode)\t%(objectsize)',
-                        data=''.join(x + '\n' for x in requests).encode()).splitlines()
-        if len(metadata) != len(requests):
+        rows = _batch_check(read, revisions + specs)
+        if rows is None:
             return {}
-        rows = {request: line.split(b'\t') for request, line in zip(requests, metadata)}
         valid_commits = {rev for rev in revisions if len(rows[rev]) == 4
                          and rows[rev][0].decode() == rev and rows[rev][1] == b'commit'}
         local: dict[str, tuple[bytes, bytes]] = {}
@@ -325,20 +493,8 @@ def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Pa
             if int(fields[3]) == len(current):
                 local[spec] = (fields[0], current)
         objects = sorted({oid for oid, _ in local.values()})
-        payload = read('cat-file', '--batch', data=b''.join(oid + b'\n' for oid in objects))
-        contents = {}
-        offset = 0
-        for oid in objects:
-            end = payload.index(b'\n', offset)
-            actual, kind, size = payload[offset:end].split()
-            size = int(size)
-            offset = end + 1
-            if (actual != oid or kind != b'blob' or len(payload) < offset + size + 1
-                    or payload[offset + size:offset + size + 1] != b'\n'):
-                return {}
-            contents[oid] = payload[offset:offset + size]
-            offset += size + 1
-        if offset != len(payload):
+        contents = _blob_contents(read, objects)
+        if contents is None:
             return {}
         return {link: (root / spec.split(':', 1)[1]).resolve()
                 for link, spec in matched.items() if spec in local
@@ -365,6 +521,21 @@ def check_links(root: Path, files: list[Path]) -> list[str]:
     return errors
 
 
+def _missing_fragment(root: Path, path: Path, link: str,
+                      resolve: Callable[[Path, str], Path | None]) -> str | None:
+    """The reported fragment when a Markdown anchor does not resolve."""
+    if '#' not in link:
+        return None
+    fragment = urlsplit(link.strip('<>')).fragment
+    target = resolve(path, link)
+    if (target is None or not inside(root, target) or not target.is_file()
+            or target.suffix != '.md' or not fragment):
+        return None
+    if unquote(fragment) not in anchors(target.read_text(encoding='utf-8')):
+        return fragment
+    return None
+
+
 def check_anchors(root: Path, files: list[Path]) -> list[str]:
     errors: list[str] = []
     resolve = link_resolver(root)
@@ -375,14 +546,8 @@ def check_anchors(root: Path, files: list[Path]) -> list[str]:
             continue
         body = prose(path.read_text(encoding='utf-8'))
         for link in LINK.findall(body) + HTML_HREF.findall(body):
-            if '#' not in link:
-                continue
-            fragment = urlsplit(link.strip('<>')).fragment
-            target = resolve(path, link)
-            if (target is None or not inside(root, target) or not target.is_file()
-                    or target.suffix != '.md' or not fragment):
-                continue
-            if unquote(fragment) not in anchors(target.read_text(encoding='utf-8')):
+            fragment = _missing_fragment(root, path, link, resolve)
+            if fragment is not None:
                 errors.append(f'{path.relative_to(root)}: missing anchor #{fragment}')
     return errors
 
@@ -399,22 +564,11 @@ def check_svg(root: Path, files: list[Path]) -> list[str]:
     return errors
 
 
-def check_index(root: Path, files: list[Path]) -> list[str]:
-    docs = root / 'docs'
-    index = docs / 'README.md'
-    if not docs.is_dir():
-        return []
-    if not index.is_file():
-        return ['docs/README.md: missing navigation index']
-    if not regular_document(root, index):
-        return ['docs/README.md: navigation index must be a regular repository file']
-    documents = {p.resolve(): prose(p.read_text(encoding='utf-8'))
-                 for p in files if p.suffix == '.md' and docs in p.parents
-                 and regular_document(root, p)}
-    permalinks = immutable_self_links(root, documents)
-    resolve = link_resolver(root)
+def _reachable_pages(root: Path, index: Path, documents: dict[Path, str], index_body: str,
+                     permalinks: dict[str, Path],
+                     resolve: Callable[[Path, str], Path | None]) -> set[Path]:
+    """Everything reachable from the navigation index, following every link kind."""
     reached: set[Path] = set()
-    index_body = prose(index.read_text(encoding='utf-8'))
     pending = [index.resolve()]
     while pending:
         page = pending.pop()
@@ -428,6 +582,25 @@ def check_index(root: Path, files: list[Path]) -> list[str]:
                 target = target.resolve()
                 if target in documents and target.is_file() and target not in reached:
                     pending.append(target)
+    return reached
+
+
+def check_index(root: Path, files: list[Path]) -> list[str]:
+    docs = root / 'docs'
+    index = docs / README
+    if not docs.is_dir():
+        return []
+    if not index.is_file():
+        return [f'docs/{README}: missing navigation index']
+    if not regular_document(root, index):
+        return [f'docs/{README}: navigation index must be a regular repository file']
+    documents = {p.resolve(): prose(p.read_text(encoding='utf-8'))
+                 for p in files if p.suffix == '.md' and docs in p.parents
+                 and regular_document(root, p)}
+    permalinks = immutable_self_links(root, documents)
+    resolve = link_resolver(root)
+    index_body = prose(index.read_text(encoding='utf-8'))
+    reached = _reachable_pages(root, index, documents, index_body, permalinks, resolve)
     errors: list[str] = []
     for path in files:
         if docs not in path.parents or path.suffix != '.md':
@@ -435,7 +608,7 @@ def check_index(root: Path, files: list[Path]) -> list[str]:
         if path == index or path.name in SHARED_BOILERPLATE:
             continue
         if path.resolve() not in reached:
-            errors.append(f'{path.relative_to(root)}: not linked from docs/README.md')
+            errors.append(f'{path.relative_to(root)}: not linked from docs/{README}')
     return errors
 
 

@@ -527,8 +527,9 @@ class RunnerGoToolTests(unittest.TestCase):
         target = self.root / 'unpacked'
         TOOLS.unpack(archive, target, self.spec(archive, {'link': 'real'}))
         self.assertEqual((target / 'link').read_text(), 'data')
+        spec = self.spec(archive, {'link': 'real'})
         with self.assertRaisesRegex(ValueError, 'already exists'):
-            TOOLS.unpack(archive, target, self.spec(archive, {'link': 'real'}))
+            TOOLS.unpack(archive, target, spec)
 
     def test_unsafe_members_fail_before_destination_exists(self):
         cases = [
@@ -543,8 +544,9 @@ class RunnerGoToolTests(unittest.TestCase):
             with self.subTest(entries=entries):
                 archive = self.archive(entries)
                 target = self.root / 'unpacked'
+                spec = self.spec(archive)
                 with self.assertRaises(ValueError):
-                    TOOLS.unpack(archive, target, self.spec(archive))
+                    TOOLS.unpack(archive, target, spec)
                 self.assertFalse(target.exists())
 
     def test_digest_or_oversized_member_rejected(self):
@@ -553,14 +555,16 @@ class RunnerGoToolTests(unittest.TestCase):
         spec['archive_sha256'] = '0' * 64
         with self.assertRaisesRegex(ValueError, 'digest'):
             TOOLS.unpack(archive, self.root / 'unpacked', spec)
+        limited = self.spec(archive)
         with patch.object(TOOLS, 'MAX_SOURCE', 1), self.assertRaisesRegex(ValueError, 'limits'):
-            TOOLS.unpack(archive, self.root / 'unpacked', self.spec(archive))
+            TOOLS.unpack(archive, self.root / 'unpacked', limited)
 
     def test_writes_beneath_symlink_rejected(self):
         archive = self.archive([('upstream/alias', tarfile.SYMTYPE, 'real'),
                                 ('upstream/alias/child', tarfile.REGTYPE, 'data')])
+        spec = self.spec(archive, {'alias': 'real'})
         with self.assertRaisesRegex(ValueError, 'through a symlink'):
-            TOOLS.unpack(archive, self.root / 'out', self.spec(archive, {'alias': 'real'}))
+            TOOLS.unpack(archive, self.root / 'out', spec)
 
     def test_builds_preserve_features_and_identify_downstream_version(self):
         for name, spec in self.manifest['components'].items():

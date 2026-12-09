@@ -251,10 +251,16 @@ def pool_values(scope, profile, image, node, node_ip, inventory, *, held=False,
                  # Combining add/drop ALL makes containerd emit an empty capability set.
                  'securityContext': {'runAsUser': 0, 'privileged': False,
                                      'capabilities': {'add': ['ALL']}}}
+    if held:
+        worker_limit = 0
+    elif max_runners is None:
+        worker_limit = 1
+    else:
+        worker_limit = max_runners
     result = {'githubConfigUrl': 'https://github.com/' + scope,
               'githubConfigSecret': secret,
               'runnerScaleSetName': release_name(scope, profile),
-              'scaleSetLabels': [profile_label], 'minRunners': 0, 'maxRunners': 0 if held else (1 if max_runners is None else max_runners),
+              'scaleSetLabels': [profile_label], 'minRunners': 0, 'maxRunners': worker_limit,
               'controllerServiceAccount': {'namespace': 'runner-reserve-system',
                                            'name': 'victron-reserve-controller'},
               'listenerTemplate': {'spec': {'nodeSelector': {'kubernetes.io/hostname':

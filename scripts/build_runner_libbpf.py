@@ -18,6 +18,10 @@ ORIG = 'libbpf_1.3.0.orig.tar.gz'
 DEBIAN = 'libbpf_1.3.0-2build2.debian.tar.xz'
 DSC = 'libbpf_1.3.0-2build2.dsc'
 PATCH = '0001-restrict-core-poisoning.patch'
+RELO_CORE_SOURCE = 'src/relo_core.c'
+ABI_MAP = 'src/libbpf.map'
+DEBIAN_SYMBOLS = 'debian/libbpf1.symbols'
+SONAME_FIELD = '(SONAME)'
 SOURCE_OPTIONS = ['--no-unapply-patches']
 BUILD_COMMAND = ['dpkg-buildpackage', '-us', '-uc', '-b', '-rfakeroot', '-j2',
                  '--source-option=--no-unapply-patches']
@@ -70,7 +74,7 @@ def validate_spec(spec):
         require(re.fullmatch('[0-9a-f]{64}', source['sha256'])
                 and 0 < source['bytes'] <= 2 * 1024 * 1024, 'Invalid source pin')
     require(spec['patch']['path'] == '.github/containers/libbpf/' + PATCH
-            and spec['patch']['target'] == 'src/relo_core.c', 'Unexpected patch target')
+            and spec['patch']['target'] == RELO_CORE_SOURCE, 'Unexpected patch target')
 
 
 def verify_inputs(inputs, spec):
@@ -88,6 +92,16 @@ def verify_inputs(inputs, spec):
                 'Source record checksum differs')
 
 
+def member_name(member, prefix):
+    """Reject missing, absolute, traversing or foreign archive member paths."""
+    name = member.name.rstrip('/')
+    path = PurePosixPath(name)
+    require(name and str(path) == name and not path.is_absolute()
+            and '..' not in path.parts and path.parts[0] == prefix,
+            'Unsafe source member path')
+    return name
+
+
 def extract(archive_path, destination, prefix):
     """These two pinned archives contain only directories and ordinary files."""
     with tarfile.open(archive_path) as archive:
@@ -96,11 +110,7 @@ def extract(archive_path, destination, prefix):
                 'Source archive exceeds reviewed bounds')
         seen, files = set(), set()
         for member in members:
-            name = member.name.rstrip('/')
-            path = PurePosixPath(name)
-            require(name and str(path) == name and not path.is_absolute()
-                    and '..' not in path.parts and path.parts[0] == prefix,
-                    'Unsafe source member path')
+            name = member_name(member, prefix)
             require(name not in seen and (member.isdir() or member.isreg())
                     and not member.issparse() and not member.mode & 0o7000,
                     'Unexpected source member type or duplicate')
@@ -136,10 +146,10 @@ def prepare(inputs, source, spec, patch_path, env):
     extract(inputs / ORIG, source, 'libbpf-1.3.0')
     extract(inputs / DEBIAN, source, 'debian')
     before = snapshot(source)
-    require(before['src/relo_core.c'][0] == spec['patch']['before_sha256'],
+    require(before[RELO_CORE_SOURCE][0] == spec['patch']['before_sha256'],
             'Original relocation source changed')
-    require(before['src/libbpf.map'][0] == spec['abi']['map_sha256']
-            and before['debian/libbpf1.symbols'][0] == spec['abi']['debian_symbols_sha256'],
+    require(before[ABI_MAP][0] == spec['abi']['map_sha256']
+            and before[DEBIAN_SYMBOLS][0] == spec['abi']['debian_symbols_sha256'],
             'Original ABI declarations changed')
     patches = source / 'debian/patches'
     patches.mkdir()
@@ -149,8 +159,8 @@ def prepare(inputs, source, spec, patch_path, env):
     run(['dpkg-source', *SOURCE_OPTIONS, '--before-build', '.'], source, env)
     after = snapshot(source)
     original_after = {name: after[name] for name in before}
-    require({name for name in before if before[name] != original_after[name]} == {'src/relo_core.c'}
-            and after['src/relo_core.c'][0] == spec['patch']['after_sha256'],
+    require({name for name in before if before[name] != original_after[name]} == {RELO_CORE_SOURCE}
+            and after[RELO_CORE_SOURCE][0] == spec['patch']['after_sha256'],
             'Backport changed unexpected source bytes or modes')
     require(all(name in before or name.startswith('.pc/') or name in {
         'debian/patches/' + PATCH, 'debian/patches/series'} for name in after),
@@ -189,11 +199,11 @@ def check_elf(path, arch):
 
 
 def check_soname(dynamic, expected):
-    lines = [line for line in dynamic.splitlines() if '(SONAME)' in line]
-    require(len(lines) == 1 and lines[0].count('(SONAME)') == 1,
+    lines = [line for line in dynamic.splitlines() if SONAME_FIELD in line]
+    require(len(lines) == 1 and lines[0].count(SONAME_FIELD) == 1,
             'Missing or duplicate SONAME field')
     line = lines[0]
-    _, opening, value = line.partition('(SONAME)')[2].partition('[')
+    _, opening, value = line.partition(SONAME_FIELD)[2].partition('[')
     name, closing, tail = value.partition(']')
     require(opening and closing and line.count('[') == line.count(']') == 1
             and name == expected and not tail.strip(), 'Malformed or changed SONAME')
@@ -239,9 +249,9 @@ def build():
     original = prepare(inputs, source, spec, ROOT / spec['patch']['path'], env)
     build_log = run(BUILD_COMMAND, source, env, 600)
     print(build_log, end='')
-    require(digest(source / 'src/relo_core.c') == spec['patch']['after_sha256']
-            and digest(source / 'src/libbpf.map') == spec['abi']['map_sha256']
-            and digest(source / 'debian/libbpf1.symbols') == spec['abi']['debian_symbols_sha256'],
+    require(digest(source / RELO_CORE_SOURCE) == spec['patch']['after_sha256']
+            and digest(source / ABI_MAP) == spec['abi']['map_sha256']
+            and digest(source / DEBIAN_SYMBOLS) == spec['abi']['debian_symbols_sha256'],
             'Build changed pinned source or ABI files')
     deb = WORK / f"libbpf1_{spec['downstream_source_version']}_{arch}.deb"
     fields = run(['dpkg-deb', '-f', str(deb), 'Package', 'Version', 'Architecture'], WORK, env)
@@ -257,7 +267,7 @@ def build():
     dynamic = run(['readelf', '-d', str(library)], WORK, env)
     check_soname(dynamic, spec['soname'])
     symbols = run(['nm', '-D', '--defined-only', str(library)], WORK, env)
-    count = check_exports((source / 'debian/libbpf1.symbols').read_text(), symbols)
+    count = check_exports((source / DEBIAN_SYMBOLS).read_text(), symbols)
     smoke = WORK / 'smoke.c'
     smoke.write_text(SMOKE)
     run(['cc', '-Wall', '-Wextra', '-Werror', '-I', str(source / 'src'), str(smoke),
@@ -266,7 +276,7 @@ def build():
     notices = OUTPUT / 'notices'
     notices.mkdir()
     for name in ('LICENSE', 'LICENSE.BSD-2-Clause', 'LICENSE.LGPL-2.1', 'debian/copyright',
-                 'debian/changelog', 'debian/libbpf1.symbols', 'src/libbpf.map'):
+                 'debian/changelog', DEBIAN_SYMBOLS, ABI_MAP):
         shutil.copyfile(source / name, notices / name.replace('/', '-'))
     shutil.copyfile(ROOT / spec['patch']['path'], notices / PATCH)
     shutil.copyfile(MANIFEST, notices / 'source-manifest.json')

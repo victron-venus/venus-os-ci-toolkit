@@ -34,6 +34,17 @@ def validate_adapter(root: Path, policy: dict) -> None:
     workflow = yaml.load(source, Loader=UniqueKeyLoader)
     call = workflow.get("on", {}).get("workflow_call", {})
     jobs = workflow.get("jobs", {})
+    validate_interface(workflow, call, jobs)
+    validate_secrets(call.get("secrets"))
+    job = next(iter(jobs.values()))
+    validate_job(job, source, config)
+    for permissions in (workflow.get("permissions", {}), job.get("permissions", {})):
+        validate_permissions(permissions)
+    validate_steps(job.get("steps", []))
+
+
+def validate_interface(workflow: dict, call: dict, jobs: dict) -> None:
+    """Refuse a worker whose reusable inputs or job count drifted."""
     if (
         set(workflow.get("on", {})) != {"workflow_call"}
         or set(call.get("inputs", {})) != set(INPUTS)
@@ -41,7 +52,10 @@ def validate_adapter(root: Path, policy: dict) -> None:
         or len(jobs) != 1
     ):
         raise ValueError("Closed worker must declare only the reviewed reusable interface")
-    secrets = call.get("secrets")
+
+
+def validate_secrets(secrets) -> None:
+    """Refuse a worker that is not limited to the eight required secrets."""
     if (
         not isinstance(secrets, dict)
         or set(secrets) != set(SECRETS)
@@ -53,7 +67,10 @@ def validate_adapter(root: Path, policy: dict) -> None:
         )
     ):
         raise ValueError("Closed worker must declare the eight required named environment secrets")
-    job = next(iter(jobs.values()))
+
+
+def validate_job(job: dict, source: str, config: dict) -> None:
+    """Refuse a worker job that could run elsewhere or publish its results."""
     if (
         job.get("runs-on") != RUNNER
         or job.get("environment") != config["environment"]
@@ -63,13 +80,20 @@ def validate_adapter(root: Path, policy: dict) -> None:
         or re.search(r"secrets\s*\[", source)
     ):
         raise ValueError("Closed worker requires the fixed hosted environment without public outputs")
-    for permissions in (workflow.get("permissions", {}), job.get("permissions", {})):
-        if not isinstance(permissions, dict) or any(
-            key not in {"contents", "actions"} or value not in {"read", "none"}
-            for key, value in permissions.items()
-        ):
-            raise ValueError("Closed worker permissions must be read-only")
-    for step in job.get("steps", []):
+
+
+def validate_permissions(permissions) -> None:
+    """Refuse any permission beyond read-only contents and actions."""
+    if not isinstance(permissions, dict) or any(
+        key not in {"contents", "actions"} or value not in {"read", "none"}
+        for key, value in permissions.items()
+    ):
+        raise ValueError("Closed worker permissions must be read-only")
+
+
+def validate_steps(steps: list) -> None:
+    """Refuse steps that would upload public artifacts or cache the workspace."""
+    for step in steps:
         if re.match(r"actions/(?:upload-artifact|upload-pages-artifact|cache)[@/]", step.get("uses", "")):
             raise ValueError("Closed worker cannot upload public artifacts or cache its workspace")
 

@@ -143,9 +143,10 @@ if (!fixtureMode) {
   apis.set('github', { getVulnerabilityAlerts: async () => alerts });
   setPlatformApi('github');
   let base = getConfig();
-  for (const file of ['renovate-ci.json', 'renovate-fleet.json']) {
-    base = mergeChildConfig(base, JSON.parse(await readFile(resolve(file), 'utf8')));
-  }
+  const presetFiles = await Promise.all(['renovate-ci.json', 'renovate-fleet.json'].map(async (file) =>
+    JSON.parse(await readFile(resolve(file), 'utf8'))));
+  // Merge order defines precedence, so the presets still apply one after another.
+  for (const presetFile of presetFiles) base = mergeChildConfig(base, presetFile);
   Object.assign(base, { baseBranch: 'main', semanticCommits: 'disabled', errors: [], warnings: [], repoIsOnboarded: true });
   const versioningByDatasource = { crate: 'cargo', npm: 'npm', 'github-tags': 'semver' };
   const dependency = (name, datasource = 'github-tags') => ({
@@ -178,7 +179,9 @@ if (!fixtureMode) {
   // Run sequentially because each fixture replaces the shared mocked platform's alerts.
   for (const [name, config, files, ecosystem, depName] of fixtures) {
     alerts = depName ? [{ security_vulnerability: { package: { ecosystem, name: depName }, first_patched_version: { identifier: '2.12.1' }, severity: 'high' }, security_advisory: { ghsa_id: 'GHSA-test-test-test', identifiers: [], summary: 'Synthetic', description: 'Synthetic', references: [], severity: 'high' } }] : [];
-    const planned = await branchifyUpgrades(await detectVulnerabilityAlerts(config), structuredClone(files));
+    // NOSONAR - the mocked platform returns the one `alerts` value installed above,
+    // so this fixture's plan must finish before the next fixture replaces it.
+    const planned = await branchifyUpgrades(await detectVulnerabilityAlerts(config), structuredClone(files)); // NOSONAR - replaces the shared mocked alerts above
     assert.equal(planned.branches.length, 1, `${name}: atomic branch lost`);
     const branch = planned.branches[0];
     assert.equal(branch.branchName, name.includes('foss') ? 'renovate/tauri-updater' : 'renovate/ci-workflows');

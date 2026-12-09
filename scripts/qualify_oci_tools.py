@@ -130,14 +130,14 @@ def observe_sentinel(path):
         return {"outside_write": None, "sentinel_error": type(error).__name__, "errno": error.errno}
 
 
-def escape_build(command, root, sentinel):
+def escape_build(command, root, host_marker):
     try:
         result = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired as error:
         try:
             write_json(root / "escape-result.json", {
                 "exit_code": None, "timed_out": True, "parent_components": 64,
-                **observe_sentinel(sentinel),
+                **observe_sentinel(host_marker),
             })
             text = "".join(data.decode(errors="replace") if isinstance(data, bytes) else data
                            for data in (error.stdout or "", error.stderr or ""))
@@ -145,7 +145,7 @@ def escape_build(command, root, sentinel):
         except OSError as save_error:
             error.add_note("Could not preserve timeout evidence: " + type(save_error).__name__)
         raise
-    observed = observe_sentinel(sentinel)
+    observed = observe_sentinel(host_marker)
     write_json(root / "escape-result.json", {
         "exit_code": result.returncode, "timed_out": False, "parent_components": 64, **observed,
     })
@@ -190,15 +190,15 @@ def build_fixture(root, binaries):
             require((output / "result").read_text() == "BUILD_PROBE_OK\n", "Wrong BuildKit result")
             require((output / "data/file").read_bytes() == b"archive-payload", "ADD extraction failed")
             # Exercise the daemon's real ADD path with a hostile parent traversal.
-            sentinel = root / "host-sentinel"
-            sentinel.write_bytes(b"unchanged")
-            traversal_entry = "../" * 64 + str(sentinel).lstrip("/")
+            host_marker = root / "host-sentinel"
+            host_marker.write_bytes(b"unchanged")
+            traversal_entry = "../" * 64 + str(host_marker).lstrip("/")
             make_archive(context / "escape.tar", [
                 (traversal_entry, b"escaped", tarfile.REGTYPE, ""),
             ])
             (context / "Dockerfile").write_text('FROM scratch\nADD escape.tar /data/\n')
             result = escape_build([*common, "--output", "type=local,dest=" + str(root / "escape-export")],
-                                  root, sentinel)
+                                  root, host_marker)
             require(daemon.poll() is None, "Traversal probe crashed the daemon")
             run([binaries / "buildctl", "--addr", endpoint, "debug", "workers"],
                 log=root / "post-traversal-workers.log", timeout=15)

@@ -2,8 +2,8 @@
 FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-libbpf
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential debhelper fakeroot libelf-dev zlib1g-dev pkg-config \
-        python3 ca-certificates curl patch \
+        build-essential ca-certificates curl debhelper fakeroot libelf-dev patch \
+        pkg-config python3 zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 libbpf-builder \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/sh libbpf-builder \
@@ -18,9 +18,9 @@ RUN umask 022 && TARGETARCH="$TARGETARCH" python3 scripts/build_runner_libbpf.py
 FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-gstreamer
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential dpkg-dev meson ninja-build pkg-config binutils \
-        libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-        python3 ca-certificates curl patch xz-utils \
+        binutils build-essential ca-certificates curl dpkg-dev \
+        libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev meson ninja-build \
+        patch pkg-config python3 xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 gstreamer-builder \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/sh gstreamer-builder \
@@ -182,7 +182,7 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
             && test -d "$destination" && test ! -L "$destination" || return 1; \
         shopt -s dotglob nullglob; \
         local entries=("$source"/*); \
-        if (( ${#entries[@]} )); then \
+        if [[ "${#entries[@]}" -gt 0 ]]; then \
             cp -a --remove-destination -- "${entries[@]}" "$destination/" || return; \
         fi; \
         touch -r "$source" "$destination"; \
@@ -194,7 +194,8 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && python3 /opt/victron-image-build/browsers/scripts/install_runner_browsers.py \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/victron-libbpf/ \
-    && cp -a --remove-destination /tmp/runner-libbpf/libbpf1.deb /tmp/runner-libbpf/installed.sha256 /tmp/victron-libbpf/ \
+    && cp -a --remove-destination /tmp/runner-libbpf/libbpf1.deb \
+        /tmp/runner-libbpf/installed.sha256 /tmp/victron-libbpf/ \
     && mkdir -p /usr/local/share/victron-libbpf/ \
     && copy_contents /tmp/runner-libbpf/notices /usr/local/share/victron-libbpf/ \
     && dpkg -i /tmp/victron-libbpf/libbpf1.deb \
@@ -202,7 +203,10 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && sha256sum --check /tmp/victron-libbpf/installed.sha256 \
     && rm -rf /tmp/victron-libbpf \
     && mkdir -p /tmp/victron-gstreamer/ \
-    && cp -a --remove-destination /tmp/runner-gstreamer/libgstreamer-plugins-bad1.0-0.deb /tmp/runner-gstreamer/gstreamer1.0-plugins-bad.deb /tmp/runner-gstreamer/installed.sha256 /tmp/victron-gstreamer/ \
+    && cp -a --remove-destination \
+        /tmp/runner-gstreamer/libgstreamer-plugins-bad1.0-0.deb \
+        /tmp/runner-gstreamer/gstreamer1.0-plugins-bad.deb \
+        /tmp/runner-gstreamer/installed.sha256 /tmp/victron-gstreamer/ \
     && mkdir -p /usr/local/share/victron-gstreamer/ \
     && copy_contents /tmp/runner-gstreamer/notices /usr/local/share/victron-gstreamer/ \
     && dpkg --path-include='/usr/share/locale/*/LC_MESSAGES/gst-plugins-bad-1.0.mo' \
@@ -211,9 +215,10 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && test "$(dpkg-query -W -f='${Version}' gstreamer1.0-plugins-bad)" = '1.24.2-1ubuntu4+victron1' \
     && sha256sum --check /tmp/victron-gstreamer/installed.sha256 \
     && rm -rf /tmp/victron-gstreamer \
+    && tls_flags=(--proto '=https' --proto-redir '=https') \
     && arch="$(dpkg --print-architecture)" \
     && case "$arch" in amd64|arm64) ;; *) exit 1 ;; esac \
-    && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 33554432 \
         "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_${arch}.tar.gz" \
         --output /tmp/reserve-gh/archive.tar.gz \
@@ -240,13 +245,13 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && mkdir -p /usr/local/bin \
     && cp -a --remove-destination /tmp/runner-node /usr/local/bin/node \
     && mkdir -p /usr/local/lib/node_modules \
-    && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 20971520 \
         https://registry.npmjs.org/npm/-/npm-11.21.1.tgz --output /opt/victron-image-build/npm/npm.tgz \
-    && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 20971520 \
         https://registry.npmjs.org/undici/-/undici-6.29.1.tgz --output /opt/victron-image-build/npm/undici.tgz \
-    && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 20971520 \
         https://registry.npmjs.org/ip-address/-/ip-address-10.7.4.tgz --output /opt/victron-image-build/npm/ip-address.tgz \
     && python3 /opt/victron-image-build/npm/scripts/install_runner_npm.py \

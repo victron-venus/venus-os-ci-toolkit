@@ -32,8 +32,9 @@ METADATA_EVENT = TRUSTED_EVENT.replace(
     "github.event_name == 'pull_request'",
     "contains(fromJSON('[\"pull_request\",\"pull_request_target\",\"pull_request_review\"]'), github.event_name)",
 )
+TYPESCRIPT_CI = "typescript-ci.yml"
 ACTIVE_WORKFLOWS = {
-    "python-ci.yml": "ci", "go-ci.yml": "ci", "typescript-ci.yml": "ci",
+    "python-ci.yml": "ci", "go-ci.yml": "ci", TYPESCRIPT_CI: "ci",
     "rust-ci.yml": "ci", "terraform-ci.yml": "ci", "security-scan.yml": "ci",
     "ci.yml": "ci", "contract-tests.yml": "ci", "fuzz.yml": "ci",
     "auto-approve-reusable.yml": "automation", "auto-merge.yml": "automation",
@@ -43,6 +44,49 @@ ACTIVE_WORKFLOWS = {
 }
 
 
+def _budget_boundary(profile, trusted, fallback):
+    """Add the private-dispatch boundary and the strict empty-selection fallback."""
+    if profile != "ci":
+        raise ValueError("Hosted budget selection supports the CI profile only")
+    # A private repository writer may dispatch its own branch. Public branch
+    # and fork jobs must never gain reserve access from a budget setting.
+    budget_trusted = (
+        f"({trusted} || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && "
+        "github.event.repository.private == true && github.event_name == 'workflow_dispatch'))"
+    )
+    # An empty runner selection is a configuration error before allocation,
+    # not a successful skip or an implicit fallback to paid hosted compute.
+    budget_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '[\"ubuntu-latest\"]')"
+    return budget_trusted, budget_fallback
+
+
+def _browser_matrix_selection(managed, fallback, profile, explicit_input, hosted_budget):
+    """Keep matrix rows on their own requested runner label."""
+    if profile != "ci" or explicit_input is not None:
+        raise ValueError("Browser matrices support only the CI profile")
+    matrix_fallback = "format('[\"{0}\"]', matrix.os)"
+    if hosted_budget:
+        matrix_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || " + matrix_fallback + ")"
+    return "matrix.os == 'ubuntu-latest' && " + managed.removesuffix(
+        " || " + fallback
+    ) + " || " + matrix_fallback
+
+
+def _explicit_input_selection(managed, trusted, explicit_input, scalar, hosted_budget):
+    """Prefer a caller's reviewed explicit input over the managed selection."""
+    if explicit_input not in {"runner", "runner-labels"}:
+        raise ValueError("Unsupported explicit runner input")
+    default = "ubuntu-latest" if scalar else '["ubuntu-latest"]'
+    value = f"toJSON(inputs.{explicit_input})" if scalar else f"inputs.{explicit_input}"
+    # Existing private callers retain their reviewed explicit pool selection.
+    # Public callers cannot use an input to bypass the fork/event boundary.
+    explicit_allowed = "vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && " if hosted_budget else ""
+    return (
+        f"{explicit_allowed}(github.event.repository.private || {trusted}) && "
+        f"inputs.{explicit_input} != '{default}' && {value} || ({managed})"
+    )
+
+
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
@@ -50,41 +94,18 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
     trusted = {"ci": TRUSTED_EVENT, "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
     fallback = "'[\"ubuntu-latest\"]'"
     if hosted_budget:
-        if profile != "ci":
-            raise ValueError("Hosted budget selection supports the CI profile only")
-        # A private repository writer may dispatch its own branch. Public branch
-        # and fork jobs must never gain reserve access from a budget setting.
-        trusted = (
-            f"({trusted} || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && "
-            "github.event.repository.private == true && github.event_name == 'workflow_dispatch'))"
-        )
-        # An empty runner selection is a configuration error before allocation,
-        # not a successful skip or an implicit fallback to paid hosted compute.
-        fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '[\"ubuntu-latest\"]')"
+        trusted, fallback = _budget_boundary(profile, trusted, fallback)
     managed = (
         "(vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && "
         f"{trusted} && (vars.{variable} || '[]') || {fallback}"
     )
     if browser_matrix:
-        if profile != "ci" or explicit_input is not None:
-            raise ValueError("Browser matrices support only the CI profile")
-        matrix_fallback = "format('[\"{0}\"]', matrix.os)"
-        if hosted_budget:
-            matrix_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || " + matrix_fallback + ")"
-        managed = "matrix.os == 'ubuntu-latest' && " + managed.removesuffix(
-            " || " + fallback
-        ) + " || " + matrix_fallback
+        managed = _browser_matrix_selection(
+            managed, fallback, profile, explicit_input, hosted_budget
+        )
     if explicit_input is not None:
-        if explicit_input not in {"runner", "runner-labels"}:
-            raise ValueError("Unsupported explicit runner input")
-        default = "ubuntu-latest" if scalar else '["ubuntu-latest"]'
-        value = f"toJSON(inputs.{explicit_input})" if scalar else f"inputs.{explicit_input}"
-        # Existing private callers retain their reviewed explicit pool selection.
-        # Public callers cannot use an input to bypass the fork/event boundary.
-        explicit_allowed = "vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && " if hosted_budget else ""
-        managed = (
-            f"{explicit_allowed}(github.event.repository.private || {trusted}) && "
-            f"inputs.{explicit_input} != '{default}' && {value} || ({managed})"
+        managed = _explicit_input_selection(
+            managed, trusted, explicit_input, scalar, hosted_budget
         )
     return "${{ fromJSON(" + managed + ") }}"
 
@@ -165,6 +186,28 @@ def can_adapt_job(job):
     ]
 
 
+def _uses_aliases(workflow, job):
+    """Report whether a merge key or explicit anchor could hide a runner value."""
+    return any(
+        getattr(getattr(item, "anchor", None), "value", None) or getattr(item, "merge", None)
+        for item in (workflow, workflow["jobs"], job)
+    )
+
+
+def _adapt_job_runner(job, selected_profile, name, job_name):
+    """Replace one owned runner selection, returning whether it changed."""
+    runner = job.get("runs-on")
+    if runner == runner_labels(hosted_budget=True):
+        if selected_profile != "ci":
+            raise ValueError("Keep hosted-budget selection on CI or preserve it: " + name + ":" + job_name)
+        return False
+    selected = "ubuntu-latest" if selected_profile == "hosted" else runner_labels(selected_profile)
+    if runner == selected:
+        return False
+    job["runs-on"] = selected
+    return True
+
+
 def adapt_jobs(workflow, profile, name, *, job_profiles=None):
     """Edit owned Linux selections while preserving matrices and other platforms."""
     changed = False
@@ -174,18 +217,9 @@ def adapt_jobs(workflow, profile, name, *, job_profiles=None):
         selected_profile = (job_profiles or {}).get(job_name, profile)
         if selected_profile == "preserve" or not can_adapt_job(job):
             continue
-        runner = job.get("runs-on")
-        if any(getattr(getattr(item, "anchor", None), "value", None) or getattr(item, "merge", None)
-               for item in (workflow, workflow["jobs"], job)):
+        if _uses_aliases(workflow, job):
             raise ValueError("Review aliased/merged runner adapters explicitly: " + name)
-        if runner == runner_labels(hosted_budget=True):
-            if selected_profile != "ci":
-                raise ValueError("Keep hosted-budget selection on CI or preserve it: " + name + ":" + job_name)
-            continue
-        selected = "ubuntu-latest" if selected_profile == "hosted" else runner_labels(selected_profile)
-        if runner != selected:
-            job["runs-on"] = selected
-            changed = True
+        changed = _adapt_job_runner(job, selected_profile, name, job_name) or changed
     return changed
 
 
@@ -197,13 +231,13 @@ def render_shared_workflow(filename, profile):
     workflow = editor.load(source)
     changed = False
     explicit = "runner-labels" if filename in {"auto-merge.yml", "auto-approve-reusable.yml"} else None
-    budget = filename == "typescript-ci.yml"
+    budget = filename == TYPESCRIPT_CI
     selected = runner_labels(profile, explicit_input=explicit, hosted_budget=budget)
     if filename == "python-ci.yml":
         # Its APT source suite and development packages target Ubuntu 24.04.
         selected = selected.replace('["ubuntu-latest"]', '["ubuntu-24.04"]')
     for name, job in workflow["jobs"].items():
-        expected = runner_labels(browser_matrix=True, hosted_budget=True) if filename == "typescript-ci.yml" and name == "browser" else selected
+        expected = runner_labels(browser_matrix=True, hosted_budget=True) if filename == TYPESCRIPT_CI and name == "browser" else selected
         if "runs-on" in job and job["runs-on"] != expected:
             job["runs-on"] = expected
             changed = True

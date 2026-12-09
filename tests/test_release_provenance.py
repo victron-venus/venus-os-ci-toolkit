@@ -111,8 +111,9 @@ class DetachedProvenanceTests(unittest.TestCase):
         raw = b" " * limit
         encoded = base64.b64encode(raw).decode()
         self.assertEqual(provenance.decode(encoded, [0], max_bytes=limit), raw)
+        oversized = base64.b64encode(raw + b" ").decode()
         with self.assertRaisesRegex(ValueError, "oversized provenance blob"):
-            provenance.decode(base64.b64encode(raw + b" ").decode(), [0], max_bytes=limit)
+            provenance.decode(oversized, [0], max_bytes=limit)
         encoded = base64.b64encode(b"{}").decode()
         budget = [provenance.oci.MAX_JSON_TOTAL - 2]
         self.assertEqual(provenance.decode(encoded, budget, max_bytes=limit), b"{}")
@@ -217,8 +218,9 @@ class DetachedProvenanceTests(unittest.TestCase):
         for raw in ("!", "AAAA====", "A" * (4 * ((provenance.oci.MAX_JSON + 2) // 3) + 4)):
             with self.assertRaises(ValueError):
                 provenance.decode(raw, [0])
+        encoded = base64.b64encode(b"test").decode()
         with self.assertRaises(ValueError):
-            provenance.decode(base64.b64encode(b"test").decode(), [provenance.oci.MAX_JSON_TOTAL])
+            provenance.decode(encoded, [provenance.oci.MAX_JSON_TOTAL])
 
     def test_another_builds_provenance_cannot_be_bound_to_existing_runtime(self):
         self.detach()

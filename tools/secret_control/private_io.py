@@ -142,6 +142,73 @@ def clean_env():
     return result
 
 
+def _close_stream(selector, stream):
+    selector.unregister(stream)
+    stream.close()
+
+
+def _pump_input(selector, stream, data, sent):
+    """Write as much buffered input as the pipe accepts; return the new offset."""
+    if sent == len(data):
+        _close_stream(selector, stream)
+        return sent
+    try:
+        return sent + os.write(stream.fileno(), data[sent : sent + 65536])
+    except BrokenPipeError:
+        _close_stream(selector, stream)
+    except BlockingIOError:
+        pass
+    return sent
+
+
+def _read_output(selector, stream, received, limit, capture):
+    """Read one chunk; return the new byte count and any bytes to keep."""
+    try:
+        chunk = os.read(stream.fileno(), 65536)
+    except BlockingIOError:
+        return received, b""
+    if not chunk:
+        _close_stream(selector, stream)
+        return received, b""
+    received += len(chunk)
+    require(received <= limit, "external tool output limit")
+    return received, chunk if capture else b""
+
+
+def _wait_status(p, start, timeout):
+    try:
+        return p.wait(timeout=max(0.1, timeout - (time.monotonic() - start)))
+    except subprocess.TimeoutExpired:
+        require(False, "external tool timeout")
+
+
+def _stop_process(p):
+    """Kill the process group and reap the leader without racing a reused PID."""
+    if p.returncode is not None:
+        return
+    cleanup_failed = False
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS can deny signalling a group whose leader already exited.
+        # Popen.kill safely handles that race and also stops a live direct
+        # child. Never signal the group again after it may have reaped the
+        # leader.
+        try:
+            p.kill()
+        except OSError:
+            cleanup_failed = True
+    except OSError:
+        cleanup_failed = True
+    try:
+        p.wait(timeout=5)
+    except (subprocess.TimeoutExpired, OSError):
+        cleanup_failed = True
+    require(not cleanup_failed, "external tool cleanup failed; output withheld")
+
+
 def process(
     argv,
     data=b"",
@@ -181,34 +248,12 @@ def process(
             for key, _ in sel.select(0.1):
                 stream = key.fileobj
                 if key.data == "in":
-                    if sent == len(data):
-                        sel.unregister(stream)
-                        stream.close()
-                        continue
-                    try:
-                        sent += os.write(stream.fileno(), data[sent : sent + 65536])
-                    except BrokenPipeError:
-                        sel.unregister(stream)
-                        stream.close()
-                    except BlockingIOError:
-                        continue
-                else:
-                    try:
-                        chunk = os.read(stream.fileno(), 65536)
-                    except BlockingIOError:
-                        continue
-                    if not chunk:
-                        sel.unregister(stream)
-                        stream.close()
-                        continue
-                    received += len(chunk)
-                    require(received <= limit, "external tool output limit")
-                    if key.data == "out" and not return_exit_code:
-                        output.extend(chunk)
-        try:
-            status = p.wait(timeout=max(0.1, timeout - (time.monotonic() - start)))
-        except subprocess.TimeoutExpired:
-            require(False, "external tool timeout")
+                    sent = _pump_input(sel, stream, data, sent)
+                    continue
+                capture = key.data == "out" and not return_exit_code
+                received, chunk = _read_output(sel, stream, received, limit, capture)
+                output.extend(chunk)
+        status = _wait_status(p, start, timeout)
         require(status in accepted_exit_codes, "external tool failed; output withheld")
         require(sent == len(data), "external tool did not consume its input")
         return status if return_exit_code else bytes(output)
@@ -218,31 +263,7 @@ def process(
         # process-group ID. Do not poll() before the group signal: that would also
         # reap the leader.
         try:
-            if p.returncode is None:
-                cleanup_failed = False
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                except PermissionError:
-                    # macOS can deny signalling a group whose leader already
-                    # exited. Popen.kill safely handles that race and also stops
-                    # a live direct child. Never signal the group again after it
-                    # may have reaped the leader.
-                    try:
-                        p.kill()
-                    except OSError:
-                        cleanup_failed = True
-                except OSError:
-                    cleanup_failed = True
-                try:
-                    p.wait(timeout=5)
-                except (subprocess.TimeoutExpired, OSError):
-                    cleanup_failed = True
-                require(
-                    not cleanup_failed,
-                    "external tool cleanup failed; output withheld",
-                )
+            _stop_process(p)
         finally:
             sel.close()
             for stream in (p.stdin, p.stdout, p.stderr):

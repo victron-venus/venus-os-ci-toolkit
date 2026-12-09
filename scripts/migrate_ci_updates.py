@@ -71,6 +71,43 @@ def action_version_map(directory: Path, extra: dict | None) -> dict:
     return versions
 
 
+def annotate_action(node, groups, lines, versions, unknown, path):
+    """Add one verified release note to an action reference in place."""
+    action, digest = groups
+    index = node.end_mark.line
+    if node.start_mark.line != index:
+        raise ValueError(f"Multiline action reference requires review: {path}")
+    suffix = lines[index][node.end_mark.column :].strip()
+    if suffix and not suffix.startswith("#"):
+        raise ValueError(f"Ambiguous action reference requires review: {path}")
+    version = (
+        "main"
+        if action.startswith("victron-venus/venus-os-ci-toolkit/")
+        else versions.get((action, digest))
+    )
+    if already_annotated(suffix, version):
+        return
+    if version is None:
+        unknown.add(f"{action}@{digest}")
+        return
+    ending = "\n" if lines[index].endswith("\n") else ""
+    note = "; " + suffix.removeprefix("#").strip() if suffix else ""
+    lines[index] = (
+        lines[index][: node.end_mark.column].rstrip()
+        + f" # {version}{note}"
+        + ending
+    )
+
+
+def already_annotated(suffix, version):
+    """Report whether the existing comment already selects this update."""
+    # A prose note is not an update selector. Preserve it after the ref.
+    recognized = r"(?:v?\d+(?:\.\d+){0,2}(?:[-+][A-Za-z0-9.-]+)?|main|master|stable|beta|nightly)"
+    if re.match(r"#\s*" + recognized + r"(?:\s|[;,]|$)", suffix):
+        return True
+    return bool(version and re.match(r"#\s*" + re.escape(version) + r"(?:\s|[;,]|$)", suffix))
+
+
 def annotated_workflows(directory: Path, extra: dict | None) -> dict[Path, str]:
     """Prepare update metadata before any files or update ownership are changed."""
     versions = action_version_map(directory, extra)
@@ -80,38 +117,10 @@ def annotated_workflows(directory: Path, extra: dict | None) -> dict[Path, str]:
         original = path.read_text()
         lines = original.splitlines(keepends=True)
         for node in action_nodes(yaml.compose(original, Loader=yaml.BaseLoader)):
-            match = re.fullmatch(r"([^@\s]+/[^@\s]+)@([a-f0-9]{40})", node.value)
-            if not match:
+            match = re.fullmatch(r"([^@\s]+)@([a-f0-9]{40})", node.value)
+            if not match or "/" not in match.group(1):
                 continue
-            action, digest = match.groups()
-            index = node.end_mark.line
-            if node.start_mark.line != index:
-                raise ValueError(f"Multiline action reference requires review: {path}")
-            suffix = lines[index][node.end_mark.column :].strip()
-            if suffix and not suffix.startswith("#"):
-                raise ValueError(f"Ambiguous action reference requires review: {path}")
-            version = (
-                "main"
-                if action.startswith("victron-venus/venus-os-ci-toolkit/")
-                else versions.get((action, digest))
-            )
-            # A prose note is not an update selector. Preserve it after the ref.
-            recognized = r"(?:v?\d+(?:\.\d+){0,2}(?:[-+][A-Za-z0-9.-]+)?|main|master|stable|beta|nightly)"
-            if re.match(r"#\s*" + recognized + r"(?:\s|[;,]|$)", suffix) or (
-                version
-                and re.match(r"#\s*" + re.escape(version) + r"(?:\s|[;,]|$)", suffix)
-            ):
-                continue
-            if version is None:
-                unknown.add(f"{action}@{digest}")
-                continue
-            ending = "\n" if lines[index].endswith("\n") else ""
-            note = "; " + suffix.removeprefix("#").strip() if suffix else ""
-            lines[index] = (
-                lines[index][: node.end_mark.column].rstrip()
-                + f" # {version}{note}"
-                + ending
-            )
+            annotate_action(node, match.groups(), lines, versions, unknown, path)
         result = "".join(lines)
         if result != original:
             if yaml.safe_load(result) != yaml.safe_load(original):
@@ -127,6 +136,33 @@ def annotated_workflows(directory: Path, extra: dict | None) -> dict[Path, str]:
     return rendered
 
 
+def dependabot_without_actions(dependabot: Path) -> str:
+    """Return Dependabot YAML without GitHub Actions updates, verified verbatim."""
+    rendered = "version: 2\nupdates:\n"
+    if not dependabot.exists():
+        return rendered
+    original = dependabot.read_text()
+    data = yaml.safe_load(original)
+    remaining = [
+        entry
+        for entry in data["updates"]
+        if entry["package-ecosystem"] != "github-actions"
+    ]
+    chunks = re.split(r"(?m)(?=^ {2}- package-ecosystem:)", original)
+    if len(chunks) != len(data["updates"]) + 1:
+        raise ValueError("Unrecognized Dependabot formatting; review manually")
+    retained = [chunks[0]]
+    for chunk, entry in zip(chunks[1:], data["updates"], strict=True):
+        if entry["package-ecosystem"] != "github-actions":
+            retained.append(chunk)
+    if not remaining:
+        return rendered
+    reduced = "".join(retained).rstrip() + "\n"
+    if yaml.safe_load(reduced) != {**data, "updates": remaining}:
+        raise ValueError("Migration would change a non-Actions update policy")
+    return reduced
+
+
 def migrate(directory: Path, action_versions: dict | None = None) -> None:
     """Remove GitHub Actions entries without reserializing unrelated policies."""
     renovate = directory / "renovate.json"
@@ -137,26 +173,7 @@ def migrate(directory: Path, action_versions: dict | None = None) -> None:
     if renovate.exists() and json.loads(renovate.read_text()) != expected:
         raise ValueError("Existing Renovate configuration requires an explicit review")
     dependabot = directory / ".github/dependabot.yml"
-    rendered = "version: 2\nupdates:\n"
-    if dependabot.exists():
-        original = dependabot.read_text()
-        data = yaml.safe_load(original)
-        remaining = [
-            entry
-            for entry in data["updates"]
-            if entry["package-ecosystem"] != "github-actions"
-        ]
-        chunks = re.split(r"(?m)(?=^ {2}- package-ecosystem:)", original)
-        if len(chunks) != len(data["updates"]) + 1:
-            raise ValueError("Unrecognized Dependabot formatting; review manually")
-        retained = [chunks[0]]
-        for chunk, entry in zip(chunks[1:], data["updates"], strict=True):
-            if entry["package-ecosystem"] != "github-actions":
-                retained.append(chunk)
-        if remaining:
-            rendered = "".join(retained).rstrip() + "\n"
-            if yaml.safe_load(rendered) != {**data, "updates": remaining}:
-                raise ValueError("Migration would change a non-Actions update policy")
+    rendered = dependabot_without_actions(dependabot)
     # open-pull-requests-limit alone does not disable security update PRs.
     # Keep an explicit ignore rule instead of deleting the Actions policy.
     # Strip our trailing comment from a prior idempotent migration.
