@@ -2534,12 +2534,12 @@
       "successor_layers": [
         {
           "before_sha256": "a0e0e95258f2bc7c3aedd1bfdc12609cb054f6f6f4e23376b71db809440e3aa6",
-          "after_sha256": "5e7e156ec3b58b780e5a92211f5b68d93512a4ea6fcdba15158ed4b6c2b6cda0",
-          "canonical_source_sha256": "4e57d8b8274ff1d929e66f4ca107aa1178690682bad23c4c1cbd7a142116be46",
+          "after_sha256": "191091ca4258a1b8d5f8cf91df25676139a2ae44dd2a2d9d178a36d5688af8ac",
+          "canonical_source_sha256": "4e1d364b3a4205872d3c55688e4fe5547d0b8f57a06046ca096ddd28db2f3c2f",
           "hunks": [
             {
               "before": "        distribution.verify_distribution(compact, self.rc, encoded(self.rc))\n\n",
-              "after": "        distribution.verify_distribution(compact, self.rc, encoded(self.rc))\n\n    def test_receipt_like_nonreceipt_payload_is_retained(self):\n        name = \"release-inputs-.json\"\n        asset = {\"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest()}\n        self.rc[\"assets\"].append(asset)\n        compact = distribution.stable_distribution(self.rc, encoded(self.rc))\n        self.assertIn(asset, compact[\"assets\"])\n\n    def test_undeclared_exact_receipt_cannot_be_withheld(self):\n        name = \"release-inputs-extra.json\"\n        self.rc[\"assets\"].append({\n            \"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest(),\n        })\n        with self.assertRaisesRegex(ValueError, \"Undeclared release-inputs asset\"):\n            distribution.stable_distribution(self.rc, encoded(self.rc))\n\n"
+              "after": "        distribution.verify_distribution(compact, self.rc, encoded(self.rc))\n\n    def test_receipt_like_nonreceipt_payload_is_retained(self):\n        name = \"release-inputs-.json\"\n        asset = {\"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest()}\n        self.rc[\"assets\"].append(asset)\n        compact = distribution.stable_distribution(self.rc, encoded(self.rc))\n        self.assertIn(asset, compact[\"assets\"])\n\n    def test_undeclared_exact_receipt_cannot_be_withheld(self):\n        name = \"release-inputs-extra.json\"\n        self.rc[\"assets\"].append({\n            \"name\": name, \"size\": len(name), \"sha256\": hashlib.sha256(name.encode()).hexdigest(),\n        })\n        raw = encoded(self.rc)\n        with self.assertRaisesRegex(ValueError, \"Undeclared release-inputs asset\"):\n            distribution.stable_distribution(self.rc, raw)\n\n"
             }
           ]
         }
