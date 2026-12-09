@@ -4,6 +4,14 @@
 
 ### Changed
 
+- consumers: accept `ci_execution: self-hosted` in the local client, the renderer and the
+  fleet submission path. This mode keeps local validation as the merge gate and runs
+  dependency validation on the isolated private pool. The renderer writes only
+  `scripts/release.py` and `docs/release-workflow.md`, and a leftover `quality-gate.yml`
+  fails the render. Workflow files are checked against the declared `validation_workflows`
+  allow list: an undeclared file must be `workflow_dispatch` only, must name a `self-hosted`
+  runner and must not call a reusable workflow, and a `workflow_call` file is accepted only
+  while a declared workflow calls it.
 - browser: remove a slow preferred Ubuntu archive mirror from any recognized regional endpoint, not only
   `azure.archive.ubuntu.com` and `us-east-2.ec2.archive.ubuntu.com`, so a hosted runner provisioned in
   another region also keeps only the image-provided HTTPS fallback for the WebKit dependency install.

@@ -103,7 +103,25 @@ def check_repository(directory, item):
 
 def submission_body(policy):
     """Describe the reviewed migration and its source-specific release blockers."""
-    if policy.get("ci_execution") in {"local", "self-hosted"}:
+    if policy.get("ci_execution") == "self-hosted":
+        return (
+            "Private GitHub-hosted checks cannot run with the existing account "
+            "configuration. This change removes unavailable hosted workflows "
+            "and automatic approval/merge callers "
+            "from active workflow discovery, retaining their definitions as archived text.\n\n"
+            "Dependency validation keeps running on the isolated private pool. Only the "
+            "workflows declared in validation_workflows start automatically; every other "
+            "workflow file starts only by manual dispatch and names a self-hosted runner.\n\n"
+            "Local validation stays the merge gate through "
+            "python3 scripts/release.py check. The English runbook documents the local "
+            "checks and maintainer review; there is no required "
+            "GitHub-hosted CI gate or paid security/environment feature.\n\n"
+            "Validation: local client rejection/ordering contracts, renderer checks and applicable "
+            "project checks. Existing security findings remain failures in local validation and "
+            "are documented in docs/security-checks.md where present. No paid settings, runner "
+            "installation, Terraform apply or production deployment are part of this PR.\n"
+        )
+    if policy.get("ci_execution") == "local":
         return (
             "Private GitHub-hosted checks cannot run with the existing account "
             "configuration. This change removes unavailable hosted workflows "
@@ -192,7 +210,9 @@ def ensure_draft_pr(directory, item, branch):
         if policy.get("mode", "release") == "release"
         else "ci: add nightly validation and local operations"
     )
-    if policy.get("ci_execution") in {"local", "self-hosted"}:
+    if policy.get("ci_execution") == "self-hosted":
+        title = "ci: keep validation on the private pool without hosted workflows"
+    elif policy.get("ci_execution") == "local":
         title = "ci: replace unavailable private workflows with local checks"
     with tempfile.NamedTemporaryFile("w", suffix=".md") as handle:
         handle.write(submission_body(policy))
