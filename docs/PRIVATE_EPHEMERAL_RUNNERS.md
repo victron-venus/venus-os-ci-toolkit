@@ -357,6 +357,40 @@ the same placement to the Helm release, and verify controller availability and
 runner cleanup. A direct Deployment patch alone does not persist the Helm
 configuration; do not change pool limits or worker placement as part of this move.
 
+#### Moving listeners off an unavailable node
+
+A listener pinned to a dead node keeps its scale set unable to dispatch work:
+the Pod stays `Terminating` or `Pending` and the pool reports no registered
+workers while GitHub jobs stay `queued`. Moving listeners is a small,
+reversible change that leaves worker placement, worker images and pool limits
+untouched.
+
+1. Compare desired and live placement. Each `AutoscalingRunnerSet` carries the
+   listener selector in `spec.listenerTemplate.spec.nodeSelector`, and the
+   controller copies it into an `AutoscalingListener` and its Pod in
+   `runner-reserve-system`. List only those Pods; worker Pods follow their own
+   RuntimeClass and node selector and are never part of this move.
+2. Change the desired state first, not the live object. Set `listener_node` on
+   the affected inventory rows or pass `--listener-node NODE`, re-render and
+   release through Helm. A direct field patch is overwritten by the next
+   release, and a `helm upgrade --reuse-values` alone keeps the old selector.
+3. Expect an apply conflict. A previously patched selector is owned by
+   `kubectl-patch`, so server-side apply fails with a conflict on
+   `.spec.listenerTemplate.spec.nodeSelector`. Confirm that this is the only
+   conflicting field before repeating the release with `--force-conflicts`.
+4. Listener Pod names are stable per scale set, so a template change does not
+   replace an existing Pod. After the release, delete the listener Pods that
+   still sit on the unavailable node and confirm the replacements are `Running`
+   on the new node. Force deletion (`--grace-period=0`) is acceptable only for
+   listener Pods whose node is known to be gone, never for workers.
+5. Prove the move with one real workflow run on an affected pool, not with Pod
+   status alone. If the destination cannot run a pool's worker - a RuntimeClass
+   or admission policy pins it elsewhere - move that repository to hosted
+   runners instead of relocating its listener.
+6. Moving listeners does not fix a missing worker runtime, an exhausted node or
+   a routing mismatch; keep the checks in
+   [`ARC_RECOVERY.md`](ARC_RECOVERY.md) in that order.
+
 ### Bounded controller-only update to ARC 0.15.1
 
 The reviewed candidate updates only the shared controller from chart/image
