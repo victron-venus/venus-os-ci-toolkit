@@ -30,11 +30,16 @@ async function uvRegular(file, root) {
   return info;
 }
 
-// Resolve the declared project/lock pair inside the repository and read it back.
-async function qualifyProjectPaths({ content, packageFileName, lockFileName, repoRoot, parseToml }) {
+function qualifyRepositoryRoot(repoRoot, content, parseToml) {
   if (typeof content !== 'string' || Buffer.byteLength(content) > 1024 * 1024 || typeof parseToml !== 'function') uvReject('invalid raw project input');
   if (typeof repoRoot !== 'string' || !uvIsAbsolute(repoRoot)) uvReject('repository root must be absolute');
-  const root = uvResolve(repoRoot);
+  return uvResolve(repoRoot);
+}
+
+// Resolve the declared project/lock pair inside the repository and read it back.
+async function qualifyProjectPaths(options) {
+  const { content, packageFileName, lockFileName, parseToml } = options;
+  const root = qualifyRepositoryRoot(options.repoRoot, content, parseToml);
   if (await uvRealpath(root) !== root) uvReject('repository root must not redirect through symlinks');
   const projectFile = uvLocalPath(root, packageFileName, 'pyproject.toml');
   const lockFile = uvLocalPath(root, lockFileName, 'uv.lock');
