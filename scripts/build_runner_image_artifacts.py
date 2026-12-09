@@ -3030,11 +3030,11 @@ def execute(stage, parent=None):
                                                                 volume_absent_before=volume_absent_before,
                                                                 observations=record.setdefault('builder_cleanup_steps', []))
                 record['builder_removed'] = True
-            except BaseException as exc:
+            except BaseException as exc:  # NOSONAR(S5754) the type is recorded and re-checked before success is reported
                 record['cleanup_failure_type'] = type(exc).__name__
         try:
             accepted.cleanup(sup, builder_spec, record['accepted_builder'])
-        except Exception as exc:  # NOSONAR(S5754) the cleanup type is recorded and never hides the primary build error
+        except Exception as exc:
             record['import_cleanup_failure_type'] = type(exc).__name__
             if 'failure_type' not in record:
                 raise
