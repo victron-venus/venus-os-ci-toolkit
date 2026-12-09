@@ -399,7 +399,7 @@ class WholeReadRecoveryTests(unittest.TestCase):
 
             def assert_released(*_args):
                 gc.collect()
-                self.assertTrue(previous[0]() is None, "failed stdout is still retained")
+                self.assertIsNone(previous[0](), "failed stdout is still retained")
 
             def capture(*_args, **_kwargs):
                 if previous:
@@ -717,9 +717,10 @@ class WholeReadRecoveryTests(unittest.TestCase):
             stdout=b'[{"id":1}]',
             link=b'<https://api.github.com/repos/example/project/releases?per_page=100&page=2>; rel=next',
         )
+        github = rc.GitHub(REPO)
         with patch.object(rc, "run_process", return_value=first):
             with self.assertRaisesRegex(rc.GitHubError, "before the advertised terminal page"):
-                rc.GitHub(REPO).pages("releases")
+                github.pages("releases")
 
     def test_paginated_response_accepts_unquoted_next_when_followed(self):
         first = http_response(
@@ -735,11 +736,12 @@ class WholeReadRecoveryTests(unittest.TestCase):
     def test_paginated_response_rejects_unadvertised_later_page(self):
         first = http_response(stdout=b'[{"id":1}]').stdout
         second = http_response(stdout=b'[{"id":2}]').stdout
+        github = rc.GitHub(REPO)
         with patch.object(rc, "run_process", return_value=subprocess.CompletedProcess(
             [], 0, first + b"\n" + second, b"",
         )):
             with self.assertRaisesRegex(rc.GitHubError, "unadvertised response page"):
-                rc.GitHub(REPO).pages("releases")
+                github.pages("releases")
 
 
 
@@ -948,13 +950,14 @@ class AssetStreamCleanupTests(unittest.TestCase):
                     output_file, destination,
                     {"size": 100, "sha256": "0" * 64}, rc.DownloadBudget(100),
                 )
+                deadline = rc.time.monotonic() + 0.1
                 with (
                     patch.object(rc.subprocess, "Popen", side_effect=recording_popen),
                     patch.object(rc.os, "waitid", side_effect=observing_waitid),
                     patch.object(rc.os, "killpg", side_effect=denied_killpg),
                     self.assertRaisesRegex(rc.GitHubError, "descendants may still be running"),
                 ):
-                    rc._stream_asset(command, writer, deadline=rc.time.monotonic() + 0.1)
+                    rc._stream_asset(command, writer, deadline=deadline)
 
             self.assertEqual(events, [
                 "observe", "killpg-denied", "observe", "leader-kill", "reap",
@@ -1003,6 +1006,8 @@ class AssetStreamCleanupTests(unittest.TestCase):
             process=process, status_stream=Pipe(), control_fd=-1,
         )
         denied = PermissionError("test permission denial")
+        output = Output()
+        deadline = rc.time.monotonic() + 1
         with (
             patch.object(rc, "_require_nonreaping_wait_support"),
             patch.object(rc, "_launch_supervised_process", return_value=launch),
@@ -1012,7 +1017,7 @@ class AssetStreamCleanupTests(unittest.TestCase):
             patch.object(rc.os, "killpg", side_effect=denied),
             self.assertRaisesRegex(rc.GitHubError, "descendants may still be running") as raised,
         ):
-            rc._stream_asset(["gh"], Output(), deadline=rc.time.monotonic() + 1)
+            rc._stream_asset(["gh"], output, deadline=deadline)
 
         self.assertEqual(process.wait_timeouts, [rc.CLEANUP_TIMEOUT_SECONDS])
         self.assertEqual(process.returncode, 0, "the leader was not reaped")
@@ -1069,6 +1074,8 @@ class AssetStreamCleanupTests(unittest.TestCase):
             process=process, status_stream=status_pipe, control_fd=1234,
         )
         termination_error = OSError("group signaling failed")
+        deadline = rc.time.monotonic() + 1
+        output = self._Output()
         with (
             patch.object(rc, "_require_nonreaping_wait_support"),
             patch.object(rc, "_launch_supervised_process", return_value=launch),
@@ -1078,7 +1085,7 @@ class AssetStreamCleanupTests(unittest.TestCase):
             patch.object(rc.os, "close") as close_fd,
             self.assertRaisesRegex(OSError, "group signaling failed"),
         ):
-            rc._stream_asset(["/usr/bin/gh"], self._Output(), deadline=rc.time.monotonic() + 1)
+            rc._stream_asset(["/usr/bin/gh"], output, deadline=deadline)
 
         close_fd.assert_called_once_with(1234)
         self.assertEqual(launch.control_fd, -1)
@@ -1098,6 +1105,8 @@ class AssetStreamCleanupTests(unittest.TestCase):
         def fail_while_accepting_status(*_args):
             rc._accept_asset_status(frame, bytearray(), None, launch)
 
+        output = self._Output()
+        deadline = rc.time.monotonic() + 1
         with (
             patch.object(rc, "_require_nonreaping_wait_support"),
             patch.object(rc, "_launch_supervised_process", return_value=launch),
@@ -1108,7 +1117,7 @@ class AssetStreamCleanupTests(unittest.TestCase):
             patch.object(rc.os, "close") as close_fd,
             self.assertRaisesRegex(rc.GitHubError, "termination failed; descendants may still be running") as raised,
         ):
-            rc._stream_asset(["/usr/bin/gh"], self._Output(), deadline=rc.time.monotonic() + 1)
+            rc._stream_asset(["/usr/bin/gh"], output, deadline=deadline)
 
         signal_group.assert_called_once_with(process)
         fallback_signal.assert_not_called()
@@ -1203,9 +1212,11 @@ class JobPaginationTests(unittest.TestCase):
     def test_failed_last_page_gate_still_blocks_publication(self):
         jobs = self.jobs()
         jobs[-1]["conclusion"] = "failure"
+        github = rc.GitHub(REPO)
+        run_payload = run()
         with patch.object(rc, "run_process", return_value=self.response(jobs)):
             with self.assertRaisesRegex(rc.ReleaseError, "successful, completed Release gate"):
-                rc.validate_run(rc.GitHub(REPO), run(), {"default_branch": "main"}, SHA, 1, completed=True)
+                rc.validate_run(github, run_payload, {"default_branch": "main"}, SHA, 1, completed=True)
 
     def test_later_page_failure_discards_partial_jobs_before_retry(self):
         failed = http_response(502)
@@ -1215,12 +1226,13 @@ class JobPaginationTests(unittest.TestCase):
         ).stdout + b"\n" + failed.stdout
         for recover in (False, True):
             responses = [failed, self.response(self.jobs())] if recover else [failed] * 3
+            github = rc.GitHub(REPO)
             with self.subTest(recover=recover), patch.object(rc, "run_process", side_effect=responses) as command, patch.object(rc.time, "sleep"):
                 if recover:
-                    self.assertEqual(rc.GitHub(REPO).pages("actions/runs/17/attempts/1/jobs", "jobs"), self.jobs())
+                    self.assertEqual(github.pages("actions/runs/17/attempts/1/jobs", "jobs"), self.jobs())
                 else:
                     with self.assertRaises(rc.GitHubError):
-                        rc.GitHub(REPO).pages("actions/runs/17/attempts/1/jobs", "jobs")
+                        github.pages("actions/runs/17/attempts/1/jobs", "jobs")
                 self.assertEqual(command.call_count, len(responses))
                 self.assertTrue(all(call.args[0][-1].endswith("/jobs?per_page=20") for call in command.call_args_list))
 
@@ -2735,8 +2747,9 @@ class TransportTests(unittest.TestCase):
                         {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()},
                         rc.DownloadBudget(len(payload)),
                     )
+                    github = rc.GitHub(REPO)
                     with self.assertRaisesRegex(rc.GitHubError, "asset download exceeded"):
-                        rc.GitHub(REPO).download_asset("releases/assets/42", writer)
+                        github.download_asset("releases/assets/42", writer)
             self.assertEqual(calls.read_text().splitlines(), ["call"])
 
     def test_upload_rejects_tags_labels_symlinks_and_unstaged_paths(self):
@@ -2847,13 +2860,14 @@ class TransportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="release-versioned-") as temp:
             asset = Path(temp) / "package.tar.gz"
             asset.write_bytes(b"package")
+            github = rc.GitHub(REPO)
             for release_id in (0, -1, True, "01", "42/assets?other=1", None):
                 with (
                     self.subTest(release_id=release_id),
                     patch.object(rc, "run_process") as command,
                 ):
                     with self.assertRaises(rc.ReleaseError):
-                        rc.GitHub(REPO).upload(RC_TAG, asset, release_id=release_id)
+                        github.upload(RC_TAG, asset, release_id=release_id)
                     command.assert_not_called()
 
     def test_upload_timeout_is_not_retried_and_does_not_expose_output(self):
@@ -3300,12 +3314,13 @@ class TransportTests(unittest.TestCase):
                 return expected
 
             gh = rc.GitHub(REPO)
+            budget = rc.DownloadBudget(21)
             with (
                 patch.object(rc, "download_asset", side_effect=mutate_during_download),
             ):
                 with self.assertRaisesRegex(rc.ReleaseError, "changed during upload readback"):
                     rc.verify_uploaded_asset(
-                        gh, item, asset, budget=rc.DownloadBudget(21), expected=expected,
+                        gh, item, asset, budget=budget, expected=expected,
                     )
 
     def test_reconciliation_local_io_error_is_redacted_and_never_retries(self):
@@ -3852,8 +3867,9 @@ class ExecutingRunStatusTests(unittest.TestCase):
                 self.subTest(snapshot=snapshot),
                 patch.object(self.gh, "pages", return_value=snapshot),
             ):
+                current = run()
                 with self.assertRaises(rc.ReleaseError):
-                    rc.validate_run(self.gh, run(), self.gh.info, SHA, 1, completed=True)
+                    rc.validate_run(self.gh, current, self.gh.info, SHA, 1, completed=True)
         self.sleep.assert_not_called()
 
     def test_duplicate_gate_on_later_page_is_not_a_propagation_delay(self):
@@ -4617,12 +4633,13 @@ class CheckRunExecutionTests(unittest.TestCase):
             "status": "completed", "conclusion": "cancelled",
             "run_started_at": "2026-01-01T00:00:00Z",
         }
+        proof = rc.ExecutionJobProof(700, 800, 900, "runner-example")
         with patch.object(self.gh, "api", return_value=terminal), \
                 patch.object(self.gh, "pages", return_value=[gate, publisher]), \
                 self.assertRaisesRegex(rc.ReleaseError, "not active"):
             rc.release_gate_ready(
                 self.gh, 99, SHA, 2,
-                publisher_proof=rc.ExecutionJobProof(700, 800, 900, "runner-example"),
+                publisher_proof=proof,
                 publisher_run=current,
             )
 

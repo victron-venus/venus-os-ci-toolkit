@@ -133,8 +133,9 @@ class GstreamerTests(unittest.TestCase):
                      control(m.PACKAGES[1]).replace(' (= ', ' (>= ')]:
             with self.assertRaises(ValueError):
                 m.update_control(text, m.PACKAGES[1], 'amd64', 10)
+        duplicate = control(m.PACKAGES[0]) + 'Version: duplicate\n'
         with self.assertRaises(ValueError):
-            m.fields(control(m.PACKAGES[0]) + 'Version: duplicate\n')
+            m.fields(duplicate)
 
     def test_payload_only_expected_library_change_and_modes(self):
         old = {'library': {'type': 'file', 'mode': 0o644, 'sha256': 'old'},

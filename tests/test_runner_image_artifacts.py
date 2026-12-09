@@ -234,8 +234,9 @@ class StreamDigestTests(unittest.TestCase):
         class Stream:
             def read(self, count):
                 raise OSError('fixture unreadable stream')
+        stream = Stream()
         with self.assertRaises(OSError):
-            oci.digest_stream(Stream())
+            oci.digest_stream(stream)
 
 
 class RunnerArtifactsTests(unittest.TestCase):
@@ -484,8 +485,10 @@ class RunnerArtifactsTests(unittest.TestCase):
         # Outer OCI member names retain their independent, stricter contract.
         path = self.root / 'outer.tar'
         path.write_bytes(layer_bytes([(r'notes\entry.txt', b'not an OCI member')]))
+        digest = oci.digest_file(path)
+        size = path.stat().st_size
         with self.assertRaisesRegex(ValueError, 'Noncanonical OCI path'):
-            oci.Archive(path, oci.digest_file(path), path.stat().st_size)
+            oci.Archive(path, digest, size)
 
     def test_effective_files_reject_changed_layout_before_using_metadata(self):
         proof = self.verify(additional=([('var/lib/dpkg/status', b'Package: example\n')],))
@@ -536,9 +539,9 @@ class RunnerArtifactsTests(unittest.TestCase):
             lambda tree: tree['usr'].update(type='symlink', target='elsewhere'),
         ]
         for edit in edits:
+            evidence = self.package_fixture()
+            edit(evidence['files'])
             with self.subTest(edit=edit), self.assertRaises(ValueError):
-                evidence = self.package_fixture()
-                edit(evidence['files'])
                 oci.package_files(evidence, 'headers', 'amd64', '1')
 
     def test_artifact_attestation_accepts_either_order_and_optional_inline_data(self):
@@ -1962,8 +1965,8 @@ class RunnerArtifactsTests(unittest.TestCase):
                         build.ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json')['records'] if row['id'] == record['id'])
                     self.assertEqual(current_hash, historical['advisory_content_sha256'])
                 else:
-                    self.assertEqual([record['component'], current_hash, record['rule_id']],
-                                     build.SCAN_POLICY['advisories'][record['id']])
+                    self.assertEqual(build.SCAN_POLICY['advisories'][record['id']],
+                                     [record['component'], current_hash, record['rule_id']])
                     # A review records the package version it actually reviewed; a later
                     # identity re-pin changes the policy pin, not that historical record.
                     self.assertEqual([entry.partition('@')[0] for entry in record['packages']],
@@ -2014,8 +2017,8 @@ class RunnerArtifactsTests(unittest.TestCase):
                         build.ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json')['records'] if row['id'] == record['id'])
                     self.assertEqual(current_hash, historical['advisory_content_sha256'])
                 else:
-                    self.assertEqual([record['component'], current_hash, record['rule_id']],
-                                     build.SCAN_POLICY['advisories'][record['id']])
+                    self.assertEqual(build.SCAN_POLICY['advisories'][record['id']],
+                                     [record['component'], current_hash, record['rule_id']])
         self.assertNotIn('/Users/', path.read_text())
 
     def test_amazon_reassessment_binds_only_the_reviewed_blocking_metadata(self):
@@ -2057,8 +2060,8 @@ class RunnerArtifactsTests(unittest.TestCase):
                     self.assertEqual(next_record['previous_advisory_sha256'], current_hash)
                     current_hash = next_record['current_advisory_sha256']
                 current_hash = self.follow_nov4_reassessment(record['id'], current_hash)
-                self.assertEqual([record['component'], current_hash, record['rule_id']],
-                                 build.SCAN_POLICY['advisories'][record['id']])
+                self.assertEqual(build.SCAN_POLICY['advisories'][record['id']],
+                                 [record['component'], current_hash, record['rule_id']])
         self.assertNotIn('/Users/', path.read_text())
         self.assertNotIn('/home/', path.read_text())
 
@@ -2088,8 +2091,8 @@ class RunnerArtifactsTests(unittest.TestCase):
                         build.ROOT / 'docs/RUNNER_SCAN_APPLICABILITY.json')['records'] if r['id'] == row['id'])
                     self.assertEqual(current_hash, historical['advisory_content_sha256'])
                 else:
-                    self.assertEqual([row['component'], current_hash, row['rule_id']],
-                                     build.SCAN_POLICY['advisories'][row['id']])
+                    self.assertEqual(build.SCAN_POLICY['advisories'][row['id']],
+                                     [row['component'], current_hash, row['rule_id']])
                 if row['component'] == 'headers':
                     self.assertTrue(row['program_files_unchanged'])
                     self.assertTrue(row['description_matches_current_cna'])
@@ -2124,9 +2127,9 @@ class RunnerArtifactsTests(unittest.TestCase):
                         row['id'], row['current_advisory_sha256']),
                         build.SCAN_POLICY['gstreamer']['advisory_sha256'])
                 else:
-                    self.assertEqual([row['component'], self.follow_nov28_reassessment(
-                        row['id'], row['current_advisory_sha256']), row['rule_id']],
-                        build.SCAN_POLICY['advisories'][row['id']])
+                    self.assertEqual(build.SCAN_POLICY['advisories'][row['id']],
+                                     [row['component'], self.follow_nov28_reassessment(
+                                         row['id'], row['current_advisory_sha256']), row['rule_id']])
                 if 'primary_comparison' in row:
                     self.assertTrue(all(row['primary_comparison'].values()))
         critical = next(row for row in rows if row['id'] == 'CVE-2026-98432')
@@ -2164,9 +2167,9 @@ class RunnerArtifactsTests(unittest.TestCase):
                         build.SCAN_POLICY['gstreamer']['advisory_sha256'])
                     self.assertTrue(row['all_other_advisory_fields_typed_equal'])
                     continue
-                self.assertEqual([row['component'], self.follow_nov28_metadata_reassessment(
-                    row['id'], row['current_advisory_sha256']), row['rule_id']],
-                    build.SCAN_POLICY['advisories'][row['id']])
+                self.assertEqual(build.SCAN_POLICY['advisories'][row['id']],
+                                 [row['component'], self.follow_nov28_metadata_reassessment(
+                                     row['id'], row['current_advisory_sha256']), row['rule_id']])
                 self.assertEqual(row['packages'], ['linux-libc-dev@6.8.0-151.151'])
                 if row.get('new_advisory'):
                     self.assertNotIn('previous_advisory_sha256', row)
@@ -2244,9 +2247,9 @@ class RunnerArtifactsTests(unittest.TestCase):
                     self.assertEqual(row['current_advisory_sha256'],
                                      build.SCAN_POLICY['gstreamer']['advisory_sha256'])
                 else:
-                    self.assertEqual([row['component'], row['current_advisory_sha256'],
-                                      row['rule_id']],
-                                     build.SCAN_POLICY['advisories'][row['id']])
+                    self.assertEqual(build.SCAN_POLICY['advisories'][row['id']],
+                                     [row['component'], row['current_advisory_sha256'],
+                                      row['rule_id']])
         self.assertNotIn('/Users/', path.read_text())
 
     def test_reviewed_headers_and_backports_do_not_exempt_new_dotnet_findings(self):

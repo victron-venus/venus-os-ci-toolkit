@@ -115,6 +115,10 @@ private_start_docker() {
               [[ "${adapted[i]}" == --storage-driver=overlayfs ]] || return 1
               drivers=$((drivers + 1))
               ;;
+            *)
+              # Every other daemon argument is forwarded unchanged.
+              :
+              ;;
           esac
         done
         [[ "$changed" == 1 && "$drivers" == 1 ]] || {

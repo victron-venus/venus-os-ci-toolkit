@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / '.github/containers/runner-browsers.json'
 SNAPSHOTS = LOCK.parent / 'runner-browsers'
 PROVENANCE = Path('/usr/local/share/victron-browsers')
+INSTALLED = PROVENANCE / 'installed.json'
+QUALIFICATION = PROVENANCE / 'qualification.json'
+PACKAGE_VERSION = re.compile(r'\d+(?:\.\d+){3}-\d+', re.ASCII)
 MAX_METADATA = 2 * 1024 * 1024
 CHANNELS = {'chrome', 'chrome-beta', 'msedge', 'msedge-beta'}
 ORIGINS = {'google': 'https://dl.google.com/linux/chrome/deb/',
@@ -114,7 +117,7 @@ def validate_lock(lock):
         require(package['architecture'] == 'amd64' and package['vendor'] in ORIGINS,
                 'Unexpected browser architecture/vendor')
         require(re.fullmatch(r'[a-z][a-z0-9-]+', package['name']), 'Invalid package name')
-        require(re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}-[0-9]+', package['version']), 'Invalid package version')
+        require(PACKAGE_VERSION.fullmatch(package['version']), 'Invalid package version')
         require(package['executable'].startswith(('/opt/google/', '/opt/microsoft/')),
                 'Unexpected browser path')
     architectures = lock['architectures']
@@ -225,7 +228,7 @@ def install(lock, architecture):
                                                for line in dependencies), 'Incomplete native dependencies')
         PROVENANCE.mkdir(parents=True)
         shutil.copyfile(LOCK, PROVENANCE / 'source-lock.json')
-        (PROVENANCE / 'installed.json').write_text(json.dumps({
+        INSTALLED.write_text(json.dumps({
             'schema': 1, 'architecture': architecture, 'lock_sha256': sha(LOCK),
             'capability': lock['architectures'][architecture], 'packages': records,
             'native_dependencies': dependencies, 'disabled_updaters': removed,
@@ -235,7 +238,7 @@ def install(lock, architecture):
 
 
 def qualify(architecture):
-    record = json.loads((PROVENANCE / 'installed.json').read_text())
+    record = json.loads(INSTALLED.read_text())
     require(record['architecture'] == architecture, 'Qualification architecture mismatch')
     if architecture == 'arm64':
         result = {'schema': 1, 'architecture': architecture, 'full_branded_qualified': False,
@@ -272,10 +275,10 @@ def qualify(architecture):
             result = json.loads(run(['timeout', '--signal=TERM', '--kill-after=15s', '180s',
                                      'runuser', '-u', 'runner', '--', 'node',
                                      '/opt/victron-ci-reserve/qualify-browsers.cjs',
-                                     str(work), str(PROVENANCE / 'installed.json')], timeout=200))
+                                     str(work), str(INSTALLED)], timeout=200))
             require(result['full_branded_qualified'] is True and result['uid'] == 1001,
                     'Browser probe did not qualify all channels')
-    (PROVENANCE / 'qualification.json').write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
+    QUALIFICATION.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
 
 
 def main():

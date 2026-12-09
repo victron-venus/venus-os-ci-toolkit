@@ -97,10 +97,12 @@ class ProducerAttemptTests(unittest.TestCase):
                     selected = reports.select_artifact(env, event, inventory, now=NOW)
                     self.assertEqual(selected["artifact_id"], expected)
                     self.assertEqual(selected["producer_attempt"], 2)
+        malformed = records + [artifact(2) | {"name": "coverage-python-02"}]
         with self.assertRaisesRegex(ValueError, "Malformed producer attempt"):
-            self.select(records + [artifact(2) | {"name": "coverage-python-02"}])
+            self.select(malformed)
+        duplicate = records + [artifact(1) | {"name": "coverage-python-unit-1"}]
         with self.assertRaisesRegex(ValueError, "duplicate coverage artifact ID"):
-            self.select(records + [artifact(1) | {"name": "coverage-python-unit-1"}])
+            self.select(duplicate)
 
     def test_newest_available_attempt_wins_without_retesting_claim(self):
         result = self.select([artifact(1), artifact(2)])
@@ -118,8 +120,9 @@ class ProducerAttemptTests(unittest.TestCase):
 
     def test_future_attempt_is_never_selected(self):
         self.assertEqual(self.select([artifact(1), artifact(3)])["producer_attempt"], 1)
+        records = [artifact(3)]
         with self.assertRaises(ValueError):
-            self.select([artifact(3)])
+            self.select(records)
 
     def test_expired_wronghead_malformed_newest_never_falls_back(self):
         mutations = [
@@ -133,8 +136,9 @@ class ProducerAttemptTests(unittest.TestCase):
             {"workflow_run": {}},
         ]
         for changes in mutations:
+            records = [artifact(1), artifact(2) | changes]
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                self.select([artifact(1), artifact(2) | changes])
+                self.select(records)
         for key, value in [
             ("head_sha", "e" * 40),
             ("id", 54321),
@@ -144,8 +148,9 @@ class ProducerAttemptTests(unittest.TestCase):
         ]:
             newest = artifact(2)
             newest["workflow_run"][key] = value
+            records = [artifact(1), newest]
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                self.select([artifact(1), newest])
+                self.select(records)
 
     def test_duplicate_ids_and_newest_names_fail_closed(self):
         for records in (
@@ -164,8 +169,9 @@ class ProducerAttemptTests(unittest.TestCase):
             "coverage-python-2\n",
             "coverage-python-../../2",
         ]:
+            records = [artifact(1), artifact(2) | {"name": name}]
             with self.subTest(name=name), self.assertRaises(ValueError):
-                self.select([artifact(1), artifact(2) | {"name": name}])
+                self.select(records)
 
     def test_missing_inventory_or_invalid_identifiers_fail(self):
         for records in [
@@ -181,8 +187,9 @@ class ProducerAttemptTests(unittest.TestCase):
     def test_fork_binding_uses_head_repository_without_oidc(self):
         result = self.select([artifact(1, fork=True)], fork=True)
         self.assertEqual(result["head_sha"], "b" * 40)
+        records = [artifact(1)]
         with self.assertRaises(ValueError):
-            self.select([artifact(1)], fork=True)
+            self.select(records, fork=True)
 
     def test_original_event_ids_and_base_are_required(self):
         for target, key, value in [
@@ -200,8 +207,9 @@ class ProducerAttemptTests(unittest.TestCase):
                 else event["pull_request"]["base"]
             )
             value_target[key] = value
+            records = [artifact(1)]
             with self.subTest(target=target), self.assertRaises(ValueError):
-                reports.select_artifact(env, event, [artifact(1)], now=NOW)
+                reports.select_artifact(env, event, records, now=NOW)
 
     def test_newest_report_schema_failure_never_selects_older_report(self):
         selected = self.select([artifact(1), artifact(2)])

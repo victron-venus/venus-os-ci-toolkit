@@ -88,17 +88,20 @@ def github_target(target):
     return identity if store == "actions" else (*identity, store)
 
 
+def _reject_constant(_value):
+    """NaN and the infinities are outside the catalog's integer-only number model."""
+    raise ControlError("invalid JSON number")
+
+
 def decode(raw):
     require(type(raw) is bytes and len(raw) <= MAX_CATALOG, "catalog size limit")
     try:
         value = json.loads(
             raw,
             object_pairs_hook=_pairs,
-            parse_constant=lambda _: (_ for _ in ()).throw(
-                ControlError("invalid JSON number")
-            ),
+            parse_constant=_reject_constant,
         )
-    except (ValueError, UnicodeError, RecursionError):
+    except (ValueError, RecursionError):
         raise ControlError("invalid catalog JSON") from None
     validate(value)
     return value
@@ -122,106 +125,123 @@ def validate(catalog):
     )
     ids, destinations = set(), set()
     for entry in catalog["entries"]:
-        keys(entry, {"id", "revision", "value", "targets"})
-        require(
-            text(entry["id"], r"[a-z][a-z0-9_-]{0,63}") and entry["id"] not in ids,
-            "invalid or duplicate entry identifier",
-        )
-        ids.add(entry["id"])
-        require(integer(entry["revision"]), "invalid entry revision")
-        require(
-            type(entry["value"]) is str and "\x00" not in entry["value"],
-            "invalid secret value",
-        )
-        try:
-            require(
-                len(entry["value"].encode("utf-8")) <= MAX_VALUE, "secret size limit"
-            )
-        except UnicodeError:
-            raise ControlError("invalid secret encoding") from None
-        require(
-            type(entry["targets"]) is list
-            and 0 < len(entry["targets"]) <= (20 if catalog["schema_version"] == 1 else 100),
-            "invalid targets",
-        )
-        for target in entry["targets"]:
-            require(type(target) is dict, "invalid target")
-            if target.get("type") == "oci":
-                keys(
-                    target,
-                    {"type", "region", "compartment_id", "vault_id", "key_id", "name"},
-                )
-                require(
-                    text(target["region"], r"[a-z][a-z0-9-]+", 64), "invalid region"
-                )
-                for field, kind in [
-                    ("compartment_id", "compartment"),
-                    ("vault_id", "vault"),
-                    ("key_id", "key"),
-                ]:
-                    require(
-                        text(target[field], r"ocid1\." + kind + r"\.[A-Za-z0-9._-]+"),
-                        "invalid OCI resource identifier",
-                    )
-                require(
-                    text(target["name"], r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"),
-                    "invalid OCI secret name",
-                )
-                dest = ("oci", target["region"], target["vault_id"], target["name"])
-            elif target.get("type") == "hcp":
-                keys(
-                    target,
-                    {"type", "key", "category"},
-                    {"workspace_id", "variable_set_id", "description"},
-                )
-                description = target.get("description", "")
-                require(
-                    text(description, r"[^\x00]*", 512),
-                    "invalid HCP variable description",
-                )
-                try:
-                    description.encode("utf-8")
-                except UnicodeError:
-                    raise ControlError("invalid HCP description encoding") from None
-                require(
-                    ("workspace_id" in target) != ("variable_set_id" in target),
-                    "one HCP scope required",
-                )
-                scope = (
-                    "workspace_id" if "workspace_id" in target else "variable_set_id"
-                )
-                require(
-                    text(target[scope], r"(ws|varset)-[A-Za-z0-9]{16}", 100),
-                    "invalid HCP scope",
-                )
-                require(
-                    target[scope].startswith(
-                        "ws-" if scope == "workspace_id" else "varset-"
-                    ),
-                    "wrong HCP scope type",
-                )
-                require(
-                    text(
-                        target["key"],
-                        r"[A-Za-z_][A-Za-z0-9_]*"
-                        if target["category"] == "env"
-                        else r"[A-Za-z_][A-Za-z0-9_-]*",
-                        128,
-                    ),
-                    "invalid variable key",
-                )
-                require(
-                    target["category"] in ("env", "terraform"),
-                    "invalid variable category",
-                )
-                dest = ("hcp", scope, target[scope], target["category"], target["key"])
-            elif target.get("type") == "github" and catalog["schema_version"] == 2:
-                dest = github_target(target)
-            else:
-                raise ControlError("unsupported target")
-            require(dest not in destinations, "duplicate destination")
-            destinations.add(dest)
+        _entry(entry, catalog["schema_version"], ids, destinations)
     return catalog
+
+
+def _entry(entry, schema_version, ids, destinations):
+    """One catalog entry: identity, revision, value bound and unique targets."""
+    keys(entry, {"id", "revision", "value", "targets"})
+    require(
+        text(entry["id"], r"[a-z][a-z0-9_-]{0,63}") and entry["id"] not in ids,
+        "invalid or duplicate entry identifier",
+    )
+    ids.add(entry["id"])
+    require(integer(entry["revision"]), "invalid entry revision")
+    require(
+        type(entry["value"]) is str and "\x00" not in entry["value"],
+        "invalid secret value",
+    )
+    try:
+        require(
+            len(entry["value"].encode("utf-8")) <= MAX_VALUE, "secret size limit"
+        )
+    except UnicodeError:
+        raise ControlError("invalid secret encoding") from None
+    require(
+        type(entry["targets"]) is list
+        and 0 < len(entry["targets"]) <= (20 if schema_version == 1 else 100),
+        "invalid targets",
+    )
+    for target in entry["targets"]:
+        require(type(target) is dict, "invalid target")
+        destination = _destination(target, schema_version)
+        require(destination not in destinations, "duplicate destination")
+        destinations.add(destination)
+
+
+def _destination(target, schema_version):
+    """The full identity of one destination, rejecting unsupported kinds."""
+    if target.get("type") == "oci":
+        return _oci_destination(target)
+    if target.get("type") == "hcp":
+        return _hcp_destination(target)
+    if target.get("type") == "github" and schema_version == 2:
+        return github_target(target)
+    raise ControlError("unsupported target")
+
+
+def _oci_destination(target):
+    keys(
+        target,
+        {"type", "region", "compartment_id", "vault_id", "key_id", "name"},
+    )
+    require(
+        text(target["region"], r"[a-z][a-z0-9-]+", 64), "invalid region"
+    )
+    for field, kind in [
+        ("compartment_id", "compartment"),
+        ("vault_id", "vault"),
+        ("key_id", "key"),
+    ]:
+        require(
+            text(target[field], r"ocid1\." + kind + r"\.[A-Za-z0-9._-]+"),
+            "invalid OCI resource identifier",
+        )
+    require(
+        text(target["name"], r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"),
+        "invalid OCI secret name",
+    )
+    return ("oci", target["region"], target["vault_id"], target["name"])
+
+
+def _hcp_destination(target):
+    keys(
+        target,
+        {"type", "key", "category"},
+        {"workspace_id", "variable_set_id", "description"},
+    )
+    description = target.get("description", "")
+    require(
+        text(description, r"[^\x00]*", 512),
+        "invalid HCP variable description",
+    )
+    try:
+        description.encode("utf-8")
+    except UnicodeError:
+        raise ControlError("invalid HCP description encoding") from None
+    require(
+        ("workspace_id" in target) != ("variable_set_id" in target),
+        "one HCP scope required",
+    )
+    scope = (
+        "workspace_id" if "workspace_id" in target else "variable_set_id"
+    )
+    require(
+        text(target[scope], r"(ws|varset)-[A-Za-z0-9]{16}", 100),
+        "invalid HCP scope",
+    )
+    require(
+        target[scope].startswith(
+            "ws-" if scope == "workspace_id" else "varset-"
+        ),
+        "wrong HCP scope type",
+    )
+    require(
+        text(
+            target["key"],
+            r"[A-Za-z_][A-Za-z0-9_]*"
+            if target["category"] == "env"
+            else r"[A-Za-z_][A-Za-z0-9_-]*",
+            128,
+        ),
+        "invalid variable key",
+    )
+    require(
+        target["category"] in ("env", "terraform"),
+        "invalid variable category",
+    )
+    return ("hcp", scope, target[scope], target["category"], target["key"])
 
 
 def lineage(current, previous=None):

@@ -115,12 +115,15 @@ class NucOpportunisticTests(unittest.TestCase):
                    *( (arc.NucKvmTarget(STANDARD[0], role),) for role in
                       ('release', 'lan', 'arm64', '', True)))
         for value in invalid:
+            config = h.plan()._replace(opportunistic_cpu_targets=value)
             with self.subTest(value=value), self.assertRaises(ValueError):
-                h.render(h.plan()._replace(opportunistic_cpu_targets=value))
+                h.render(config)
+        config = plan()._replace(low_share_ci_scopes=(STANDARD[0],))
         with self.assertRaises(ValueError):
-            h.render(plan()._replace(low_share_ci_scopes=(STANDARD[0],)))
+            h.render(config)
+        config = plan()._replace(light_ci_scopes=(STANDARD[0],))
         with self.assertRaises(ValueError):
-            h.render(plan()._replace(light_ci_scopes=(STANDARD[0],)))
+            h.render(config)
         # Even an automation-only selection may not share its scope with light CI.
         rows = copy.deepcopy(h.ROWS)
         rows[0]['automation_storage'] = 'tmpfs-3gi'
@@ -137,8 +140,9 @@ class NucOpportunisticTests(unittest.TestCase):
                 rows[1]['profiles'].remove('automation')
             else:
                 rows[1]['automation_storage'] = 'disk'
+            config = plan()
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                h.render(plan(), rows)
+                h.render(config, rows)
 
     def test_json_rejects_malformed_or_arbitrary_cpu_contracts(self):
         data = {'targets': [t._asdict() for t in h.plan().targets],
@@ -148,10 +152,14 @@ class NucOpportunisticTests(unittest.TestCase):
                    [{'scope': [], 'profile': 'ci'}], [{'scope': STANDARD[0], 'profile': 'release'}])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'plan.json'
+
+            def load_and_render():
+                return h.render(arc.load_nuc_kvm_plan(path))
+
             for value in invalid:
                 path.write_text(json.dumps(dict(data, opportunistic_cpu_targets=value)))
                 with self.subTest(value=value), self.assertRaises(ValueError):
-                    h.render(arc.load_nuc_kvm_plan(path))
+                    load_and_render()
             path.write_text(json.dumps(dict(data, cpu_request='25m')))
             with self.assertRaises(ValueError):
                 arc.load_nuc_kvm_plan(path)

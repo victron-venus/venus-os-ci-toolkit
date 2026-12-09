@@ -38,28 +38,31 @@ class PipelineTests(unittest.TestCase):
         return result
 
     def test_unsupported_platform_fails_before_any_output_or_process(self):
+        command = [python("print(1)")]
         with patch.object(pipeline.os, "name", "nt"), \
                 patch.object(pipeline.subprocess, "Popen") as launch, \
                 self.assertRaisesRegex(ValueError, "requires POSIX"):
-            pipeline.run([python("print(1)")], self.destination,
+            pipeline.run(command, self.destination,
                          maximum=10, reserve=0, timeout=1, inputs={})
         launch.assert_not_called()
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_missing_waitid_fails_before_any_output_or_process(self):
+        command = [python("print(1)")]
         with patch.dict(pipeline.os.__dict__), \
                 patch.object(pipeline.subprocess, "Popen") as launch:
             pipeline.os.__dict__.pop("waitid", None)
             with self.assertRaisesRegex(ValueError, r"waitid/WNOWAIT.*Python >= 3.13"):
-                self.run_pipe([python("print(1)")])
+                self.run_pipe(command)
         launch.assert_not_called()
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_child_reaper_handler_fails_before_launch(self):
+        command = [python("print(1)")]
         with patch.object(pipeline.signal, "getsignal", return_value=signal.SIG_IGN), \
                 patch.object(pipeline.subprocess, "Popen") as launch, \
                 self.assertRaisesRegex(ValueError, "sole child reaper"):
-            self.run_pipe([python("print(1)")])
+            self.run_pipe(command)
         launch.assert_not_called()
         self.assertEqual(list(self.root.iterdir()), [])
 
@@ -245,23 +248,27 @@ class PipelineTests(unittest.TestCase):
 
     def test_retained_file_untouched(self):
         self.destination.write_bytes(b"retained")
+        command = [python("print('new')")]
         with self.assertRaises(ValueError), patch.object(pipeline.subprocess, "Popen") as launch:
-            self.run_pipe([python("print('new')")])
+            self.run_pipe(command)
         launch.assert_not_called()
         self.assertEqual(self.destination.read_bytes(), b"retained")
 
     def test_fsync_intent_failure_prevents_launch(self):
+        command = [python("print('new')")]
         with patch.object(pipeline.os, "fsync", side_effect=OSError("test")), \
                 patch.object(pipeline.subprocess, "Popen") as launch, self.assertRaises(OSError):
-            self.run_pipe([python("print('new')")])
+            self.run_pipe(command)
         launch.assert_not_called()
         self.assertFalse((self.root / "payload.age.partial").exists())
 
     def test_input_mismatch_prevents_launch(self):
         source = self.root / "source.py"
         source.write_bytes(b"unchanged")
+        command = [python("print('new')")]
+        inputs = {str(source): {"bytes": 9, "sha256": "0" * 64}}
         with patch.object(pipeline.subprocess, "Popen") as launch, self.assertRaises(ValueError):
-            self.run_pipe([python("print('new')")], inputs={str(source): {"bytes": 9, "sha256": "0" * 64}})
+            self.run_pipe(command, inputs=inputs)
         launch.assert_not_called()
 
     def test_live_and_final_disk_failure_retains_failure_receipt(self):
@@ -275,22 +282,25 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
     def test_invalid_typed_bounds(self):
+        command = [python("print('new')")]
         for key, value in [("maximum", True), ("timeout", False), ("reserve", -1), ("expected_bytes", True)]:
             with self.subTest(key=key), patch.object(pipeline.subprocess, "Popen") as launch, self.assertRaises(ValueError):
-                self.run_pipe([python("print('new')")], **{key: value})
+                self.run_pipe(command, **{key: value})
             launch.assert_not_called()
 
     def test_metadata_floor_before_process_launch(self):
+        command = [python("print('new')")]
         with patch.object(pipeline, "disk_gate", side_effect=ValueError("disk reserve")), \
                 patch.object(pipeline.subprocess, "Popen") as launch, self.assertRaises(ValueError):
-            self.run_pipe([python("print('new')")])
+            self.run_pipe(command)
         launch.assert_not_called()
         self.assertFalse((self.root / "payload.age.intent.json").exists())
 
     def test_metadata_limit_before_process_launch(self):
+        command = [python("print('new')")]
         with patch.object(pipeline, "MAX_METADATA", 1), \
                 patch.object(pipeline.subprocess, "Popen") as launch, self.assertRaises(ValueError):
-            self.run_pipe([python("print('new')")])
+            self.run_pipe(command)
         launch.assert_not_called()
         self.assertFalse((self.root / "payload.age.intent.json").exists())
 
@@ -301,8 +311,9 @@ class PipelineTests(unittest.TestCase):
                 with patch.object(pipeline, "disk_gate", side_effect=ValueError("disk reserve")):
                     return original(path, value, reserve)
             return original(path, value, reserve)
+        command = [python("print('small',end='')")]
         with patch.object(pipeline, "durable_json", side_effect=save), self.assertRaises(ValueError):
-            self.run_pipe([python("print('small',end='')")])
+            self.run_pipe(command)
         self.assertEqual(self.destination.read_bytes(), b"small")
         self.assertTrue((self.root / "payload.age.partial").exists())
         self.assertFalse((self.root / "payload.age.receipt.json").exists())

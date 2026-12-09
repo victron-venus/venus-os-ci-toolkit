@@ -91,13 +91,13 @@ try {
     },
     true,
   );
-  for (const field of ['version', 'dependencies', 'readme'])
-    await check(
+  await Promise.all(['version', 'dependencies', 'readme'].map((field) =>
+    check(
       'dynamic-' + field,
       async ({ setSource }) =>
         setSource(base.replace('[build-system]', `dynamic=["${field}"]\n[build-system]`)),
       false,
-    );
+    )));
   await check(
     'backend-path',
     async ({ setSource }) => setSource(base + 'backend-path=["."]\n'),
@@ -118,30 +118,30 @@ try {
     async ({ setSource }) => setSource(base + '[tool.uv.workspace]\nmembers=["child"]\n'),
     false,
   );
-  for (const source of [
+  await Promise.all([
     '{git="https://example.invalid/repo"}',
     '{workspace=true}',
     '{path="src"}',
     '{path="local.whl",editable=true}',
     '{path="local.whl",index="index"}',
-  ])
-    await check(
-      'source-' + results.length,
+  ].map((source, index) =>
+    check(
+      'source-' + index,
       async ({ setSource }) => setSource(base + '[tool.uv.sources]\nother=' + source + '\n'),
       false,
-    );
-  for (const value of [
+    )));
+  await Promise.all([
     'pkg @ ../outside',
     'pkg @ ./src',
     'pkg @ git+https://example.invalid/repo',
     './src',
-  ])
-    await check(
-      'requirement-' + results.length,
+  ].map((value, index) =>
+    check(
+      'requirement-' + index,
       async ({ setSource }) =>
         setSource(base.replace('dependencies=[]', 'dependencies=[' + JSON.stringify(value) + ']')),
       false,
-    );
+    )));
   await check(
     'constraint-local',
     async ({ setSource }) =>
@@ -165,16 +165,16 @@ try {
     },
     false,
   );
-  for (const source of [
+  await Promise.all([
     '{git="https://example.invalid/repo"}',
     '{directory="src"}',
     '{editable="."}',
-  ])
-    await check(
-      'lock-source-' + results.length,
+  ].map((source, index) =>
+    check(
+      'lock-source-' + index,
       async ({ setLock }) => setLock(lock + '[[package]]\nname="other"\nsource=' + source + '\n'),
       false,
-    );
+    )));
   await check('adjacent-config', async ({ repo }) => fs.writeFile(repo + '/uv.toml', ''), false);
   await check(
     'parent-project',

@@ -179,20 +179,6 @@ def listener_rules(node_ip, *, exists=False):
 
 def canonical_ruleset(payload, *, echoed=False):
     """Ignore counters/handles, but retain rule order and every filtering attribute."""
-    def stable(value):
-        if isinstance(value, list):
-            return [stable(item) for item in value]
-        if isinstance(value, dict):
-            result = {}
-            for key, item in value.items():
-                if key == "handle":
-                    continue
-                if key == "counter" and isinstance(item, dict):
-                    item = {k: v for k, v in item.items() if k not in {"packets", "bytes"}}
-                result[key] = stable(item)
-            return result
-        return value
-
     objects = []
     for item in json.loads(payload)["nftables"]:
         if "metainfo" in item:
@@ -201,10 +187,26 @@ def canonical_ruleset(payload, *, echoed=False):
             if "delete" in item:
                 continue
             item = item.get("add", item)
-        objects.append(stable(item))
+        objects.append(_stable_rule(item))
     if not objects:
         raise ValueError("Empty firewall snapshot")
     return objects
+
+
+def _stable_rule(value):
+    """Drop volatile counters and handles while keeping every other attribute."""
+    if isinstance(value, list):
+        return [_stable_rule(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for key, item in value.items():
+        if key == "handle":
+            continue
+        if key == "counter" and isinstance(item, dict):
+            item = {k: v for k, v in item.items() if k not in {"packets", "bytes"}}
+        result[key] = _stable_rule(item)
+    return result
 
 
 def table_snapshot(family, name):

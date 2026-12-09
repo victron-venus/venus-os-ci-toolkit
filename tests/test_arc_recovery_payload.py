@@ -224,8 +224,9 @@ class RecipeTests(unittest.TestCase):
                         else:
                             entry.name = "unknown"
                     new.addfile(entry, io.BytesIO(data))
+            payload = io.BytesIO(out.getvalue())
             with self.assertRaisesRegex(ValueError, "Unexpected tar member"):
-                m.verify(io.BytesIO(out.getvalue()), c, self.limit)
+                m.verify(payload, c, self.limit)
 
     def test_disk_reserve_refuses_before_part_write(self):
         with patch.object(
