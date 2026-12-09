@@ -155,27 +155,32 @@ if (!fixtureMode) {
     const python = run('python3', ['-c', 'import sys; print(sys.executable)']);
     assert.match(run('uv', ['--version']), /^uv 0\.13\.4(?:\s|$)/);
     const fixtureNames = ['sdist', 'wheel', 'dynamic-project', 'static-project', 'compile-project', 'post-dynamic-project', 'post-static-project', 'post-nested-dynamic-project', 'post-nested-static-project', 'nested-static-parent', 'nested-dynamic-parent'];
-    async function qualifyFixture(name) {
+    function installFixture(name) {
       const dir = join(scratch, name);
       const nestedParent = name.startsWith('nested-');
+      const generator = join(dirname(self), 'renovate_python_fixtures.py');
       let projectDir = dir;
-      if (nestedParent) projectDir = join(dir, 'research');
-      else if (name.startsWith('post-nested-')) projectDir = join(dir, 'nested/project');
       if (nestedParent) {
-        run(python, [join(dirname(self), 'renovate_python_fixtures.py'), dir,
-          name === 'nested-static-parent' ? 'static-project' : 'dynamic-project']);
-        run(python, [join(dirname(self), 'renovate_python_fixtures.py'), projectDir, 'static-project']);
+        projectDir = join(dir, 'research');
+        run(python, [generator, dir, name === 'nested-static-parent' ? 'static-project' : 'dynamic-project']);
+        run(python, [generator, projectDir, 'static-project']);
       } else {
-        run(python, [join(dirname(self), 'renovate_python_fixtures.py'), projectDir, name]);
+        if (name.startsWith('post-nested-')) projectDir = join(dir, 'nested/project');
+        run(python, [generator, projectDir, name]);
       }
       run('git', ['init', '-b', 'main'], dir);
       run('git', ['add', '.'], dir);
       run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
         '-c', 'commit.gpgsign=false', 'commit', '-m', 'Inert fixture'], dir);
       run('git', ['remote', 'add', 'origin', dir], dir);
-      const nested = name.startsWith('post-nested-');
-      const postCommand = 'uv export ' + (nested ? '--directory nested/project ' : '') + '--locked --offline --no-build --format=requirements-txt --output-file=export.txt';
-      const anchoredCommand = (command) => '^' + command.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`) + '$';
+      return { dir, projectDir, nestedParent };
+    }
+
+    const anchoredCommand = (command) => '^' + command.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`) + '$';
+
+    const postCommandFor = (name) => 'uv export ' + (name.startsWith('post-nested-') ? '--directory nested/project ' : '') + '--locked --offline --no-build --format=requirements-txt --output-file=export.txt';
+
+    async function prepareFixture(dir, postCommand) {
       GlobalConfig.set({ localDir: dir, platform: 'github', binarySource: 'global',
         cacheDir: join(scratch, 'renovate-cache'), executionTimeout: 1, ignoreScripts: true,
         allowScripts: false, allowedEnv: [], allowShellExecutorForPostUpgradeCommands: false,
@@ -185,39 +190,46 @@ if (!fixtureMode) {
       setUserEnv({});
       await initRepo({ url: dir, defaultBranch: 'main', currentBranch: 'main' });
       await syncGit();
-      if (name.startsWith('post-')) {
-        const relativeProject = nested ? 'nested/project/pyproject.toml' : 'pyproject.toml';
-        const recipe = { commands: [postCommand], executionMode: 'update', fileFilters: [nested ? 'nested/project/export.txt' : 'export.txt'], installTools: { uv: {}, python: {} } };
-        const result = await postArtifacts({ manager: 'pep621', branchName: 'renovate/fixture',
-          upgrades: [{ depName: 'fixture', packageFile: relativeProject, postUpgradeTasks: recipe, constraints: { uv: '99.0.0', python: '>=3.9' } }],
+    }
+
+    async function rejectAlternateLocations(projectDir, relativeProject, recipe, postCommand) {
+      for (const location of ['--directory=other', '--directory one --directory two', '--project other', '--config-file other', '-C other', '-P other']) {
+        const invalidCommand = postCommand.replace('uv export ', 'uv export ' + location + ' ');
+        GlobalConfig.set({ ...GlobalConfig.get(), allowedCommands: [anchoredCommand(invalidCommand)] });
+        const invalid = await postArtifacts({ // NOSONAR - each variant rewrites the one shared allow-list and checkout
+          manager: 'pep621', branchName: 'renovate/fixture',
+          upgrades: [{ depName: 'fixture', packageFile: relativeProject, postUpgradeTasks: { ...recipe, commands: [invalidCommand] } }],
           postUpgradeTasks: { commands: [], executionMode: 'update' },
           updatedPackageFiles: [{ type: 'addition', path: relativeProject, contents: readFileSync(join(projectDir, 'pyproject.toml'), 'utf8') }],
-          updatedArtifacts: [], artifactErrors: [{ stderr: 'Synthetic earlier artifact error' }] });
-        results[name] = { backendExecuted: existsSync(join(projectDir, 'backend-executed.txt')),
-          outputCreated: existsSync(join(projectDir, 'export.txt')), artifactErrors: result.artifactErrors.length,
-          diagnostics: result.artifactErrors.map((error) => error.stderr) };
-        if (existsSync(join(projectDir, 'export.txt'))) {
-          assert.ok(result.updatedArtifacts.some((file) => file.path === (nested ? 'nested/project/export.txt' : 'export.txt')));
-        }
-        if (mode === 'patched' && name === 'post-static-project') {
-          for (const location of ['--directory=other', '--directory one --directory two', '--project other', '--config-file other', '-C other', '-P other']) {
-            const invalidCommand = postCommand.replace('uv export ', 'uv export ' + location + ' ');
-            GlobalConfig.set({ ...GlobalConfig.get(), allowedCommands: [anchoredCommand(invalidCommand)] });
-            // NOSONAR - each variant rewrites the one global command allow-list
-            // before posting into the same checkout, so the runs cannot overlap.
-            const invalid = await postArtifacts({ // NOSONAR - shared allow-list and checkout
-              manager: 'pep621', branchName: 'renovate/fixture',
-              upgrades: [{ depName: 'fixture', packageFile: relativeProject, postUpgradeTasks: { ...recipe, commands: [invalidCommand] } }],
-              postUpgradeTasks: { commands: [], executionMode: 'update' },
-              updatedPackageFiles: [{ type: 'addition', path: relativeProject, contents: readFileSync(join(projectDir, 'pyproject.toml'), 'utf8') }],
-              updatedArtifacts: [], artifactErrors: [] });
-            assert.equal(invalid.artifactErrors.length, 1);
-            assert.match(invalid.artifactErrors[0].stderr, /Unqualified UV export location option/);
-          }
-          results[name].alternateLocationsRejected = true;
-        }
-        return;
+          updatedArtifacts: [], artifactErrors: [] });
+        assert.equal(invalid.artifactErrors.length, 1);
+        assert.match(invalid.artifactErrors[0].stderr, /Unqualified UV export location option/);
       }
+    }
+
+    async function qualifyPostFixture(name, projectDir, postCommand) {
+      const nested = name.startsWith('post-nested-');
+      const relativeProject = nested ? 'nested/project/pyproject.toml' : 'pyproject.toml';
+      const recipe = { commands: [postCommand], executionMode: 'update', fileFilters: [nested ? 'nested/project/export.txt' : 'export.txt'], installTools: { uv: {}, python: {} } };
+      const result = await postArtifacts({ manager: 'pep621', branchName: 'renovate/fixture',
+        upgrades: [{ depName: 'fixture', packageFile: relativeProject, postUpgradeTasks: recipe, constraints: { uv: '99.0.0', python: '>=3.9' } }],
+        postUpgradeTasks: { commands: [], executionMode: 'update' },
+        updatedPackageFiles: [{ type: 'addition', path: relativeProject, contents: readFileSync(join(projectDir, 'pyproject.toml'), 'utf8') }],
+        updatedArtifacts: [], artifactErrors: [{ stderr: 'Synthetic earlier artifact error' }] });
+      const receipt = { backendExecuted: existsSync(join(projectDir, 'backend-executed.txt')),
+        outputCreated: existsSync(join(projectDir, 'export.txt')), artifactErrors: result.artifactErrors.length,
+        diagnostics: result.artifactErrors.map((error) => error.stderr) };
+      if (existsSync(join(projectDir, 'export.txt'))) {
+        assert.ok(result.updatedArtifacts.some((file) => file.path === (nested ? 'nested/project/export.txt' : 'export.txt')));
+      }
+      if (mode === 'patched' && name === 'post-static-project') {
+        await rejectAlternateLocations(projectDir, relativeProject, recipe, postCommand);
+        receipt.alternateLocationsRejected = true;
+      }
+      return receipt;
+    }
+
+    function updateSelection(name, nestedParent) {
       const isProject = nestedParent || ['dynamic-project', 'static-project'].includes(name);
       let input = 'requirements.in';
       if (nestedParent) input = 'research/pyproject.toml';
@@ -225,7 +237,11 @@ if (!fixtureMode) {
       let lockFile = 'requirements.txt';
       if (nestedParent) lockFile = 'research/uv.lock';
       else if (isProject) lockFile = 'uv.lock';
-      const update = isProject ? projectArtifacts : compileArtifacts;
+      return { update: isProject ? projectArtifacts : compileArtifacts, input, lockFile };
+    }
+
+    async function qualifyUpdateFixture(name, dir, projectDir, nestedParent) {
+      const { update, input, lockFile } = updateSelection(name, nestedParent);
       const args = { packageFileName: input, newPackageFileContent: readFileSync(join(dir, input), 'utf8'),
         updatedDeps: [], config: { lockFiles: [lockFile], ignoreScripts: true, constraints: { uv: '99.0.0', python: '>=3.9' } } };
       const result = await update(args);
@@ -240,7 +256,18 @@ if (!fixtureMode) {
         receipt.repeatHeaderRoundTrip = !(repeat ?? []).some((item) => item.artifactError) &&
           readFileSync(join(dir, 'requirements.txt'), 'utf8') === first;
       }
-      results[name] = receipt;
+      return receipt;
+    }
+
+    async function qualifyFixture(name) {
+      const { dir, projectDir, nestedParent } = installFixture(name);
+      const postCommand = postCommandFor(name);
+      await prepareFixture(dir, postCommand);
+      if (name.startsWith('post-')) {
+        results[name] = await qualifyPostFixture(name, projectDir, postCommand);
+      } else {
+        results[name] = await qualifyUpdateFixture(name, dir, projectDir, nestedParent);
+      }
     }
     // Every fixture writes its own checkout under one shared scratch root and
     // rewrites the global Renovate config, env and tool cache, so each run must
