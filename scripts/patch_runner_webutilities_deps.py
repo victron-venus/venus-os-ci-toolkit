@@ -18,17 +18,35 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def _package_targets(section, packages):
+    """Resolved keys naming one of the reviewed packages, collected before edits."""
+    return [(key, packages[key.partition('/')[0]]) for key in section
+            if key.partition('/')[0] in packages]
+
+
+def _rewrite_versions(entry, package, packages):
+    """Update one target record's assembly and dependency versions."""
+    runtime = entry.get('runtime')
+    if isinstance(runtime, dict):
+        asset = runtime.get(package['assembly'])
+        if isinstance(asset, dict):
+            asset['assemblyVersion'] = package['assembly_version']
+            asset['fileVersion'] = package['file_version']
+    dependencies = entry.get('dependencies')
+    if isinstance(dependencies, dict):
+        for dependency in dependencies:
+            if dependency in packages:
+                dependencies[dependency] = packages[dependency]['version']
+
+
 def patch_document(document, packages):
     touched = set()
     libraries = document.get('libraries')
     targets = document.get('targets')
     require(isinstance(libraries, dict) and isinstance(targets, dict),
             'Unexpected deps.json shape')
-    for key in list(libraries):
+    for key, package in _package_targets(libraries, packages):
         name = key.partition('/')[0]
-        if name not in packages:
-            continue
-        package = packages[name]
         entry = libraries.pop(key)
         libraries[name + '/' + package['version']] = {
             **entry,
@@ -38,23 +56,10 @@ def patch_document(document, packages):
         }
         touched.add(name)
     for target in targets.values():
-        for key in list(target):
+        for key, package in _package_targets(target, packages):
             name = key.partition('/')[0]
-            if name not in packages:
-                continue
-            package = packages[name]
             entry = target.pop(key)
-            runtime = entry.get('runtime')
-            if isinstance(runtime, dict):
-                asset = runtime.get(package['assembly'])
-                if isinstance(asset, dict):
-                    asset['assemblyVersion'] = package['assembly_version']
-                    asset['fileVersion'] = package['file_version']
-            dependencies = entry.get('dependencies')
-            if isinstance(dependencies, dict):
-                for dependency in dependencies:
-                    if dependency in packages:
-                        dependencies[dependency] = packages[dependency]['version']
+            _rewrite_versions(entry, package, packages)
             target[name + '/' + package['version']] = entry
             touched.add(name)
     return touched

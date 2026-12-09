@@ -16,6 +16,12 @@ const originalSha256 = 'd180fc73931d6ece3f125e202ba77695cd43f8b28fe8f52cb4a7e0cb
 const before = '...config.upgrades[0],';
 const after = '...(config.upgrades.find((upgrade) => upgrade.isVulnerabilityAlert) ?? config.upgrades[0]),';
 
+function checkedRuntimePath(root, relative) {
+  const expected = join(root, relative);
+  assert.equal(realpathSync(expected), expected, 'Renovate runtime files must not redirect through symlinks');
+  return expected;
+}
+
 export function transformSecurityLeader(source) {
   const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
   assert.equal(createHash('sha256').update(text).digest('hex'), originalSha256,
@@ -28,15 +34,10 @@ export function installSecurityCompat(packageDirectory) {
   assert.ok(isAbsolute(packageDirectory), 'Renovate package path must be absolute');
   assert.ok(!packageDirectory.split(sep).includes('..'), 'No path traversal');
   const root = realpathSync(packageDirectory);
-  const checkedPath = (relative) => {
-    const expected = join(root, relative);
-    assert.equal(realpathSync(expected), expected, 'Renovate runtime files must not redirect through symlinks');
-    return expected;
-  };
-  const metadata = JSON.parse(readFileSync(checkedPath('package.json'), 'utf8'));
+  const metadata = JSON.parse(readFileSync(checkedRuntimePath(root, 'package.json'), 'utf8'));
   assert.equal(metadata.name, 'renovate', 'Expected the official Renovate package');
   assert.equal(metadata.version, version, 'Unreviewed Renovate version');
-  const target = checkedPath('dist/workers/repository/updates/generate.js');
+  const target = checkedRuntimePath(root, 'dist/workers/repository/updates/generate.js');
   // Validate before importing the CLI, loading credentials or contacting GitHub.
   transformSecurityLeader(readFileSync(target));
   const targetUrl = pathToFileURL(target).href;
@@ -126,16 +127,11 @@ export function installPythonBuildCompat(packageDirectory) {
   assert.ok(isAbsolute(packageDirectory), 'Renovate package path must be absolute');
   assert.ok(!packageDirectory.split(sep).includes('..'), 'No path traversal');
   const root = realpathSync(packageDirectory);
-  const checkedPath = (relative) => {
-    const expected = join(root, relative);
-    assert.equal(realpathSync(expected), expected, 'Renovate runtime files must not redirect through symlinks');
-    return expected;
-  };
-  const metadata = JSON.parse(readFileSync(checkedPath('package.json'), 'utf8'));
+  const metadata = JSON.parse(readFileSync(checkedRuntimePath(root, 'package.json'), 'utf8'));
   assert.equal(metadata.name, 'renovate', 'Expected the official Renovate package');
   assert.equal(metadata.version, version, 'Unreviewed Renovate version');
   const targets = new Map(pythonPatches.map((patch) => {
-    const filename = checkedPath(patch.file);
+    const filename = checkedRuntimePath(root, patch.file);
     transformPythonModule(readFileSync(filename), patch);
     return [pathToFileURL(filename).href, patch];
   }));
@@ -153,7 +149,7 @@ export function installPythonBuildCompat(packageDirectory) {
   });
   return {
     wasApplied: () => applied.size === targets.size,
-    preload: async () => { for (const url of targets.keys()) await import(url); },
+    preload: async () => { await Promise.all([...targets.keys()].map((url) => import(url))); },
     deregister: () => hook.deregister(),
   };
 }

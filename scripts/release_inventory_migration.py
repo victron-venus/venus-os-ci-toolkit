@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import release_receipt_migration as receipts
@@ -743,8 +744,8 @@ def _before_casefold(source: str) -> str:
     return _before_layer(_before_name_limit(source), CASEFOLD, "Casefold")
 
 
-def render(directory: Path) -> dict[str, str]:
-    """Require an explicit inventory, then validate all files before returning edits."""
+def _require_versioned_policy(directory: Path) -> None:
+    """Refuse an inventory migration unless a public hosted versioned release is declared."""
     policy = json.loads(receipts.read_local(directory, ".release-policy.json"))
     config = policy.get("versioning") if isinstance(policy, dict) else None
     if (
@@ -758,6 +759,72 @@ def render(directory: Path) -> dict[str, str]:
         raise ValueError("Inventory migration requires a public hosted versioned release")
     if version_plan.required_build_receipts(config) is None:
         raise ValueError("Declare reviewed versioning.required_build_receipts first")
+
+
+def _apply_plan_layers(result: str, name: str, directory: Path) -> str:
+    """Install the accepted casefold, length, and path-input guard plan layers."""
+    _, result = receipts.transform(result, name, CASEFOLD)
+    _, result = receipts.transform(result, name, NAME_LIMIT)
+    result = _after_path_guards(result, name)
+    result = _after_shared_root_guard(result, name, directory)
+    return _after_rooted_read(result, name, directory)
+
+
+def _apply_layer_if_present(
+    result: str, name: str, source: str, probe: Callable[[str], str], layer: dict
+) -> str:
+    """Re-install one accepted layer only when the caller's source already carried it."""
+    if probe(source) == source:
+        return result
+    _, result = receipts.transform(result, name, layer)
+    return result
+
+
+PUBLISHER_LAYERS = (
+    (_before_create_readback, CREATE_READBACK),
+    (_before_create_identity, CREATE_IDENTITY),
+    (_before_automatic_source, AUTOMATIC_SOURCE),
+    (_before_execution_job, EXECUTION_JOB),
+    (_before_automatic_test_push, AUTOMATIC_TEST_PUSH),
+    (_before_compact_distribution, COMPACT_DISTRIBUTION),
+    (_before_legacy_rc_compatibility, LEGACY_RC_COMPATIBILITY),
+    (_before_digestless_metadata, DIGESTLESS_METADATA),
+)
+
+
+def _apply_publisher_layers(result: str, name: str, source: str) -> str:
+    """Re-install every accepted publisher layer the caller's source already carried."""
+    _, result = receipts.transform(result, name, NOTES_PROVENANCE)
+    for probe, layer in PUBLISHER_LAYERS:
+        result = _apply_layer_if_present(result, name, source, probe, layer)
+    if _before_publisher_execution_boundary(source) != source:
+        result = _apply_publisher_execution_boundary(result)
+    if _before_compact_manifest_recheck(source) != source:
+        _, result = receipts.transform(result, name, COMPACT_MANIFEST_RECHECK)
+    if _before_scheduled_reuse_readback(source) != source:
+        _, result = receipts.transform(result, name, SCHEDULED_REUSE_READBACK)
+        _, result = receipts.transform(result, name, SCHEDULED_REUSE_READBACK_HELPER)
+    return result
+
+
+def _finalize_publisher(changes: dict[str, str], directory: Path) -> dict[str, str]:
+    """Reapply carried publisher successors and drop an unchanged result."""
+    if receipts.PUBLISHER not in changes:
+        return changes
+    original = receipts.read_local(directory, receipts.PUBLISHER)
+    result = changes[receipts.PUBLISHER]
+    if source_has_publisher_successor(original):
+        result = _apply_publisher_successors(result)
+    if result == original:
+        changes.pop(receipts.PUBLISHER)
+    else:
+        changes[receipts.PUBLISHER] = result
+    return changes
+
+
+def render(directory: Path) -> dict[str, str]:
+    """Require an explicit inventory, then validate all files before returning edits."""
+    _require_versioned_policy(directory)
     specification = json.loads(DELTA.read_text(encoding="utf-8"))["files"]
     changes = {}
     states = set()
@@ -770,52 +837,15 @@ def render(directory: Path) -> dict[str, str]:
             prior = _before_notes_provenance(source_for_layers)
         state, result = receipts.transform(prior, name, specification[name])
         if name == PLAN:
-            _, result = receipts.transform(result, name, CASEFOLD)
-            _, result = receipts.transform(result, name, NAME_LIMIT)
-            result = _after_path_guards(result, name)
-            result = _after_shared_root_guard(result, name, directory)
-            result = _after_rooted_read(result, name, directory)
+            result = _apply_plan_layers(result, name, directory)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
-            # Preserve a fix already present; this mode does not install it.
-            _, result = receipts.transform(result, name, NOTES_PROVENANCE)
-            if _before_create_readback(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, CREATE_READBACK)
-                if _before_create_identity(source_for_layers) != source_for_layers:
-                    _, result = receipts.transform(result, name, CREATE_IDENTITY)
-                    if _before_automatic_source(source_for_layers) != source_for_layers:
-                        _, result = receipts.transform(result, name, AUTOMATIC_SOURCE)
-                        if _before_execution_job(source_for_layers) != source_for_layers:
-                            _, result = receipts.transform(result, name, EXECUTION_JOB)
-            if _before_automatic_test_push(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, AUTOMATIC_TEST_PUSH)
-            if _before_compact_distribution(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, COMPACT_DISTRIBUTION)
-            if _before_legacy_rc_compatibility(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, LEGACY_RC_COMPATIBILITY)
-            if _before_digestless_metadata(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, DIGESTLESS_METADATA)
-            if _before_publisher_execution_boundary(source_for_layers) != source_for_layers:
-                result = _apply_publisher_execution_boundary(result)
-            if _before_compact_manifest_recheck(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, COMPACT_MANIFEST_RECHECK)
-            if _before_scheduled_reuse_readback(source_for_layers) != source_for_layers:
-                _, result = receipts.transform(result, name, SCHEDULED_REUSE_READBACK)
-                _, result = receipts.transform(result, name, SCHEDULED_REUSE_READBACK_HELPER)
+            result = _apply_publisher_layers(result, name, source_for_layers)
         states.add(state)
         if result != source:
             changes[name] = result
     if len(states) != 1:
         raise ValueError("Partially migrated inventory guard requires explicit review")
-    if receipts.PUBLISHER in changes:
-        original = receipts.read_local(directory, receipts.PUBLISHER)
-        result = changes[receipts.PUBLISHER]
-        if source_has_publisher_successor(original):
-            result = _apply_publisher_successors(result)
-        if result == original:
-            changes.pop(receipts.PUBLISHER)
-        else:
-            changes[receipts.PUBLISHER] = result
-    return changes
+    return _finalize_publisher(changes, directory)
 
 
 def source_has_publisher_successor(source: str) -> bool:

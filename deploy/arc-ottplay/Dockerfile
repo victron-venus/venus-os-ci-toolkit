@@ -14,11 +14,11 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-    bash ca-certificates curl git gh jq unzip zip tar gzip xz-utils coreutils \
-    python3 python3-pip python3-venv build-essential pkg-config procps \
-    ffmpeg openjdk-17-jdk-headless libicu74 libssl3t64 libkrb5-3 zlib1g \
-    libpulse0 libx11-6 libxcb1 libnss3 libx11-xcb1 libxi6 libxtst6 \
-    libxrender1 libxkbcommon0 libvulkan1 mesa-vulkan-drivers xvfb \
+    bash build-essential ca-certificates coreutils curl ffmpeg gh git gzip jq \
+    libicu74 libkrb5-3 libnss3 libpulse0 libssl3t64 libvulkan1 libx11-6 \
+    libx11-xcb1 libxcb1 libxi6 libxkbcommon0 libxrender1 libxtst6 \
+    mesa-vulkan-drivers openjdk-17-jdk-headless pkg-config procps python3 \
+    python3-pip python3-venv tar unzip xvfb xz-utils zip zlib1g \
  && rm -rf /var/lib/apt/lists/*
 # Install only the locked build tool, without npm lifecycle scripts. Browser
 # binaries follow the consuming lockfile; jobs must not run install --with-deps.

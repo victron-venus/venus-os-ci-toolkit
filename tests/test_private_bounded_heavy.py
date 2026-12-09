@@ -80,12 +80,14 @@ class BoundedHeavyTests(unittest.TestCase):
             {'targets': tuple(arc.NucKvmTarget(*t) for t in TARGETS if t != (SCOPES[0], 'ci'))},
         ]
         for changes in invalid:
+            config = plan(**changes)
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                render(plan(**changes))
+                render(config)
         public = copy.deepcopy(ROWS)
         public[1]['visibility'] = 'public'
+        config = plan()
         with self.assertRaises(ValueError):
-            base.render(plan(), public)
+            base.render(config, public)
 
     def test_json_requires_complete_nonempty_explicit_selection(self):
         data = {'targets': [dict(scope=s, profile=p) for s, p in TARGETS],
@@ -103,8 +105,8 @@ class BoundedHeavyTests(unittest.TestCase):
                 del case[missing]
                 cases.append(case)
             for case in cases:
+                path.write_text(json.dumps(case))
                 with self.subTest(case=case), self.assertRaises(ValueError):
-                    path.write_text(json.dumps(case))
                     arc.load_nuc_kvm_plan(path)
 
     def test_image_mode_resource_swaps_and_missing_identity_are_rejected(self):

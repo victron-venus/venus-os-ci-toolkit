@@ -132,30 +132,64 @@ def read_lock(repository):
     if previous.get("schema") != 1:
         raise ValueError("Unsupported workflow bundle lock schema")
     for relative, metadata in previous["files"].items():
-        if not relative.startswith(WORKFLOWS + "toolkit-") or not NAME.fullmatch(
-            relative[len(WORKFLOWS):]
-        ):
-            raise ValueError("Invalid generated workflow path in lock")
-        path = safe_path(repository, relative)
-        if not path.is_file() or digest(path.read_text()) != metadata["sha256"]:
-            raise ValueError("Generated workflow drift: " + relative)
+        check_locked_file(repository, relative, metadata)
     local = previous.get("local", {})
     if not isinstance(local, dict):
         raise ValueError("Invalid locally patched bundle map in lock")
     for caller, jobs in local.items():
-        if not isinstance(jobs, dict) or not jobs:
-            raise ValueError("Invalid locally patched bundle entry: " + str(caller))
-        safe_path(repository, caller)
-        for job_id, patched in jobs.items():
-            if not isinstance(job_id, str) or not isinstance(patched, str) or not patched.startswith(
-                WORKFLOWS + "toolkit-"
-            ) or not NAME.fullmatch(patched[len(WORKFLOWS):]):
-                raise ValueError("Invalid locally patched bundle path: " + str(patched))
-            if patched in previous["files"]:
-                raise ValueError("A generated bundle cannot also be locally patched: " + patched)
-            if not safe_path(repository, patched).is_file():
-                raise ValueError("Missing locally patched bundle: " + patched)
+        check_local_caller(repository, previous, caller, jobs)
     return previous
+
+
+def check_locked_file(repository, relative, metadata):
+    """Refuse a lock entry that no longer matches its generated workflow."""
+    if not relative.startswith(WORKFLOWS + "toolkit-") or not NAME.fullmatch(
+        relative[len(WORKFLOWS):]
+    ):
+        raise ValueError("Invalid generated workflow path in lock")
+    path = safe_path(repository, relative)
+    if not path.is_file() or digest(path.read_text()) != metadata["sha256"]:
+        raise ValueError("Generated workflow drift: " + relative)
+
+
+def check_local_caller(repository, previous, caller, jobs):
+    """Refuse a locally patched caller entry that the lock cannot describe."""
+    if not isinstance(jobs, dict) or not jobs:
+        raise ValueError("Invalid locally patched bundle entry: " + str(caller))
+    safe_path(repository, caller)
+    for job_id, patched in jobs.items():
+        check_local_patch(repository, previous, job_id, patched)
+
+
+def check_local_patch(repository, previous, job_id, patched):
+    """Refuse a locally patched bundle name that is invalid or missing."""
+    if not isinstance(job_id, str) or not isinstance(patched, str) or not patched.startswith(
+        WORKFLOWS + "toolkit-"
+    ) or not NAME.fullmatch(patched[len(WORKFLOWS):]):
+        raise ValueError("Invalid locally patched bundle path: " + str(patched))
+    if patched in previous["files"]:
+        raise ValueError("A generated bundle cannot also be locally patched: " + patched)
+    if not safe_path(repository, patched).is_file():
+        raise ValueError("Missing locally patched bundle: " + patched)
+
+
+def caller_source(reference, previous, relative, job_id):
+    """Resolve a caller reference to the upstream source the lock recorded."""
+    if not reference.startswith("./" + WORKFLOWS + "toolkit-"):
+        return reference
+    source = previous.get("calls", {}).get(relative, {}).get(job_id, "")
+    expected = remote_ref(source)
+    if not expected:
+        # A bundle that carries a reviewed local patch is declared in the
+        # lock instead of being generated: leave it byte-identical rather
+        # than rewriting or deleting the caller's correction.
+        declared = previous.get("local", {}).get(relative, {}).get(job_id)
+        if declared and reference == "./" + declared:
+            return ""
+        raise ValueError("Untracked generated workflow reference")
+    if reference != "./" + WORKFLOWS + local_name(*expected):
+        raise ValueError("Untracked generated workflow reference")
+    return source
 
 
 def rewrite_caller(bundle, original, relative, previous):
@@ -165,20 +199,7 @@ def rewrite_caller(bundle, original, relative, previous):
     changed, calls = False, {}
     for job_id, job in workflow["jobs"].items():
         reference = job.get("uses", "")
-        source = reference
-        if reference.startswith("./" + WORKFLOWS + "toolkit-"):
-            source = previous.get("calls", {}).get(relative, {}).get(job_id, "")
-            expected = remote_ref(source)
-            if not expected:
-                # A bundle that carries a reviewed local patch is declared in the
-                # lock instead of being generated: leave it byte-identical rather
-                # than rewriting or deleting the caller's correction.
-                declared = previous.get("local", {}).get(relative, {}).get(job_id)
-                if declared and reference == "./" + declared:
-                    continue
-                raise ValueError("Untracked generated workflow reference")
-            if reference != "./" + WORKFLOWS + local_name(*expected):
-                raise ValueError("Untracked generated workflow reference")
+        source = caller_source(reference, previous, relative, job_id)
         dependency = remote_ref(source)
         if dependency:
             calls[job_id] = source

@@ -225,6 +225,73 @@ def ownership(secret, target, catalog, entry):
     return int(raw), tags
 
 
+def _plan_operation(api, target, entry, catalog):
+    """Preflight one OCI destination and return the planned mutation."""
+    sid = api.find(target)
+    etag, tags, action = None, {}, "create"
+    if sid:
+        secret, etag = api.snapshot(sid)
+        revision, tags = ownership(secret, target, catalog, entry)
+        current = api.payload(sid, secret.current_version_number)
+        require(api.snapshot(sid)[1] == etag, "secret changed during preflight")
+        same = hmac.compare_digest(current, entry["value"].encode("utf-8"))
+        require(
+            revision != entry["revision"] or same,
+            "same revision has different payload",
+        )
+        if not same:
+            action = "update"
+        elif revision == entry["revision"]:
+            action = "noop"
+        else:
+            action = "advance"
+    next_tags = dict(tags)
+    next_tags.update(
+        {
+            TAG + "managed": "1",
+            TAG + "catalog": catalog["catalog_id"],
+            TAG + "entry": entry["id"],
+            TAG + "revision": str(entry["revision"]),
+        }
+    )
+    validate_freeform_tags(next_tags)
+    return (api, target, entry, sid, etag, next_tags, action)
+
+
+def _confirm_write(operation, sid, catalog):
+    """Wait for one accepted mutation to read back as the reviewed revision."""
+    api, target, entry, _, _, _, _ = operation
+    for attempt in range(13):
+        secret, returned_etag = api.snapshot(sid)
+        if secret.lifecycle_state == "ACTIVE":
+            revision, _ = ownership(secret, target, catalog, entry)
+            same = hmac.compare_digest(
+                api.payload(sid, secret.current_version_number),
+                entry["value"].encode("utf-8"),
+            )
+            if revision == entry["revision"] and same:
+                require(
+                    api.snapshot(sid)[1] == returned_etag,
+                    "secret changed during readback",
+                )
+                return
+        else:
+            require(
+                secret.lifecycle_state in ("CREATING", "UPDATING"),
+                "unexpected write state",
+            )
+        require(attempt < 12, "write not yet verified")
+        time.sleep(5)
+
+
+def _apply_operation(operation):
+    """Perform one CAS mutation; reads may be retried, the write itself never is."""
+    api, target, entry, sid, etag, tags, action = operation
+    if action == "advance":
+        return api.advance(sid, tags, etag)
+    return api.write(target, entry["value"].encode("utf-8"), tags, sid, etag)
+
+
 def publish(catalog, clients, *, apply=False, generation=None):
     """Preflight all targets, then one CAS mutation at a time; never retry a write.
 
@@ -240,35 +307,8 @@ def publish(catalog, clients, *, apply=False, generation=None):
         for target in entry["targets"]:
             if target["type"] != "oci":
                 continue
-            api = clients(target["region"])
-            sid = api.find(target)
-            etag, tags, action = None, {}, "create"
-            if sid:
-                secret, etag = api.snapshot(sid)
-                revision, tags = ownership(secret, target, catalog, entry)
-                current = api.payload(sid, secret.current_version_number)
-                require(api.snapshot(sid)[1] == etag, "secret changed during preflight")
-                same = hmac.compare_digest(current, entry["value"].encode("utf-8"))
-                require(
-                    revision != entry["revision"] or same,
-                    "same revision has different payload",
-                )
-                action = (
-                    ("noop" if revision == entry["revision"] else "advance")
-                    if same
-                    else "update"
-                )
-            next_tags = dict(tags)
-            next_tags.update(
-                {
-                    TAG + "managed": "1",
-                    TAG + "catalog": catalog["catalog_id"],
-                    TAG + "entry": entry["id"],
-                    TAG + "revision": str(entry["revision"]),
-                }
-            )
-            validate_freeform_tags(next_tags)
-            operations.append((api, target, entry, sid, etag, next_tags, action))
+            operations.append(_plan_operation(clients(target["region"]), target,
+                                              entry, catalog))
     result = {
         "mode": "apply" if apply else "plan",
         "create": 0,
@@ -277,38 +317,15 @@ def publish(catalog, clients, *, apply=False, generation=None):
         "noop": 0,
         "verified": 0,
     }
-    for api, target, entry, sid, etag, tags, action in operations:
-        result[action] += 1
-        if not apply or action == "noop":
+    for operation in operations:
+        result[operation[-1]] += 1
+        if not apply or operation[-1] == "noop":
             continue
         try:
-            if action == "advance":
-                sid = api.advance(sid, tags, etag)
-            else:
-                sid = api.write(target, entry["value"].encode("utf-8"), tags, sid, etag)
             # Eventual completion may lag the accepted mutation. Retry reads only.
             # Any unexpected state/API failure stops; no write is repeated.
-            for attempt in range(13):
-                secret, returned_etag = api.snapshot(sid)
-                if secret.lifecycle_state == "ACTIVE":
-                    revision, _ = ownership(secret, target, catalog, entry)
-                    same = hmac.compare_digest(
-                        api.payload(sid, secret.current_version_number),
-                        entry["value"].encode("utf-8"),
-                    )
-                    if revision == entry["revision"] and same:
-                        require(
-                            api.snapshot(sid)[1] == returned_etag,
-                            "secret changed during readback",
-                        )
-                        break
-                else:
-                    require(
-                        secret.lifecycle_state in ("CREATING", "UPDATING"),
-                        "unexpected write state",
-                    )
-                require(attempt < 12, "write not yet verified")
-                time.sleep(5)
+            written = _apply_operation(operation)
+            _confirm_write(operation, written, catalog)
             result["verified"] += 1
         except Exception as error:
             raise ControlError(

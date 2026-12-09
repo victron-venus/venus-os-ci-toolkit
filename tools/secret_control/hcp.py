@@ -20,6 +20,10 @@ from .private_io import (
 )
 
 
+LOCK_FILE = ".terraform.lock.hcl"
+STATE_FILE = "terraform.tfstate"
+
+
 def module_root():
     return Path(__file__).resolve().parents[2] / "deploy" / "secret-bootstrap" / "hcp"
 
@@ -32,7 +36,7 @@ def prepare(destination):
         os.close(parent)
     for source in sorted(module_root().glob("*.tf")):
         new_private(path / source.name, source.read_bytes())
-    lock = module_root() / ".terraform.lock.hcl"
+    lock = module_root() / LOCK_FILE
     if lock.is_file():
         new_private(path / lock.name, lock.read_bytes())
     return {
@@ -149,7 +153,7 @@ def verify_state(root, metadata):
     require(info.get("type") == "local", "HCP execution requires local backend")
     config = info.get("config", {})
     require(
-        config.get("path") in (None, "", "terraform.tfstate")
+        config.get("path") in (None, "", STATE_FILE)
         and config.get("workspace_dir") in (None, ""),
         "custom state location refused",
     )
@@ -159,9 +163,9 @@ def verify_state(root, metadata):
             internal_file(root, ".terraform/environment").strip() == b"default",
             "custom Terraform workspace refused",
         )
-    if os.path.lexists(root / "terraform.tfstate"):
+    if os.path.lexists(root / STATE_FILE):
         state = json.loads(
-            internal_file(root, "terraform.tfstate"), object_pairs_hook=_pairs
+            internal_file(root, STATE_FILE), object_pairs_hook=_pairs
         )
         require(
             state.get("version") == 4 and type(state.get("resources", [])) is list,
@@ -176,47 +180,52 @@ def verify_state(root, metadata):
                 "unrelated Terraform resource refused",
             )
             for instance in resource.get("instances", []):
-                require(
-                    not instance.get("deposed") and instance.get("status") is None,
-                    "deposed or tainted Terraform variable refused",
-                )
-                name = instance.get("index_key")
-                require(name in metadata, "unlisted Terraform variable refused")
-                attributes = instance.get("attributes", {})
-                require(
-                    not attributes.get("value")
-                    and not attributes.get("readable_value"),
-                    "stateful secret value refused",
-                )
-                require(
-                    all(
-                        attributes.get(k) == metadata[name].get(k)
-                        for k in ("key", "category", "workspace_id", "variable_set_id")
-                    ),
-                    "Terraform variable destination mismatch",
-                )
-                # Import leaves the optional write-only revision null until
-                # the first publication. It represents an unmanaged revision.
-                stored_revision = attributes.get("value_wo_version")
-                stored_revision = 0 if stored_revision is None else stored_revision
-                require(
-                    type(stored_revision) is int and stored_revision >= 0,
-                    "invalid stored variable revision",
-                )
-                description = attributes.get("description")
-                description = "" if description is None else description
-                require(type(description) is str, "invalid state description")
-                if description != metadata[name].get("description", ""):
-                    require(
-                        "description" in metadata[name]
-                        and metadata[name]["revision"]
-                        > stored_revision,
-                        "description change needs an explicit higher revision",
-                    )
-                require(
-                    stored_revision <= metadata[name]["revision"],
-                    "Terraform variable revision would decrease",
-                )
+                _verify_instance(instance, metadata)
+
+
+def _verify_instance(instance, metadata):
+    """One stored tfe_variable instance must match its reviewed metadata."""
+    require(
+        not instance.get("deposed") and instance.get("status") is None,
+        "deposed or tainted Terraform variable refused",
+    )
+    name = instance.get("index_key")
+    require(name in metadata, "unlisted Terraform variable refused")
+    attributes = instance.get("attributes", {})
+    require(
+        not attributes.get("value")
+        and not attributes.get("readable_value"),
+        "stateful secret value refused",
+    )
+    require(
+        all(
+            attributes.get(k) == metadata[name].get(k)
+            for k in ("key", "category", "workspace_id", "variable_set_id")
+        ),
+        "Terraform variable destination mismatch",
+    )
+    # Import leaves the optional write-only revision null until
+    # the first publication. It represents an unmanaged revision.
+    stored_revision = attributes.get("value_wo_version")
+    stored_revision = 0 if stored_revision is None else stored_revision
+    require(
+        type(stored_revision) is int and stored_revision >= 0,
+        "invalid stored variable revision",
+    )
+    description = attributes.get("description")
+    description = "" if description is None else description
+    require(type(description) is str, "invalid state description")
+    if description != metadata[name].get("description", ""):
+        require(
+            "description" in metadata[name]
+            and metadata[name]["revision"]
+            > stored_revision,
+            "description change needs an explicit higher revision",
+        )
+    require(
+        stored_revision <= metadata[name]["revision"],
+        "Terraform variable revision would decrease",
+    )
 
 
 def verify_root(directory):
@@ -251,10 +260,10 @@ def verify_root(directory):
         )
         for name, data in expected.items():
             require(read_private(root / name) == data, "Terraform module copy differs")
-        bundled = module_root() / ".terraform.lock.hcl"
+        bundled = module_root() / LOCK_FILE
         require(bundled.is_file(), "bundled Terraform lock missing")
         require(
-            internal_file(root, ".terraform.lock.hcl") == bundled.read_bytes(),
+            internal_file(root, LOCK_FILE) == bundled.read_bytes(),
             "Terraform provider lock differs",
         )
         return root, handle
@@ -279,7 +288,7 @@ def record_intent(root, catalog, metadata, values, apply):
     key = read_private(key_path, 32) if os.path.lexists(key_path) else None
     if key is None:
         require(
-            not os.path.lexists(root / "terraform.tfstate"),
+            not os.path.lexists(root / STATE_FILE),
             "existing HCP state has no ownership ledger",
         )
         return
@@ -299,7 +308,7 @@ def record_intent(root, catalog, metadata, values, apply):
     }
     histories = sorted(root.glob(".secret-control-intent-*.json"))
     require(
-        histories or not os.path.lexists(root / "terraform.tfstate"),
+        histories or not os.path.lexists(root / STATE_FILE),
         "existing HCP state has no ownership ledger",
     )
     for path in histories:
