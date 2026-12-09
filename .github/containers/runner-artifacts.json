@@ -186,8 +186,8 @@
           "mode": "100644"
         },
         "scripts/async_process.py": {
-          "sha256": "2720acf6a9b9af62bcc98520cd49bd0ee6e8d8d3440de5404f387eb3d949ea7a",
-          "bytes": 36893,
+          "sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
+          "bytes": 36871,
           "mode": "100644"
         },
         "scripts/browser-toolchains.json": {
@@ -216,8 +216,8 @@
           "mode": "100755"
         },
         "scripts/install_runner_browsers.py": {
-          "sha256": "586a3f563d796be3b844da2b92596065d29ebfa7eee0718ac7dd00b68f131546",
-          "bytes": 15283,
+          "sha256": "ef9bd8442e0e59749241ec6a268bed2a8b4dc2af996fd67a91cdff1e541a515a",
+          "bytes": 15332,
           "mode": "100644"
         },
         "scripts/install_runner_npm.py": {
@@ -236,13 +236,13 @@
           "mode": "100644"
         },
         "scripts/patch_runner_webutilities.py": {
-          "sha256": "3ade25c42d7ee9de53a52664a1e5793875252c4d0a43df0aa9b2f60b0226559d",
-          "bytes": 5123,
+          "sha256": "e018922289ccfb554e7795e78025cd99b1aac764af88e8bc8a6a414df86d74b4",
+          "bytes": 5247,
           "mode": "100644"
         },
         "scripts/patch_runner_webutilities_deps.py": {
-          "sha256": "c851ad65596db4a2538acf9ce666b2a7639e580b3be8288693889dfad4c41c71",
-          "bytes": 3576,
+          "sha256": "7efd1019d40c0706aa315c859f17d9dfdb183fc1c0c2804c638fc74ed9892905",
+          "bytes": 3790,
           "mode": "100644"
         }
       }
@@ -286,8 +286,8 @@
           "mode": "100644"
         },
         "scripts/async_process.py": {
-          "sha256": "2720acf6a9b9af62bcc98520cd49bd0ee6e8d8d3440de5404f387eb3d949ea7a",
-          "bytes": 36893,
+          "sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
+          "bytes": 36871,
           "mode": "100644"
         },
         "scripts/install_release_gh.py": {
