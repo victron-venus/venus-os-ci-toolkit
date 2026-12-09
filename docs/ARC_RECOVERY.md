@@ -246,6 +246,11 @@ replacement for GitHub orchestration, logs or artifacts.
 - **Pending Pod:** compare worker selector and RuntimeClass scheduling, available
   node resources/Pod slots, listener capacity, quota and preloaded image digest.
   A different listener node does not fix a missing worker runtime.
+- **Listener Pod stuck on an unavailable node:** a `Terminating` or `Pending`
+  listener keeps its queue unserved even though workers are healthy. Change the
+  selector through the Helm release, then delete only the stale listener Pods;
+  follow [Moving listeners off an unavailable node](PRIVATE_EPHEMERAL_RUNNERS.md#moving-listeners-off-an-unavailable-node).
+  Do not force-delete worker Pods during the move.
 - **Admission or TLS failure:** verify guard source/configuration, exact Pod
   identity, CA fingerprint, certificate SAN/expiry and current network fence.
   Do not disable TLS checks or replace isolation with permissive networking.
