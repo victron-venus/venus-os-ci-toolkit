@@ -1075,6 +1075,7 @@ class AssetStreamCleanupTests(unittest.TestCase):
         )
         termination_error = OSError("group signaling failed")
         deadline = rc.time.monotonic() + 1
+        output = self._Output()
         with (
             patch.object(rc, "_require_nonreaping_wait_support"),
             patch.object(rc, "_launch_supervised_process", return_value=launch),
@@ -1084,7 +1085,7 @@ class AssetStreamCleanupTests(unittest.TestCase):
             patch.object(rc.os, "close") as close_fd,
             self.assertRaisesRegex(OSError, "group signaling failed"),
         ):
-            rc._stream_asset(["/usr/bin/gh"], self._Output(), deadline=deadline)
+            rc._stream_asset(["/usr/bin/gh"], output, deadline=deadline)
 
         close_fd.assert_called_once_with(1234)
         self.assertEqual(launch.control_fd, -1)
@@ -1212,9 +1213,10 @@ class JobPaginationTests(unittest.TestCase):
         jobs = self.jobs()
         jobs[-1]["conclusion"] = "failure"
         github = rc.GitHub(REPO)
+        run_payload = run()
         with patch.object(rc, "run_process", return_value=self.response(jobs)):
             with self.assertRaisesRegex(rc.ReleaseError, "successful, completed Release gate"):
-                rc.validate_run(github, run(), {"default_branch": "main"}, SHA, 1, completed=True)
+                rc.validate_run(github, run_payload, {"default_branch": "main"}, SHA, 1, completed=True)
 
     def test_later_page_failure_discards_partial_jobs_before_retry(self):
         failed = http_response(502)

@@ -550,7 +550,7 @@ async function qualifyGoAndUv() {
       )
     );
     result.nativeUv = [];
-    for (const spec of specs) {
+    const qualifyUvSpec = async (spec) => {
       // The second output exercises Go retirement with Python already installed.
       if (result.nativeUv.length) await installGo('1.26.0');
       const started = performance.now();
@@ -588,7 +588,10 @@ async function qualifyGoAndUv() {
         sha256: createHash('sha256').update(lock).digest('hex'),
         milliseconds: performance.now() - started,
       });
-    }
+    };
+    // Each run retires or installs interpreters in the single `/opt/toolcache`
+    // tree and inspects the resulting inventory, so the specs cannot overlap.
+    for (const spec of specs) await qualifyUvSpec(spec); // NOSONAR - shared tool cache and inventory
     result.uvInventory = inventory().tools.find((tool) => tool.name === 'uv');
     assert.deepEqual(result.uvInventory.versions, [
       { version: '0.13.4', parent: { name: 'python', version: '3.13.18' } },

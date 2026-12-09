@@ -211,35 +211,45 @@ for (const dep of runtimePins.deps) {
   dep.updates = [{ updateType: 'digest', newValue: 'main', newDigest: next }];
 }
 const runtimeScratch = await mkdtemp(resolve(tmpdir(), 'renovate-runtime-'));
+// Replace one runtime dependency: the replacement shifts the offsets the next
+// extraction reports, so a dependency step cannot start before the last one ends.
+async function replaceRuntimeDep(content, depIndex) {
+  const result = await extractRuntime(content, runtimeFile, runtimeManager);
+  return doAutoReplace({
+    ...config, ...result, ...result.deps[depIndex], manager: 'jsonata',
+    packageFile: runtimeFile, depIndex, newValue: 'main', newDigest: next,
+    updateType: 'digest',
+  }, content, false);
+}
 try {
   GlobalConfig.set({ localDir: runtimeScratch, platform: 'github' });
-  for (const content of [runtimeWorkflow, runtimeWorkflow.replaceAll('\n', '\r\n'), runtimeWorkflow.trimEnd()]) {
-    let updated = content;
-    for (let depIndex = 0; depIndex < 2; depIndex += 1) {
-      const result = await extractRuntime(updated, runtimeFile, runtimeManager);
-      updated = await doAutoReplace({
-        ...config, ...result, ...result.deps[depIndex], manager: 'jsonata',
-        packageFile: runtimeFile, depIndex, newValue: 'main', newDigest: next,
-        updateType: 'digest',
-      }, updated, false);
-    }
+  const runtimeVariants = await Promise.all(
+    [runtimeWorkflow, runtimeWorkflow.replaceAll('\n', '\r\n'), runtimeWorkflow.trimEnd()].map(async (content) => {
+      // The fixture declares exactly two pins (asserted above): after the first
+      // replacement the second one sits at a new offset, so it is replaced next.
+      const updated = await replaceRuntimeDep(await replaceRuntimeDep(content, 0), 1);
+      return { content, updated };
+    }));
+  const runtimeAfter = await Promise.all(
+    runtimeVariants.map(({ updated }) => extractRuntime(updated, runtimeFile, runtimeManager)));
+  runtimeVariants.forEach(({ content, updated }, index) => {
     const expected = content.replace(`toolkit-ref: ${old} # runtime one`, `toolkit-ref: ${next} # runtime one`)
       .replace(`toolkit-ref: "${old}"`, `toolkit-ref: "${next}"`);
     assert.equal(updated, expected);
-    const after = await extractRuntime(updated, runtimeFile, runtimeManager);
-    assert.ok(after.deps.every((dep) => dep.currentDigest === next));
-  }
+    assert.ok(runtimeAfter[index].deps.every((dep) => dep.currentDigest === next));
+  });
 } finally {
   GlobalConfig.set({ localDir: process.cwd(), platform: 'github' });
   await rm(runtimeScratch, { recursive: true, force: true });
 }
-for (const content of [
+await Promise.all([
   runtimeWorkflow.replaceAll(old, 'main'),
   runtimeWorkflow.replaceAll(old, old + 'a'),
   runtimeWorkflow.replaceAll(old, old.slice(1)),
   runtimeWorkflow.replaceAll('victron-venus/venus-os-ci-toolkit/', 'another/team/'),
   'jobs: {caller: {with: {toolkit-ref: "' + old + '"}}}',
-]) assert.equal(await extractRuntime(content, runtimeFile, runtimeManager), null);
+].map((content) => extractRuntime(content, runtimeFile, runtimeManager)
+  .then((pins) => assert.equal(pins, null))));
 // Keep qualified vendor delivery inputs and explicitly marked contract pins
 // in the same native Renovate update as their immutable workflow references.
 const revisionManager = preset.customManagers.find((manager) =>
@@ -293,8 +303,9 @@ try {
   const jsSource = contractSource.replace('# renovate:', '// renovate:').replace('TOOLKIT_REF =', 'const TOOLKIT_REF =').replace(`"${old}"\n`, `"${old}";\n`);
   variants.push([contractManager, extractPins, 'regex', 'scripts/check-contracts.mjs', jsSource,
     jsSource.replace(`TOOLKIT_REF = "${old}"`, `TOOLKIT_REF = "${next}"`)]);
-  for (const [managerConfig, extractor, manager, packageFile, content, expected] of variants) {
-    for (const transform of [(value) => value, (value) => value.replaceAll('\n', '\r\n'), (value) => value.trimEnd()]) {
+  const transforms = [(value) => value, (value) => value.replaceAll('\n', '\r\n'), (value) => value.trimEnd()];
+  await Promise.all(variants.map(([managerConfig, extractor, manager, packageFile, content, expected]) =>
+    Promise.all(transforms.map(async (transform) => {
       const before = transform(content);
       const extractedPins = await extractor(before, packageFile, managerConfig);
       assert.equal(extractedPins.deps.length, 1);
@@ -304,19 +315,19 @@ try {
       }, before, false);
       assert.equal(updated, transform(expected));
       assert.equal((await extractor(updated, packageFile, managerConfig)).deps[0].currentDigest, next);
-    }
-  }
+    }))));
 } finally {
   GlobalConfig.set({ localDir: process.cwd(), platform: 'github' });
   await rm(coupledScratch, { recursive: true, force: true });
 }
-for (const content of [
+await Promise.all([
   revisionWorkflow.replaceAll(old, 'main'),
   revisionWorkflow.replaceAll(old, old + 'a'),
   revisionWorkflow.replaceAll('victron-venus/venus-os-ci-toolkit/', 'another/team/'),
   revisionWorkflow.replaceAll('workflows/vendor-update.yml@', 'workflows/other.yml@'),
   'jobs: {caller: {with: {toolkit-revision: "' + old + '"}}}',
-]) assert.equal(await extractRuntime(content, revisionFile, revisionManager), null);
+].map((content) => extractRuntime(content, revisionFile, revisionManager)
+  .then((pins) => assert.equal(pins, null))));
 for (const content of [
   contractSource.replace('# renovate: toolkit-reference\n', ''),
   contractSource.replace('toolkit-reference', 'another-reference'),
@@ -425,21 +436,22 @@ const pythonReleases = getDatasourceFor('python-version');
 const originalPythonReleases = pythonReleases.getReleases;
 pythonReleases.getReleases = async () => { throw new Error('A manual Python runtime must not request releases'); };
 try {
-  for (const [manager, extract] of [['pep621', extractPython], ['pip-compile', extractCompiledPython]]) {
-    const managerConfig = getManagerConfig(fleetConfig, manager);
-    const extracted = await extract(runtimeSource, 'pyproject.toml', managerConfig);
-    const runtimeDependency = extracted.deps.find((dep) => dep.depType === 'requires-python');
-    assert.ok(runtimeDependency, manager + ' must exercise the native runtime descriptor');
-    const packages = { [manager]: [{ packageFile: 'pyproject.toml', deps: [{ ...runtimeDependency }] }] };
-    await fetchUpdates(fleetConfig, packages);
-    assert.equal(packages[manager][0].deps[0].skipReason, 'disabled', manager + ' runtime needs explicit review');
-    assert.deepEqual(packages[manager][0].deps[0].updates, []);
-    const application = extracted.deps.find((dep) => dep.depName === 'httpx' || dep.packageName === 'httpx');
-    assert.ok(application);
-    const effectiveApplication = await applyPackageRules({ ...managerConfig, ...application,
-      manager, packageFile: 'pyproject.toml', depName: 'httpx', packageName: 'httpx' }, 'lookup');
-    assert.notEqual(effectiveApplication.enabled, false, manager + ' package updates must remain enabled');
-  }
+  await Promise.all([['pep621', extractPython], ['pip-compile', extractCompiledPython]].map(
+    async ([manager, extract]) => {
+      const managerConfig = getManagerConfig(fleetConfig, manager);
+      const extracted = await extract(runtimeSource, 'pyproject.toml', managerConfig);
+      const runtimeDependency = extracted.deps.find((dep) => dep.depType === 'requires-python');
+      assert.ok(runtimeDependency, manager + ' must exercise the native runtime descriptor');
+      const packages = { [manager]: [{ packageFile: 'pyproject.toml', deps: [{ ...runtimeDependency }] }] };
+      await fetchUpdates(fleetConfig, packages);
+      assert.equal(packages[manager][0].deps[0].skipReason, 'disabled', manager + ' runtime needs explicit review');
+      assert.deepEqual(packages[manager][0].deps[0].updates, []);
+      const application = extracted.deps.find((dep) => dep.depName === 'httpx' || dep.packageName === 'httpx');
+      assert.ok(application);
+      const effectiveApplication = await applyPackageRules({ ...managerConfig, ...application,
+        manager, packageFile: 'pyproject.toml', depName: 'httpx', packageName: 'httpx' }, 'lookup');
+      assert.notEqual(effectiveApplication.enabled, false, manager + ' package updates must remain enabled');
+    }));
 } finally {
   pythonReleases.getReleases = originalPythonReleases;
 }
@@ -511,7 +523,7 @@ try {
     lockCases.map((item) => JSON.stringify(item.name + item.range)).join(', ') + ']\n';
   const managerConfig = getManagerConfig(fleetConfig, 'pep621');
   const extracted = await extractPython(manifest, 'pyproject.toml', managerConfig);
-  for (const fixture of lockCases) {
+  const inspectLock = async (fixture) => {
     const dependency = extracted.deps.find((item) => item.depName === fixture.name);
     assert.ok(dependency);
     assert.equal(dependency.lockedVersion, fixture.name === 'fixture-without-lock' ? undefined : '1.1.0');
@@ -536,7 +548,8 @@ try {
     }
     assert.deepEqual(updates.filter((item) => !item.isLockfileUpdate), baseline.val.updates,
       'Exact pins, absent locks and out-of-range proposals keep replacement behavior');
-  }
+  };
+  await Promise.all(lockCases.map(inspectLock));
 } finally {
   pypi.getReleases = originalReleases;
   GlobalConfig.set({ localDir: process.cwd(), platform: 'github' });
