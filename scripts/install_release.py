@@ -1642,10 +1642,69 @@ def validate_execution_policy(directory: Path, policy: dict, mode: object) -> No
         raise ValueError("Policy needs repository OWNER/REPO")
     schedule(policy)
     execution = policy.get("ci_execution", "github")
-    if execution not in {"github", "local"}:
-        raise ValueError("ci_execution must be github or local")
+    if execution not in {"github", "local", "self-hosted"}:
+        raise ValueError("ci_execution must be github, local or self-hosted")
     if execution == "local":
         validate_local_policy(directory, policy)
+    elif execution == "self-hosted":
+        validate_self_hosted_policy(directory, policy)
+
+
+def validate_self_hosted_policy(directory: Path, policy: dict) -> None:
+    """Keep the local merge gate while dependency validation runs on the pool."""
+    if policy.get("mode") != "validation-only":
+        raise ValueError("Self-hosted CI requires validation-only mode")
+    if (directory / ".github/workflows/quality-gate.yml").exists():
+        raise ValueError(
+            "Archive the hosted quality-gate.yml before rendering self-hosted CI"
+        )
+    commands = policy.get("local_checks")
+    if (
+        not isinstance(commands, list)
+        or not commands
+        or any(
+            not isinstance(command, str) or not command.strip() for command in commands
+        )
+    ):
+        raise ValueError("Self-hosted CI needs a nonempty list of reviewed local_checks")
+    if not (directory / "scripts/ci.sh").is_file():
+        raise ValueError("Self-hosted CI requires scripts/ci.sh")
+    validate_self_hosted_workflows(directory, policy)
+
+
+def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
+    """Allow automatic runs only for declared workflows; keep the rest manual."""
+    declared = policy.get("validation_workflows") or []
+    allowed = set(declared)
+    for name in sorted(allowed):
+        if not (directory / WORKFLOWS / name).is_file():
+            raise ValueError(f"Declared workflow is missing: {name}")
+    reusable = []
+    sources = {}
+    for path in (directory / WORKFLOWS).glob("*.y*ml"):
+        sources[path.name] = path.read_text()
+        workflow = yaml.load(sources[path.name], Loader=yaml.BaseLoader) or {}
+        triggers = set(workflow.get("on") or ())
+        if path.name in allowed:
+            # A reviewed validator or caller may start automatically.
+            if not triggers:
+                raise ValueError(f"Declared workflow has no trigger: {path}")
+            continue
+        if triggers == {"workflow_call"}:
+            reusable.append(path)
+            continue
+        if triggers != {"workflow_dispatch"}:
+            raise ValueError(
+                "Declare the automatic workflow in validation_workflows or archive it: "
+                + str(path)
+            )
+        validate_manual_workflow(path, workflow)
+    for path in reusable:
+        callers = [name for name in allowed if f".github/workflows/{path.name}" in sources.get(name, "")]
+        if not callers:
+            raise ValueError(
+                "Reusable workflow is not called by a declared workflow: " + str(path)
+            )
 
 
 def validate_policy(directory: Path, policy: dict) -> None:
@@ -1683,17 +1742,22 @@ def validate_local_policy(directory: Path, policy: dict) -> None:
 def validate_local_workflows(directory: Path) -> None:
     """Allow only explicit manual jobs on an existing self-hosted runner."""
     for path in (directory / WORKFLOWS).glob("*.y*ml"):
-        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        if set(workflow.get("on", {})) != {"workflow_dispatch"}:
-            raise ValueError(f"Archive unavailable automatic workflow: {path}")
-        jobs = workflow.get("jobs", {})
-        if not jobs:
-            raise ValueError(f"Local workflow has no jobs: {path}")
-        for job in jobs.values():
-            runner = job.get("runs-on", [])
-            labels = [runner] if isinstance(runner, str) else runner
-            if "uses" in job or "self-hosted" not in labels:
-                raise ValueError(f"Archive unavailable hosted workflow: {path}")
+        validate_manual_workflow(path, yaml.load(path.read_text(), Loader=yaml.BaseLoader))
+
+
+def validate_manual_workflow(path: Path, workflow: dict) -> None:
+    """Reject automatic triggers, reusable callers and hosted runners in one file."""
+    if set(workflow.get("on", {})) != {"workflow_dispatch"}:
+        raise ValueError(f"Archive unavailable automatic workflow: {path}")
+    jobs = workflow.get("jobs", {})
+    if not jobs:
+        raise ValueError(f"Local workflow has no jobs: {path}")
+    for job in jobs.values():
+        runner = job.get("runs-on", [])
+        labels = [runner] if isinstance(runner, str) else runner
+        # A single runs-on string may select the label inside an expression.
+        if "uses" in job or not any("self-hosted" in str(label) for label in labels):
+            raise ValueError(f"Archive unavailable hosted workflow: {path}")
 
 
 def validate_workflow_adapters(directory: Path, policy: dict) -> None:
@@ -2477,7 +2541,10 @@ def render(directory: Path) -> dict[str, str]:
     """Validate adapters and assemble generated workflows, clients and operator docs."""
     policy = json.loads((directory / POLICY_FILE).read_text())
     validate_policy(directory, policy)
-    local = policy.get("ci_execution") == "local"
+    # Both modes keep the merge gate on the maintainer checkout: `self-hosted`
+    # only adds dependency validation on the private pool, so no hosted quality
+    # gate, change-scope router or release engine is rendered for it either.
+    local = policy.get("ci_execution") in {"local", "self-hosted"}
     files = (
         {}
         if local
@@ -2545,7 +2612,7 @@ def render_runners(directory: Path) -> dict[str, str]:
 def operator_guide(policy: dict) -> str:
     """Describe the exact release operations and limits configured for a repository."""
     repo = policy["repository"]
-    if policy.get("ci_execution") == "local":
+    if policy.get("ci_execution") in {"local", "self-hosted"}:
         return local_guide(policy)
     text = f"""# CI and release operations — {repo}
 
@@ -2972,11 +3039,31 @@ References: [GitHub schedules](https://docs.github.com/en/actions/reference/work
     return text
 
 
+LOCAL_EXECUTION_NOTE = (
+    "This private repository uses **local validation**. Unavailable GitHub-hosted\n"
+    "workflows and automatic approval/merge callers have been removed from active\n"
+    "workflow discovery. Their definitions are preserved as text in\n"
+    "`docs/github-hosted-workflows/` for reference."
+)
+
+SELF_HOSTED_EXECUTION_NOTE = (
+    "This private repository keeps **local validation** as the merge gate and runs\n"
+    "dependency validation on the isolated private CI pool. The declared commands\n"
+    "below run on the maintainer checkout, and they are the evidence recorded for a\n"
+    "merge."
+)
+
+
 def local_guide(policy: dict) -> str:
     """Describe local checks without claiming unavailable hosted gates or schedules."""
     text = (ROOT / "templates/local-operations.md").read_text()
     values = {
         "REPOSITORY": policy["repository"],
+        "EXECUTION_NOTE": (
+            SELF_HOSTED_EXECUTION_NOTE
+            if policy.get("ci_execution") == "self-hosted"
+            else LOCAL_EXECUTION_NOTE
+        ),
         "LOCAL_COMMANDS": "\n".join(
             "- `" + command + "`" for command in policy["local_checks"]
         ),
