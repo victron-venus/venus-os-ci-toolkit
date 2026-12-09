@@ -117,31 +117,41 @@ class ScalarEditor:
             if value is not None:
                 self.set(path, value)
                 return
-            mapping = self.node(path[:-1])
-            key, node = next((key, node) for key, node in mapping.value if key.value == "if")
-            start = self.source.rfind("\n", 0, key.start_mark.index) + 1
-            if self.source[start:key.start_mark.index].strip():
-                raise ValueError("Condition must occupy its own block-mapping line")
-            end = node.end_mark.index
-            if not (node.style in {"|", ">"} and node.end_mark.column == 0):
-                next_line = self.source.find("\n", end)
-                if next_line == -1:
-                    next_line = len(self.source)
-                tail = self.source[end:next_line].strip()
-                if tail and not tail.startswith("#"):
-                    raise ValueError("Unknown condition suffix")
-                end = min(next_line + 1, len(self.source))
-            self.edits.append((start, end, ""))
-            del self.expected_parent(path)["if"]
+            self.remove_condition(path)
         elif value is not None:
-            mapping = self.node(path[:-1])
-            first_key = mapping.value[0][0]
-            start = self.source.rfind("\n", 0, first_key.start_mark.index) + 1
-            if self.source[start:first_key.start_mark.index].strip():
-                raise ValueError("Job must use a block mapping")
-            line = " " * first_key.start_mark.column + "if: " + json.dumps(value) + "\n"
-            self.edits.append((start, start, line))
-            self.expected_parent(path)["if"] = value
+            self.insert_condition(path, value)
+
+    def remove_condition(self, path):
+        mapping = self.node(path[:-1])
+        key, node = next((key, node) for key, node in mapping.value if key.value == "if")
+        start = self.source.rfind("\n", 0, key.start_mark.index) + 1
+        if self.source[start:key.start_mark.index].strip():
+            raise ValueError("Condition must occupy its own block-mapping line")
+        end = self.condition_end(node)
+        self.edits.append((start, end, ""))
+        del self.expected_parent(path)["if"]
+
+    def condition_end(self, node):
+        end = node.end_mark.index
+        if node.style in {"|", ">"} and node.end_mark.column == 0:
+            return end
+        next_line = self.source.find("\n", end)
+        if next_line == -1:
+            next_line = len(self.source)
+        tail = self.source[end:next_line].strip()
+        if tail and not tail.startswith("#"):
+            raise ValueError("Unknown condition suffix")
+        return min(next_line + 1, len(self.source))
+
+    def insert_condition(self, path, value):
+        mapping = self.node(path[:-1])
+        first_key = mapping.value[0][0]
+        start = self.source.rfind("\n", 0, first_key.start_mark.index) + 1
+        if self.source[start:first_key.start_mark.index].strip():
+            raise ValueError("Job must use a block mapping")
+        line = " " * first_key.start_mark.column + "if: " + json.dumps(value) + "\n"
+        self.edits.append((start, start, line))
+        self.expected_parent(path)["if"] = value
 
     def finish(self, loader):
         end = len(self.source) + 1
@@ -157,6 +167,26 @@ class ScalarEditor:
         return result
 
 
+def classifier_offset(steps):
+    """Return the step offset, admitting only the known hardening preflight."""
+    if len(steps) != 3:
+        return 0
+    hardening = steps[0]
+    if not hardening.get("uses", "").startswith("step-security/harden-runner@"):
+        raise ValueError("Unknown classifier preflight step")
+    if set(hardening) - {"name", "uses", "with"}:
+        raise ValueError("Unknown classifier preflight settings")
+    return 1
+
+
+def check_classifier_checkout(checkout, canonical):
+    """Require the known full-history credential-free classifier checkout."""
+    if (set(checkout) != {"uses", "with"}
+            or not checkout["uses"].startswith("actions/checkout@")
+            or checkout["with"] != canonical["steps"][0]["with"]):
+        raise ValueError("Classifier must use a full-history credential-free checkout")
+
+
 def scope_step(workflow, canonical):
     """Admit the complete known classifier job, except immutable runner/action pins."""
     job = workflow.get("jobs", {}).get("scope")
@@ -169,21 +199,11 @@ def scope_step(workflow, canonical):
         if job.get(name) != canonical[name]:
             raise ValueError("Unknown classifier " + name)
     steps = job.get("steps", [])
-    offset = 0
-    if len(steps) == 3:
-        hardening = steps[0]
-        if not hardening.get("uses", "").startswith("step-security/harden-runner@"):
-            raise ValueError("Unknown classifier preflight step")
-        if set(hardening) - {"name", "uses", "with"}:
-            raise ValueError("Unknown classifier preflight settings")
-        offset = 1
+    offset = classifier_offset(steps)
     if len(steps) != offset + 2:
         raise ValueError("Unknown classifier step inventory")
     checkout, decision = steps[offset:]
-    if (set(checkout) != {"uses", "with"}
-            or not checkout["uses"].startswith("actions/checkout@")
-            or checkout["with"] != canonical["steps"][0]["with"]):
-        raise ValueError("Classifier must use a full-history credential-free checkout")
+    check_classifier_checkout(checkout, canonical)
     expected = canonical["steps"][1]
     for key in ("id", "name", "run"):
         if decision.get(key) != expected[key]:
@@ -214,6 +234,30 @@ def old_policy(policy, jobs, env, generator):
     return old
 
 
+def legacy_check_condition(name, field, job, release):
+    """Allow the previously generated release checks predicate."""
+    return (release and name == "checks" and field == "if"
+            and job.get(field) == "${{ needs.prepare.outputs.build == 'true' || needs.prepare.outputs.status == 'version-required' }}")
+
+
+def check_job_graph(job, wanted, name, release):
+    """Require one job's dependencies, predicates and validator target."""
+    if job.get("defaults") or job.get("continue-on-error"):
+        raise ValueError("Unknown job execution override: " + name)
+    check_job_fields(job, wanted, name, release)
+    if ((name.startswith("check-") or release and name == "checks")
+            and job.get("uses") != wanted.get("uses")):
+        raise ValueError("Unknown validator target: " + name)
+
+
+def check_job_fields(job, wanted, name, release):
+    """Require the known dependency and condition fields of one job."""
+    for field in ("needs", "if"):
+        legacy_checks = legacy_check_condition(name, field, job, release)
+        if job.get(field) != wanted.get(field) and not legacy_checks:
+            raise ValueError("Unknown dependency or condition: " + name + "/" + field)
+
+
 def compare_graph(actual, expected, *, release=False):
     """Reject unknown jobs, dependencies, predicates and execution overrides."""
     jobs = actual.get("jobs", {})
@@ -221,16 +265,7 @@ def compare_graph(actual, expected, *, release=False):
     if set(jobs) != set(wanted):
         raise ValueError("Unknown validation/publication job inventory")
     for name, job in jobs.items():
-        if job.get("defaults") or job.get("continue-on-error"):
-            raise ValueError("Unknown job execution override: " + name)
-        for field in ("needs", "if"):
-            legacy_checks = (release and name == "checks" and field == "if"
-                             and job.get(field) == "${{ needs.prepare.outputs.build == 'true' || needs.prepare.outputs.status == 'version-required' }}")
-            if job.get(field) != wanted[name].get(field) and not legacy_checks:
-                raise ValueError("Unknown dependency or condition: " + name + "/" + field)
-        if ((name.startswith("check-") or release and name == "checks")
-                and job.get("uses") != wanted[name].get("uses")):
-            raise ValueError("Unknown validator target: " + name)
+        check_job_graph(job, wanted[name], name, release)
     if release:
         checks = jobs["checks"]
         if checks.get("with", {}).get("force-full") != "true":

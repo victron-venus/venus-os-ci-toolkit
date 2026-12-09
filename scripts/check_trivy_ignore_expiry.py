@@ -79,6 +79,18 @@ def candidate(path):
     )
 
 
+def _directive_fields(tail):
+    """Read one directive's check id and optional expiration from its tail."""
+    tokens = re.split(r"\s", tail, maxsplit=1)[0].split(":")
+    if not tokens[0]:
+        return None, None
+    expiration = None
+    for offset, token in enumerate(tokens[1:], 1):
+        if token == "exp" and offset + 1 < len(tokens):
+            expiration = tokens[offset + 1]
+    return tokens[0], expiration
+
+
 def directives(text):
     """Yield (line number, check id, expiration) for each inline directive."""
     for number, line in enumerate(text.splitlines(), 1):
@@ -88,14 +100,9 @@ def directives(text):
             if index < 0:
                 break
             position = index + len(DIRECTIVE)
-            tokens = re.split(r"\s", line[position:], maxsplit=1)[0].split(":")
-            if not tokens[0]:
-                continue
-            expiration = None
-            for offset, token in enumerate(tokens[1:], 1):
-                if token == "exp" and offset + 1 < len(tokens):
-                    expiration = tokens[offset + 1]
-            yield number, tokens[0], expiration
+            check, expiration = _directive_fields(line[position:])
+            if check is not None:
+                yield number, check, expiration
 
 
 def ignore_file_entries(text):
@@ -111,65 +118,96 @@ def ignore_file_entries(text):
         yield number, fields[0], expiration
 
 
+def _parse_expiration(expiration):
+    """Read an expiration date, rejecting the lenient forms Trivy ignores."""
+    try:
+        expires = datetime.date.fromisoformat(expiration)
+    except ValueError:
+        return None
+    # fromisoformat is lenient ("2026-2-3", "20260203"); Trivy is not.
+    if str(expires) != expiration:
+        return None
+    return expires
+
+
+def _disposition_problem(where, check, expiration, today, min_days, max_days):
+    """Return one message for a disposition, or None when it keeps headroom."""
+    if expiration is None:
+        return (
+            f"{where}: {check} has no exp:<yyyy-mm-dd>; an undated "
+            "disposition would never come back for review"
+        )
+    expires = _parse_expiration(expiration)
+    if expires is None:
+        return (
+            f"{where}: {check} has an invalid expiration "
+            f"{expiration!r}; write exp:<yyyy-mm-dd>"
+        )
+    remaining = (expires - today).days
+    if remaining < min_days:
+        state = "expired" if remaining < 0 else "expires"
+        return (
+            f"{where}: {check} {state} on {expiration} "
+            f"({remaining} days left, minimum {min_days})"
+        )
+    if max_days and remaining > max_days:
+        return (
+            f"{where}: {check} is accepted until {expiration}, "
+            f"{remaining} days away, beyond the {max_days}-day maximum; "
+            "a dated acceptance must return for review sooner"
+        )
+    return None
+
+
+def _file_problems(path, relative, today, min_days, max_days):
+    """Return the messages and reviewed count of one candidate file."""
+    ignore_file = path.name == IGNORE_FILE
+    if not ignore_file and path.name.startswith(IGNORE_FILE):
+        return [
+            f"{relative}: only a plain .trivyignore is expiry-checked; a "
+            "YAML or other Trivy ignore file is refused rather than left "
+            "unchecked. Keep the disposition inline or as `.trivyignore` "
+            "entries with exp:<yyyy-mm-dd>"
+        ], 0
+    if not ignore_file and not candidate(path):
+        return [], 0
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        return [f"{relative} could not be read: {error}"], 0
+    if len(data) > MAX_BYTES or b"\0" in data[:8192]:
+        return [], 0
+    text = data.decode("utf-8", "replace")
+    entries = ignore_file_entries(text) if ignore_file else directives(text)
+    return _review_entries(relative, entries, today, min_days, max_days)
+
+
+def _review_entries(relative, entries, today, min_days, max_days):
+    """Review one file's dispositions, counting the dated ones."""
+    problems = []
+    reviewed = 0
+    for number, check, expiration in entries:
+        if expiration is not None:
+            reviewed += 1
+        message = _disposition_problem(
+            f"{relative}:{number}", check, expiration, today, min_days, max_days
+        )
+        if message is not None:
+            problems.append(message)
+    return problems, reviewed
+
+
 def problems_in(root, today, min_days, max_days=DEFAULT_MAX_DAYS):
     """Return one message per disposition that is expired, near or far out."""
     problems = []
     reviewed = 0
     for path in tracked_files(root):
         relative = path.relative_to(root).as_posix()
-        ignore_file = path.name == IGNORE_FILE
-        if not ignore_file and path.name.startswith(IGNORE_FILE):
-            problems.append(
-                f"{relative}: only a plain .trivyignore is expiry-checked; a "
-                "YAML or other Trivy ignore file is refused rather than left "
-                "unchecked. Keep the disposition inline or as `.trivyignore` "
-                "entries with exp:<yyyy-mm-dd>"
-            )
-            continue
-        if not ignore_file and not candidate(path):
-            continue
-        try:
-            data = path.read_bytes()
-        except OSError as error:
-            problems.append(f"{relative} could not be read: {error}")
-            continue
-        if len(data) > MAX_BYTES or b"\0" in data[:8192]:
-            continue
-        text = data.decode("utf-8", "replace")
-        entries = ignore_file_entries(text) if ignore_file else directives(text)
-        for number, check, expiration in entries:
-            where = f"{relative}:{number}"
-            if expiration is None:
-                problems.append(
-                    f"{where}: {check} has no exp:<yyyy-mm-dd>; an undated "
-                    "disposition would never come back for review"
-                )
-                continue
-            reviewed += 1
-            try:
-                expires = datetime.date.fromisoformat(expiration)
-            except ValueError:
-                expires = None
-            # fromisoformat is lenient ("2026-2-3", "20260203"); Trivy is not.
-            if expires is None or str(expires) != expiration:
-                problems.append(
-                    f"{where}: {check} has an invalid expiration "
-                    f"{expiration!r}; write exp:<yyyy-mm-dd>"
-                )
-                continue
-            remaining = (expires - today).days
-            if remaining < min_days:
-                state = "expired" if remaining < 0 else "expires"
-                problems.append(
-                    f"{where}: {check} {state} on {expiration} "
-                    f"({remaining} days left, minimum {min_days})"
-                )
-            elif max_days and remaining > max_days:
-                problems.append(
-                    f"{where}: {check} is accepted until {expiration}, "
-                    f"{remaining} days away, beyond the {max_days}-day maximum; "
-                    "a dated acceptance must return for review sooner"
-                )
+        file_problems, file_reviewed = _file_problems(
+            path, relative, today, min_days, max_days
+        )
+        problems.extend(file_problems)
+        reviewed += file_reviewed
     return problems, reviewed
 
 

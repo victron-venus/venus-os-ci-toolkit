@@ -74,6 +74,15 @@ CONSUMER_WORKFLOW_TEST_PATH = '.github/workflow-tests/test_workflow_yaml_contrac
 WORKFLOW_TEST_PATH = 'tests/test_workflow_yaml_contracts.py'
 TEST_RESOLVED_ROOT = 'ROOT = Path(__file__).resolve().parents[1]'
 CONSUMER_RESOLVED_ROOT = 'ROOT = Path(__file__).resolve().parents[2]'
+RESOLVED_ROOT_EXPRESSION = "Path(__file__).resolve().parents[1]"
+VENDORED_RESOLVED_ROOT_EXPRESSION = "Path(__file__).resolve().parents[2]"
+SETUP_PYTHON = "actions/setup-python"
+NEEDS_JSON = "${{ toJSON(needs) }}"
+PLAN_ARTIFACT_EXPRESSION = "${{ needs.prepare.outputs.plan_artifact }}"
+DEFAULT_ARTIFACT_PATTERN = "release-assets*"
+LOCAL_WORKFLOW_PREFIX = "./.github/workflows/"
+LOCAL_WORKFLOW_REFERENCE = r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml"
+RELEASE_VALIDATION_PATH = "scripts/release_validation.py"
 
 
 class WorkflowLoader(yaml.SafeLoader):
@@ -569,7 +578,7 @@ def job_requires_security_events(directory, filename, workflow, job, chain):
     )
     reference = job.get("uses", "")
     if reference.startswith("./"):
-        if not re.fullmatch(r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml", reference):
+        if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, reference):
             raise ValueError(f"Invalid local workflow reference: {reference}")
         # Validate the call even when this job already requests write access.
         nested_requires_write = requires_security_events(
@@ -624,7 +633,7 @@ def validation_job(policy, directory, filename, oidc):
         directory is None or requires_security_events(directory, filename)
     ):
         permissions["security-events"] = "write"
-    return {"uses": f"./.github/workflows/{filename}", "permissions": permissions}
+    return {"uses": LOCAL_WORKFLOW_PREFIX + filename, "permissions": permissions}
 
 
 def workflow_contract_job(directory, policy=None):
@@ -642,7 +651,7 @@ def workflow_contract_job(directory, policy=None):
         "steps": [
             {"uses": CHECKOUT, "with": {"persist-credentials": False}},
             {
-                "uses": ACTION_REFS["actions/setup-python"],
+                "uses": ACTION_REFS[SETUP_PYTHON],
                 "with": {"python-version": "3.12"},
             },
             {
@@ -689,7 +698,7 @@ def configure_python_preflight(job, directory):
         # Reuse the small existing Python job; only locked wheels are cached.
         # Full history allows the preflight selector to skip unrelated changes.
         checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
-        interpreter = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/setup-python@"))
+        interpreter = next(step for step in job["steps"] if step.get("uses", "").startswith(SETUP_PYTHON + "@"))
         checkout.setdefault("with", {})["fetch-depth"] = 0
         if (directory / ".github/requirements-fuzz.txt").is_file():
             interpreter.setdefault("with", {}).update({"cache": "pip", "cache-dependency-path": ".github/requirements-fuzz.txt\n" + CONTRACT_REQUIREMENTS})
@@ -737,7 +746,7 @@ def release_contract_job(policy, directory):
         "steps": [
             {"uses": CHECKOUT, "with": {"persist-credentials": False}},
             {
-                "uses": ACTION_REFS["actions/setup-python"],
+                "uses": ACTION_REFS[SETUP_PYTHON],
                 "with": {"python-version": release_contract_python(policy)},
             },
             {
@@ -773,6 +782,39 @@ def consumer_path(value, label):
     return value
 
 
+def consumer_documentation(documentation):
+    """Validate the exact documentation prepare/test pair."""
+    if not isinstance(documentation, dict) or set(documentation) != {"prepare", "test"}:
+        raise ValueError("consumer_checks.documentation needs exact prepare and test")
+    selected = {
+        key: consumer_path(documentation[key], "consumer_checks.documentation." + key)
+        for key in ("prepare", "test")
+    }
+    if selected["prepare"] == selected["test"]:
+        raise ValueError("consumer_checks.documentation paths must differ")
+    return selected
+
+
+def consumer_retry_files(retries):
+    """Validate the unique release CLI retry files and their single Go test."""
+    if not isinstance(retries, dict) or set(retries) != {"files"}:
+        raise ValueError("consumer_checks.release_cli_retry needs its exact files list")
+    names = retries["files"]
+    if not isinstance(names, list) or not names:
+        raise ValueError("consumer_checks.release_cli_retry.files must be a nonempty list")
+    selected = [
+        consumer_path(name, "consumer_checks.release_cli_retry.files")
+        for name in names
+    ]
+    if len(selected) != len(set(selected)):
+        raise ValueError("consumer_checks.release_cli_retry.files must be unique")
+    if sum(name.endswith("_test.go") for name in selected) != 1:
+        raise ValueError(
+            "consumer_checks.release_cli_retry.files needs exactly one _test.go"
+        )
+    return selected
+
+
 def consumer_checks_policy(policy):
     """Validate optional consumer-owned tests instead of assuming one layout."""
     config = policy.get("consumer_checks")
@@ -785,33 +827,10 @@ def consumer_checks_policy(policy):
     result = {}
     documentation = config.get("documentation")
     if documentation is not None:
-        if not isinstance(documentation, dict) or set(documentation) != {"prepare", "test"}:
-            raise ValueError("consumer_checks.documentation needs exact prepare and test")
-        selected = {
-            key: consumer_path(documentation[key], "consumer_checks.documentation." + key)
-            for key in ("prepare", "test")
-        }
-        if selected["prepare"] == selected["test"]:
-            raise ValueError("consumer_checks.documentation paths must differ")
-        result["documentation"] = selected
+        result["documentation"] = consumer_documentation(documentation)
     retries = config.get("release_cli_retry")
     if retries is not None:
-        if not isinstance(retries, dict) or set(retries) != {"files"}:
-            raise ValueError("consumer_checks.release_cli_retry needs its exact files list")
-        names = retries["files"]
-        if not isinstance(names, list) or not names:
-            raise ValueError("consumer_checks.release_cli_retry.files must be a nonempty list")
-        selected = [
-            consumer_path(name, "consumer_checks.release_cli_retry.files")
-            for name in names
-        ]
-        if len(selected) != len(set(selected)):
-            raise ValueError("consumer_checks.release_cli_retry.files must be unique")
-        if sum(name.endswith("_test.go") for name in selected) != 1:
-            raise ValueError(
-                "consumer_checks.release_cli_retry.files needs exactly one _test.go"
-            )
-        result["release_cli_retry"] = {"files": selected}
+        result["release_cli_retry"] = {"files": consumer_retry_files(retries)}
     if "documentation" in result and policy.get("single_entry_ci") is not True:
         raise ValueError(
             "consumer_checks.documentation requires single_entry_ci; "
@@ -893,7 +912,7 @@ def consumer_release_cli_retries(job, directory, config):
     ])
 
 
-def quality(policy, directory=None, *, release_profile=False):
+def quality(policy, directory=None):
     """Compose callable validators and a gate that rejects every non-success result."""
     validators = policy.get("validation_workflows", [])
     if not validators:
@@ -933,7 +952,7 @@ def quality(policy, directory=None, *, release_profile=False):
         "steps": [
             {
                 "name": "Require every validation workflow",
-                "env": {"RESULTS": "${{ toJSON(needs) }}"},
+                "env": {"RESULTS": NEEDS_JSON},
                 "run": quality_gate_script(jobs, always),
             }
         ],
@@ -995,7 +1014,7 @@ def release_quality(policy, directory=None):
     beta = release_validation.channel_workflows(policy)
     if beta is None:
         raise ValueError("Release validation requires a channel policy")
-    workflow = quality(policy, directory, release_profile=True)
+    workflow = quality(policy, directory)
     workflow.pop("concurrency")
     workflow["name"] = "Release validation"
     workflow["on"] = {
@@ -1033,7 +1052,7 @@ def release_quality(policy, directory=None):
         {
             "name": "Require the exact selected validation profile",
             "env": {
-                "RESULTS": "${{ toJSON(needs) }}",
+                "RESULTS": NEEDS_JSON,
                 "RELEASE_CHANNEL": "${{ inputs.channel }}",
             },
             "run": 'python3 scripts/release_validation.py gate --channel "$RELEASE_CHANNEL"',
@@ -1178,7 +1197,7 @@ PY
             "timeout-minutes": 5,
             "steps": [
                 {
-                    "env": {"RESULTS": "${{ toJSON(needs) }}"},
+                    "env": {"RESULTS": NEEDS_JSON},
                     "run": (
                         "python3 - <<'PY'\nimport json, os\nresults = "
                         "json.loads(os.environ['RESULTS'])\n"
@@ -1212,7 +1231,7 @@ PY
                 {
                     "uses": DOWNLOAD,
                     "with": {
-                        "pattern": policy.get("artifact_pattern", "release-assets*"),
+                        "pattern": policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN),
                         "path": ".release-download",
                         "merge-multiple": False,
                     },
@@ -1260,7 +1279,7 @@ PY
             "steps": steps_checkout
             + [
                 {
-                    "uses": ACTION_REFS["actions/setup-python"],
+                    "uses": ACTION_REFS[SETUP_PYTHON],
                     "with": {"python-version": "3.13"},
                 },
                 {
@@ -1376,7 +1395,7 @@ def configure_fuzzing(workflow, policy):
         "needs": "prepare",
         "if": "${{ needs.prepare.outputs.build == 'true' && " + condition + " }}",
         "uses": f"{TOOLKIT}/.github/workflows/fuzz.yml@{config['toolkit_ref']}",
-        "with": {"toolkit-ref": config["toolkit_ref"], "release-plan-artifact": "${{ needs.prepare.outputs.plan_artifact }}"},
+        "with": {"toolkit-ref": config["toolkit_ref"], "release-plan-artifact": PLAN_ARTIFACT_EXPRESSION},
         "permissions": {"contents": "read"},
     }
     gate = jobs["gate"]
@@ -1412,7 +1431,7 @@ def release(policy):
         return workflow
     jobs = workflow["jobs"]
     if release_validation.channel_workflows(policy) is not None:
-        jobs["checks"]["uses"] = "./.github/workflows/" + release_validation.WORKFLOW
+        jobs["checks"]["uses"] = LOCAL_WORKFLOW_PREFIX + release_validation.WORKFLOW
         jobs["checks"]["with"] = {
             "channel": "${{ needs.prepare.outputs.channel || "
             "(github.event_name == 'push' && 'beta' || "
@@ -1462,7 +1481,7 @@ def release(policy):
     jobs["build"]["if"] = build_condition
     jobs["build"]["permissions"]["actions"] = "read"
     jobs["build"]["with"]["release_plan_artifact"] = (
-        "${{ needs.prepare.outputs.plan_artifact }}"
+        PLAN_ARTIFACT_EXPRESSION
     )
     jobs["gate"]["if"] = (
         "${{ always() && (needs.prepare.outputs.build == 'true' || "
@@ -1474,7 +1493,7 @@ def release(policy):
         {
             "name": "Download the plan used by every build",
             "uses": DOWNLOAD,
-            "with": {"name": "${{ needs.prepare.outputs.plan_artifact }}", "path": "."},
+            "with": {"name": PLAN_ARTIFACT_EXPRESSION, "path": "."},
         },
     )
     for step in candidate["steps"]:
@@ -1507,9 +1526,9 @@ def release(policy):
     configure_fuzzing(workflow, policy)
     release_closed_workflow.apply(workflow, policy, ACTION_REFS)
     release_gh_workflow.apply(workflow, ACTION_REFS)
-    release_attempt_workflow.scope(workflow, policy.get("artifact_pattern", "release-assets*"))
+    release_attempt_workflow.scope(workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
     release_attempt_workflow.collect_every_attempts(
-        workflow, policy.get("artifact_pattern", "release-assets*"))
+        workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
     return workflow
 
 
@@ -1557,9 +1576,8 @@ def validate_asset_restrictions(policy: dict) -> tuple[dict, ...]:
     return tuple(result)
 
 
-def validate_policy(directory: Path, policy: dict) -> None:
-    """Reject unsupported policy modes, stale publishers and invalid repository names."""
-    mode = policy.get("mode", "release")
+def validate_compact_distribution(policy: dict) -> None:
+    """Require the reviewed compact stable distribution wiring when selected."""
     if "stable_distribution" in policy and policy["stable_distribution"] != "rc-payloads-v1":
         raise ValueError("stable_distribution must be rc-payloads-v1 or absent")
     if policy.get("stable_distribution") == "rc-payloads-v1" and policy.get("sign_releases") is True:
@@ -1568,6 +1586,10 @@ def validate_policy(directory: Path, policy: dict) -> None:
             (not isinstance(policy.get("versioning"), dict) or
              policy["versioning"].get("promotion") != "promote-bytes")):
         raise ValueError("Compact stable_distribution requires promote-bytes versioning")
+
+
+def validate_policy_sources(directory: Path, policy: dict) -> None:
+    """Validate every optional source, asset and consumer declaration."""
     release_validation.channel_workflows(policy)
     if release_fuzz.configuration(policy) is not None:
         release_fuzz.manifest(directory)
@@ -1585,6 +1607,10 @@ def validate_policy(directory: Path, policy: dict) -> None:
     publication_token_env(policy)
     scope_policy(policy)
     consumer_checks_policy(policy)
+
+
+def validate_execution_policy(directory: Path, policy: dict, mode: object) -> None:
+    """Validate versioning, visibility and the selected CI execution mode."""
     if policy.get("versioning"):
         # Legacy consumers do not vendor the optional version modules.
         # pylint: disable-next=import-outside-toplevel
@@ -1620,6 +1646,14 @@ def validate_policy(directory: Path, policy: dict) -> None:
         raise ValueError("ci_execution must be github or local")
     if execution == "local":
         validate_local_policy(directory, policy)
+
+
+def validate_policy(directory: Path, policy: dict) -> None:
+    """Reject unsupported policy modes, stale publishers and invalid repository names."""
+    mode = policy.get("mode", "release")
+    validate_compact_distribution(policy)
+    validate_policy_sources(directory, policy)
+    validate_execution_policy(directory, policy, mode)
 
 
 def validate_local_policy(directory: Path, policy: dict) -> None:
@@ -1770,7 +1804,7 @@ def validate_local_calls(directory, workflow, allowed=None, chain=()):
         reference = job.get("uses", "")
         if not reference.startswith("./"):
             continue
-        if not re.fullmatch(r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml", reference):
+        if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, reference):
             raise ValueError(f"Invalid local workflow reference: {reference}")
         if reference in chain:
             raise ValueError(f"Recursive local workflow call: {label} -> {reference}")
@@ -1781,49 +1815,59 @@ def validate_local_calls(directory, workflow, allowed=None, chain=()):
         validate_local_calls(directory, called, permissions, (*chain, reference))
 
 
-def release_files(directory: Path, policy: dict) -> dict[str, str]:
-    """Assemble release tooling only when a real project packaging adapter exists."""
-    if not (directory / RELEASE_BUILD_PATH).is_file():
-        raise ValueError("A real release-build.yml adapter is required")
-    files = {".github/workflows/release-pipeline.yml": dump(release(policy))}
-    if scope_policy(policy)["automatic_release_test_paths"]:
-        files[RELEASE_PUSH_SCOPE_PATH] = (ROOT / RELEASE_PUSH_SCOPE_PATH).read_text()
-        files[AUTOMATIC_RELEASE_TEST_PATHS_DOC_PATH] = (ROOT / AUTOMATIC_RELEASE_TEST_PATHS_DOC_PATH).read_text()
-        files[".github/release-tests/test_release_push_scope.py"] = (
-            (ROOT / "tests/test_release_push_scope.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
+def resolved_test_source(name: str) -> str:
+    """Copy toolkit test module name with only its repository root depth adjusted."""
+    return (ROOT / f"tests/test_{name}.py").read_text().replace(
+        RESOLVED_ROOT_EXPRESSION, VENDORED_RESOLVED_ROOT_EXPRESSION
+    )
+
+
+def vendored_test_source(name: str) -> str:
+    """Copy a toolkit test module, adjusting both root expressions for a consumer."""
+    return ((ROOT / f"tests/test_{name}.py").read_text()
+            .replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
+            .replace(RESOLVED_ROOT_EXPRESSION, VENDORED_RESOLVED_ROOT_EXPRESSION))
+
+
+def automatic_release_files() -> dict[str, str]:
+    """Copy the opt-in test-only push admission runtime, docs and tests."""
+    files = {
+        RELEASE_PUSH_SCOPE_PATH: (ROOT / RELEASE_PUSH_SCOPE_PATH).read_text(),
+        AUTOMATIC_RELEASE_TEST_PATHS_DOC_PATH:
+            (ROOT / AUTOMATIC_RELEASE_TEST_PATHS_DOC_PATH).read_text(),
+    }
+    for name in ("release_push_scope", "release_push_prepare"):
+        files[f".github/release-tests/test_{name}.py"] = resolved_test_source(name)
+    return files
+
+
+def runtime_release_files(policy: dict) -> dict[str, str]:
+    """Copy the fixed release runtime, plus closed-build and fuzz support."""
+    files = {
+        path: (ROOT / path).read_text()
+        for path in (
+            "scripts/install_release_gh.py", "scripts/download_release_gh.go",
+            ".github/gh/release.json", ".github/gh/LICENSE", "docs/release-github-cli.md",
+            "scripts/async_process.py", RELEASE_VALIDATION_PATH,
         )
-        files[".github/release-tests/test_release_push_prepare.py"] = (
-            (ROOT / "tests/test_release_push_prepare.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
-        )
-    if policy.get("versioning"):
-        files.update(attempt_scoped_build_adapters(directory, policy))
-    for path in ("scripts/install_release_gh.py", "scripts/download_release_gh.go", ".github/gh/release.json", ".github/gh/LICENSE", "docs/release-github-cli.md"):
-        files[path] = (ROOT / path).read_text()
-    files["scripts/async_process.py"] = (ROOT / "scripts/async_process.py").read_text()
-    files["scripts/release_validation.py"] = (ROOT / "scripts/release_validation.py").read_text()
+    }
     if policy.get("closed_build"):
-        files["scripts/release_closed.py"] = (ROOT / "scripts/release_closed.py").read_text()
-        files["scripts/release_promotion.py"] = (ROOT / "scripts/release_promotion.py").read_text()
-        files["docs/closed-builds.md"] = (ROOT / "docs/closed-builds.md").read_text()
-        files[".github/release-tests/test_release_closed.py"] = (
-            (ROOT / "tests/test_release_closed.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
-        )
+        files.update({
+            "scripts/release_closed.py": (ROOT / "scripts/release_closed.py").read_text(),
+            "scripts/release_promotion.py": (ROOT / "scripts/release_promotion.py").read_text(),
+            "docs/closed-builds.md": (ROOT / "docs/closed-builds.md").read_text(),
+        })
+        files[".github/release-tests/test_release_closed.py"] = resolved_test_source("release_closed")
     if release_fuzz.configuration(policy) is not None:
         files[FUZZ_RUNNER_PATH] = (ROOT / FUZZ_RUNNER_PATH).read_text()
         files[FUZZ_PREFLIGHT_PATH] = (ROOT / FUZZ_PREFLIGHT_PATH).read_text()
         files[FUZZ_DOC_PATH] = (ROOT / FUZZ_DOC_PATH).read_text()
-    if release_validation.channel_workflows(policy) is not None:
-        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump(release_quality(policy, directory))
-    files["RELEASING.md"] = release_strategy(directory, policy)
-    files[RELEASE_CONTROL_PATH] = (
-        ROOT / RELEASE_CONTROL_PATH
-    ).read_text()
+    return files
+
+
+def release_control_file(files: dict[str, str], policy: dict) -> None:
+    """Copy the release engine and inject the reviewed asset restrictions."""
+    files[RELEASE_CONTROL_PATH] = (ROOT / RELEASE_CONTROL_PATH).read_text()
     marker = "ASSET_RESTRICTIONS = ()"
     if files[RELEASE_CONTROL_PATH].count(marker) != 1:
         raise ValueError(
@@ -1832,178 +1876,169 @@ def release_files(directory: Path, policy: dict) -> dict[str, str]:
     files[RELEASE_CONTROL_PATH] = files[RELEASE_CONTROL_PATH].replace(
         marker, f"ASSET_RESTRICTIONS = {validate_asset_restrictions(policy)!r}"
     )
-    if release_signing_workflow.enabled(policy):
-        marker = "RELEASE_SIGNATURES_REQUIRED = False"
-        if files[RELEASE_CONTROL_PATH].count(marker) != 1:
-            raise ValueError("Release signature enforcement marker changed")
-        files[RELEASE_CONTROL_PATH] = files[RELEASE_CONTROL_PATH].replace(
-            marker, "RELEASE_SIGNATURES_REQUIRED = True"
-        )
-        files["scripts/release_signing.py"] = (ROOT / "scripts/release_signing.py").read_text()
-        for name in ("go.mod", "go.sum", "LICENSE", "README.md"):
-            path = f".github/cosign/{name}"
-            files[path] = (ROOT / path).read_text()
-        for path in ("scripts/build_release_signer.py", "docs/release-signer.md"):
-            files[path] = (ROOT / path).read_text()
 
-        from release_provenance import policy_pairs  # pylint: disable=import-outside-toplevel
 
-        provenance_source = (ROOT / "scripts/release_provenance.py").read_text()
-        if provenance_source.count("REQUIRED_PAIRS = ()") != 1:
+def signed_release_files(files: dict[str, str], policy: dict) -> None:
+    """Copy signing support and require signatures in the release engine."""
+    marker = "RELEASE_SIGNATURES_REQUIRED = False"
+    if files[RELEASE_CONTROL_PATH].count(marker) != 1:
+        raise ValueError("Release signature enforcement marker changed")
+    files[RELEASE_CONTROL_PATH] = files[RELEASE_CONTROL_PATH].replace(
+        marker, "RELEASE_SIGNATURES_REQUIRED = True"
+    )
+    files["scripts/release_signing.py"] = (ROOT / "scripts/release_signing.py").read_text()
+    for name in ("go.mod", "go.sum", "LICENSE", "README.md"):
+        path = f".github/cosign/{name}"
+        files[path] = (ROOT / path).read_text()
+    for path in ("scripts/build_release_signer.py", "docs/release-signer.md"):
+        files[path] = (ROOT / path).read_text()
+
+    from release_provenance import policy_pairs  # pylint: disable=import-outside-toplevel
+
+    provenance_source = (ROOT / "scripts/release_provenance.py").read_text()
+    if provenance_source.count("REQUIRED_PAIRS = ()") != 1:
+        raise ValueError("Provenance enforcement marker changed")
+    files["scripts/release_provenance.py"] = provenance_source.replace(
+        "REQUIRED_PAIRS = ()", f"REQUIRED_PAIRS = {policy_pairs(policy)!r}"
+    )
+    files["scripts/merge_oci_archives.py"] = (ROOT / "scripts/merge_oci_archives.py").read_text()
+
+    files[".github/release-tests/test_release_signing.py"] = resolved_test_source("release_signing")
+    files["docs/release-signatures.md"] = (ROOT / "docs/release-signatures.md").read_text()
+
+
+def versioned_release_files(files: dict[str, str], policy: dict) -> None:
+    """Copy the versioned runtime, docs and regression suite for a consumer."""
+    # Versioned validation imports the provenance verifier even for projects
+    # with no OCI artifacts. Fresh consumers need its dependency closure too.
+    for name in ("release_provenance", "merge_oci_archives"):
+        files.setdefault(f"scripts/{name}.py", (ROOT / f"scripts/{name}.py").read_text())
+    # The versioned regression suite imports this helper even when the
+    # consumer has not opted into test-only push admission. Keep that
+    # generated suite self-contained; its runtime path remains opt-in.
+    for name in ("change_scope", "release_push_scope"):
+        files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
+    files[".github/release-tests/release_push_scope.py"] = files[RELEASE_PUSH_SCOPE_PATH]
+    files[".github/release-tests/test_release_push_scope.py"] = vendored_test_source("release_push_scope")
+    files["docs/VERSIONING.md"] = (ROOT / "docs/VERSIONING.md").read_text()
+    files["docs/release-distribution.md"] = (ROOT / "docs/release-distribution.md").read_text()
+    files["docs/runner-preflight.md"] = (ROOT / "docs/runner-preflight.md").read_text()
+    for name in (
+        "version_plan",
+        "version_receipt",
+        "runner_preflight",
+        "release_state",
+        "release_versioned",
+        "release_distribution",
+        "prepare_version",
+        "release_version_adapter",
+        "stage_release_assets",
+        "release_container_labels",
+        "write_web_build_metadata",
+        "write_binary_build_metadata",
+    ):
+        files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
+    mark_detached_provenance(files, policy)
+    for name in (
+        "version_plan",
+        "versioned_release",
+        "release_create",
+        "prepare_version",
+        "release_state",
+        "version_receipt",
+        "runner_preflight",
+        "consumer_versioning",
+        "cli_version_paths",
+        "release_import_modes",
+        "release_distribution",
+    ):
+        files[f".github/release-tests/test_{name}.py"] = vendored_test_source(name)
+
+
+def mark_detached_provenance(files: dict[str, str], policy: dict) -> None:
+    """Require detached provenance in the selected versioned runtimes."""
+    if not policy.get("detached_provenance"):
+        return
+    for name in ("version_receipt", "stage_release_assets"):
+        path = f"scripts/{name}.py"
+        if files[path].count("DETACHED_PROVENANCE_REQUIRED = False") != 1:
             raise ValueError("Provenance enforcement marker changed")
-        files["scripts/release_provenance.py"] = provenance_source.replace(
-            "REQUIRED_PAIRS = ()", f"REQUIRED_PAIRS = {policy_pairs(policy)!r}"
+        files[path] = files[path].replace(
+            "DETACHED_PROVENANCE_REQUIRED = False", "DETACHED_PROVENANCE_REQUIRED = True"
         )
-        files["scripts/merge_oci_archives.py"] = (ROOT / "scripts/merge_oci_archives.py").read_text()
 
-        files[".github/release-tests/test_release_signing.py"] = (
-            (ROOT / "tests/test_release_signing.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
-        )
-        files["docs/release-signatures.md"] = (ROOT / "docs/release-signatures.md").read_text()
-    if policy.get("versioning"):
-        # Versioned validation imports the provenance verifier even for projects
-        # with no OCI artifacts. Fresh consumers need its dependency closure too.
-        for name in ("release_provenance", "merge_oci_archives"):
-            files.setdefault(f"scripts/{name}.py", (ROOT / f"scripts/{name}.py").read_text())
-        # The versioned regression suite imports this helper even when the
-        # consumer has not opted into test-only push admission. Keep that
-        # generated suite self-contained; its runtime path remains opt-in.
-        for name in ("change_scope", "release_push_scope"):
-            files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
-        files[".github/release-tests/release_push_scope.py"] = files[RELEASE_PUSH_SCOPE_PATH]
-        files[".github/release-tests/test_release_push_scope.py"] = (
-            (ROOT / "tests/test_release_push_scope.py").read_text()
-            .replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
-            .replace(
-                "Path(__file__).resolve().parents[1]",
-                "Path(__file__).resolve().parents[2]",
-            )
-        )
-        files["docs/VERSIONING.md"] = (ROOT / "docs/VERSIONING.md").read_text()
-        files["docs/release-distribution.md"] = (ROOT / "docs/release-distribution.md").read_text()
-        files["docs/runner-preflight.md"] = (
-            ROOT / "docs/runner-preflight.md"
-        ).read_text()
-        for name in (
-            "version_plan",
-            "version_receipt",
-            "runner_preflight",
-            "release_state",
-            "release_versioned",
-            "release_distribution",
-            "prepare_version",
-            "release_version_adapter",
-            "stage_release_assets",
-            "release_container_labels",
-            "write_web_build_metadata",
-            "write_binary_build_metadata",
-        ):
-            files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
-        if policy.get("detached_provenance"):
-            for name in ("version_receipt", "stage_release_assets"):
-                path = f"scripts/{name}.py"
-                if files[path].count("DETACHED_PROVENANCE_REQUIRED = False") != 1:
-                    raise ValueError("Provenance enforcement marker changed")
-                files[path] = files[path].replace(
-                    "DETACHED_PROVENANCE_REQUIRED = False", "DETACHED_PROVENANCE_REQUIRED = True"
-                )
-        for name in (
-            "version_plan",
-            "versioned_release",
-            "release_create",
-            "prepare_version",
-            "release_state",
-            "version_receipt",
-            "runner_preflight",
-            "consumer_versioning",
-            "cli_version_paths",
-            "release_import_modes",
-            "release_distribution",
-        ):
-            files[f".github/release-tests/test_{name}.py"] = (
-                (ROOT / f"tests/test_{name}.py")
-                .read_text()
-                .replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
-                .replace(
-                    "Path(__file__).resolve().parents[1]",
-                    "Path(__file__).resolve().parents[2]",
-                )
-            )
-    if policy.get("detached_provenance"):
-        files["docs/detached-provenance.md"] = (ROOT / "docs/detached-provenance.md").read_text()
-        for name in ("release_provenance", "merge_oci_archives"):
-            files[f".github/release-tests/test_{name}.py"] = (
-                (ROOT / f"tests/test_{name}.py").read_text().replace(
-                    "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-                )
-            )
+
+def detached_release_files(files: dict[str, str]) -> None:
+    """Copy detached provenance documentation and its regression tests."""
+    files["docs/detached-provenance.md"] = (ROOT / "docs/detached-provenance.md").read_text()
+    for name in ("release_provenance", "merge_oci_archives"):
+        files[f".github/release-tests/test_{name}.py"] = resolved_test_source(name)
+
+
+def asset_release_files(files: dict[str, str], policy: dict) -> None:
+    """Copy verified publication and container support when artifacts need it."""
     if policy.get("container_assets") or policy.get("pypi_assets"):
-        files["scripts/publish_verified.py"] = (
-            ROOT / "scripts/publish_verified.py"
-        ).read_text()
-    if policy.get("container_assets"):
-        files["scripts/verified_images.py"] = (
-            ROOT / "scripts/verified_images.py"
-        ).read_text()
-        if policy.get("versioning"):
-            for name in ("merge_oci_archives", "assemble_native_container"):
-                files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
-                files[f".github/release-tests/test_{name}.py"] = (
-                    (ROOT / f"tests/test_{name}.py")
-                    .read_text()
-                    .replace(
-                        "Path(__file__).resolve().parents[1]",
-                        "Path(__file__).resolve().parents[2]",
-                    )
-                )
-    files[".github/release-tests/test_release_control.py"] = (
-        (ROOT / "tests/test_release_control.py")
-        .read_text()
-        .replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
-        .replace(
-            "Path(__file__).resolve().parents[1]",
-            "Path(__file__).resolve().parents[2]",
-        )
-    )
-    files[".github/release-tests/test_async_process.py"] = (
-        (ROOT / "tests/test_async_process.py")
-        .read_text()
-        .replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
-    )
+        files["scripts/publish_verified.py"] = (ROOT / "scripts/publish_verified.py").read_text()
+    if not policy.get("container_assets"):
+        return
+    files["scripts/verified_images.py"] = (ROOT / "scripts/verified_images.py").read_text()
+    if policy.get("versioning"):
+        for name in ("merge_oci_archives", "assemble_native_container"):
+            files[f"scripts/{name}.py"] = (ROOT / f"scripts/{name}.py").read_text()
+            files[f".github/release-tests/test_{name}.py"] = resolved_test_source(name)
+
+
+def release_test_files(files: dict[str, str], policy: dict) -> None:
+    """Copy the release regression tests that every consumer needs."""
+    files[".github/release-tests/test_release_control.py"] = vendored_test_source(
+        "release_control")
+    files[".github/release-tests/test_async_process.py"] = resolved_test_source(
+        "async_process")
     files[".github/release-tests/test_github_missing_status.py"] = (
         ROOT / "tests/test_github_http_transport.py"
     ).read_text()
     for name in ("change_scope", "release_client_consumer", "release_download"):
-        files[f".github/release-tests/test_{name}.py"] = (
-            (ROOT / f"tests/test_{name}.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            ).replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
-        )
+        files[f".github/release-tests/test_{name}.py"] = vendored_test_source(name)
     if policy.get("container_assets"):
-        files[".github/release-tests/test_verified_publication.py"] = (
-            (ROOT / "tests/test_verified_publication.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
-        )
+        files[".github/release-tests/test_verified_publication.py"] = resolved_test_source(
+            "verified_publication")
     files[".github/release-tests/test_release_notes.py"] = (
         (ROOT / "tests/test_release_notes.py")
         .read_text()
         .replace(TEST_ROOT_EXPRESSION, VENDORED_TEST_ROOT_EXPRESSION)
     )
     if policy.get("release_notes") is not None:
-        files[".github/release-tests/test_checkout_release_notes.py"] = (
-            (ROOT / "tests/test_checkout_release_notes.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
-            )
-        )
+        files[".github/release-tests/test_checkout_release_notes.py"] = resolved_test_source(
+            "checkout_release_notes")
     files[".github/release-tests/test_asset_streaming.py"] = (
         ROOT / "tests/test_asset_streaming.py"
     ).read_text()
-    files[".github/release-tests/test_release_validation.py"] = (
-        ROOT / "tests/test_release_validation.py"
-    ).read_text().replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
+    files[".github/release-tests/test_release_validation.py"] = resolved_test_source(
+        "release_validation")
+
+
+def release_files(directory: Path, policy: dict) -> dict[str, str]:
+    """Assemble release tooling only when a real project packaging adapter exists."""
+    if not (directory / RELEASE_BUILD_PATH).is_file():
+        raise ValueError("A real release-build.yml adapter is required")
+    files = {".github/workflows/release-pipeline.yml": dump(release(policy))}
+    if scope_policy(policy)["automatic_release_test_paths"]:
+        files.update(automatic_release_files())
+    if policy.get("versioning"):
+        files.update(attempt_scoped_build_adapters(directory, policy))
+    files.update(runtime_release_files(policy))
+    if release_validation.channel_workflows(policy) is not None:
+        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump(release_quality(policy, directory))
+    files["RELEASING.md"] = release_strategy(directory, policy)
+    release_control_file(files, policy)
+    if release_signing_workflow.enabled(policy):
+        signed_release_files(files, policy)
+    if policy.get("versioning"):
+        versioned_release_files(files, policy)
+    if policy.get("detached_provenance"):
+        detached_release_files(files)
+    asset_release_files(files, policy)
+    release_test_files(files, policy)
     if directory.resolve() == ROOT.resolve():
         # The toolkit already owns these tests; only consumers need copies.
         return {name: source for name, source in files.items()
@@ -2131,7 +2166,7 @@ def coverage_release_caller(directory, policy):
     channel_validation = release_validation.channel_workflows(policy) is not None
     gate_name = release_validation.WORKFLOW if channel_validation else QUALITY_GATE_NAME
     if (
-        checks.get("uses") != "./.github/workflows/" + gate_name
+        checks.get("uses") != LOCAL_WORKFLOW_PREFIX + gate_name
         or not isinstance(permissions, dict)
         or any(
             getattr(getattr(item, "anchor", None), "value", None)
@@ -2195,7 +2230,7 @@ def render_coverage(directory: Path) -> dict[str, str]:
     }
     if channel_validation:
         files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump(release_quality(policy, directory))
-        files["scripts/release_validation.py"] = (ROOT / "scripts/release_validation.py").read_text()
+        files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
     files.update(coverage_adapters(directory, policy))
     files.update(coverage_release_caller(directory, policy))
     if directory.resolve() != ROOT.resolve():
@@ -2263,42 +2298,55 @@ def render_fuzz(directory: Path) -> dict[str, str]:
     return prepare_consumer_files(directory, files)
 
 
-def attempt_scoped_build_adapters(directory: Path, policy: dict, *, exclusive=False) -> dict[str, str]:
-    """Refresh local build artifact selectors together with their publisher."""
-    editor, _ = coverage_yaml()
+def adapter_document(directory: Path, name: str, exclusive: bool, editor):
+    """Load one build adapter and return its local workflow dependencies."""
+    path = (release_attempt_migration.regular_workflow(directory, name)
+            if exclusive else directory / name)
+    source = path.read_text(encoding="utf-8")
+    # Validate before round-trip editing, including duplicate mapping keys.
+    yaml.load(source, Loader=WorkflowLoader)  # nosec B506
+    workflow = editor.load(source)
+    if exclusive:
+        release_attempt_migration.workflow_supported(workflow)
+    pending = []
+    for job in workflow.get("jobs", {}).values():
+        local = job.get("uses", "")
+        if local.startswith(LOCAL_WORKFLOW_PREFIX):
+            if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, local):
+                raise ValueError("Invalid local release build workflow")
+            pending.append(local[2:])
+    return workflow, pending
+
+
+def adapter_documents(directory: Path, exclusive: bool, editor) -> tuple[dict, set[str]]:
+    """Load every reachable build adapter and collect its artifact producers."""
     pending = [RELEASE_BUILD_PATH]
     seen = set()
-    files = {}
     workflows = {}
-    producers = set()
+    producers: set[str] = set()
     while pending:
         name = pending.pop()
         if name in seen:
             continue
         seen.add(name)
-        path = (release_attempt_migration.regular_workflow(directory, name)
-                if exclusive else directory / name)
-        source = path.read_text(encoding="utf-8")
-        # Validate before round-trip editing, including duplicate mapping keys.
-        yaml.load(source, Loader=WorkflowLoader)  # nosec B506
-        workflow = editor.load(source)
+        workflow, local = adapter_document(directory, name, exclusive, editor)
         workflows[name] = workflow
-        if exclusive:
-            release_attempt_migration.workflow_supported(workflow)
         producers.update(release_attempt_workflow.producer_selectors(workflow))
-        for job in workflow.get("jobs", {}).values():
-            local = job.get("uses", "")
-            if local.startswith("./.github/workflows/"):
-                if not re.fullmatch(r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml", local):
-                    raise ValueError("Invalid local release build workflow")
-                pending.append(local[2:])
+        pending.extend(local)
+    return workflows, producers
+
+
+def attempt_scoped_build_adapters(directory: Path, policy: dict, *, exclusive=False) -> dict[str, str]:
+    """Refresh local build artifact selectors together with their publisher."""
+    editor, _ = coverage_yaml()
+    workflows, producers = adapter_documents(directory, exclusive, editor)
+    pattern = policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN)
     if exclusive:
         release_attempt_migration.exclusive_adapters(
-            directory, workflows, WorkflowLoader, policy.get("artifact_pattern", "release-assets*"))
+            directory, workflows, WorkflowLoader, pattern)
+    files = {}
     for name, workflow in workflows.items():
-        if release_attempt_workflow.scope(
-            workflow, policy.get("artifact_pattern", "release-assets*"), producers
-        ):
+        if release_attempt_workflow.scope(workflow, pattern, producers):
             output = io.StringIO()
             editor.dump(workflow, output)
             files[name] = output.getvalue()
@@ -2324,7 +2372,7 @@ def render_release_attempts(directory: Path) -> dict[str, str]:
     release_attempt_migration.pipeline_supported(workflow, policy, ROOT, WorkflowLoader)
     files = attempt_scoped_build_adapters(directory, policy, exclusive=True)
     changed = release_attempt_workflow.scope(
-        workflow, policy.get("artifact_pattern", "release-assets*"))
+        workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
     if changed:
         output = io.StringIO()
         editor.dump(workflow, output)
@@ -2416,7 +2464,7 @@ def render_release_push_admission(directory: Path) -> dict[str, str]:
     for name in ("scope", "prepare"):
         files[f".github/release-tests/test_release_push_{name}.py"] = (
             (ROOT / f"tests/test_release_push_{name}.py").read_text().replace(
-                "Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]"
+                RESOLVED_ROOT_EXPRESSION, VENDORED_RESOLVED_ROOT_EXPRESSION
             )
         )
     runtime = files.pop(RELEASE_VERSIONED_PATH)
@@ -2448,7 +2496,7 @@ def render(directory: Path) -> dict[str, str]:
             ROOT / WORKFLOW_CONTRACTS_PATH
         ).read_text()
         if release_validation.channel_workflows(policy) is not None:
-            files["scripts/release_validation.py"] = (ROOT / "scripts/release_validation.py").read_text()
+            files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
         if directory.resolve() != ROOT.resolve():
             files[CONSUMER_WORKFLOW_TEST_PATH] = (
                 ROOT / WORKFLOW_TEST_PATH
@@ -2940,8 +2988,8 @@ def local_guide(policy: dict) -> str:
     return text
 
 
-def main():
-    """Render files or fail a read-only check when any generated file has drifted."""
+def argument_parser() -> argparse.ArgumentParser:
+    """Parse the render directory and the exclusive refresh modes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -2983,24 +3031,35 @@ def main():
         "--release-push-admission-only", action="store_const", dest="renderer", const=render_release_push_admission,
         help="adopt reviewed automatic test-only push admission without replacing publication jobs",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def compare_or_write(directory: Path, files: dict[str, str], check: bool) -> list[str]:
+    """Return drifted paths, or write every generated file when not checking."""
+    drift = []
+    for relative, content in files.items():
+        path = directory / relative
+        if check:
+            if not path.is_file() or path.read_text(encoding="utf-8") != content:
+                drift.append(relative)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode("utf-8"))
+        if path.suffix == ".py":
+            path.chmod(0o755)
+    return drift
+
+
+def main():
+    """Render files or fail a read-only check when any generated file has drifted."""
+    args = argument_parser().parse_args()
     try:
         files = args.renderer(args.directory)
         if args.renderer is render_release_distribution and not args.check:
             release_distribution_migration.apply(args.directory, files)
             print(f"Rendered {len(files)} files in {args.directory}")
             return 0
-        drift = []
-        for relative, content in files.items():
-            path = args.directory / relative
-            if args.check:
-                if not path.is_file() or path.read_text(encoding="utf-8") != content:
-                    drift.append(relative)
-            else:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content.encode("utf-8"))
-                if path.suffix == ".py":
-                    path.chmod(0o755)
+        drift = compare_or_write(args.directory, files, args.check)
         if drift:
             raise ValueError("Generated files drifted: " + ", ".join(drift))
         print(

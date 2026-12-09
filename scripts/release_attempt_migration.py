@@ -12,12 +12,14 @@ import subprocess  # nosec B404
 import yaml
 
 from release_attempt_workflow import (
-    RUN_SELECTOR, SUFFIX, producer_selectors, scope_selector, separate_download_identity,
+    DOWNLOAD_ACTION, RUN_SELECTOR, SUFFIX, action_name, producer_selectors,
+    scope_selector, separate_download_identity,
 )
 
 TOOLKIT = "victron-venus/venus-os-ci-toolkit"
 PIPELINE = ".github/workflows/release-pipeline.yml"
 BUILD = "./.github/workflows/release-build.yml"
+PLAN_ARTIFACT = "needs.prepare.outputs.plan_artifact"
 
 
 def load_workflow(source: str, loader: type) -> dict:
@@ -27,39 +29,51 @@ def load_workflow(source: str, loader: type) -> dict:
     return yaml.load(source, Loader=loader)  # nosec B506
 
 
+def count_references(value, counts: dict[int, int]) -> None:
+    """Count container identity visits, stopping at the first shared node."""
+    if not isinstance(value, (dict, list)):
+        return
+    counts[id(value)] = counts.get(id(value), 0) + 1
+    if counts[id(value)] > 1:
+        return
+    for child in value.values() if isinstance(value, dict) else value:
+        count_references(child, counts)
+
+
+def require_unshared(chain: tuple, counts: dict[int, int]) -> None:
+    """Refuse to mutate any node that is shared, anchored or merged."""
+    if any(counts.get(id(node), 0) > 1
+           or getattr(getattr(node, "anchor", None), "value", None)
+           or getattr(node, "merge", None) for node in chain):
+        raise ValueError("Release artifact edits do not support YAML anchors, aliases or merges")
+
+
+def scope_mutation(workflow: dict, jobs: dict, job: dict, steps: list, step: dict,
+                   options: dict, selectors: set[str], counts: dict[int, int]) -> None:
+    """Refuse the first artifact selector edit that would touch a shared node."""
+    for key in ("name", "pattern"):
+        value = options.get(key)
+        if scope_selector(value, selectors) == value:
+            continue
+        chain = (workflow, jobs, job, steps, step, options, value)
+        require_unshared(chain, counts)
+
+
 def unshared_edits(workflow: dict, selectors: set[str]) -> None:
     """Preserve immutable aliases, but never mutate a shared artifact edge."""
     counts: dict[int, int] = {}
-
-    def count(value):
-        if not isinstance(value, (dict, list)):
-            return
-        counts[id(value)] = counts.get(id(value), 0) + 1
-        if counts[id(value)] > 1:
-            return
-        for child in value.values() if isinstance(value, dict) else value:
-            count(child)
-
-    count(workflow)
+    count_references(workflow, counts)
     jobs = workflow["jobs"]
     for job in jobs.values():
         steps = job.get("steps", [])
         for step in steps:
-            action = step.get("uses", "").split("@", 1)[0]
-            if action not in {"actions/upload-artifact", "actions/download-artifact"}:
+            action = action_name(step)
+            if action not in {"actions/upload-artifact", DOWNLOAD_ACTION}:
                 continue
             options = step.get("with", {})
-            if action == "actions/download-artifact" and separate_download_identity(options):
+            if action == DOWNLOAD_ACTION and separate_download_identity(options):
                 continue
-            for key in ("name", "pattern"):
-                value = options.get(key)
-                if scope_selector(value, selectors) == value:
-                    continue
-                chain = (workflow, jobs, job, steps, step, options, value)
-                if any(counts.get(id(node), 0) > 1
-                       or getattr(getattr(node, "anchor", None), "value", None)
-                       or getattr(node, "merge", None) for node in chain):
-                    raise ValueError("Release artifact edits do not support YAML anchors, aliases or merges")
+            scope_mutation(workflow, jobs, job, steps, step, options, selectors, counts)
 
 
 def expression(value: object, expected: str) -> bool:
@@ -147,7 +161,7 @@ def shared_producer(workflow: dict, policy: dict, toolkit: Path, loader: type) -
             or configured.get("toolkit_ref") != reference[1]
             or options.get("toolkit-ref") != reference[1]
             or options.get("evidence-mode", "release") != "release"
-            or not expression(options.get("release-plan-artifact"), "needs.prepare.outputs.plan_artifact")):
+            or not expression(options.get("release-plan-artifact"), PLAN_ARTIFACT)):
         raise ValueError("Release-attempt migration requires matching source-pinned release-mode fuzz wiring")
     producer = pinned_fuzz_workflow(toolkit, reference[1], loader)
     names = [step.get("with", {}).get("name", "")
@@ -158,47 +172,70 @@ def shared_producer(workflow: dict, policy: dict, toolkit: Path, loader: type) -
         raise ValueError("Pinned shared producer is not attempt-scoped; review a coordinated producer upgrade first")
 
 
-def pipeline_supported(workflow: dict, policy: dict, toolkit: Path, loader: type) -> None:
-    """A versioned policy alone does not prove that its saved workflow was migrated."""
-    workflow_supported(workflow)
-    jobs = workflow.get("jobs", {})
+def plan_wiring_supported(jobs: dict) -> None:
+    """Require the supported build and prepare plan wiring."""
     build = jobs.get("build", {})
     prepare = jobs.get("prepare", {})
     if (build.get("uses") != BUILD
-            or not expression(build.get("with", {}).get("release_plan_artifact"),
-                              "needs.prepare.outputs.plan_artifact")
+            or not expression(build.get("with", {}).get("release_plan_artifact"), PLAN_ARTIFACT)
             or not expression(prepare.get("outputs", {}).get("plan_artifact"),
                               "steps.metadata.outputs.plan_artifact")):
         raise ValueError("Existing release workflow lacks the supported version-plan wiring")
-    for name in ("candidate", "final"):
-        steps = jobs.get(name, {}).get("steps", [])
-        plan = any(step.get("uses", "").split("@", 1)[0] == "actions/download-artifact"
-                   and expression(step.get("with", {}).get("name"), "needs.prepare.outputs.plan_artifact")
-                   for step in steps)
-        publish = any(re.search(r"\bpython3\s+scripts/release_versioned\.py\s+publish\b",
-                                step.get("run", "")) for step in steps)
-        if not plan or not publish:
-            raise ValueError("Existing release workflow lacks the supported versioned publisher: " + name)
-    pattern = policy.get("artifact_pattern", "release-assets*")
-    unshared_edits(workflow, {pattern})
+
+
+def versioned_publisher(jobs: dict, name: str) -> None:
+    """Require both plan download and versioned publish steps for one job."""
+    steps = jobs.get(name, {}).get("steps", [])
+    plan = any(action_name(step) == DOWNLOAD_ACTION
+               and expression(step.get("with", {}).get("name"), PLAN_ARTIFACT)
+               for step in steps)
+    publish = any(re.search(r"\bpython3\s+scripts/release_versioned\.py\s+publish\b",
+                            step.get("run", "")) for step in steps)
+    if not plan or not publish:
+        raise ValueError("Existing release workflow lacks the supported versioned publisher: " + name)
+
+
+def check_collectors(jobs: dict, pattern: str) -> None:
+    """Require exactly one reviewed collector per package producer job."""
+    expected = {pattern, pattern + SUFFIX, pattern + RUN_SELECTOR}
     for name in ("candidate", "final", *(["sign"] if "sign" in jobs else [])):
         collectors = [step.get("with", {}) for step in jobs[name].get("steps", [])
-                      if step.get("uses", "").split("@", 1)[0] == "actions/download-artifact"
+                      if action_name(step) == DOWNLOAD_ACTION
                       and step.get("with", {}).get("path") == ".release-download"]
         # The collector may still preselect one attempt or already span the run's
         # attempts; both are reviewed states of this migration.
         if (len(collectors) != 1
-                or collectors[0].get("pattern") not in {
-                    pattern, pattern + SUFFIX, pattern + RUN_SELECTOR}
+                or collectors[0].get("pattern") not in expected
                 or collectors[0].get("merge-multiple") is not False):
             raise ValueError("Saved package collector does not match the release artifact policy: " + name)
+
+
+def merges_directories(step: dict) -> bool:
+    """Report an explicit true merge flag, in either YAML spelling."""
+    merge_multiple = step.get("with", {}).get("merge-multiple")
+    return (merge_multiple is True
+            or isinstance(merge_multiple, str) and merge_multiple.lower() == "true")
+
+
+def separate_artifact_directories(jobs: dict) -> None:
+    """Refuse a download that merges separate artifact directories."""
     for job in jobs.values():
         for step in job.get("steps", []):
-            merge_multiple = step.get("with", {}).get("merge-multiple")
-            if (step.get("uses", "").split("@", 1)[0] == "actions/download-artifact"
-                    and (merge_multiple is True
-                         or isinstance(merge_multiple, str) and merge_multiple.lower() == "true")):
+            if action_name(step) == DOWNLOAD_ACTION and merges_directories(step):
                 raise ValueError("Release collection must keep separate artifact directories")
+
+
+def pipeline_supported(workflow: dict, policy: dict, toolkit: Path, loader: type) -> None:
+    """A versioned policy alone does not prove that its saved workflow was migrated."""
+    workflow_supported(workflow)
+    jobs = workflow.get("jobs", {})
+    plan_wiring_supported(jobs)
+    for name in ("candidate", "final"):
+        versioned_publisher(jobs, name)
+    pattern = policy.get("artifact_pattern", "release-assets*")
+    unshared_edits(workflow, {pattern})
+    check_collectors(jobs, pattern)
+    separate_artifact_directories(jobs)
     shared_producer(workflow, policy, toolkit, loader)
 
 
@@ -210,22 +247,22 @@ def regular_workflow(directory: Path, name: str) -> Path:
     return path
 
 
-def exclusive_adapters(directory: Path, workflows: dict, loader: type, pattern: str) -> None:
-    """Do not rename outputs consumed by unrelated CI or opaque build producers."""
-    selectors = {pattern}
-    for workflow in workflows.values():
-        selectors.update(producer_selectors(workflow))
-    for name, workflow in workflows.items():
-        workflow_supported(workflow)
-        unshared_edits(workflow, selectors)
-        if not isinstance(workflow.get("on"), dict) or set(workflow["on"]) != {"workflow_call"}:
-            raise ValueError("Release adapter must expose only workflow_call: " + name)
-        for job in workflow.get("jobs", {}).values():
-            uses = job.get("uses", "")
-            if uses and not uses.startswith("./.github/workflows/"):
-                raise ValueError("Review the remote build adapter before migration: " + name)
-            if any(step.get("uses", "").startswith("./") for step in job.get("steps", [])):
-                raise ValueError("Review the local composite build action before migration: " + name)
+def adapter_supported(workflow: dict, name: str, selectors: set[str]) -> None:
+    """Refuse a shared, remote or local-composite release adapter."""
+    workflow_supported(workflow)
+    unshared_edits(workflow, selectors)
+    if not isinstance(workflow.get("on"), dict) or set(workflow["on"]) != {"workflow_call"}:
+        raise ValueError("Release adapter must expose only workflow_call: " + name)
+    for job in workflow.get("jobs", {}).values():
+        uses = job.get("uses", "")
+        if uses and not uses.startswith("./.github/workflows/"):
+            raise ValueError("Review the remote build adapter before migration: " + name)
+        if any(step.get("uses", "").startswith("./") for step in job.get("steps", [])):
+            raise ValueError("Review the local composite build action before migration: " + name)
+
+
+def consumed_elsewhere(directory: Path, workflows: dict, loader: type) -> None:
+    """Refuse adapters that non-release workflows also consume."""
     for path in sorted((directory / ".github/workflows").iterdir()):
         relative = path.relative_to(directory).as_posix()
         if path.suffix not in {".yml", ".yaml"} or relative in {PIPELINE, *workflows}:
@@ -237,6 +274,16 @@ def exclusive_adapters(directory: Path, workflows: dict, loader: type, pattern: 
         for job in other.get("jobs", {}).values():
             if job.get("uses", "").removeprefix("./") in workflows:
                 raise ValueError("Release adapter is also consumed outside the release graph: " + relative)
+
+
+def exclusive_adapters(directory: Path, workflows: dict, loader: type, pattern: str) -> None:
+    """Do not rename outputs consumed by unrelated CI or opaque build producers."""
+    selectors = {pattern}
+    for workflow in workflows.values():
+        selectors.update(producer_selectors(workflow))
+    for name, workflow in workflows.items():
+        adapter_supported(workflow, name, selectors)
+    consumed_elsewhere(directory, workflows, loader)
 
 
 def operator_guide() -> str:

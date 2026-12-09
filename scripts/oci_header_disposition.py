@@ -145,16 +145,46 @@ def verify_archive(path, binding, files, inputs):
 
 
 def load_policy(inputs, expected_sha, arch, packages):
+    policy, binding, files = policy_binding(inputs, expected_sha, arch, packages)
+    ids = policy["cve_ids"]
+    # Both inventories are policy-bound; the hosted lane only needs its own
+    # architecture for installation, but every CNA path is checked against both.
+    exported = header_inventories(inputs, policy)
+    severities = review_evidence(inputs, policy, ids, exported)
+    return policy, binding, files, severities
+
+
+def policy_binding(inputs, expected_sha, arch, packages):
+    """Read the source-bound disposition policy and its exact header package."""
     path = inputs / "header-disposition.json"
     need(sha256(path) == expected_sha, "Header disposition changed without source binding")
     policy = json.loads(path.read_text())
     need(policy["schema"] == 1 and type(policy["reviewed"]) is bool, "Invalid header review state")
     need(policy["distro"] == {"Family": "ubuntu", "Name": "24.04"}, "Unexpected header distro")
     ids = policy["cve_ids"]
-    need(isinstance(ids, list) and ids and all(isinstance(v, str)
-         and re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", v) for v in ids)
-         and ids == sorted(set(ids)), "Header disposition requires a finite unique CVE list")
+    check_cve_ids(ids)
     binding = policy["packages"][arch]
+    header_package(packages, arch, binding)
+    inventory = inputs / f"linux-libc-dev-files-{arch}.json"
+    need(sha256(inventory) == binding["files_sha256"], "Header file inventory changed")
+    files = json.loads(inventory.read_text())
+    check_header_files(files)
+    check_header_counters(files, binding)
+    check_exported_conntrack(files, binding)
+    need(sha256(inputs / f"linux-libc-dev-archive-{arch}.json") == binding["archive_inventory_sha256"],
+         "Header archive inventory changed")
+    return policy, binding, files
+
+
+def check_cve_ids(ids):
+    """Require a finite, unique and sorted reviewed CVE list."""
+    need(isinstance(ids, list) and ids and all(isinstance(v, str)
+         and re.fullmatch(r"CVE-\d{4}-\d{4,}", v, re.ASCII) for v in ids)
+         and ids == sorted(set(ids)), "Header disposition requires a finite unique CVE list")
+
+
+def header_package(packages, arch, binding):
+    """Return the single reviewed header package for the hosted lane."""
     candidates = [p for p in packages if p["name"] == "linux-libc-dev"]
     need(len(candidates) == 1, "Expected exactly one header package")
     package = candidates[0]
@@ -163,9 +193,11 @@ def load_policy(inputs, expected_sha, arch, packages):
     need({k: package[k] for k in ("name", "version", "architecture", "sha256", "size")}
          == {k: binding[k] for k in ("name", "version", "architecture", "sha256", "size")},
          "Header package differs from reviewed archive")
-    inventory = inputs / f"linux-libc-dev-files-{arch}.json"
-    need(sha256(inventory) == binding["files_sha256"], "Header file inventory changed")
-    files = json.loads(inventory.read_text())
+    return package
+
+
+def check_header_files(files):
+    """Require every reviewed header member to keep its exact metadata."""
     names = [f["path"] for f in files]
     need(names and names == sorted(set(names)), "Invalid header file inventory")
     for item in files:
@@ -178,29 +210,51 @@ def load_policy(inputs, expected_sha, arch, packages):
              "Unexpected content in reviewed headers")
         need(0 <= item["size"] <= 2 * 1024 * 1024, "Unbounded header input")
         need(re.fullmatch("[0-9a-f]{64}", item["sha256"]), "Invalid header file digest")
+
+
+def check_header_counters(files, binding):
+    """Require the reviewed file count and byte total."""
     need(len(files) == binding["file_count"] and sum(f["size"] for f in files) == binding["total_bytes"],
          "Header file inventory counters differ")
+
+
+def check_exported_conntrack(files, binding):
+    """Require the exported conntrack header evidence to match the inventory."""
     conntrack = [f for f in files if f["path"] == CONNTRACK_HEADER]
     need(len(conntrack) == 1 and binding["exported_conntrack"] == {
         "verified": True, "sha256": conntrack[0]["sha256"],
         "kernel_guard_absent": True, "kernel_dead_flag_absent": True,
     }, "Exported conntrack evidence differs from inventory")
-    need(sha256(inputs / f"linux-libc-dev-archive-{arch}.json") == binding["archive_inventory_sha256"],
-         "Header archive inventory changed")
-    # Both inventories are policy-bound; the hosted lane only needs its own
-    # architecture for installation, but every CNA path is checked against both.
+
+
+def header_inventories(inputs, policy):
+    """Load both architecture inventories that every CNA path is checked against."""
     exported = {}
     for inventory_arch in ("amd64", "arm64"):
         inventory_path = inputs / f"linux-libc-dev-files-{inventory_arch}.json"
         need(sha256(inventory_path) == policy["packages"][inventory_arch]["files_sha256"],
              "Header file inventory changed")
         exported[inventory_arch] = {entry["path"] for entry in json.loads(inventory_path.read_text())}
+    return exported
+
+
+def review_evidence(inputs, policy, ids, exported):
+    """Validate the per-CVE review units and return the reviewed severities."""
     review_path = inputs / "header-cve-evidence.json"
     need(sha256(review_path) == policy["review_evidence"], "Per-CVE evidence changed")
     review = json.loads(review_path.read_text())
     records = review.get("records")
     need(isinstance(records, dict) and sorted(records) == ids,
          "Per-CVE evidence does not cover exact finding set")
+    check_review_units(review, ids)
+    severities = {}
+    for cve, record in records.items():
+        severities[cve] = review_record(cve, record, exported)
+    return severities
+
+
+def check_review_units(review, ids) -> None:
+    """Require the review evidence to partition the reviewed finding set."""
     base_review = review.get("base_review")
     batches = review.get("review_batches")
     need(isinstance(base_review, dict) and isinstance(batches, list) and batches,
@@ -219,33 +273,38 @@ def load_policy(inputs, expected_sha, arch, packages):
         covered.extend(finding_ids)
     need(sorted(covered) == ids,
          "Per-CVE evidence records are not partitioned across reviewed units")
-    severities = {}
-    for cve, record in records.items():
-        need(isinstance(record, dict) and record.get("severity") in ("HIGH", "CRITICAL"),
-             "Per-CVE evidence contains an unsupported reviewed severity")
-        severities[cve] = record["severity"]
-        record_files = record.get("files")
-        need(isinstance(record_files, list) and record_files
-             and all(isinstance(source_path, str) for source_path in record_files),
-             "Per-CVE evidence has no enumerated affected source path")
-        for source_path in record_files:
+
+
+def review_record(cve, record, exported):
+    """Validate one per-CVE record and return its reviewed severity."""
+    need(isinstance(record, dict) and record.get("severity") in ("HIGH", "CRITICAL"),
+         "Per-CVE evidence contains an unsupported reviewed severity")
+    record_files = record.get("files")
+    need(isinstance(record_files, list) and record_files
+         and all(isinstance(source_path, str) for source_path in record_files),
+         "Per-CVE evidence has no enumerated affected source path")
+    for source_path in record_files:
+        normal_path(source_path)
+        need(not exported_path_hit(source_path, exported)
+             or source_path in EXPORTED_PATH_EXCEPTIONS.get(cve, frozenset()),
+             "Linux CNA affected path intersects an exported header")
+    check_patch_provenance(record.get("patches", []))
+    return record["severity"]
+
+
+def check_patch_provenance(patches) -> None:
+    """Require the referenced stable patches to enumerate unique source paths."""
+    need(isinstance(patches, list), "Per-CVE evidence has malformed patch provenance")
+    for patch_entry in patches:
+        need(isinstance(patch_entry, dict), "Per-CVE evidence has malformed patch provenance")
+        paths = patch_entry.get("paths")
+        need(isinstance(paths, list) and paths
+             and all(isinstance(source_path, str) for source_path in paths),
+             "Referenced stable patch has no enumerated source path")
+        need(len(paths) == len(set(paths)),
+             "Referenced stable patch repeats an enumerated source path")
+        for source_path in paths:
             normal_path(source_path)
-            need(not exported_path_hit(source_path, exported)
-                 or source_path in EXPORTED_PATH_EXCEPTIONS.get(cve, frozenset()),
-                 "Linux CNA affected path intersects an exported header")
-        patches = record.get("patches", [])
-        need(isinstance(patches, list), "Per-CVE evidence has malformed patch provenance")
-        for patch_entry in patches:
-            need(isinstance(patch_entry, dict), "Per-CVE evidence has malformed patch provenance")
-            paths = patch_entry.get("paths")
-            need(isinstance(paths, list) and paths
-                 and all(isinstance(source_path, str) for source_path in paths),
-                 "Referenced stable patch has no enumerated source path")
-            need(len(paths) == len(set(paths)),
-                 "Referenced stable patch repeats an enumerated source path")
-            for source_path in paths:
-                normal_path(source_path)
-    return policy, binding, files, severities
 
 
 def open_beneath(root, relative):
@@ -337,41 +396,51 @@ def harden_hosted_metadata(root, files, directories, actions):
     for name in paths:
         is_directory = name in expected_dirs
         entry = expected_dirs[name] if is_directory else expected_files[name]
-        expected_mode = entry["mode"]
-        need(expected_mode == (0o755 if is_directory else 0o644), "Unexpected hardening target mode")
-        fd = open_beneath(root, name)
-        try:
-            before = os.fstat(fd)
-            need((stat.S_ISDIR if is_directory else stat.S_ISREG)(before.st_mode)
-                 and before.st_uid == entry["uid"] and before.st_gid == entry["gid"],
-                 "Hosted hardening target type or ownership changed: " + name)
-            mode = stat.S_IMODE(before.st_mode)
-            allowed_modes = (expected_mode,) if name in (".", "usr") else (expected_mode, 0o777)
-            need(mode in allowed_modes, "Unreviewed hosted hardening starting mode: " + name)
+        harden_target(root, name, entry, is_directory, actions)
+
+
+def check_notice_bytes(stream, entry, name):
+    """Require the hosted notice to keep its exact reviewed bytes."""
+    with stream:
+        data = stream.read(entry["size"] + 1)
+    need(len(data) == entry["size"] and hashlib.sha256(data).hexdigest() == entry["sha256"],
+         "Hosted notice bytes changed: " + name)
+
+
+def harden_target(root, name, entry, is_directory, actions):
+    """Restore one observed mode deviation and record the action taken."""
+    expected_mode = entry["mode"]
+    need(expected_mode == (0o755 if is_directory else 0o644), "Unexpected hardening target mode")
+    fd = open_beneath(root, name)
+    try:
+        before = os.fstat(fd)
+        need((stat.S_ISDIR if is_directory else stat.S_ISREG)(before.st_mode)
+             and before.st_uid == entry["uid"] and before.st_gid == entry["gid"],
+             "Hosted hardening target type or ownership changed: " + name)
+        mode = stat.S_IMODE(before.st_mode)
+        allowed_modes = (expected_mode,) if name in (".", "usr") else (expected_mode, 0o777)
+        need(mode in allowed_modes, "Unreviewed hosted hardening starting mode: " + name)
+        if not is_directory:
+            need(before.st_nlink == 1, "Hosted notice has an unreviewed hard link: " + name)
+            need(before.st_size == entry["size"], "Hosted notice size changed: " + name)
+            check_notice_bytes(os.fdopen(os.dup(fd), "rb"), entry, name)
+        action = {"path": name, "uid": before.st_uid, "gid": before.st_gid,
+                  "before_mode": mode, "target_mode": expected_mode, "changed": False}
+        actions.append(action)
+        if mode != expected_mode:
             if not is_directory:
-                need(before.st_nlink == 1, "Hosted notice has an unreviewed hard link: " + name)
-                need(before.st_size == entry["size"], "Hosted notice size changed: " + name)
-                with os.fdopen(os.dup(fd), "rb") as stream:
-                    data = stream.read(entry["size"] + 1)
-                need(len(data) == entry["size"] and hashlib.sha256(data).hexdigest() == entry["sha256"],
-                     "Hosted notice bytes changed: " + name)
-            action = {"path": name, "uid": before.st_uid, "gid": before.st_gid,
-                      "before_mode": mode, "target_mode": expected_mode, "changed": False}
-            actions.append(action)
-            if mode != expected_mode:
-                if not is_directory:
-                    need(os.fstat(fd).st_nlink == 1, "Hosted notice hard link appeared before repair: " + name)
-                os.fchmod(fd, expected_mode)
-                action["changed"] = True
-            after = os.fstat(fd)
-            if not is_directory:
-                need(after.st_nlink == 1, "Hosted notice hard link appeared during repair: " + name)
-            need(stat.S_IMODE(after.st_mode) == expected_mode
-                 and (after.st_uid, after.st_gid) == (before.st_uid, before.st_gid),
-                 "Hosted hardening did not restore expected metadata: " + name)
-            action["after_mode"] = stat.S_IMODE(after.st_mode)
-        finally:
-            os.close(fd)
+                need(os.fstat(fd).st_nlink == 1, "Hosted notice hard link appeared before repair: " + name)
+            os.fchmod(fd, expected_mode)
+            action["changed"] = True
+        after = os.fstat(fd)
+        if not is_directory:
+            need(after.st_nlink == 1, "Hosted notice hard link appeared during repair: " + name)
+        need(stat.S_IMODE(after.st_mode) == expected_mode
+             and (after.st_uid, after.st_gid) == (before.st_uid, before.st_gid),
+             "Hosted hardening did not restore expected metadata: " + name)
+        action["after_mode"] = stat.S_IMODE(after.st_mode)
+    finally:
+        os.close(fd)
 
 
 def matches_header_package(package, binding):
@@ -384,13 +453,35 @@ def matches_header_package(package, binding):
             and package.get("SrcName") == "linux")
 
 
-def classify(data, policy, binding, receipt, policy_sha, reviewed_severities):
-    """Return exact reviewed findings only; every other finding stays blocking."""
-    if not policy["reviewed"]:
-        return []
+def reviewed_finding(finding, policy, binding, reviewed_severities):
+    """Report whether one scanner finding matches its exact reviewed evidence."""
+    return (finding.get("PkgName") == binding["name"]
+            and finding.get("PkgID") == binding["name"] + "@" + binding["version"]
+            and finding.get("InstalledVersion") == binding["version"]
+            and finding.get("DataSource", {}).get("ID") == "ubuntu"
+            and not finding.get("FixedVersion")
+            and finding.get("VulnerabilityID") in policy["cve_ids"]
+            and finding.get("Severity") == reviewed_severities.get(finding["VulnerabilityID"]))
+
+
+def allowed_finding(finding, policy, binding, result_index, finding_index):
+    """Describe one reviewed finding that stays non-blocking."""
+    return {"id": finding["VulnerabilityID"], "package": binding["name"],
+            "version": binding["version"], "architecture": binding["architecture"],
+            "severity": finding["Severity"], "status": "not_affected",
+            "result_index": result_index, "finding_index": finding_index,
+            "reason": policy["reason"], "review_evidence": policy["review_evidence"]}
+
+
+def check_review_hash(policy) -> None:
+    """Require the reviewed disposition to carry its evidence hash."""
     need(isinstance(policy.get("review_evidence"), str)
          and re.fullmatch("[0-9a-f]{64}", policy["review_evidence"]),
          "Reviewed header disposition lacks its evidence hash")
+
+
+def check_installed_receipt(receipt, binding, policy_sha) -> None:
+    """Require the exact installed-header verification receipt."""
     need(receipt.get("verified") is True and receipt.get("policy_sha256") == policy_sha
          and receipt.get("package") == binding
          and receipt.get("archive_verified") is True
@@ -398,6 +489,14 @@ def classify(data, policy, binding, receipt, policy_sha, reviewed_severities):
          and receipt.get("exported_conntrack") == binding["exported_conntrack"]
          and receipt.get("file_count") == binding["file_count"]
          and receipt.get("bytes") == binding["total_bytes"], "Missing exact installed-header verification")
+
+
+def classify(data, policy, binding, receipt, policy_sha, reviewed_severities):
+    """Return exact reviewed findings only; every other finding stays blocking."""
+    if not policy["reviewed"]:
+        return []
+    check_review_hash(policy)
+    check_installed_receipt(receipt, binding, policy_sha)
     need(data.get("Metadata", {}).get("OS") == policy["distro"], "Header scan distro changed")
     allowed = []
     header_packages = [p for result in data.get("Results", []) if result.get("Class") == "os-pkgs"
@@ -411,18 +510,10 @@ def classify(data, policy, binding, receipt, policy_sha, reviewed_severities):
         if len(own_packages) != 1 or not matches_header_package(own_packages[0], binding):
             continue
         for finding_index, finding in enumerate(result.get("Vulnerabilities", [])):
-            if (finding.get("PkgName") == binding["name"]
-                    and finding.get("PkgID") == binding["name"] + "@" + binding["version"]
-                    and finding.get("InstalledVersion") == binding["version"]
-                    and finding.get("DataSource", {}).get("ID") == "ubuntu"
-                    and not finding.get("FixedVersion")
-                    and finding.get("VulnerabilityID") in policy["cve_ids"]
-                    and finding.get("Severity") == reviewed_severities.get(finding["VulnerabilityID"])):
-                allowed.append({"id": finding["VulnerabilityID"], "package": binding["name"],
-                                "version": binding["version"], "architecture": binding["architecture"],
-                                "severity": finding["Severity"], "status": "not_affected",
-                                "result_index": result_index, "finding_index": finding_index,
-                                "reason": policy["reason"], "review_evidence": policy["review_evidence"]})
+            if reviewed_finding(finding, policy, binding, reviewed_severities):
+                allowed.append(allowed_finding(
+                    finding, policy, binding, result_index, finding_index
+                ))
     return allowed
 
 

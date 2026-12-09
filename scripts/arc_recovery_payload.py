@@ -20,6 +20,7 @@ from pathlib import Path
 BLOCK = 1024 * 1024
 MAX_MANIFEST = 4 * BLOCK
 METADATA_CUSHION = 64 * 1024
+MANIFEST_NAME = "manifest.json"
 
 
 def require(value, message):
@@ -135,6 +136,96 @@ def interleaved(catalog):
                 yield original, original["parts"][number]
 
 
+def source_entry(item, chunk, maximum):
+    """Validate one source item and describe its interleaved catalog entry."""
+    require(isinstance(item.get("path"), str), "Source path must be a string")
+    require(
+        set(item) == {"name", "path", "bytes", "sha256"}, "Invalid source fields"
+    )
+    require(
+        integer(item["bytes"])
+        and item["bytes"] <= maximum
+        and integer(chunk)
+        and 0 < chunk <= 256 * BLOCK
+        and (item["bytes"] + chunk - 1) // chunk <= 10000,
+        "Invalid source size",
+    )
+    return {k: item[k] for k in ("name", "bytes", "sha256")} | {
+        "parts": [
+            {
+                "name": f"parts/{item['name']}/{i:06d}.part",
+                "bytes": min(chunk, item["bytes"] - i * chunk),
+                "sha256": "0" * 64,
+            }
+            for i in range((item["bytes"] + chunk - 1) // chunk)
+        ]
+    }
+
+
+def ensure_directory(directory, reserve):
+    """Create one staging directory once and require it to stay a real one."""
+    if not directory.exists():
+        reserve_gate(directory.parent, reserve)
+        directory.mkdir(mode=0o700)
+        sync_directory(directory.parent)
+        reserve_gate(directory, reserve)
+    require(directory.is_dir() and not directory.is_symlink(), "Unsafe part directory")
+
+
+def copy_part(stream, target, part, maximum, reserve, whole, written):
+    """Write one part, returning the bytes written so far."""
+    ensure_directory(target.parent.parent, reserve)
+    ensure_directory(target.parent, reserve)
+    remaining = part["bytes"]
+    digest = hashlib.sha256()
+    reserve_gate(target.parent, reserve)
+    with target.open("xb", buffering=0) as output:
+        os.fchmod(output.fileno(), 0o600)
+        reserve_gate(target.parent, reserve)
+        while remaining:
+            data = stream.read(min(BLOCK, remaining))
+            require(data, "Truncated original")
+            require(
+                written + len(data) <= maximum, "Staging budget exceeded"
+            )
+            reserve_gate(target.parent, reserve, len(data))
+            require(
+                output.write(data) == len(data), "Incomplete part write"
+            )
+            whole.update(data)
+            digest.update(data)
+            remaining -= len(data)
+            written += len(data)
+            reserve_gate(target.parent, reserve)
+        os.fsync(output.fileno())
+    sync_directory(target.parent)
+    reserve_gate(target.parent, reserve)
+    part["sha256"] = digest.hexdigest()
+    return written
+
+
+def write_source(item, original, destination, maximum, reserve, written):
+    """Copy one original source into its interleaved parts."""
+    source = Path(item["path"])
+    stream, before = regular(source)
+    whole = hashlib.sha256()
+    with stream:
+        require(before.st_size == original["bytes"], "Source size differs")
+        for part in original["parts"]:
+            target = destination / part["name"]
+            written = copy_part(
+                stream, target, part, maximum, reserve, whole, written
+            )
+        require(stream.read(1) == b"", "Original grew")
+        require(
+            identity(os.fstat(stream.fileno())) == identity(before)
+            and identity(source.lstat()) == identity(before),
+            "Original changed",
+        )
+        require(whole.hexdigest() == original["sha256"], "Original hash differs")
+    return written
+
+
 def prepare(inputs, destination, chunk, maximum, reserve=0):
     require(os.name == "posix", "Recovery preparation requires POSIX")
     require(integer(reserve), "Invalid disk reserve")
@@ -158,31 +249,7 @@ def prepare(inputs, destination, chunk, maximum, reserve=0):
         "Too many parts",
     )
     for item in inputs:
-        require(isinstance(item.get("path"), str), "Source path must be a string")
-        require(
-            set(item) == {"name", "path", "bytes", "sha256"}, "Invalid source fields"
-        )
-        require(
-            integer(item["bytes"])
-            and item["bytes"] <= maximum
-            and integer(chunk)
-            and 0 < chunk <= 256 * BLOCK
-            and (item["bytes"] + chunk - 1) // chunk <= 10000,
-            "Invalid source size",
-        )
-        catalog["files"].append(
-            {k: item[k] for k in ("name", "bytes", "sha256")}
-            | {
-                "parts": [
-                    {
-                        "name": f"parts/{item['name']}/{i:06d}.part",
-                        "bytes": min(chunk, item["bytes"] - i * chunk),
-                        "sha256": "0" * 64,
-                    }
-                    for i in range((item["bytes"] + chunk - 1) // chunk)
-                ]
-            }
-        )
+        catalog["files"].append(source_entry(item, chunk, maximum))
     check_catalog(catalog, maximum)
     reserve_gate(destination.parent, reserve)
     destination.mkdir(mode=0o700, parents=False, exist_ok=False)
@@ -190,56 +257,11 @@ def prepare(inputs, destination, chunk, maximum, reserve=0):
     reserve_gate(destination, reserve)
     written = 0
     for item, original in zip(inputs, catalog["files"]):
-        source = Path(item["path"])
-        stream, before = regular(source)
-        whole = hashlib.sha256()
-        with stream:
-            require(before.st_size == original["bytes"], "Source size differs")
-            for part in original["parts"]:
-                target = destination / part["name"]
-                for directory in (destination / "parts", target.parent):
-                    if not directory.exists():
-                        reserve_gate(directory.parent, reserve)
-                        directory.mkdir(mode=0o700)
-                        sync_directory(directory.parent)
-                        reserve_gate(directory, reserve)
-                    require(directory.is_dir() and not directory.is_symlink(), "Unsafe part directory")
-                remaining = part["bytes"]
-                digest = hashlib.sha256()
-                reserve_gate(target.parent, reserve)
-                with target.open("xb", buffering=0) as output:
-                    os.fchmod(output.fileno(), 0o600)
-                    reserve_gate(target.parent, reserve)
-                    while remaining:
-                        data = stream.read(min(BLOCK, remaining))
-                        require(data, "Truncated original")
-                        require(
-                            written + len(data) <= maximum, "Staging budget exceeded"
-                        )
-                        reserve_gate(target.parent, reserve, len(data))
-                        require(
-                            output.write(data) == len(data), "Incomplete part write"
-                        )
-                        whole.update(data)
-                        digest.update(data)
-                        remaining -= len(data)
-                        written += len(data)
-                        reserve_gate(target.parent, reserve)
-                    os.fsync(output.fileno())
-                sync_directory(target.parent)
-                reserve_gate(target.parent, reserve)
-                part["sha256"] = digest.hexdigest()
-            require(stream.read(1) == b"", "Original grew")
-            require(
-                identity(os.fstat(stream.fileno())) == identity(before)
-                and identity(source.lstat()) == identity(before),
-                "Original changed",
-            )
-            require(whole.hexdigest() == original["sha256"], "Original hash differs")
+        written = write_source(item, original, destination, maximum, reserve, written)
     check_catalog(catalog, maximum)
     raw = encoded(catalog)
-    pending = destination / "manifest.json.pending"
-    final = destination / "manifest.json"
+    pending = destination / (MANIFEST_NAME + ".pending")
+    final = destination / MANIFEST_NAME
     linked = False
     pending_identity = None
     try:
@@ -316,7 +338,7 @@ class CheckedPart:
 
 def check_staging(directory, catalog):
     require(not directory.is_symlink(), "Staging directory is a link")
-    files = {"manifest.json"} | {p["name"] for _, p in interleaved(catalog)}
+    files = {MANIFEST_NAME} | {p["name"] for _, p in interleaved(catalog)}
     directories = {
         str(parent)
         for name in files
@@ -342,7 +364,7 @@ def check_staging(directory, catalog):
 
     visit(directory)
     require(seen == files, "Staging inventory incomplete")
-    with (directory / "manifest.json").open("rb") as source:
+    with (directory / MANIFEST_NAME).open("rb") as source:
         require(
             source.read(MAX_MANIFEST + 1) == encoded(catalog), "Staged manifest differs"
         )
@@ -353,7 +375,7 @@ def pack(directory, catalog, output, maximum):
     check_staging(directory, catalog)
     bound = Bounded(output, physical_size(catalog))
     with tarfile.open(fileobj=bound, mode="w|", format=tarfile.USTAR_FORMAT) as archive:
-        entries = [("manifest.json", encoded(catalog))] + [
+        entries = [(MANIFEST_NAME, encoded(catalog))] + [
             (p["name"], p) for _, p in interleaved(catalog)
         ]
         for name, value in entries:
@@ -395,7 +417,7 @@ def verify(stream, catalog, maximum):
     hashes = {f["name"]: hashlib.sha256() for f in catalog["files"]}
     totals = {f["name"]: 0 for f in catalog["files"]}
     with tarfile.open(fileobj=bound, mode="r|") as archive:
-        expected = [("manifest.json", None, encoded(catalog))] + [
+        expected = [(MANIFEST_NAME, None, encoded(catalog))] + [
             (p["name"], f, p) for f, p in interleaved(catalog)
         ]
         for name, original, value in expected:

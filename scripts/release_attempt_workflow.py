@@ -7,10 +7,18 @@ import re
 
 SUFFIX = "-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}"
 RUN_SELECTOR = "-run-${{ github.run_id }}-attempt-*"
+DYNAMIC_EXPRESSION = r"\$\{\{.*?\}\}"
+UPLOAD_ACTION = "actions/upload-artifact"
+DOWNLOAD_ACTION = "actions/download-artifact"
 PLAN_NAMES = {
     "inputs.release_plan_artifact", "inputs.release-plan-artifact",
     "needs.prepare.outputs.plan_artifact", "steps.metadata.outputs.plan_artifact",
 }
+
+
+def action_name(step: dict) -> str:
+    """Return the action a step invokes without its pinned ref."""
+    return step.get("uses", "").split("@", 1)[0]
 
 
 def unscoped(value: str) -> str:
@@ -37,12 +45,12 @@ def producer_selectors(workflow: dict) -> set[str]:
     selectors = set()
     for job in workflow.get("jobs", {}).values():
         for step in job.get("steps", []):
-            if step.get("uses", "").split("@", 1)[0] != "actions/upload-artifact":
+            if action_name(step) != UPLOAD_ACTION:
                 continue
             name = step.get("with", {}).get("name")
             if not isinstance(name, str) or not name:
                 raise ValueError("Release build uploads require explicit artifact names")
-            selector = re.sub(r"\$\{\{.*?\}\}", "*", unscoped(name))
+            selector = re.sub(DYNAMIC_EXPRESSION, "*", unscoped(name))
             if not selector.strip("*"):
                 raise ValueError("Release build artifact names require a literal component")
             selectors.add(selector)
@@ -51,7 +59,7 @@ def producer_selectors(workflow: dict) -> set[str]:
 
 def overlaps(value: str, selector: str) -> bool:
     """Conservatively include intersecting globs rather than miss an input edge."""
-    value = re.sub(r"\$\{\{.*?\}\}", "*", unscoped(value))
+    value = re.sub(DYNAMIC_EXPRESSION, "*", unscoped(value))
     if fnmatch.fnmatchcase(value, selector) or fnmatch.fnmatchcase(selector, value):
         return True
     # Compatible fixed ends are an over-approximation for glob intersections.
@@ -67,21 +75,11 @@ def overlaps(value: str, selector: str) -> bool:
 def separate_download_identity(options: dict) -> bool:
     """Require exact candidate IDs or unambiguous current-run name selection."""
     if "artifact-ids" in options:
-        identity = options["artifact-ids"]
-        if not isinstance(identity, str) or not identity.strip():
-            raise ValueError("Release artifact IDs require explicit lineage")
-        if any(key in options for key in ("name", "pattern")):
-            raise ValueError("Release artifact IDs cannot be mixed with name selectors")
+        check_artifact_ids(options)
         # Exact IDs retain the caller's independent candidate-lineage verification.
         return True
     for key, expression in (("run-id", "github.run_id"), ("repository", "github.repository")):
-        if key in options:
-            value = options[key]
-            if not isinstance(value, str) or not re.fullmatch(
-                r"\$\{\{\s*" + re.escape(expression) + r"\s*\}\}", value
-            ):
-                # A literal ID cannot be proven current across generated executions.
-                raise ValueError("External or ambiguous release downloads require artifact IDs and explicit lineage")
+        check_current_run(options, key, expression)
     selectors = [key for key in ("name", "pattern") if key in options]
     if len(selectors) != 1:
         raise ValueError("Release downloads require exactly one explicit name or pattern selector")
@@ -91,9 +89,30 @@ def separate_download_identity(options: dict) -> bool:
     return False
 
 
+def check_artifact_ids(options: dict) -> None:
+    """Require explicit, nonempty IDs that stand alone from name selectors."""
+    identity = options["artifact-ids"]
+    if not isinstance(identity, str) or not identity.strip():
+        raise ValueError("Release artifact IDs require explicit lineage")
+    if any(key in options for key in ("name", "pattern")):
+        raise ValueError("Release artifact IDs cannot be mixed with name selectors")
+
+
+def check_current_run(options: dict, key: str, expression: str) -> None:
+    """Reject external or ambiguous run and repository selectors."""
+    if key not in options:
+        return
+    value = options[key]
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\$\{\{\s*" + re.escape(expression) + r"\s*\}\}", value
+    ):
+        # A literal ID cannot be proven current across generated executions.
+        raise ValueError("External or ambiguous release downloads require artifact IDs and explicit lineage")
+
+
 def scope_selector(value: object, selectors: set[str]) -> object:
     """Keep named release plans and reject unknown dynamic name resolution."""
-    if isinstance(value, str) and re.fullmatch(r"\$\{\{.*?\}\}", value):
+    if isinstance(value, str) and re.fullmatch(DYNAMIC_EXPRESSION, value):
         if value[3:-2].strip() in PLAN_NAMES:
             return value
         raise ValueError("Dynamic release artifact selector needs explicit lineage")
@@ -114,29 +133,38 @@ def collect_every_attempts(workflow: dict, pattern: str) -> bool:
     changed = False
     for job in workflow.get("jobs", {}).values():
         steps = job.get("steps", [])
-        if not any(re.search(r"scripts/release\.py collect\b", str(step.get("run", "")))
-                   for step in steps):
+        if not any(is_collect_step(step) for step in steps):
             continue
         for step in steps:
-            if step.get("uses", "").split("@", 1)[0] != "actions/download-artifact":
-                continue
-            options = step.get("with", {})
-            for key in ("name", "pattern"):
-                value = options.get(key)
-                if not isinstance(value, str) or not value.startswith(pattern.removesuffix("*")):
-                    continue
-                scoped = all_attempts_name(value)
-                if scoped == value:
-                    continue
-                changed = True
-                if key == "name":
-                    # `name` is an exact lookup in the download action; each
-                    # attempt needs its own directory, so only a pattern works.
-                    del options["name"]
-                    options["pattern"] = scoped
-                    options["merge-multiple"] = False
-                else:
-                    options[key] = scoped
+            if action_name(step) == DOWNLOAD_ACTION:
+                changed = scope_attempt_options(step.get("with", {}), pattern) or changed
+    return changed
+
+
+def is_collect_step(step: dict) -> bool:
+    """Report whether a step invokes the release collector."""
+    return re.search(r"scripts/release\.py collect\b", str(step.get("run", ""))) is not None
+
+
+def scope_attempt_options(options: dict, pattern: str) -> bool:
+    """Scope one download's name or pattern selector to every attempt."""
+    changed = False
+    for key in ("name", "pattern"):
+        value = options.get(key)
+        if not isinstance(value, str) or not value.startswith(pattern.removesuffix("*")):
+            continue
+        scoped = all_attempts_name(value)
+        if scoped == value:
+            continue
+        changed = True
+        if key == "name":
+            # `name` is an exact lookup in the download action; each
+            # attempt needs its own directory, so only a pattern works.
+            del options["name"]
+            options["pattern"] = scoped
+            options["merge-multiple"] = False
+        else:
+            options[key] = scoped
     return changed
 
 
@@ -146,16 +174,23 @@ def scope(workflow: dict, pattern: str, producers: set[str] | None = None) -> bo
     selectors = {pattern, *(producers or set())}
     for job in workflow.get("jobs", {}).values():
         for step in job.get("steps", []):
-            action = step.get("uses", "").split("@", 1)[0]
-            if action not in {"actions/upload-artifact", "actions/download-artifact"}:
-                continue
-            options = step.get("with", {})
-            if action == "actions/download-artifact" and separate_download_identity(options):
-                continue
-            for key in ("name", "pattern"):
-                value = options.get(key)
-                scoped = scope_selector(value, selectors)
-                if scoped != value:
-                    changed = True
-                    options[key] = scoped
+            changed = scope_step(step, selectors) or changed
+    return changed
+
+
+def scope_step(step: dict, selectors: set[str]) -> bool:
+    """Scope one artifact step's selectors, leaving independent IDs alone."""
+    action = action_name(step)
+    if action not in {UPLOAD_ACTION, DOWNLOAD_ACTION}:
+        return False
+    options = step.get("with", {})
+    if action == DOWNLOAD_ACTION and separate_download_identity(options):
+        return False
+    changed = False
+    for key in ("name", "pattern"):
+        value = options.get(key)
+        scoped = scope_selector(value, selectors)
+        if scoped != value:
+            changed = True
+            options[key] = scoped
     return changed
