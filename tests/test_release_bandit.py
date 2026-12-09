@@ -16,6 +16,7 @@ FILES = (
     "scripts/verified_images.py",
     "tests/test_assemble_native_container.py",
     "tests/test_change_scope.py",
+    "tests/test_release_create.py",
     "tests/test_merge_oci_archives.py",
     "tests/test_verified_publication.py",
 )
@@ -42,4 +43,4 @@ class ReleaseBanditTests(unittest.TestCase):
 
     def test_subprocess_rules_remain_active(self):
         findings = self.scan(("scripts/release_fuzz.py",), "--ignore-nosec")
-        self.assertTrue({"B404", "B603", "B607"} <= {item["test_id"] for item in findings})
+        self.assertLessEqual({"B404", "B603", "B607"}, {item["test_id"] for item in findings})

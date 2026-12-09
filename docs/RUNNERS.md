@@ -1,5 +1,15 @@
 # Optional self-hosted routing
 
+For reinstall, backup and another organization, use the [ARC recovery index](ARC_RECOVERY.md).
+
+For pinned branded browsers, Playwright OS dependencies and architecture limits,
+see [runner browser prerequisites](RUNNER_BROWSERS.md).
+
+For private consumers spanning multiple owners, use the
+[caller-local workflow distribution](WORKFLOW_DISTRIBUTION.md). It preserves
+immutable shared sources and the explicit `github` / `self-hosted` switch while
+keeping every reusable job definition inside the caller repository.
+
 GitHub-hosted `ubuntu-latest` remains the default. No new runner, bootstrap job,
 secret or Actions variable is created by the toolkit. The existing reusable
 workflows evaluate routing directly when GitHub dispatches each job, including
@@ -26,6 +36,25 @@ an enabled profile produce an empty `runs-on` selection and fail admission;
 malformed JSON also fails. Neither case guesses a private pool or silently sends
 the job back to GitHub. Existing explicit `runner`/`runner-labels` inputs retain
 their behavior for private callers and override shared routing when provided.
+
+`runner-labels` is declared as a `string` that carries the JSON array in text
+form. Pass a literal such as `runner-labels: '["runcloud-standard-4"]'`, or a
+expression that produces one string, for example
+`format('["{0}"]', vars.CI_POOL)` for a single-label pool. Passing an array, as
+in `runner-labels: ${{ fromJSON(vars.CI_POOL) }}`, makes the caller invalid: the
+run fails at startup with a workflow validation error before any job is queued,
+so it does not silently fall back to a hosted runner.
+
+## GitHub CLI requirement for metadata jobs
+
+The approval, merge and CodeRabbit metadata workflows read paginated REST
+responses with `gh api --paginate --slurp`. A self-hosted pool must provide a
+GitHub CLI that supports `--slurp`: the Ubuntu 24.04 package is 2.45 and rejects
+the flag, so a pool host that inherits that CLI fails metadata jobs with
+`unknown flag: --slurp`. GitHub-hosted images and this toolkit's private image,
+which installs the pinned 2.106.0, satisfy the requirement; see
+[private ephemeral runners](PRIVATE_EPHEMERAL_RUNNERS.md) for the image check
+that enforces it.
 
 Set organization variables for the selected projects to switch centrally;
 repository variables can override them. Organization variables do not configure
@@ -54,12 +83,34 @@ reuse a runner attached to a private infrastructure repository for public code.
 Promotion still enforces the existing source, toolchain and artifact checks; a
 runner change cannot waive release evidence or replace RC bytes.
 
+## Hosted macOS egress-audit coverage
+
+A successful `harden-runner` action does not by itself prove that its macOS
+agent installed or collected egress telemetry. On 4 November 2026, the pinned
+v2.22.3 action (`46b06cea07f9e64621fdf066ba77ac6915163d43`) reported a missing
+`/Library/SystemExtensions/db.plist` while the action and the job concluded
+successfully. The job's source checks remain separate from this missing audit
+coverage; do not describe that execution as agent-audited from its green status.
+
+Record the actual runner image, action pin and agent initialization result from
+the job log before reporting macOS egress-audit coverage. Retain the existing
+pinned action and required checks while following the
+[toolkit tracking issue](https://github.com/victron-venus/venus-os-ci-toolkit/issues/395)
+and the [upstream installation/status defect](https://github.com/step-security/harden-runner/issues/692).
+These reports document the observed limitation; they do not establish an
+installation result for other jobs or platforms.
+
 ## One-time adoption
 
 Consumers pin reusable workflows to reviewed commit SHAs. Merge the toolkit
 change and adopt the new pins through the existing grouped Renovate updates.
 For existing generated gates and repository-owned Linux/x64 validation/build
 adapters, use the same installer without upgrading the release engine:
+
+The pinned generator lock needs Python 3.10 or later: on an older
+interpreter pip reports `bandit==1.9.4` as an unavailable version instead of
+naming the interpreter as unsupported. [CONTRIBUTING.md](../CONTRIBUTING.md)
+asks for 3.12.
 
 ```bash
 python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-generator.txt
@@ -87,11 +138,147 @@ the Python adapter requires its existing apt/sudo and DBus build dependencies.
 An offline or missing pool will leave jobs queued. Keep GitHub mode until this
 admission is complete; do not change group visibility as an automatic fallback.
 
+The Python workflow uses fixed Ubuntu 24.04 on GitHub-hosted Linux. It creates a
+temporary Noble/amd64 APT source list and fresh package indexes under `/tmp`,
+whose parent is traversable by APT's unprivileged `_apt` process. Runner-owned
+`RUNNER_TEMP` paths may have private ancestors. The temporary directory is removed
+on success or failure; the runner's `/etc/apt` configuration is not changed.
+Self-hosted runners retain their operator-provisioned sources and mirror priorities.
+
+The hosted update first uses only `https://archive.ubuntu.com/ubuntu/`. If that
+complete update fails, it tries only `https://mirrors.kernel.org/ubuntu/` in a
+separate, empty index directory. This is transaction-level failover: a successful
+`InRelease` download cannot send later package-index requests back to a failed
+host through a mirror list. Partial primary indexes are never combined with the
+fallback indexes. Installation uses the source and complete indexes from the
+successful update attempt. The Canonical archive and security hostnames
+can resolve to the same server, so a second hostname alone did not provide an
+independent fallback. Kernel.org operates the second service independently;
+its current HTTPS endpoint is documented by the
+[Linux Kernel Archives](https://mirrors.kernel.org/) and its archive service is
+listed in [Ubuntu's mirror registry](https://launchpad.net/ubuntu/+mirror/mirrors.us.kernel.org-archive).
+The registry's legacy hostname is not used for HTTPS because its certificate
+does not cover that name. Both configured mirrors serve the Noble release,
+updates, backports and security suites. APT must authenticate all metadata and
+packages through the existing Ubuntu archive keyring; no mirror-specific key,
+TLS exception or signature bypass is permitted. When changing a mirror, recheck
+its operator, registry entry, HTTPS certificate and suite availability, then
+run the actual hosted consumer qualification. Local reachability is not proof
+that a GitHub runner can reach it.
+
+The system dependency step now uses these fixed budgets:
+
+- HTTP/HTTPS connection and idle timeout: 20 seconds; two retries per failed file.
+- Package lock wait: at most 60 seconds, included in the command deadline.
+- Hosted index refresh: one shared 180-second budget, including termination grace.
+  The primary attempt gets at most 60 seconds before TERM. The fallback gets only
+  the remaining budget, reserving its 15-second KILL grace; time is never reset.
+  Each attempt requires a complete refresh (`apt-get update --error-on=any`).
+  Both failed attempts, or an exhausted budget, stop before installation.
+- Self-hosted index refresh retains its single 180-second command deadline and
+  operator-provisioned sources; no automatic source replacement occurs.
+- Package installation: 360 seconds. Each command sends TERM at its deadline,
+  with 15 seconds before KILL if necessary; the complete step has a 10-minute limit.
+
+Exit 124 identifies a command deadline; exit 137 means the command was killed;
+other failures retain APT's exit code. On failure, inspect the preceding APT
+output for the affected source, DNS/TLS failures, package errors or lock
+contention before retrying. On a persistent runner, inspect package-manager
+state after an interrupted installation. Do not disable signature verification
+or add an arbitrary mirror to make CI green. These budgets stop a stalled
+repository from consuming the entire job; they do not guarantee that an
+unavailable repository will recover. Consumers pinned to an older SHA must
+explicitly adopt the updated Python workflow. Ubuntu 24.04's APT supports the
+[strict refresh option](https://manpages.ubuntu.com/manpages/noble/man8/apt-get.8.html);
+[transport timeouts](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-http.1.html)
+and the [outer command deadline](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html)
+cover different failure modes.
+
+The browser workflow retains its separate GitHub-hosted Linux preparation:
+when the image-provisioned list contains the recognized Azure primary and HTTPS
+Ubuntu fallback, it removes only the Azure entry. A missing or unfamiliar list
+is left unchanged with a diagnostic; self-hosted sources are not modified by
+that browser step. Its package requirements and timeouts are unchanged.
+
 Self-hosted runners still depend on GitHub Actions orchestration, authentication,
 checkout and artifact services. They cover hosted compute outages, not a complete
 GitHub outage. No automatic failover is enabled.
 
 ## Toolkit checks
+
+### Inspect ARC snapshots without changing routing
+
+`scripts/arc_readiness.py` evaluates sanitized inventory files with Python's
+standard library. It makes no API requests, changes no variables or pools, and
+starts no jobs. Keep inventories and reports containing private repository names
+outside public source trees.
+
+The two paths are chosen by the local operator; this is not an HTTP endpoint or
+an LLM tool with delegated filesystem access. Parent directories must be controlled
+by that operator. On Linux/macOS the reader opens each final file without following
+symlinks, rejects nonregular files (including FIFOs/devices) without blocking, and
+limits reads to 8 MB. It emits selected inventory fields, never raw file contents.
+
+```sh
+python3 scripts/arc_readiness.py --repositories repositories.json --cluster cluster.json
+```
+
+The repository input declares the expected profiles rather than guessing them
+from existing workers. Use effective Actions variables after repository overrides:
+
+```json
+{"schema":1,"observed_at":"2026-01-01T00:00:00Z","complete":true,
+ "repositories":[{"repository":"example/project","mode":"self-hosted",
+   "profiles":{"ci":["example-ci"],"automation":[]},"queued_jobs":{"ci":2}}]}
+```
+
+Each profile is an exact label array; an empty array means missing configuration
+and `null` means unknown. An empty profile object is listed under
+`profiles_not_declared`, without inventing requirements. `queued_jobs` is optional and must describe the same
+profile; absent demand remains unknown. A hosted/default mode is reported without
+enabling the declared reserve. This checks declared selectors, not every caller's
+workflow expression, event eligibility or explicit runner override.
+
+The cluster input has `schema: 1`, a timezone-bearing `observed_at`, and
+`collections.asrs`, `.listeners` and `.pods`. Each collection contains sanitized
+Kubernetes `items`, `complete`, `source_metadata` (including any unconsumed
+`continue` token) and `scope: "cluster-all"`. For filtered Pod collections use
+`namespace_prefixes`, for example `["arc-", "runner-reserve"]`, instead of claiming
+cluster-wide coverage. Collect every page before marking a collection complete.
+Omitted collections, partial pages and namespaces outside the declared coverage
+cannot establish absence or zero workers.
+
+Preserve object metadata names, namespaces, UIDs, generations, linking labels,
+owner references and deletion timestamps. ASRS objects need `githubConfigUrl`,
+`runnerScaleSetName`, optional `runnerScaleSetLabels`, `minRunners`, `maxRunners`
+and status `observedGeneration`. Listeners need scope and `runnerScaleSetId`.
+Pods need phase, readiness conditions and container readiness. Listener capacity
+must also be captured: differing explicit limits mean pending reconciliation;
+a missing maximum cannot establish available capacity. Do not include
+Secret objects, Pod environment values or JIT credentials. Preserve absent,
+explicit `null` and zero fields separately; never normalize them with a default
+that fabricates a hold or an empty worker population.
+
+The report separates matching ASRS configuration, observed scale-set registration
+IDs, configured admission, listener Pod readiness and worker Pod counts. A listener
+is joined by both scale-set name and namespace; its Pod must have the matching
+owner UID. An organization scope remains `organization-access-unverified` until
+runner-group access is checked separately. Zero GitHub runner registrations alone
+are not evidence that an ARC pool is missing. A complete Pod census with no workers,
+current controller generation, a uniquely matched ready listener, matching
+listener capacity and an enabled zero-minimum pool is
+reported as `idle-scale-to-zero`. A configured `maxRunners: 0` is `held`, or
+`held-with-queued-demand` when demand is supplied; existing workers may still drain.
+Unset limits, missing registration evidence and incomplete snapshots remain unknown.
+Positive observations from partial collections are retained, but cannot establish
+uniqueness or readiness when additional matching objects may have been omitted.
+
+Freshness defaults to 15 minutes (`--max-age-seconds` accepts 1–86400). Stale or
+future snapshots retain their historical observations but set `evidence_fresh`
+false. The command's zero exit status means valid input was evaluated, not that
+CI is ready. Every report says `qualification: "not-assessed"`: registration,
+listener health and idle capacity cannot prove toolchain compatibility, isolation,
+job execution or cleanup. Those still require the trusted smoke checks above.
 
 `scripts/runner_selection.py --check` verifies the shared declarations.
 `tools/runner-expressions/test.mjs` evaluates dispatch using the pinned official
@@ -107,6 +294,12 @@ References: [reusable workflow runners and variables](https://docs.github.com/en
 
 The public reserve inventory is `deploy/runner-reserve/repositories.json`.
 It is separate from private runner groups and the Renovate repository inventory.
+The catalog contains 77 repositories: 18 personal repositories and selected
+projects in three organizations. It renders 63 scope/profile registrations across
+separate CI, automation and release profiles. Catalog membership does not prove
+that any corresponding pool is registered or qualified.
+The retired `4alvit/default` HACS submission fork is excluded; the DESLOC
+integration and card remain covered through the `ha-homelab` organization.
 Organization variables must have selected-repository visibility matching that
 inventory; personal-account repositories need their own variables. Prepare all
 four variables with `CI_RUNNER_MODE=github`. The label values alone do not prove
@@ -121,23 +314,86 @@ python3 scripts/prepare_runner_reserve.py /path/to/consumer --toolkit-ref REVIEW
 ```
 
 This uses the existing runner-expression generator, updates shared workflow pins
-and keeps a coverage policy's pin consistent. It preserves the release engine
-revision, platform matrices, fixed Ubuntu images, hardware/private selections,
+and keeps coverage and fuzzing policy pins consistent. Policy JSON retains its
+original whitespace, compact arrays, key order and line endings; only the two
+owned pin values can change. Duplicate policy keys are rejected, and the complete
+decoded result must match the intended policy before any files are written.
+A configured fuzz workflow,
+its helper checkout input and its policy must already agree; all three are updated
+together or adoption refuses the edit set. It preserves the release engine
+revision. A `vendor-update.yml` call and its required `toolkit-revision` input
+must also agree on an immutable SHA; both advance together so delivery executes
+the helper belonging to its reviewed workflow. Missing or inconsistent inputs
+stop adoption before any files are written. The command preserves
+platform matrices, fixed Ubuntu images, hardware/private selections,
 commands, permissions and event filters. Review platform exceptions and qualify
 the actual workflow graph before activation. No mode or runner registration is
 changed by this command.
+
+Migration only adapts literal `ubuntu-latest` and the generator's exact canonical
+expressions. Fixed platform labels and custom expressions retain their selection.
+Before moving a local job, the generator requires review when permissions are
+unknown or writable, credentials are referenced, or publication/deployment
+indicators are present. A job-level permission map replaces the workflow map.
+These checks identify reasons for review; they cannot prove arbitrary scripts
+safe. Inspect the job's commands and credentials before assigning its role.
+
+Record reviewed exceptions on the existing command, repeating `--job-profile`:
+
+```sh
+python3 scripts/prepare_runner_reserve.py /path/to/consumer --toolkit-ref REVIEWED_40_CHARACTER_SHA \
+  --job-profile ci.yml:publish=release \
+  --job-profile scorecards.yml:analysis=hosted \
+  --job-profile auto-approve.yml:approve=preserve
+```
+
+Roles are `ci`, `automation`, `release`, `hosted` and `preserve`. `hosted` keeps a
+literal hosted selector or restores an exact canonical expression to its known
+`ubuntu-latest` fallback. `preserve` acknowledges a reviewed job while keeping its
+selector unchanged; it makes no claim about where that selector runs. Unknown
+workflows/jobs, repeated overrides and overrides of reusable-call jobs fail.
+An override for an existing fixed-platform job may deliberately make no change.
+Use the same arguments with `--check` to verify the result.
+
+Review short-lived scan/upload credentials before allowing them in the CI pool.
+Long-lived deployment credentials or `BOT_PAT` belong only to their reviewed
+release or metadata automation job, never to a candidate-code CI job. Privileged
+`workflow_run` jobs require `hosted` or an independently reviewed `preserve`
+exception; migration does not expand the shared event trust boundary.
+
+Shared RC fuzzing also uses the CI profile, because it builds and executes the
+candidate's fuzz targets. Its public-repository, default-branch RC-dispatch guard
+and read-only permissions remain unchanged; it does not use the release pool.
 
 OpenSSF Scorecard publication also stays on its required literal `ubuntu-latest`
 runner. Its publishing service validates the workflow's hosted-runner identity;
 the reserve must not weaken that contract. Local scan/completeness jobs can use
 the CI pool, but public Scorecard publication remains a hosted-service dependency.
 
-The GitHub App specifications in `deploy/runner-reserve/github-apps.json` keep
-organization runner administration separate from the repository administration
-permission GitHub requires for personal repository runners. Install only for the
-listed public projects. Do not copy a developer PAT or `BOT_PAT` into the runner
+The GitHub App specifications in `deploy/runner-reserve/github-apps.json` map
+`organizations.victron-venus`, `organizations.ha-homelab` and
+`organizations.open-ott-play` to three separately owned private Apps with distinct
+organization-prefixed names. Create each under its matching organization, using
+only that entry as the App manifest. Each requests only organization self-hosted
+runner administration, with no repository permissions, events or webhook. Limit
+each organization's runner groups to its listed public projects; an App installation
+alone does not impose that runner-group restriction.
+
+The separate `personal` App retains only the repository administration permission
+GitHub requires for personal repository runners. Install it under `4alvit` with
+**Only select repositories**, selecting the 18 personal public repositories in
+`repositories.json`, not all repositories. App names must be globally available
+when created and no longer than 34 characters; record any naming adjustment with
+the corresponding owner entry. See [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
+These source specifications do not create Apps or grant access.
+
+Do not copy a developer PAT or `BOT_PAT` into the runner
 controller, worker image, workspace or source repository. Private keys belong in
 controller-only secrets; workers receive ephemeral registration material.
+The catalog's `organization_secrets` binds each organization to a distinct
+namespace-local Secret reference and installation identity. Do not reuse private
+runner credentials for these public pools. Keep `CI_RUNNER_MODE=github` during
+registration and qualification.
 
 Prepared variable values, a merged adoption PR, or downloaded ARC/gVisor versions
 are not a readiness certificate. Readiness requires registered pools, admission
@@ -149,20 +405,36 @@ Keep normal routing on `github` until all applicable checks are evidenced.
 
 The files under `deploy/runner-reserve/` prepare the public reserve independently
 of normal GitHub routing. `render_pool.py` reads the same public inventory and
-renders three organization scale sets and three per personal repository (51 for
-the current inventory). Kubernetes scale-set names include the repository scope;
+renders three scale sets per organization and personal repository (63 across
+three organizations and 18 personal repositories). Kubernetes scale-set names include the repository scope;
 ARC 0.15 custom `scaleSetLabels` preserve the shared Actions-variable labels
-without collisions between personal repositories in the same namespace. Each set has `minRunners: 0`, `maxRunners: 1`: standby can
-accept selected jobs without another Helm change. Namespace quotas bound the
-combined worker population to two jobs per profile, including gVisor overhead.
-This is reduced emergency capacity, not a replacement for GitHub's fleet size.
+without collisions between personal repositories in the same namespace.
+Active rendering requires a fresh physical-host capacity plan with an explicit
+zero/one allocation for every scope/profile. Each set has `minRunners: 0` and the
+allocated `maxRunners`; namespace quotas match the per-profile allocation sums
+and include gVisor overhead. There is no implicit six-worker budget.
+See [the capacity-plan contract](../deploy/runner-reserve/CAPACITY-PLAN.md) for
+measurement freshness, growth allowances, limits, and offline validation.
+
+For registration-only preparation, pass `--held` to `render_pool.py`. Every
+generated pool then has `minRunners: 0` and `maxRunners: 0`; this mode requires no
+capacity plan and preserves its previous outputs. The flag only creates held
+values files and never changes GitHub routing or deploys them. Open admission
+only after separate acceptance; do not apply generated foundations blindly over
+existing infrastructure. Capacity-plan acceptance is not runtime qualification
+or continuous physical-disk admission control.
 
 The node runtime uses the pinned gVisor release with `systrap`, which works in a
 nested VM without KVM. `containerd-config.toml.tmpl` extends K3s's base template;
 never replace an existing custom template without integrating its settings.
 `runsc.toml`, the shim and `RuntimeClass` must agree on their installed paths and
-handler. Runtime configuration needs an approved node restart; it must not be
-applied blindly to a control-plane server. Private runners retain their runtime.
+handler. Changing containerd's handler configuration needs an approved node
+restart; it must not be applied blindly to a control-plane server. The existing
+shim reads `runsc.toml` for newly created sandboxes without a containerd restart.
+This dedicated runtime enables guest `allow-suid` for package installers run by
+the non-root user. Public reserve and private sandbox pods both use this setting;
+guest root remains inside gVisor and the host/network admission boundaries stay
+in force. Native private LAN/ARM profiles retain their separate runtime policy.
 
 `node_guard.py` is a node service, not code supplied to a job. Install the pinned
 CRI client at `/opt/victron-ci-reserve/crictl`; `versions.json` records its checksum.
@@ -205,22 +477,91 @@ provides another boundary; it does not replace the node fence.
 Generate the node guard TLS key and certificate on the node, with the node IP in
 the certificate SAN. Keep the private key root-readable on that node; configure
 `tls_private_key` and `tls_certificate` in the node service configuration. Copy
-only the public certificate to the build context as `guard-ca.crt` (Git-ignored).
+only the public certificate to `deploy/runner-reserve/guard-ca.crt` (Git-ignored).
 Rebuild/requalify the worker image before certificate expiry or trust rotation.
 
-Build `Dockerfile` with BuildKit from this directory, preserving every base-image
-digest. Preload the resulting image into K3s containerd on the selected node and
+Build from the **repository root** with BuildKit, preserving every base-image
+digest. `deploy/runner-reserve/Dockerfile.dockerignore` limits this root context
+to the exact image sources, the public CA and the shared pinned GitHub CLI
+manifest/installer; it excludes Git history, keys and unrelated working files.
+Do not substitute a directory-wide allowlist. The image verifies the CLI archive,
+binary and version, then requires `gh api --paginate --slurp` support used by
+shared automation; distribution-provided `gh` is insufficient.
+
+```bash
+docker build --platform linux/amd64 --file deploy/runner-reserve/Dockerfile \
+  --tag localhost/victron-reserve-worker:qualification .
+```
+
+Building alone does not qualify an image. Preload the resulting image into K3s
+containerd on the selected node and
 use its immutable **manifest digest**, not the Docker configuration/image ID.
 Workers use `imagePullPolicy: Never` so a standby launch does not need a registry
 credential or a new image download during an outage. Keep a recoverable image
 archive and requalify after node replacement or cache eviction.
 
 ```bash
-python3 deploy/runner-reserve/render_pool.py \
+python3 deploy/runner-reserve/render_pool.py --held \
+  --node WORKER_NODE \
   --worker-image 'localhost/victron-reserve-worker@sha256:QUALIFIED_MANIFEST_DIGEST' \
   --node-ip NODE_ADDRESS_COVERED_BY_GUARD_CERTIFICATE \
   --output /path/to/new-reserve-plan
 ```
+
+Before deploying, verify that `--node` matches the installed `victron-reserve`
+RuntimeClass's `scheduling.nodeSelector` (the supplied `runtime-class.yaml` names
+`mp` and `amd64`). The renderer does not rewrite or inspect that RuntimeClass.
+Verify the final manifest is `linux/amd64`, matching that RuntimeClass; do not
+use the build host's native architecture implicitly. A different worker node
+requires separately reviewed runtime installation,
+matching RuntimeClass scheduling, guard certificate/address and preloaded image;
+a listener placement change does not move any of these worker prerequisites.
+Keep `--held` and `CI_RUNNER_MODE=github` while preparing and qualifying them.
+
+#### Distribute listeners separately from workers
+
+Each scale set needs a listener Pod in `runner-reserve-system`, even while its
+workers are held at zero. The 63-set inventory therefore needs 63 listener Pod
+slots, with aggregate requests of 630m CPU and 2520Mi memory. Worker namespace
+quotas do not include these listeners. Account for both populations and reserve
+headroom before selecting nodes; free memory alone does not imply free Pod slots.
+
+By default listeners use the worker's `--node`. To distribute them, provide
+`--listener-placement /path/to/listener-placement.json`. This changes only
+`listenerTemplate.spec.nodeSelector.kubernetes.io/hostname`. Worker placement,
+guard address, image, runtime, security settings and `--held` limits are preserved.
+No-map output remains unchanged.
+
+The JSON format is `{"schema": 1, "placements": {"SCOPE": {"PROFILE": "NODE"}}}`.
+It must include every current scope and all three profiles (`ci`, `automation`,
+`release`); there is no partial-map fallback. A scope is an organization name or
+the full name of a personal repository from `repositories.json`. Duplicate,
+unknown or missing entries and invalid node names fail before output is created.
+
+From the repository root, generate a complete starting map into a **new file**:
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+catalog = json.loads(Path('deploy/runner-reserve/repositories.json').read_text())
+scopes = [*catalog['organizations'], *[
+    repo['name'] for repo in catalog['repositories']
+    if repo['name'].split('/')[0] not in catalog['organizations']]]
+plan = {'schema': 1, 'placements': {
+    scope: {profile: 'choose-listener-node' for profile in catalog['profiles']}
+    for scope in scopes}}
+with open('listener-placement.json', 'x') as output:
+    output.write(json.dumps(plan, indent=2) + '\n')
+PY
+```
+
+Replace each placeholder with a reviewed node hostname, then pass the file to
+the existing render command along with `--held` during registration preparation.
+Inspect the resulting values and current node capacity before any installation.
+The renderer checks structure; it does not contact Kubernetes, verify that nodes
+exist, or certify their capacity or the worker image. A placement map alone does
+not make the reserve ready.
 
 The renderer validates the inventory and digest format, creates a new output
 directory, and never installs resources or changes Actions variables. Its
@@ -247,8 +588,18 @@ Keep `CI_RUNNER_MODE=github` throughout preparation and manual qualification.
 
 `RUNNER_RESERVE_QUALIFICATION=1` selects the fixed manual probe after the same
 TLS admission and Docker bootstrap; it never registers a GitHub runner. It
-checks sandbox/toolchain prerequisites, public HTTPS, a nested BuildKit build
-and a published PostgreSQL service. Never set it in normal scale-set values.
+checks sandbox/toolchain prerequisites, public HTTPS, offline npm pack/install/ci,
+a nested BuildKit build, Compose config/up/down using that same local image
+without pulling another image, and a published PostgreSQL service. The npm
+fixture is retained in the image so it runs again as the unprivileged sandbox
+user. Never set the qualification flag in normal scale-set values.
+After bootstrap, only this probe has a 600-second deadline and a 15-second forced
+termination grace. The root timeout supervisor retains a process group across
+the probe's UID drop; ordinary JIT runner jobs do not get this probe deadline.
+A timeout or nonzero exit is a failed qualification, never a partial pass. This
+limit does not include the earlier admission/Docker startup budgets or replace
+operator cleanup: remove the owned test Pod and verify its containers, network
+fence entry and other owned resources are gone even after forced termination.
 
 A local Docker or networking probe is insufficient to certify a pool. Record a
 real GitHub JIT worker for each profile/owner, a cross-owner reusable call,

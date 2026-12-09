@@ -480,7 +480,7 @@ def apply_mode(repo: str, args, metadata: dict, current: dict | None, evidence) 
     print("Start a NEW workflow run on the intended ref; no runs were dispatched here.")
 
 
-def run_switch(args) -> int:
+def run_switch(args) -> None:
     """Show the requested plan, and apply it only after explicit operator intent."""
     repo = REPOSITORIES[args.repo]
     metadata, current = repo_state(repo)
@@ -491,7 +491,7 @@ def run_switch(args) -> int:
     )
     print(f"{repo}: {VARIABLE}={state}")
     if args.mode is None:
-        return 0
+        return
     print(
         f"Requested: {args.mode}; required k3s pools: "
         + ", ".join(label for label, _ in POOLS[args.repo].values())
@@ -506,9 +506,8 @@ def run_switch(args) -> int:
         print(
             "Dry run: no variable changed. Add --apply to use this mode for new runs."
         )
-        return 0
+        return
     apply_mode(repo, args, metadata, current, evidence)
-    return 0
 
 
 def main(argv=None) -> int:
@@ -540,7 +539,8 @@ def main(argv=None) -> int:
         load_config(args.config)
         if args.repo not in REPOSITORIES:
             raise PreflightError("Unknown consumer alias in runner configuration.")
-        return run_switch(args)
+        run_switch(args)
+        return 0
     except (
         OSError,
         subprocess.TimeoutExpired,

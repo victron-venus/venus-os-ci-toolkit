@@ -27,29 +27,34 @@ Full SHA pinning prevents silent breakage when this toolkit is updated. GitHub A
 
 `@main` is a branch ref. GitHub resolves it to a commit SHA at run time. Any change merged to `main` (bug fix, input rename, step reordering) silently propagates to every consumer the next time their CI runs. This has caused broken pipelines across the fleet in this org.
 
-### Tags Exist But Are Not Used
+### Source releases and workflow pins
 
-This toolkit currently has **no `v*` tags**. Tags were never cut. All consumers pin to commit SHAs — that is the established convention and it is the correct one.
-
-If tags are added in the future, the same pinning discipline applies: pin to the tag's commit SHA, not the tag name. The tag is only a human-readable alias for a SHA.
+The toolkit publishes versioned source releases and `v*` tags. See
+[source installation and qualification](self-release.md) for their contents and
+[the release strategy](../RELEASING.md) for the channel policy. A source release
+does not update consumer workflow references: continue to pin a reviewed full
+commit SHA, including when selecting a revision from a release tag.
 
 ### When to Update Your Pin
 
-Update the pinned SHA when you want to adopt a new toolkit feature or security fix. The toolkit maintains **backwards compatibility** within the SHA: inputs added after you pinned will use their defaults, so your workflow will not break if you do not update. But you will not get new inputs until you bump the SHA.
+Update the pinned SHA when adopting a toolkit feature or security fix. A pinned
+revision keeps its own input definitions and implementation; inputs added in a
+later revision are unavailable until you update. Review the diff, migration
+notes and consumer checks before changing the pin. Pinning does not guarantee
+compatibility with future runner images or external services.
 
 ### How to Find the Current SHA
 
 ```bash
-git ls-remote git@github.com:victron-venus/venus-os-ci-toolkit HEAD
+git ls-remote https://github.com/victron-venus/venus-os-ci-toolkit.git refs/heads/main
 ```
 
 Or from a local clone:
 
 ```bash
-cd /path/to/your-project
-# After pulling latest toolkit
-git fetch git@github.com:victron-venus/venus-os-ci-toolkit main
-git log --oneline -1 origin/main  # shows SHA
+# Run in a local clone; FETCH_HEAD identifies this explicit fetch.
+git fetch https://github.com/victron-venus/venus-os-ci-toolkit.git main
+git rev-parse FETCH_HEAD
 ```
 
 ### Security Implications
@@ -62,7 +67,9 @@ git log --oneline -1 origin/main  # shows SHA
 
 ## Compatibility Matrix
 
-All reusable workflows in this toolkit are called via `workflow_call`. A calling workflow uses `uses: ...@<sha>` with `secrets: inherit` or explicit secret forwarding.
+Reusable entry points declare `workflow_call`; some other workflow files are
+repository-owned callers. A consumer uses `uses: ...@<sha>` with explicit caller
+permissions and forwards only the secrets declared by the selected entry point.
 
 Local validation jobs containing shell steps must declare `permissions` at the
 job or workflow level before the generator can narrow their caller token.
@@ -91,22 +98,130 @@ caller to Quality gate. Only that caller receives OIDC; test validators need no
 OIDC allowlist entry. Python and Go already produce reports. Other languages must
 first collect a real report in their existing test job.
 
+### Consumer-owned contract tests
+
+A consumer may already own contract tests that the generated
+`workflow-contracts` and `release-contracts` jobs should run. Name their exact
+repository-relative files in `.release-policy.json`; the generator emits the
+steps only for that declaration and never assumes a particular consumer layout.
+
+```json
+"consumer_checks": {
+  "documentation": {
+    "prepare": "scripts/prepare-docs-validation.cjs",
+    "test": "tests/test_readme_docs.cjs"
+  },
+  "release_cli_retry": {
+    "files": ["scripts/download_release_gh.go", "scripts/download_release_gh_test.go"]
+  }
+}
+```
+
+`documentation` selects a Node step that runs the declared preparation script in
+a temporary directory, installs that directory's lock with `npm ci`, and then
+runs the declared test with `NODE_PATH` pointing at the installed modules. That
+step also disables setup-node's automatic package-manager cache, because the
+declared dependencies live only in the temporary directory.
+`release_cli_retry` selects a Go step that runs the declared files with a
+bounded timeout, so the list must contain exactly one `*_test.go` file.
+
+Both entries are optional and independent. Every declared path must be an exact
+safe relative path that still exists when the workflows are rendered: a missing
+file fails rendering instead of silently dropping the check. `documentation`
+requires `single_entry_ci`, and `release_cli_retry` requires `mode=release`,
+because those settings decide whether the containing jobs exist. The canonical
+toolkit ignores this section, and a consumer that declares nothing gains no
+extra steps even if it happens to commit files with the same names.
+
 ### Supported Consumer Workflow Files
 
 | Consumer workflow file | Toolkit workflow called | Notes |
 |---|---|---|
 | `.github/workflows/ci.yml` | `python-ci.yml` | Python lint, type check, test, coverage |
 | `.github/workflows/ci.yml` | `go-ci.yml` | Go lint, vulncheck, test, coverage |
+| `.github/workflows/ci.yml` | `typescript-ci.yml` | TypeScript lint, type check, build; optional tests and browser matrix |
 | `.github/workflows/ci.yml` | `rust-ci.yml` | Rust fmt, clippy, test, optional frontend |
 | `.github/workflows/ci.yml` | `terraform-ci.yml` | Terraform fmt, init, validate, tflint |
 | `.github/workflows/security.yml` | `security-scan.yml` | CodeQL, Trivy, dependency review |
-| `.github/workflows/scorecard.yml` | `scorecard.yml` | OpenSSF Scorecard |
-| `.github/workflows/docker.yml` | `docker-build.yml` | Multi-platform Docker build & push |
-| `.github/workflows/release.yml` | `release.yml` | GitHub release from tag push |
-| `.github/workflows/auto-approve.yml` | `auto-approve.yml` | Auto-approve bot PRs (direct trigger) |
+| Existing legacy caller | `docker-build.yml` | Retired; migrate to a build-only adapter and release policy |
+| Existing legacy caller | `release.yml` | Retired; migrate to gated release channels |
 | `.github/workflows/auto-approve.yml` | `auto-approve-reusable.yml` | Trusted approval via reusable |
 | `.github/workflows/auto-merge.yml` | `auto-merge.yml` | Auto-merge when checks pass |
-| `.github/workflows/nightly.yml` | `nightly.yml` | Scheduled trigger of another workflow |
+| Existing legacy caller | `nightly.yml` | Retired; use the generated per-repository schedule |
+
+### Workflow YAML that the hosted config check accepts
+
+A pin update renders the toolkit workflows, but it never rewrites files the
+consumer owns: `.github/workflows/release-build.yml`, a native adapter such as
+`.github/workflows/native-container-check.yml`, and any hand-written caller.
+Those files still have to pass the same `workflow-contracts` job, whose
+`python3 scripts/workflow_contracts.py --workflow-layout` step reads every
+`.github/workflows/*.y*ml` in the consumer checkout. Migrate them in the same
+change as the pin update, or the job fails with the exact file and line.
+
+GitHub accepts four constructs that the hosted `run-cloud / config` check
+refuses, so actionlint and a YAML loader stay silent while that check keeps
+failing on every pull request:
+
+| Construct | Reported as |
+|---|---|
+| block sequence item written at its key's column | `sequence item shares its key's column` |
+| plain or quoted scalar continued on the next line | `plain value continues on a continuation line` / `quoted value continues on a continuation line` |
+| flow collection (`[..]`, `{..}`) spread over several lines | `flow collection continues on a continuation line` / `flow collection starts on the line after its key` |
+| anchor or alias | `sequence item holds only an anchor or alias` |
+
+Re-indent the sequence and its children without changing the item order:
+
+```yaml
+# rejected
+    steps:
+    - name: Harden the runner
+      uses: step-security/harden-runner@<sha> # v2.23.0
+
+# accepted
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@<sha> # v2.23.0
+```
+
+Keep a folded value's parsed value identical. `>` joins lines with spaces and
+`|` keeps the newlines, so choose the one that reproduces what the step already
+receives, and re-check that value with its own tooling:
+
+```yaml
+# rejected: a single-quoted scalar continued on the next line
+          labels: 'org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}'
+
+# accepted
+          labels: >-
+            org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.plan.outputs.revision }}
+```
+
+A long expression that was wrapped inside `${{ ... }}` moves back onto one
+line; the generator already writes its own values without wrapping. Consumer
+tests that build a workflow fixture and call `scripts/workflow_contracts.validate()`
+need the same treatment: the layout check runs before the pin and graph checks,
+so an old-style fixture reports an indentation error instead of the message the
+test asserts. Search `.github/workflow-tests`, `.github/release-tests` and
+`tests` for `validate(` and inline `steps:` fixtures.
+
+Verify in the consumer checkout before pushing:
+
+```sh
+python3 scripts/workflow_contracts.py --workflow-layout   # shipped and generated workflows
+python3 scripts/workflow_contracts.py --actions-only      # native adapter with a custom CI graph
+python3 scripts/workflow_contracts.py                     # standard single-entry graph
+python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
+```
+
+The release engine that the pin also brings in reads through
+`scripts/async_process.py`, which needs Python 3.12 or newer on Linux and 3.13
+or newer on macOS. Run any job that executes `.github/release-tests` on a
+supported interpreter, and keep that helper in the consumer's own source
+distribution list when it ships one.
 
 ### Composite Actions
 
@@ -136,12 +251,14 @@ input rather than using vulnerable compatibility pins. CI exercises Python
 the tested matrix, not every architecture or future interpreter release.
 
 To update the common tools, edit `actions/setup-python/requirements.in` and
-regenerate the hash lock using the exact command in its header with uv 0.12.18.
+regenerate the hash lock using the exact command in its header with uv 0.13.4.
+Renovate uses the same input and `requirements-wheels-only.in` policy file to
+update all hashes together; the policy continues to reject source distributions.
 Review all version changes and run the action matrix, the offline path/hash
 regressions and a vulnerability audit of every locked version, including
 platform-specific dependencies. Consumer application locks remain independent.
 
-The Go action defaults to Go 1.26.9. It builds `govulncheck v1.8.0` and
+The Go action defaults to Go 1.26.11. It builds `govulncheck v1.8.0` and
 `golangci-lint v1.64.8` from separate committed `go.mod`/`go.sum` files using
 `go install -mod=readonly`. The v1 linter preserves existing consumer configs;
 its locked transitive dependencies include fixes for known mapstructure,
@@ -152,7 +269,8 @@ lock files for a project with a v2 configuration. Consult the
 before changing the configuration generation.
 
 The contract matrix runs real lint, vulnerability analysis and tests with
-Go 1.26.9/v1 and Go 1.27.2/v2. A selected Go toolchain of at least 1.26 is
+Go 1.26.11/v1 and Go 1.27.4/v2. These qualified patch-level toolchains include the
+standard-library fixes for GO-2026-6859. A selected Go toolchain of at least 1.26 is
 required. The pinned `actions/setup-go` exports `GOTOOLCHAIN=local`, so an older
 requested version fails instead of silently downloading a newer compiler.
 Tool installation disables workspace discovery (`GOWORK=off`); consumer
@@ -200,13 +318,13 @@ No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC;
 
 #### `go-ci.yml`
 
-The workflow uses Go 1.26.9 by default and installs its tools from the action's
+The workflow uses Go 1.26.11 by default and installs its tools from the action's
 isolated, checked-in Go module graphs. Select `golangci-lint-major: '2'` for a
 version 2 configuration; the default preserves version 1 configurations.
 
 | Input | Type | Default | Required |
 |---|---|---|---|
-| `go-version` | string | `'1.26.9'` | No |
+| `go-version` | string | `'1.26.11'` | No |
 | `golangci-lint-major` | string | `'1'` | No |
 | `working-directory` | string | `'.'` | No |
 | `run-lint` | boolean | `true` | No |
@@ -273,9 +391,11 @@ Plugin versions and signing policy remain the consuming project's responsibility
 | `run-dependency-review` | boolean | `true` | No |
 | `trivy-severity` | string | `'HIGH,CRITICAL'` | No |
 
-#### `scorecard.yml`
+#### Scorecard
 
-No inputs. Requires `GITHUB_TOKEN` (provided automatically by GitHub Actions).
+This revision has no reusable `scorecard.yml`. The maintained scanner is the
+[Scorecard adapter](../tools/scorecard-scan/README.md); its guide covers build,
+credentials, output and failure handling.
 
 #### `docker-build.yml` (retired)
 
@@ -331,6 +451,10 @@ Dependabot approval uses the caller's automatic `GITHUB_TOKEN` and the `github-a
 
 For other authors, explicitly forward `BOT_PAT` and optional `APPROVAL_PAT`. Approval first checks the actual account behind `BOT_PAT`. It uses `APPROVAL_PAT` only when `BOT_PAT` is absent or belongs to the PR author; the selected account must be independent of the author. Invalid credentials fail explicitly rather than silently selecting another account. `BOT_PAT` requires repository write permission for merging and pull request write permission for approval. When `BOT_PAT` is confirmed to belong to the PR author `californiantiramisu`, a same-repository PR can use `GITHUB_TOKEN` as the independent Actions reviewer if no independent `APPROVAL_PAT` was selected. This fallback requires Actions approval to be enabled, verifies the repository again before approval, and does not apply to forks, other authors or manual recovery. Missing credentials or remaining self-approval are configuration errors. The merge workflow continues using `BOT_PAT` for every author so downstream workflows retain their existing event behavior.
 
+When a same-repository PR authored by `californiantiramisu` retains a PAT review of the current head and checked base, but GitHub still reports `REVIEW_REQUIRED`, the workflow can add a supplementary `github-actions[bot]` approval. This narrow path requires the PAT reviewer to match the event's `GITHUB_ACTOR`, rechecks the same repository, head and base, and is disabled for forks, other authors and manual recovery. It preserves the PAT review needed by CODEOWNERS instead of replacing it.
+
+These are trusted automation approvals from distinct authenticated identities, **not evidence of independent human code inspection**. Do not advertise bot reviews alone as human review in security attestations or badges. CI, CodeRabbit findings and any human review remain separate checks. Do not adopt this automatic approval policy where a person must inspect the code after every push.
+
 Title/body-only PR edits skip the approval and merge jobs before a runner is
 allocated. The `edited` event remains subscribed because changing the base branch
 must re-evaluate eligibility; the [GitHub webhook schema](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json) reports that as `changes.base`. Copy the
@@ -374,17 +498,15 @@ their validation/build gates. This legacy dispatcher fails with a migration mess
 
 ---
 
-## Verifying Your Workflow Locally
+## Verifying Your Workflow
 
-Before committing, validate YAML syntax and the reusable workflow contract with [act](https://github.com/nektos/act):
+Run the toolkit's local checks as described in [CONTRIBUTING](../CONTRIBUTING.md).
+The [contract-test workflow](../.github/workflows/contract-tests.yml) calls the
+current Python and Go validators using `./.github/workflows/...` and the
+projects in [`tests/fixtures`](../tests/fixtures/README.md).
 
-```bash
-# Install act (macOS)
-brew install act
-
-# Run the python-ci workflow on a minimal Python fixture
-cd tests/fixtures/python-minimal
-act -W .github/workflows/ci.yml --container-architecture linux/amd64
-```
-
-The `tests/fixtures/` directory contains minimal consumer-side workflow files that exercise the toolkit. See `tests/fixtures/README.md` for details.
+The fixture directories also retain standalone consumers pinned to historical
+toolkit revisions. Running those with `act` exercises their pinned code, not
+uncommitted changes or the current toolkit branch. A local run does not establish
+hosted permissions, artifact publication or Codecov delivery; verify the proposed
+consumer revision with its actual GitHub Actions checks before adoption.

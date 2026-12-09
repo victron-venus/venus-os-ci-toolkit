@@ -11,13 +11,19 @@ candidate does not update a consumer or install an action into GitHub.
 Download the candidate's source tarball and `SHA256SUMS` from the same release,
 check the archive hash, and extract it into a new directory. The Python tools
 require Python 3.12 or newer. Create an environment and install the included
-generator dependencies before running the contracts:
+generator and secret-adapter test dependencies before running the contracts:
+
+The release process supervisor has a narrower runtime matrix: Linux requires
+Python 3.12 or newer, while macOS requires Python 3.13 or newer because
+`waitid(WNOWAIT)` is unavailable on macOS Python 3.12. See the [verified GitHub
+CLI and supervisor profile](release-github-cli.md#qualified-github-cli-for-release-operations).
 
 ```sh
 cd venus-os-ci-toolkit
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --require-hashes --only-binary=:all: \
-  -r .github/requirements-generator.txt
+  -r .github/requirements-generator.txt \
+  -r tools/secret_control/requirements-github-lock.txt
 .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
@@ -63,3 +69,17 @@ the bounded campaign report bound to that exact source, workflow run and attempt
 The release manifest records source and artifact identities, version receipts
 and asset hashes. These checks qualify the named source candidate; they do not
 prove every consumer configuration or grant approval to deploy software.
+
+Release reruns also verify successful job and step timestamps against the exact
+attempt start. GitHub can clone a prior successful job into a newer attempt with
+a new job ID and attempt number while keeping its original execution times.
+Those metadata fields alone do not prove a fresh validation.
+
+After a terminal infrastructure failure, retain that attempt's diagnostics and
+inspect existing tags, releases and assets, and check for another active release
+run. If publication has not started and the allocator and release policy permit
+reuse, use **Re-run all jobs** at the unchanged source so package receipts and
+the RC fuzz report belong to one attempt. Follow the [publication-phase retry rules](VERSIONING.md#package-identity-across-reruns)
+when publication has started or its result is uncertain. Older evidence cannot
+fill gaps; [consumer browser qualification](BROWSER_COMPATIBILITY.md)
+also requires a complete current attempt.

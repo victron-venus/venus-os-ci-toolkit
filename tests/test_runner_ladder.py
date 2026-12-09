@@ -1,0 +1,270 @@
+"""Keep the shared runner ladder able to fail over inside one run."""
+
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+LADDER = ROOT / ".github/workflows/runner-ladder.yml"
+TIERS = ["ladder-runcloud", "ladder-github-hosted", "ladder-blacksmith", "ladder-self-hosted"]
+
+
+class RunnerLadderTests(unittest.TestCase):
+    def setUp(self):
+        self.text = LADDER.read_text()
+        self.workflow = yaml.load(self.text, Loader=yaml.BaseLoader)
+
+    def test_every_tier_exists_and_never_fails_the_run_by_itself(self):
+        jobs = self.workflow["jobs"]
+        for tier in TIERS:
+            self.assertIn(tier, jobs)
+            self.assertEqual(jobs[tier].get("continue-on-error"), "true", tier)
+
+    def test_tier_names_are_static(self):
+        # A skipped job keeps the uninterpolated template, so a job name built
+        # from inputs resolves differently per tier. The gate looks tiers up by
+        # name and would wait forever on a name that never appears that way.
+        for tier in TIERS + ["ladder-run-closer"]:
+            name = self.workflow["jobs"][tier]["name"]
+            self.assertNotIn("${{", name, tier)
+            self.assertTrue(name.startswith("Runner ladder"), tier)
+
+    def test_gate_looks_up_the_static_tier_names_by_suffix(self):
+        # A nested call prefixes the published name with the caller chain
+        # ("CI / Runner ladder (github-hosted)"), so an equality lookup never
+        # matches and the gate waits on a tier that already succeeded.
+        steps = self.workflow["jobs"]["ladder-gate"]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        for tier in TIERS:
+            name = self.workflow["jobs"][tier]["name"]
+            self.assertIn('"%s"' % name, script, tier)
+        self.assertIn("endswith", script)
+        self.assertNotIn('jobs.get(name)', script)
+
+    def test_gate_is_the_only_job_that_owns_the_check_name(self):
+        jobs = self.workflow["jobs"]
+        gate = jobs["ladder-gate"]
+        self.assertEqual(gate["name"], "${{ inputs.gate-name }}")
+        for tier in TIERS:
+            self.assertNotEqual(jobs[tier]["name"], "${{ inputs.gate-name }}", tier)
+
+    def test_no_tier_waits_on_a_tier_that_can_stay_queued(self):
+        jobs = self.workflow["jobs"]
+        # The gate must not use `needs` on hosted/blacksmith/self-hosted: a job
+        # that never gets a runner stays queued forever and would hang the run.
+        self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-runcloud"])
+        self.assertNotIn("ladder-github-hosted", jobs["ladder-gate"]["needs"])
+
+    def test_gate_reads_tier_conclusions_from_the_api(self):
+        steps = self.workflow["jobs"]["ladder-gate"]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        self.assertIn("actions/runs", script)
+        self.assertIn("conclusion", script)
+        self.assertIn("gate-name", self.text)
+
+    def test_gate_and_closer_run_where_the_chain_can_always_start(self):
+        for job in ("ladder-gate", "ladder-run-closer"):
+            runner = self.workflow["jobs"][job]["runs-on"]
+            self.assertIn("CI_RUNNER_CLOUD_LABELS", runner, job)
+            self.assertIn("ubuntu-24.04", runner, job)
+
+    def test_closer_cancels_tiers_left_without_a_runner(self):
+        steps = self.workflow["jobs"]["ladder-run-closer"]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        self.assertIn("/cancel", script)
+
+    def test_self_hosted_tier_needs_an_explicit_pool_and_a_declared_mode(self):
+        job = self.workflow["jobs"]["ladder-self-hosted"]
+        self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
+        self.assertIn("private-runner-not-configured", job["runs-on"])
+        self.assertIn("CI_RUNNER_MODE", job["if"])
+
+    def test_optional_tiers_are_skipped_when_their_label_is_unset(self):
+        jobs = self.workflow["jobs"]
+        self.assertIn("CI_RUNNER_CLOUD_LABELS", jobs["ladder-runcloud"]["if"])
+        self.assertIn("CI_RUNNER_BLACKSMITH_LABELS", jobs["ladder-blacksmith"]["if"])
+
+    def test_suite_is_a_parameter_so_one_definition_serves_every_repository(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["suite-command"]["required"], "true")
+        body = "\n".join(line for line in self.text.splitlines()
+                         if not line.lstrip().startswith("#"))
+        self.assertNotIn("scripts/ci.sh", body)
+
+    def test_declared_permissions_cover_what_callers_grant_and_the_gate_needs(self):
+        # A caller passing a permission this workflow does not declare is
+        # rejected before any job starts: `startup_failure` with no jobs, which
+        # reads like a broken workflow and is invisible in the caller's logs.
+        declared = self.workflow["permissions"]
+        self.assertEqual(declared["contents"], "read")
+        self.assertIn("actions", declared)
+        self.assertEqual(declared["actions"], "write")
+
+    def test_every_action_reference_is_pinned_to_a_full_commit(self):
+        # Only job/step keys count: the header comment shows a calling example.
+        used = [line.split("uses:", 1)[1].split()[0]
+                for line in self.text.splitlines() if line.strip().startswith(("- uses:", "uses:"))]
+        for reference in used:
+            if reference.startswith("./"):
+                continue
+            self.assertRegex(reference, r"@[0-9a-f]{40}$", reference)
+
+    def _run_embedded_script(self, job, marker, payload, extra_env=None):
+        """Execute one embedded script against a fixture instead of the network."""
+        import json as _json
+        import pathlib
+        import subprocess
+        import sys
+        import tempfile
+        import textwrap
+
+        steps = self.workflow["jobs"][job]["steps"]
+        script = "\n".join(step.get("run", "") for step in steps)
+        opening = "<<'%s'\n" % marker
+        body = script[script.index(opening) + len(opening):].split(marker, 1)[0]
+
+        environment = {"PATH": "/usr/bin:/bin", "REPO": "o/r", "RUN_ID": "1",
+                       "GH_TOKEN": "x", "GATE_NAME": "CI", "POLL_SECONDS": "0",
+                       "HARD_LIMIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "1",
+                       "SETTLE_SECONDS": "0", "GATE": "success"}
+        environment.update(extra_env or {})
+        driver = (
+            "import json, sys, types\n"
+            "payload = json.load(open(sys.argv[1]))\n"
+            "mod = types.ModuleType('urllib.request')\n"
+            "class R:\n"
+            "    def __init__(self, d): self._d = d\n"
+            "    def read(self, *a): return self._d\n"
+            "    def __enter__(self): return self\n"
+            "    def __exit__(self, *a): return False\n"
+            "mod.Request = lambda *a, **k: None\n"
+            "mod.urlopen = lambda *a, **k: R(json.dumps(payload).encode())\n"
+            "err = types.ModuleType('urllib.error')\n"
+            "class HTTPError(Exception):\n"
+            "    code = 500\n"
+            "err.HTTPError = HTTPError\n"
+            "urllib = types.ModuleType('urllib'); urllib.request = mod\n"
+            "urllib.error = err; urllib.__path__ = []\n"
+            "sys.modules['urllib'] = urllib; sys.modules['urllib.request'] = mod\n"
+            "sys.modules['urllib.error'] = err\n"
+            "exec(compile(open(sys.argv[2]).read(), '<script>', 'exec'))\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            files = pathlib.Path(directory)
+            (files / "payload.json").write_text(_json.dumps(payload))
+            (files / "body.py").write_text(textwrap.dedent(body))
+            (files / "driver.py").write_text(driver)
+            return subprocess.run(
+                [sys.executable, str(files / "driver.py"),
+                 str(files / "payload.json"), str(files / "body.py")],
+                env=environment, capture_output=True, text=True, timeout=60)
+
+    @staticmethod
+    def _nested_payload():
+        # A called workflow prefixes the caller chain onto every job name.
+        return {"jobs": [
+            {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
+             "conclusion": "success", "steps": []},
+            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (self-hosted)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+        ]}
+
+    def test_gate_script_decides_a_nested_run(self):
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", self._nested_payload())
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn("succeeded on github-hosted", result.stdout)
+
+    def test_closer_script_reads_a_nested_run(self):
+        # The closer reads the same job list; reading it as a mapping crashed it
+        # after the gate had already decided the run.
+        result = self._run_embedded_script(
+            "ladder-run-closer", "PY_CLOSER", self._nested_payload())
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn("Every tier reached a terminal state", result.stdout)
+
+    def test_every_tier_prepares_the_same_toolchain(self):
+        # A repository's suite needs the interpreter the old ci.yml installed.
+        # If one tier skipped that preparation, the same suite would pass on one
+        # provider and fail on another instead of failing over cleanly.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            names = [step.get("name", "") for step in steps]
+            for toolchain in ("Set up Python", "Set up Node.js", "Set up Go", "Set up uv"):
+                matching = [n for n in names if n.startswith(toolchain)]
+                self.assertEqual(len(matching), 1, (tier, toolchain))
+
+    def test_toolchain_steps_use_pinned_actions(self):
+        # The suite depends on exact tool versions; installing them as shell
+        # commands would drop the pin.
+        for tier in TIERS:
+            for step in self.workflow["jobs"][tier]["steps"]:
+                if step.get("name", "").startswith(("Set up Python", "Set up Node.js", "Set up Go", "Set up uv")):
+                    self.assertRegex(step["uses"], r"@[0-9a-f]{40}$", (tier, step["name"]))
+
+    def test_toolchain_is_installed_before_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            prepare = next(i for i, n in enumerate(names) if n.startswith("Prepare the suite environment"))
+            python = next(i for i, n in enumerate(names) if n.startswith("Set up Python"))
+            self.assertLess(python, prepare, tier)
+            self.assertLess(prepare, suite, tier)
+
+    def test_every_tier_audits_outbound_calls(self):
+        # The repositories hardened every job with harden-runner. Replacing the
+        # job body with one ladder call would silently drop that audit on all
+        # four providers, so the ladder has to carry it.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            hardened = [s for s in steps if str(s.get("uses", "")).startswith("step-security/harden-runner@")]
+            self.assertEqual(len(hardened), 1, tier)
+            self.assertEqual((hardened[0].get("with") or {}).get("egress-policy"), "audit")
+
+    def test_every_tier_honours_the_requested_checkout_depth(self):
+        # Some suites read history or tags; a hard-coded shallow clone would
+        # fail them on every tier.
+        # BaseLoader keeps every scalar as text, so the default reads as "0".
+        self.assertEqual(self.workflow["on"]["workflow_call"]["inputs"]["fetch-depth"]["default"], "0")
+        for tier in TIERS:
+            checkouts = [s for s in self.workflow["jobs"][tier]["steps"]
+                         if str(s.get("uses", "")).startswith("actions/checkout@")]
+            self.assertEqual(len(checkouts), 1, tier)
+            self.assertEqual((checkouts[0].get("with") or {}).get("fetch-depth"),
+                             "${{ inputs.fetch-depth }}", tier)
+
+    def test_checkout_depth_is_declared_before_use(self):
+        declared = self.workflow["on"]["workflow_call"]["inputs"]
+        for tier in TIERS:
+            for step in self.workflow["jobs"][tier]["steps"]:
+                for value in (step.get("with") or {}).values():
+                    if isinstance(value, str) and "inputs.fetch-depth" in value:
+                        self.assertIn("fetch-depth", declared)
+
+    def test_every_tier_runs_the_same_security_scan(self):
+        # Trivy is a gate, not a linter: if only the chosen provider scanned,
+        # a retry elsewhere would pass a repository whose scan fails.
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            scans = [s for s in steps if str(s.get("uses", "")).startswith("aquasecurity/trivy-action@")]
+            self.assertEqual(len(scans), 1, tier)
+            self.assertEqual(scans[0].get("if"), "inputs.trivy-scan", tier)
+            # BaseLoader already strips the quotes YAML used for the string.
+            self.assertEqual((scans[0].get("with") or {}).get("exit-code"), "1", tier)
+            self.assertEqual((scans[0].get("with") or {}).get("severity"), "HIGH,CRITICAL", tier)
+
+    def test_the_security_scan_runs_before_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            scan = next(i for i, n in enumerate(names) if n.startswith("Block high and critical"))
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            self.assertLess(scan, suite, tier)
+
+
+if __name__ == "__main__":
+    unittest.main()

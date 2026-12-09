@@ -1,14 +1,124 @@
 """Source candidates preserve the declared inputs and reject malformed archives."""
 
+import base64
+import hashlib
 import io
 import json
+import shutil
+import sys
 import subprocess
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-from scripts import toolkit_source, version_plan
+from scripts import release_control, toolkit_source, version_plan
+
+
+class ToolkitReleaseNotesTests(unittest.TestCase):
+    def test_checkout_inventory_includes_runtime_harnesses_and_acceptance_tests(self):
+        root = Path(__file__).resolve().parents[1]
+        declared = set(toolkit_source.inventory(root))
+        required = {
+            str(path.relative_to(root))
+            for directory in ("scripts", "tests", "fuzz", "tools")
+            for path in (root / directory).rglob("*.py")
+        }
+        required.update({
+            ".github/requirements-generator.txt",
+            ".github/oci-tools/accepted-builder.json",
+            "docs/ACCEPTED_BUILDER_CONSUMER.md",
+            "deploy/arc-private/CAPACITY_PREFLIGHT.md",
+            "deploy/arc-private/capacity_preflight.py",
+            "tools/secret_control/requirements-github-lock.txt",
+        })
+        required.update(
+            str(path.relative_to(root))
+            for path in (root / "docs").glob("RUNNER_ADVISORY_REVIEW_*.json")
+        )
+        self.assertFalse(required - declared, f"Unshipped source or acceptance input: {sorted(required - declared)}")
+
+    def test_source_archive_ships_admission_and_migration_inputs(self):
+        root = Path(__file__).resolve().parents[1]
+        declared = toolkit_source.inventory(root)
+        required = {
+            "scripts/release_push_scope.py",
+            "tests/test_release_push_admission_generator.py",
+            "tests/test_release_push_prepare.py",
+            "tests/test_release_push_scope.py",
+            "docs/automatic-release-test-paths.md",
+            "tests/fixtures/release_distribution/ottplay-foss-7677cfb.json",
+            "tests/fixtures/release_distribution/ottplay-foss-7677cfb.tar.gz",
+        }
+        self.assertFalse(required - set(declared), "Acceptance inputs missing from source archive")
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            checkout = work / "checkout"
+            for name in declared:
+                target = checkout / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / name, target)
+            # Model a source checkout even when this test runs inside a versioned candidate.
+            base = (checkout / "SOURCE_VERSION").read_text().strip().split("-", 1)[0]
+            (checkout / "SOURCE_VERSION").write_text(base + "\n")
+            subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
+            subprocess.run(["git", "add", "-f", "--", "."], cwd=checkout, check=True)
+            archive = toolkit_source.build(checkout, work / "package", base, "beta")
+            extracted = toolkit_source.extract_verified(checkout, archive, work / "extracted")
+            for name in required:
+                self.assertEqual((extracted / name).read_bytes(), (root / name).read_bytes())
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-c",
+                 "import sys; sys.path[:0] = ['scripts', 'tests']; "
+                 "import install_release, release_push_scope; "
+                 "import test_release_push_admission_generator, test_release_push_prepare, test_release_push_scope; "
+                 "from pathlib import Path; "
+                 "assert Path(install_release.__file__).resolve().is_relative_to(Path.cwd()); "
+                 "assert 'automatic_release_test_paths' in Path('docs/automatic-release-test-paths.md').read_text()"],
+                cwd=extracted, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            # Exercise documentation from the shipped archive, including its
+            # workflow, canonical pins, navigation and image dependencies.
+            # This pattern excludes this package test, so it cannot recurse.
+            for command in (
+                [sys.executable, "-I", "-B", "-m", "unittest", "discover",
+                 "-s", "tests", "-p", "test*docs*.py", "-v"],
+                [sys.executable, "-I", "-B", "scripts/check_docs.py", "--root", "."],
+            ):
+                result = subprocess.run(
+                    command, cwd=extracted, capture_output=True, text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_checkout_changelog_supports_beta_and_rc(self):
+        root = Path(__file__).resolve().parents[1]
+        policy = json.loads((root / ".release-policy.json").read_text())
+        base = (root / "SOURCE_VERSION").read_text().strip().split("-", 1)[0]
+        raw = (root / "CHANGELOG.md").read_bytes()
+        source = "a" * 40
+        response = {
+            "type": "file", "path": "CHANGELOG.md", "encoding": "base64",
+            "content": base64.b64encode(raw).decode(), "size": len(raw),
+            "sha": hashlib.sha1(
+                b"blob " + str(len(raw)).encode() + b"\0" + raw,
+                usedforsecurity=False,
+            ).hexdigest(),
+        }
+        for channel in ("beta", "rc"):
+            with self.subTest(channel=channel):
+                github = Mock(spec=release_control.GitHub)
+                github.api.return_value = response
+                with patch.object(release_control, "source_policy_snapshot", return_value={"data": policy}):
+                    notes = release_control.release_notes(github, f"v{base}-{channel}.1", source, "Source-bound build evidence.")
+                github.api.assert_called_once_with(f"contents/CHANGELOG.md?ref={source}")
+                self.assertIn(f"## Changes in {base}", notes)
+                self.assertIn("### Upgrade", notes)
+                self.assertIn("### Security", notes)
+                self.assertIn("Source-bound build evidence.", notes)
 
 
 class ToolkitSourceTests(unittest.TestCase):
@@ -30,6 +140,28 @@ class ToolkitSourceTests(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def test_acceptance_installs_shipped_secret_test_dependencies_before_discovery(self):
+        source = self.root / "extracted"
+        with (
+            patch.object(toolkit_source, "extract_verified", return_value=source),
+            patch.object(toolkit_source.subprocess, "run") as run,
+        ):
+            toolkit_source.acceptance(self.root, self.root / "source.tar.gz")
+        commands = [call.args[0] for call in run.call_args_list]
+        install_index = next(i for i, command in enumerate(commands) if "pip" in command)
+        discover_index = next(i for i, command in enumerate(commands) if "discover" in command)
+        install = commands[install_index]
+        requirements = {install[i + 1] for i, value in enumerate(install) if value == "-r"}
+        self.assertEqual(requirements, {
+            str(source / ".github/requirements-generator.txt"),
+            str(source / "tools/secret_control/requirements-github-lock.txt"),
+        })
+        self.assertIn("--require-hashes", install)
+        self.assertIn("--only-binary=:all:", install)
+        self.assertLess(install_index, discover_index)
+        self.assertEqual(run.call_args_list[discover_index].kwargs["cwd"], source)
+        self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
     def test_beta_and_rc_versions_are_frozen_and_reproducible(self):
         for channel in ("beta", "rc"):

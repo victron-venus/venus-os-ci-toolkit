@@ -1,6 +1,439 @@
 # Changelog
 
-## 0.1.1 - 2026-10-13
+## [0.1.17] - Unreleased
+
+### Changed
+
+- consumers: accept `ci_execution: self-hosted` in the local client, the renderer and the
+  fleet submission path. This mode keeps local validation as the merge gate and runs
+  dependency validation on the isolated private pool. The renderer writes only
+  `scripts/release.py` and `docs/release-workflow.md`, and a leftover `quality-gate.yml`
+  fails the render. Workflow files are checked against the declared `validation_workflows`
+  allow list: an undeclared file must be `workflow_dispatch` only, must name a `self-hosted`
+  runner and must not call a reusable workflow, and a `workflow_call` file is accepted only
+  while a declared workflow calls it.
+- browser: remove a slow preferred Ubuntu archive mirror from any recognized regional endpoint, not only
+  `azure.archive.ubuntu.com` and `us-east-2.ec2.archive.ubuntu.com`, so a hosted runner provisioned in
+  another region also keeps only the image-provided HTTPS fallback for the WebKit dependency install.
+- workflows: refuse the configuration shapes the strict reader rejects (#551): a plain or quoted
+  value that continues on its own line, a sequence item at its key's column, a sequence item
+  holding only an anchor or alias, and a multiline flow collection.
+- workflows: refuse a flow collection that starts on the line after its key, which the strict
+  reader reports as `expected key` (#556).
+- release: treat a docker credential helper that answers valid JSON without a credential object as a missing login instead of crashing publication with `AttributeError`.
+- release: stream release assets verbatim from the qualified `gh` (`--allow-escape-sequences`), so a text-like body no longer takes the buffering copy; the exact-size and SHA-256 checks still gate the staged file.
+- release: reject an automatic push admission whose `prepare` job does not republish `build` from `steps.metadata.outputs.build`, which left the build and release gate reading an absent job output.
+- tests: report an incomplete local test environment once with the hash-locked install command instead of one import error per module, warn when `python3` is older than 3.12 or the release-process contracts will skip, read pinned CA constraints through the host's openssl (including LibreSSL), and skip the release-process contracts on runtimes without the supervised runner.
+- release: clear an owned process group when Darwin refuses the group signal for a group whose only remaining member is the exited leader, instead of reporting escaped descendants.
+- dependency updates: hold fleet Python runtime images at their pinned interpreter in the shared preset, so only digest and patch refreshes of that interpreter arrive automatically and moving the interpreter stays a reviewed project change.
+- release: publish a failed-only rerun from the earlier attempts of its own run: the collector keeps each artifact's newest attempt, package and fuzz receipts may come from an attempt at or before the current one, and a recorded successful job may be reported unchanged.
+- release: use docker credential helpers when publishing containers (#518).
+- preserve evidence when the recovery snapshot fails (#516).
+- describe evidence recovery waits and limits as implemented (#515).
+- Wait for evidence artifacts to be indexed before the named read-back (#512).
+- Refresh the coherent Ubuntu glibc lock for native OCI builds (#509).
+- harden release deadlines and consumer migration (#508).
+- clarify final publication read boundary.
+- retry streamed asset HTTP 5xx responses.
+- fix release runtime compatibility across Linux and macOS.
+- preserve verified release migration layers.
+
+### Fixed
+
+- native OCI: keep the lock's Ubuntu snapshot as the reviewed `.deb` origin and use the official
+  archive only as a per-package transport fallback after a transient snapshot 5xx, still gated by
+  the locked size and SHA-256. The archive no longer carries a superseded detail revision such as
+  `libsframe1 2.42-4ubuntu2.10`, so `Release push` on `main` failed with `HTTP 404` once a single
+  snapshot error switched the entire install to the archive; that sticky switch is gone, and an
+  archive 404 now fails closed with the snapshot named as the only remaining origin. A package that
+  exhausts both origins is deferred and retried in four backoff rounds (30/60/120/240 seconds) inside
+  one shared 30-minute budget, and a TLS/certificate failure now aborts the install immediately
+  instead of being deferred and retried as if the snapshot were only unavailable. A snapshot that is
+  unreachable at the transport level now also reaches the hash-verified archive, and a reset or
+  truncated response is retried like a transient 5xx instead of aborting the download.
+- approval: resolve the verified `github-actions[bot]` fallback for a same-repository PR owned by `BOT_PAT` before looking up `APPROVAL_PAT`, so a configured but stale second secret is reported and ignored instead of failing an otherwise approvable bot PR with `Bad credentials`; a working `APPROVAL_PAT` is still used first and bot-authored PRs outside the fallback still require it.
+- docs: state that `runner-labels` is a JSON array passed as a `string` and that a self-hosted metadata pool needs `gh api --slurp`, which the Ubuntu 2.45 package lacks.
+
+### Upgrade
+
+Consumers receive the downloader fix through an explicit reviewed source update. Full current-toolkit adoption retains its qualified Go 1.27.3 runtime; a targeted backport to an older qualified runtime must record that adaptation and pass its own checks. Publishing this source release does not update consumer pins, credentials or deployed runners.
+
+### Security
+
+Download retries apply only to read-only archive GET requests; release-creation writes still occur once. Exact source, tag, ledger, manifest and checksum checks remain required, together with the existing HTTPS/FIPS and archive-size bounds. This release adds no credentials or repository permissions and does not change deployed runners.
+
+## [0.1.16] - 2026-11-05
+
+### Fixed
+
+- Apply the caller's ordinary browser report retention to failed and cancelled targets as well. A failed target no longer always retains its evidence for 14 days, so repeated failures cannot exhaust the account's shared artifact quota; the default stays 14 days and release qualification still retains reports for 14 days.
+
+- Let a consumer declare a generated bundle that carries a reviewed local patch in the workflow lock (`local`), so the vendoring script leaves it byte-identical instead of refusing to run. An undeclared local reference still fails, and a bundle cannot be both generated and locally patched.
+
+- Bind live release execution to the official current-job check-run identity when aggregate Actions metadata remains queued. Preserve exact attempt/source/runner checks, prerequisite gates, the five-minute deadline and strict completed-RC validation; ambiguous-create readback rechecks the current job independently.
+
+- Allow the reusable browser scope gate ten minutes for a cold Node 22 tool-cache download on private runners. Preserve the pinned runtime, coverage assertions and browser-test timeout.
+
+- Recheck the exact release tag after final confirmation, and match repository-name casing consistently when reconciling an ambiguous release creation.
+- Allow at most three total GitHub CLI artifact download attempts for transient HTTP responses within one 60-second deadline, with bounded backoff and `Retry-After` handling. Preserve HTTPS/FIPS, archive limits, checksum validation and terminal transport/body errors.
+- Simplify the successful-response and transient-status test helpers without changing retry behavior or test assertions.
+
+### Upgrade
+
+Consumers receive the downloader fix through an explicit reviewed source update. Full current-toolkit adoption retains its qualified Go 1.27.3 runtime; a targeted backport to an older qualified runtime must record that adaptation and pass its own checks. Publishing this source release does not update consumer pins, credentials or deployed runners.
+
+### Security
+
+Download retries apply only to read-only archive GET requests; release-creation writes still occur once. Exact source, tag, ledger, manifest and checksum checks remain required, together with the existing HTTPS/FIPS and archive-size bounds. This release adds no credentials or repository permissions and does not change deployed runners.
+
+## [0.1.15] - 2026-11-04
+
+### Added
+
+- Allow consumers to retain successful ordinary browser reports for 1–14 days. The default remains 14 days; failed jobs and release qualification still retain reports for 14 days.
+
+### Fixed
+
+- Reconcile a lost or ambiguous versioned release-creation response within the original publish call, using an exact random marker and bounded read-only draft checks. Continue the existing manifest and asset-verification flow only when every source, plan, run, ledger and draft identity agrees.
+- Ship the release-creation regression tests in source archives and generated versioned clients. Preserve exact historical inventory-only migrations without installing response reconciliation through that unrelated update path.
+- Report fixed, bounded node-guard failure categories without rendering exception payloads. Preserve the existing refusal, expiry and recovery behavior.
+
+### Changed
+
+- Update reviewed workflow references and the locked Renovate runtime to 44.215.0.
+- Clarify the architecture-specific coverage and outbound-audit limitations of hosted macOS checks.
+
+### Upgrade
+
+Copied versioned release clients need a reviewed generator update from the accepted immutable Toolkit source. Central Renovate updates dependency pins but does not regenerate these Python helpers. Consumer source adoption can proceed from an accepted Git SHA independently of this release tag. Existing in-flight release cutoffs and runtime qualification remain separate.
+
+### Security
+
+Release-creation writes still occur once. Missing, contradictory, duplicated or unrecognized readback fails closed; cross-run draft adoption remains unsupported. Existing tag, ledger, current-source, manifest, upload and final-publication checks remain required. This release does not change credentials, repository permissions or deployed runners.
+
+## [0.1.14] - 2026-11-04
+
+### Fixed
+
+- Pin the three native macOS Python-tooling checks to standard macOS 26 Intel runners after repeated ARM64 runner acquisition failures. Keep both secret-recovery checks on explicit macOS 26 ARM64 because the pinned cryptography package no longer publishes Intel wheels. Preserve all five checks, Python versions, assertions and dependency hashes; each result covers only its executed architecture.
+- Run source checks on the trusted default branch after release preparation fails, preserving prepared-channel precedence and keeping publication blocked by the failure.
+- Accept Docker export layers that exactly match the corresponding verified OCI blob, including gzip-compressed layers. Preserve layer order, content digests, exact sizes, configuration checks and archive limits; retain support for uncompressed layers.
+- Validate the complete release-note body, including the exact candidate or final-build provenance, before reserving a sequence or build number. Notes that exceed the UTF-8 byte limit now fail before creating a plan; bodies exactly at the limit remain publishable.
+
+### Upgrade
+
+Adopt a reviewed immutable toolkit revision or refresh the copied versioned release client to receive this fix. Existing valid release notes and publication text remain unchanged. Publishing this source release does not update consumer pins or deployed services.
+
+### Security
+
+The existing 125,000-byte limit, source-bound changelog checks and release authorization remain enforced. This change moves oversized-note rejection before persistent allocation and adds no permissions, credential access or publication bypass.
+
+## [0.1.13] - 2026-11-04
+
+### Fixed
+
+- Retry body-free GitHub GET/HEAD requests after transient 502, 503 or 504 responses with bounded attempts under the existing scan deadline. Preserve final errors and incomplete-scan rejection; mutation requests are never retried.
+- Acquire accepted native builder archives from an explicitly pinned stable toolkit release without depending on expired Actions artifacts. Preserve the original image, filesystem and qualification checks; missing or changed assets fail without fallback.
+- Bind transport selection and its digest to one immutable input snapshot throughout acquisition, preparation and two-architecture publication. Reject changes before successful receipts, imports or publication commit.
+- Reduce native runner snapshot boundaries by grouping the existing allowlisted Go/browser inputs and compiling all three Go tools in one unprivileged RUN. Clean module/build caches before committing that layer, retaining the existing tests, output binaries and notices.
+- Record bounded builder and Go-directory storage observations and exact cleanup steps. Preserve the original build failure when diagnostics, final disk checks or import cleanup also fail; unresolved cleanup remains a failure.
+- Assemble the final runner through read-only pinned stage mounts in one RUN, retaining payload paths, modes, override order and installation checks while avoiding repeated copies of the browser-equipped root filesystem. Keep the final listener qualification unprivileged.
+- Apply the same snapshot reduction to the private child image: stage its existing six input files separately and combine installation and wrapper replacement, preserving the inherited CA and runtime configuration.
+- Allow up to 180 seconds only for verified owned BuildKit state-volume removal after native image export. Preserve the 60-second container/instance deadlines, 30-second readbacks, non-forced volume deletion and fatal timeout behavior.
+
+### Upgrade
+
+Use the reviewed transport lock together with the unchanged original builder identity lock. The runner manifest and consumer receipt bind both separately. The retained release route requires exact release, tag, source and asset identities; it does not resolve the latest release or publish new image bytes. Final runner qualification and activation remain separate.
+
+The storage changes require a fresh artifact-only runner build and full scan. Source tests do not establish that the worker has enough disk space. The accepted native builder, two-CPU/4-GiB limits and 2-GiB free-space floor remain unchanged.
+
+### Security
+
+Release storage does not replace the original archive, root filesystem and qualification verification. Only reviewed immutable asset identities are accepted; changed transport inputs abort the operation. The downloader retains bounded reads and read-only access, without new credentials, registry writes or deployment permissions.
+
+## [0.1.12] - 2026-11-03
+
+### Added
+
+- Consume the accepted native BuildKit and runc artifacts in the existing runner image workflow, with exact source, archive, image, filesystem and qualification checks. Preserve bounded full proof reports separately from image archives.
+- Retain the original amd64 and arm64 OCI archives, Docker exports and qualification evidence in toolkit releases. Record image qualification separately from toolkit release provenance; include every payload in checksums and the existing version-input receipt.
+- Map the two immutable image archives to architecture-specific builder repositories through the existing verified stable publisher, without rebuilding, relabeling or creating a multiarch index.
+
+### Upgrade
+
+Use reviewed source and an explicitly accepted stable release. Original image and release identities are different and remain recorded separately. Retained release assets require a subsequent exact release-asset transport lock before expiry-bound Actions consumers can use them. Final runner image qualification and activation are separate steps.
+
+### Security
+
+Builder acquisition is bounded, rejects expired or changed inputs and preserves original licenses. Publication runs on a disposable hosted worker without executing the images; registry writes retain existing RC/stable provenance, destination and no-overwrite checks. No deployment or household access is added.
+
+## [0.1.11] - 2026-11-03
+
+### Fixed
+
+- Reject required build-receipt filenames longer than 200 ASCII characters during policy validation, matching final asset staging and identifying invalid inventories before builds begin.
+- Keep inventory-only migrations compatible with the filename check through a separately hashed validation layer. Preserve accepted historical source states, exact reversal, idempotence, and rejection of unknown or partially migrated files.
+- Keep status-shaped lines inside partial release-asset and Actions ZIP bodies from being mistaken for HTTP denials. Inspect the validated response header without copying the partial body so permitted whole-read retries can recover.
+- Release each failed buffered response before waiting or allocating the next attempt, avoiding overlapping capture buffers during recovery. Treat explicit authorization and Unauthorized diagnostics as terminal even when accompanied by EOF or timeout text.
+- Handle disabled native auto-merge in the default shared workflow by requiring stable head/base/check/review observations, an independent current-head approval and successful CI, then submitting an ordinary protected merge. Explicit native mode reports a disabled setting; unknown capability metadata fails closed.
+
+### Upgrade
+
+Use a reviewed toolkit refresh or the inventory-only migration for recognized source states to receive this validation change in copied consumers. Existing valid receipt inventories retain their names and publication requirements. The binary-read correction requires a reviewed release-client refresh or targeted backport; the inventory-only migration does not change the download engine. Adopt an immutable updated shared-workflow reference to receive the auto-merge capability handling.
+
+### Security
+
+The receipt filename correction rejects invalid configuration earlier; it does not add privileges or change approval policy. Existing source, producer, checksum and complete-asset checks remain required. Real HTTP denials, authentication, certificate and rate-limit failures continue to fail closed, and publication writes are not retried. Read recovery still allows at most three total attempts. The shared workflow never changes repository settings or uses administrator merge; existing server-side review, check and freshness rules remain enforced.
+
+## [0.1.10] - 2026-11-03
+
+### Fixed
+
+- Recover metadata, buffered release-asset and Actions ZIP reads from recognized transient transport failures and HTTP 500, 502, 503 or 504 responses. Retry only read-only GET requests, at most three times, with 30-second metadata and 120-second buffered-download attempt limits. Discard failed responses instead of appending partial bytes.
+- Reject copied successful validation jobs on release reruns. Check their source, attempt and execution intervals against the exact attempt start; a new job ID or attempt number cannot make earlier CI or browser verdicts fresh.
+- Preserve multiple pending manual and scheduled releases in generated workflows and the toolkit's own publisher, up to [GitHub's 100-run queue limit](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs). Running releases remain protected from cancellation.
+
+### Changed
+
+- Pin the optional ARC controller candidate to 0.15.1, retain scale-set charts at 0.15.0, and record controller chart, archive and image identities separately. Record the four bounded reconciliation settings explicitly.
+- Support the exact 0.15.0 and 0.15.1 controller user-agent values during the private-worker rollback window, while retaining duplicate, substitution and unexpected-variable rejection.
+- Document controller recovery using a durable record of the deployed Helm revision, owned Deployment and Kubernetes context. Keep controller readiness and a completed canary as separate rollout checks.
+- Refresh the locked Renovate runtime, GitHub Actions and reusable-workflow references.
+
+### Upgrade
+
+Adopt a reviewed immutable toolkit revision explicitly. Existing copied release clients and generated workflows need a reviewed installer refresh to receive the GET recovery, rerun validation and release queue changes. This source package does not update consumer pins, register runners or deploy the ARC controller. Qualify any controller rollout separately using the documented admission, capacity, canary and rollback checks.
+
+### Security
+
+Authentication, certificate, missing-resource and rate-limit failures are not retried. Writes remain single attempts; streamed downloads retain their existing time, size, disk-space and digest limits. Rerun validation fails closed on missing or inconsistent job and step timing; first-attempt behavior remains unchanged. Candidate source, provenance, version, complete asset inventory and payload checks remain required. The controller admission change allows only the two exact reviewed user-agent values and does not broaden worker permissions.
+
+## [0.1.9] - 2026-11-02
+
+### Fixed
+
+- Reassess 211 changed upstream advisory records against their previous canonical contents and the retained runner-image source evidence. Update only reviewed advisory identities; keep the existing source, component, prerequisite and complete-scan acceptance checks.
+- Retain explicit evidence of severity, CVSS, title, date and reference changes, including materially revised CVSS vectors. A changed description or affected source path still requires a new review.
+
+### Upgrade
+
+Adopt a reviewed immutable toolkit revision explicitly when building runner images. This source package does not update existing consumer pins, register runners or deploy images. Its release qualification and each image producer run have separate exact-source identities; a source package release does not substitute for image or site/runtime acceptance.
+
+### Security
+
+This release updates reviewed applicability metadata, not upstream dependency versions. Existing component/source proofs must continue to establish non-applicability for every retained finding. New or unexplained advisory changes remain blocked by the full scan gate; no module-wide or rule-wide suppression is added.
+
+## [0.1.8] - 2026-10-27
+
+### Changed
+
+- Separate standalone fuzz candidate evidence from release evidence that requires a frozen publication plan.
+- Add opt-in historical Firefox qualification, quota-aware review scheduling and bounded runner resource profiles. Default runner selection and required application checks remain explicit consumer choices.
+- Ship native runner-image build, dependency and browser preparation helpers with artifact provenance, architecture checks and source-archive validation.
+- Add a read-only capacity preflight that accounts for assigned requests, init containers, runtime overhead and namespace quotas. Unsupported or incomplete resource evidence cannot produce a passing result; available resources do not establish scheduling or runtime acceptance.
+
+### Fixed
+
+- Use OSV's current Python enricher identifier so vulnerability scans inspect declared requirements without inventing a separate resolved dependency graph. Preserve actual findings, errors and the existing Scorecard reporting policy.
+- Reject incomplete current-attempt package sets when `versioning.required_build_receipts` declares the expected producers. The dedicated `--release-inventory-only` migration adds this check to known runtimes while preserving earlier receipt-identity checks and historical promotion policy.
+- Bind release package receipts and Actions artifact selection to the exact producer run attempt, including native assembly inputs. A partial rerun cannot publish earlier-attempt packages; complete reruns retain source, version, signature and payload checks.
+- Use the provisioned Ubuntu fallback package mirror for hosted browser workers while preserving the existing planning/browser budgets and required compatibility checks.
+- Preserve usable version metadata when migrating immutable workflow references to the canonical atomic Renovate updater, including coupled fuzz workflow and runtime pins.
+- Upload release assets through the existing draft release ID, with one bounded write and complete byte readback. Wait within one fixed deadline for current-run gate metadata without accepting skipped, failed or mismatched checks.
+- Validate source-bound Upgrade and Security guidance before reserving release versions. Preserve existing immutable version reservations and publication checks.
+- Retain required aggregate checks after workflow cancellation so incomplete dependencies reach their failure assertions.
+- Correct runner-image evidence, pinned browser prerequisites and VFS runtime source bindings; deployment still requires separate qualification.
+
+### Upgrade
+
+This source package does not deploy runner images or update consumer workflow pins. Adopt a reviewed immutable toolkit revision explicitly. Existing vendored publisher clients require the corresponding reviewed file update, and native image changes require artifact and workload qualification before activation. Keep the persistent release-version ledger and the previous qualified runtime for rollback.
+
+Refresh release producers, collectors and shared fuzz workflow pins together with the installer. Before publication starts, use **Re-run all jobs** only when the allocator and policy permit reusing the reservation. After publication begins or its outcome is uncertain, inspect tags, releases and assets before reserving a new policy-authorized run. Never reset the ledger or overwrite an immutable release to retry; earlier-attempt packages cannot fill a current-attempt gap.
+
+### Security
+
+Update the containerd build overlay to cilium/ebpf 0.22.0 with matching dependency and source hashes. Runner tooling builds use an unprivileged account and bind acceptance to the actual image payload. Remove the unused legacy Docker Distribution client. Update the locked scanner's x/net dependency to 0.62.0 and its required companion modules for the HTML parser fixes. Other runner dependency upgrades and image acceptance remain separately tracked; source publication is not a claim that every runner dependency finding is resolved.
+
+Consumers must retain least-privilege permissions, reviewed immutable workflow pins and trusted runner isolation. Publishing this source package does not rotate credentials or authorize changes to running services.
+
+## [0.1.7] - 2026-10-24
+
+### Security
+
+- Ship the maintained Cosign module overlay with go-chi/chi/v5 5.4.0, replacing the version affected by GHSA-j6qf-3m9c-vwj3. The source distribution includes these canonical generator inputs. No claim is made that the Cosign CLI exposes the affected HTTP middleware.
+
+### Upgrade
+
+Use this source package when regenerating signed-release consumers. Existing immutable workflow pins and copied files require an explicit reviewed update; publishing the package does not change runner routing, credentials, or deployed services.
+
+## [0.1.6] - 2026-10-20
+
+### Changed
+
+- Reserve 250m CPU for native LAN CI workers to improve startup under contention; the CPU limit and isolation settings remain unchanged.
+- Add explicit Linux browser scope and unavailable-runner handling while retaining the separate release qualification requirements.
+- Extend opt-in ARC configuration with reviewed listener placement, physical-capacity budgets, held reserve inventories and recovery guidance. Add bounded multi-profile NUC configuration and isolated gVisor candidate build artifacts.
+- Support optional closed build workers for qualified published tags, including named environment secrets, nightly rebuilds and promotion receipts bound to the publisher's time window.
+
+### Fixed
+
+- Prevent the macOS output-limit regression fixture from blocking on a full pipe before its simulated process wait, while retaining the output-limit assertion.
+- Preserve native ARC listener failure exit codes and bound admission checks without treating runner registration as accepted runtime capacity.
+- Read all paginated jobs after partial workflow reruns and validate every Scorecard result before upload.
+- Keep workflow/helper pins aligned and preserve consumer policy formatting during explicit runner adoption.
+- Document both shipped dependency locks needed to run the source distribution's generator and secret-adapter contracts.
+
+### Upgrade
+
+The source package version remains independent of consumer workflow pins. Review and adopt an immutable commit explicitly; publishing this candidate does not change existing runner routing, release policies or credentials.
+
+### Security
+
+Runner pools and candidate runtimes retain their existing admission holds. Source packaging, repository CI and beta publication do not establish isolation, storage, concurrency or workload acceptance, and do not authorize infrastructure activation.
+
+## [0.1.5] - 2026-10-18
+
+### Changed
+
+- Route Dependabot approval metadata through the trusted default branch, including manual recovery. Select the official `GITHUB_TOKEN` for Dependabot and retain the existing bot credential for maintainer-authored changes.
+- Add opt-in disposable worker profiles with bounded CPU and scratch storage, including disk, tmpfs and exclusive bind configurations. Preserve local runner images while pools are idle and wait for sandbox containerd before starting Docker.
+- Include an optional, single-repository NUC KVM CI profile with fixed resource limits and admission guards. It remains unqualified until the intended host, image, network and unchanged application jobs pass their separate checks; source publication does not activate it.
+- Validate resource maps and scratch limits against the Kubernetes CEL schema, and verify the visible filesystem before admitting tmpfs work.
+- Enable guest `sudo` for installers inside the dedicated gVisor runtime, preserving the host capability, filesystem and network boundaries.
+- Document Terraform-owned routing, staged qualification, quota waits and return to standard runner capacity.
+- Update the pinned Renovate runtime to 44.166.0 and align the internal setup and fuzz workflow references.
+
+### Fixed
+
+- Handle macOS process-group signal denial when a secret-control tool exits during an output-limit check. Preserve the redacted failure, bound process cleanup, and always close its pipes and selector, including when termination fails.
+- Install the pinned GitHub CLI in private runner images so metadata workflows can use `gh api --paginate --slurp`. Support bounded offline archive installation with the same artifact, executable and runtime checks; deployment still requires separate image qualification.
+
+### Upgrade
+
+The source package version is independent of consumer workflow pins. Adopt a reviewed immutable commit explicitly, keep the previous pin for rollback, and validate each selected worker profile before activation. Publishing this source release does not switch existing runner routing or qualify a cluster deployment.
+
+### Security
+
+Approval recovery reads trusted PR metadata without executing pull-request code and preserves the distinction between the Dependabot token and the existing review bot. Worker profiles remain opt-in; repository CI and source-package acceptance do not replace isolation, storage, concurrency or workload acceptance on the intended host. No credentials or installation-specific configuration are included in the source archive.
+
+## [0.1.4] - 2026-10-17
+
+- Add explicit private runner selection and repository-scoped, disposable ARC
+  worker profiles with bounded capacity, isolated metadata execution and native
+  Docker cgroup admission. Include both switch directions and retirement guidance.
+- Distribute the complete reusable-workflow closure from immutable commits into
+  private callers, retaining provenance hashes and rejecting source collisions.
+
+- Add operator-controlled GitHub secret delivery with explicit organization and
+  repository ownership, preserved organization visibility, pinned source bytes,
+  sealed-box encryption and durable journals for partial or uncertain writes.
+
+- Report whether an HCP secret plan has changes without exposing Terraform
+  output, and document convergence checks before consumer cutover.
+
+- Allow 35 minutes for each browser target, covering cold toolchain and browser
+  setup plus application acceptance and evidence upload. Planner, release-verdict
+  and application test timeouts are unchanged.
+- Add an offline synthetic recovery drill and independently checkpointed catalog
+  verification, with operator instructions and a recovery-exercise diagram.
+- Reject unsafe path ancestors and dangling HCP state links; bound external
+  process groups and reject incomplete input delivery.
+- Add an opt-in strict OpenSSL 3 transport profile for owned Python HTTPS calls,
+  preserving stricter platform defaults and rejecting credential redirects.
+- Document project governance, complete source-release security scope and
+  OpenSSF evidence with an official live assessment badge.
+
+- Make Ed448 signing-preflight regression tests deterministic with an explicitly
+  public test key, retaining real signing, verification and tamper rejection.
+- Allow 15 minutes for browser planning, including cold Node 22 installation on
+  newly created runners. Browser execution and release-verdict budgets are unchanged.
+- Add an age-encrypted recovery catalog, explicit OCI secret publication with
+  revision and concurrency checks, and immutable verified private-file delivery.
+- Add isolated local Terraform roots for OCI topology and HCP write-only
+  variables; include recovery, rotation and partial-failure runbooks.
+- Test real encryption recovery on Linux and macOS with Python 3.12 and 3.14.
+  Adoption is opt-in: existing consumers and their credentials are unchanged.
+
+
+- Honor configured Git commit signing in automatic version-preparation PRs,
+  failing before publication if the requested signature cannot be created.
+- Install both shipped dependency locks before source-archive acceptance so the
+  secret adapter contracts run in the isolated test environment.
+- Qualify the native GitHub CLI and patched Cosign release tooling; validate the
+  current Scorecard report and explicit Ubuntu 26.04 browser targets.
+- Preserve literal HCP variable descriptions and explicitly bind repository
+  Dependabot secret delivery to its configured destination.
+
+### Upgrade
+
+Download the source archive and run its documented acceptance checks. Workflow
+consumers retain their existing immutable pins until a separate reviewed update.
+Secret-control adoption is explicit: preserve an independently recoverable key,
+verify the encrypted backup and review exact destinations before publication.
+Existing services and infrastructure are not deployed by this source release.
+
+### Security
+
+Secret delivery now validates destination ownership, ciphertext provenance and
+partial-write receipts. The TLS and release-signing changes retain verification
+and fail closed on mismatched evidence. Archive acceptance includes the real
+secret-adapter contracts. No deployment, device or remote backup acceptance is
+claimed by these source checks.
+
+## [0.1.3] - 2026-10-16
+
+- Accept explicitly selected Intel macOS runners in the complete browser release
+  matrix while preserving all 35 targets, the five required targets and exact
+  browser-generation pins.
+- Treat ARM and Intel macOS runners as the same operating-system slot when
+  detecting duplicate coverage; reject Intel targets on a non-x64 runner.
+
+### Upgrade
+
+Consumer workflow pins remain unchanged until explicitly updated. A consumer
+that requires Intel for a browser generation must review its inventory override
+and qualify the same application scenarios on that runner. Regenerating the
+default inventory does not preserve custom runner choices automatically.
+
+### Security
+
+This corrects release admission for an already supported runner label without
+allowing duplicate macOS entries to replace missing Linux or Windows coverage.
+Candidate identity, complete browser evidence and existing release gates remain
+required. No deployment or physical-device compatibility is implied.
+
+## [0.1.2] - 2026-10-14
+
+- Require positive engine execution counts and retained instrumentation evidence
+  for Python seed replay and RC campaigns; reject setup-only false passes.
+- Validate required seed corpora and Go module files before campaigns, and retain
+  bounded generated Go corpus snapshots with measured counts and sizes.
+- Bound source Go regression retention across packages, excluding links, saved
+  diagnostics and vendored dependencies, and reserve the internal preflight name.
+- Reject explicitly malformed optional toolkit workflow configurations instead
+  of silently treating falsey values as absent.
+- Add selective, bounded Python fuzz preflight to ordinary CI while keeping
+  time-budgeted mutation campaigns exclusive to public-repository RCs.
+- Enforce matching immutable fuzz workflow references and preserve generated
+  workflow and source-package contracts.
+
+### Upgrade
+
+Download the source archive and follow `docs/self-release.md` to install the
+shipped locked dependencies and validate the extracted source. Consumer workflow
+pins remain independent of this source-package version. Consumers adopting this
+runtime must keep their policy, wrapper and runtime references consistent and
+include valid seed corpora; existing invalid configurations now fail early.
+
+### Security
+
+Schema 2 campaign reports bind actual executions, coverage and retained preflight
+proof to the candidate source. Required seed corpora reject links and truncation,
+and Go module selection remains confined to the repository. This closes evidence
+validation gaps without weakening ordinary CI or claiming untested deployment
+and device compatibility.
+
+## [0.1.1] - 2026-10-13
 
 - Add versioned source candidates with deterministic archives, an explicit source
   inventory, version receipts and contract tests against the extracted source.
@@ -9,6 +442,20 @@
 - Reject JSON numbers that overflow finite floating-point representation before
   accepting OCI metadata, preserving canonical JSON round trips.
 - Keep source distribution versions independent of consumer workflow commit pins.
+
+### Upgrade
+
+Download the candidate source archive and follow `docs/self-release.md` to install
+its locked development dependencies and rerun the extracted-source tests. Existing
+consumers keep their immutable workflow commits until explicitly updated; source
+candidate versions are independent of those workflow references.
+
+### Security
+
+The OCI metadata reader now rejects overflowing JSON numbers. RCs additionally
+record bounded, isolated Linux campaigns over the metadata and version-policy
+parsers. Review the evidence attached to the exact candidate tag before adopting
+it. These software checks do not certify hardware integrations or deployed systems.
 
 ## 0.1.0 - 2026-09-12
 

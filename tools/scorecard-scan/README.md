@@ -1,6 +1,6 @@
 # Fail-closed Scorecard scanner
 
-Build with Go 1.27.2 and run with Git available on PATH:
+Build with Go 1.27.4 and run with Git available on PATH:
 
 ```sh
 go build -mod=readonly -o scorecard-scan .
@@ -41,12 +41,29 @@ removes stale output and returns an error. SARIF is written atomically only afte
 validation and formatting succeed. The scanner exits with an error after a 15-minute deadline even when an upstream
 rate-limit wait ignores context cancellation. A late scan result cannot write SARIF.
 
+OpenTelemetry SDK and trace dependencies are updated to `1.47.0` for
+[GHSA-q7gw-24fr-5p69](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69).
+The regression test checks that valid replacement characters count toward a
+configured attribute length limit, together with ASCII and Unicode controls.
+
 Dependencies are locked by `go.mod` and `go.sum`. OSV Scanner is updated to 2.6.0
 to replace the obsolete whole Docker module with the maintained Moby client/API
 modules. Additional transitive patches address reported advisories. YAML v4 is
 explicitly resolved to rc.3 because Scorecard's actionlint parser needs its rich
 error API; the newer YAML API used by OSV's unrelated command test helper is
 incompatible. No vulnerability exclusions are added.
+
+The OSV client is supplied through Scorecard's public `WithVulnerabilitiesClient`
+interface. It preserves the default online advisory lookup, recursive manifest
+extraction, finding deduplication and upstream Go-stdlib treatment. For OSV 2.6,
+the Python dependency enricher is disabled by its current registered name,
+`transitivedependency/requirements`, while `python/requirements` extraction stays
+enabled. Scorecard 5.5.0 used an obsolete plugin name, allowing a fresh online
+dependency resolution to report versions that were not selected by the checked-in
+lock. This follows the [upstream correction](https://github.com/ossf/scorecard/blob/2ef237f4e967d18e600e71aa36ab3be640314650/clients/osv.go).
+Advisories affecting versions actually declared in requirements files are still
+reported; scanner errors and panics still fail the analysis. The evaluator,
+reporting thresholds and official SARIF formatter are unchanged.
 
 ```sh
 go test -mod=readonly ./...
@@ -57,3 +74,6 @@ go mod verify
 Regression tests check incomplete scans, stale output removal, commit mismatch,
 a single scan invocation, the exact upstream reporting policy, and official
 SARIF generation for both clean results and findings with file locations.
+The SARIF version must match the selected, unreplaced Scorecard module. When
+updating Scorecard, update its version and upstream commit stamp in `main.go`
+together and verify that the upstream tag resolves to that commit.

@@ -12,9 +12,23 @@ Use Python 3.12 or later and actionlint 1.7.12. Create an isolated environment:
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-generator.txt
+python3 -m pip install --require-hashes --only-binary=:all: \
+  -r .github/requirements-generator.txt \
+  -r tools/secret_control/requirements-github-lock.txt
 bash scripts/ci.sh
 ```
+
+Install both existing lock files, as CI does. The GitHub secret-action lock
+includes PyNaCl, which the catalog-delivery and GitHub secret tests import during
+discovery. `bash scripts/ci.sh` reports missing requirements once with
+this install command instead of failing every importing module.
+
+The supervised release-process contracts need Linux Python 3.12+ or macOS Python
+3.13+ with `waitid(WNOWAIT)`; they skip with that reason on other interpreters.
+A local pass that skipped them is not the CI result, so the same preflight also
+warns when it sees such a skip coming or when `python3` on `PATH` is older than
+3.12 (helper scripts start with it). Activate the environment before running the
+suite.
 
 The unittest suite exercises the Python generators, vendored release engine,
 rejected authorization/provenance inputs and generated workflow contracts.
@@ -50,3 +64,21 @@ Each toolkit revision is identified by its Git commit. Consumers pin reviewed
 immutable commits and explicitly regenerate; updating this repository does not
 automatically update their installed copy. Follow each consumer's build and
 device acceptance procedure before publishing an application release.
+
+## Review, licensing and coding conventions
+
+Contributions must be compatible with the [MIT license](LICENSE); retain
+third-party notices and identify copied or vendored source. Python code follows
+PEP 8 naming and readable explicit control flow; use the checked-in Ruff rules.
+Go code follows gofmt and go vet; shell entry points use explicit error handling
+and quoted arguments; workflow YAML uses immutable third-party action pins and
+least-privilege permissions. Keep inline JavaScript syntax checked. Terraform
+examples follow `terraform fmt` and the checked-in provider lockfiles. Required
+checks enforce the relevant configured tools; this is not a claim that every
+possible style rule is enabled for every language.
+
+The maintainer reviews scope, compatibility and reported evidence under
+[GOVERNANCE.md](GOVERNANCE.md). All participants follow
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Major new functions require tests; every
+bug fix requires a focused regression when technically feasible and an explicit
+explanation otherwise. Document test commands/results in the pull request.

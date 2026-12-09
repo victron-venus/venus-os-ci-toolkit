@@ -61,6 +61,7 @@ def arguments(**changes):
         qualifying_job=["portable", "browser-client", "wire-contracts"],
         signing_fingerprint="unused",
         stage_only=False,
+        skip_receipt_only=False,
     )
     for key, value in changes.items():
         setattr(result, key, value)
@@ -312,6 +313,7 @@ class QualificationTests(unittest.TestCase):
                         status=status, conclusion=conclusion
                     )
                     if (status, conclusion) in {
+                        ("queued", None),
                         ("in_progress", None),
                         ("completed", "success"),
                     }:
@@ -325,6 +327,62 @@ class QualificationTests(unittest.TestCase):
                             f"(status={status if status is not None else 'null'}, "
                             f"conclusion={conclusion if conclusion is not None else 'null'})",
                         )
+
+    def queued_sequence(self, states):
+        """Return actual fake-API snapshots in order, with all other reads intact."""
+        args = arguments()
+        source = qualified_source(args)
+        snapshots = [run_info(args) | change for change in states]
+        original_request = source.request
+
+        def request(path, **kwargs):
+            if path == f"actions/runs/{args.run_id}":
+                return snapshots.pop(0)
+            return original_request(path, **kwargs)
+
+        source.request = request
+        return source, args
+
+    def test_persistent_queued_snapshot_needs_successful_exact_attempt_jobs(self):
+        source, args = self.queued_sequence([{"status": "queued"}] * 2)
+        self.assertEqual(vu.qualify(source, args)["status"], "queued")
+        self.assertEqual(source.writes, [])
+        mutations = [
+            lambda jobs: jobs.pop(),
+            lambda jobs: jobs.append(deepcopy(jobs[0])),
+            lambda jobs: jobs[0].update(status="queued", conclusion=None),
+            lambda jobs: jobs[0].update(status="in_progress", conclusion=None),
+            lambda jobs: jobs[0].update(conclusion="skipped"),
+            lambda jobs: jobs[0].update(conclusion="failure"),
+            lambda jobs: jobs[0].update(run_id=18),
+            lambda jobs: jobs[0].update(run_attempt=1),
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                source, args = self.queued_sequence([{"status": "queued"}])
+                mutation(source.values[f"actions/runs/{args.run_id}/attempts/{args.run_attempt}/jobs"]["jobs"])
+                with self.assertRaisesRegex(vu.ReleaseError, "Required job did not succeed"):
+                    vu.qualify(source, args)
+                self.assertEqual(source.writes, [])
+
+    def test_run_identity_and_terminal_state_are_rechecked_after_job_reads(self):
+        for changed in (
+            {"run_attempt": 3},
+            {"workflow_id": 32},
+            {"head_sha": "b" * 40},
+            {"event": "pull_request"},
+            {"status": "completed", "conclusion": "failure"},
+            {"status": "completed", "conclusion": "cancelled"},
+            {"status": "completed", "conclusion": "timed_out"},
+        ):
+            with self.subTest(changed=changed):
+                source, args = self.queued_sequence([{"status": "queued"}, changed])
+                with self.assertRaises(vu.ReleaseError):
+                    vu.qualify(source, args)
+                self.assertEqual(source.writes, [])
+        source, args = self.queued_sequence([{"status": "queued", "run_attempt": 3}])
+        with self.assertRaisesRegex(vu.ReleaseError, "Run identity mismatch"):
+            vu.qualify(source, args)
 
     def test_run_state_diagnostic_never_echoes_untrusted_values(self):
         for value in ("secret-fixture\n::error::injected", "x" * 10000, 0, True):
@@ -369,7 +427,7 @@ class QualificationTests(unittest.TestCase):
             ("event", "pull_request"),
             ("event", "workflow_run"),
             ("head_repository", {"full_name": "foreign/core"}),
-            ("status", "queued"),
+            ("status", "waiting"),
             ("conclusion", "failure"),
         ]:
             args = arguments()
@@ -430,6 +488,7 @@ class TransportTests(unittest.TestCase):
 
     def test_only_actual_404_can_skip_existing_vendor_branch_verification(self):
         path = "git/ref/heads/codex/vendor-" + "a" * 64
+        github = vu.GitHub("example/core", "dummy")
         for status in (401, 403, 404, 429, 503):
             result = subprocess.CompletedProcess(
                 [],
@@ -442,10 +501,10 @@ class TransportTests(unittest.TestCase):
                 patch.object(vu.subprocess, "run", return_value=result) as command,
             ):
                 if status == 404:
-                    self.assertIsNone(vu.GitHub("example/core", "dummy").optional(path))
+                    self.assertIsNone(github.optional(path))
                 else:
                     with self.assertRaises(vu.GitHubError) as error:
-                        vu.GitHub("example/core", "dummy").optional(path)
+                        github.optional(path)
                     self.assertFalse(error.exception.not_found)
                     self.assertEqual(str(error.exception), "GitHub request failed")
                 command.assert_called_once()
@@ -456,11 +515,11 @@ class TransportTests(unittest.TestCase):
 
     def test_missing_headers_do_not_establish_absent_vendor_branch(self):
         result = subprocess.CompletedProcess([], 1, b"", b"gh: Not Found (HTTP 404)")
+        github = vu.GitHub("example/core", "dummy")
+        path = "git/ref/heads/codex/vendor-" + "a" * 64
         with patch.object(vu.subprocess, "run", return_value=result) as command:
             with self.assertRaises(vu.GitHubError) as error:
-                vu.GitHub("example/core", "dummy").optional(
-                    "git/ref/heads/codex/vendor-" + "a" * 64
-                )
+                github.optional(path)
         self.assertFalse(error.exception.not_found)
         command.assert_called_once()
 
@@ -566,6 +625,32 @@ class TransportTests(unittest.TestCase):
         parsed = vu.parse_args(argv)
         self.assertEqual(parsed.source_dir, Path.cwd() / "producer")
         self.assertEqual(parsed.target_dir, Path.cwd() / "consumer")
+        self.assertFalse(parsed.skip_receipt_only)
+        self.assertTrue(vu.parse_args(argv + ["--skip-receipt-only"]).skip_receipt_only)
+
+    def test_jobs_pagination_requires_complete_consistent_inventory(self):
+        github = vu.GitHub("example/core", "source-secret")
+        jobs = [{"name": str(index)} for index in range(101)]
+        path = "actions/runs/17/attempts/2/jobs"
+        with patch.object(github, "request", side_effect=[
+            {"total_count": 101, "jobs": jobs[:100]},
+            {"total_count": 101, "jobs": jobs[100:]},
+        ]) as request:
+            self.assertEqual(github.pages(path, "jobs"), jobs)
+            self.assertEqual(request.call_args_list[-1].args[0], path + "?per_page=100&page=2")
+        invalid = [
+            [{"total_count": 101, "jobs": jobs[:3]}],
+            [{"jobs": jobs[:3]}],
+            [{"total_count": True, "jobs": []}],
+            [{"total_count": 0, "jobs": jobs[:1]}],
+            [{"total_count": 101, "jobs": jobs[:100]}, {"total_count": 102, "jobs": jobs[100:]}],
+            [{"total_count": 101, "jobs": jobs[:100]}, {"total_count": 101, "jobs": []}],
+            [{"total_count": 101, "jobs": jobs[:100]}, vu.GitHubError("unavailable")],
+        ]
+        for responses in invalid:
+            with self.subTest(responses=responses), patch.object(github, "request", side_effect=responses):
+                with self.assertRaises(vu.ReleaseError):
+                    github.pages(path, "jobs")
 
     def test_api_rejects_arbitrary_routes_methods_and_non_draft_mutations(self):
         github = vu.GitHub("example/core", "source-secret")
@@ -759,6 +844,111 @@ class GitDeliveryTests(unittest.TestCase):
             return original(directory, *args, **kwargs)
 
         return invoke
+
+    def install_previous_bundle(self, *, mutate=None, missing=None):
+        """Install a truthful older receipt without claiming new source provenance."""
+        previous = deepcopy(self.manifest)
+        previous["version"] = "0.0.9"
+        previous["source"]["files"]["src/Core.kt"] = vu.digest(b"older source")
+        previous["source"]["sha256"] = vu.digest(json.dumps(
+            previous["source"]["files"], separators=(",", ":")
+        ).encode())
+        files = self.files | {self.args.manifest: vu.json_bytes(previous)}
+        if mutate:
+            mutate(files, previous)
+        for name, path in vu.target_paths(self.args).items():
+            destination = self.args.target_dir / path
+            if name == missing:
+                destination.unlink(missing_ok=True)
+            else:
+                destination.write_bytes(files[name])
+        fixture_git(self.args.target_dir, "add", "vendor")
+        fixture_git(self.args.target_dir, "commit", "-m", "previous bundle", "--no-gpg-sign")
+        self.base = vu.git_text(self.args.target_dir, "rev-parse", "HEAD")
+        self.target.values[vu.MAIN_REF]["object"]["sha"] = self.base
+        self.args.stage_only = True
+        return files
+
+    def test_receipt_only_opt_in_preserves_original_provenance_and_checkout(self):
+        previous = self.install_previous_bundle()
+        self.args.skip_receipt_only = True
+        with patch.object(vu, "prepare_commit", side_effect=AssertionError("unexpected write")):
+            result = vu.deliver(self.source, self.target, self.args, self.files, self.manifest)
+        self.assertEqual(result, {
+            "status": "noop", "reason": "receipt-only", "target_sha": self.base,
+            "manifest_sha256": vu.digest(previous[self.args.manifest]),
+            "qualified_manifest_sha256": self.manifest_hash,
+        })
+        self.assertEqual((self.args.target_dir / "vendor" / self.args.manifest).read_bytes(),
+                         previous[self.args.manifest])
+        self.assertEqual(vu.git_text(self.args.target_dir, "rev-parse", "HEAD"), self.base)
+        self.assertEqual(vu.git_text(self.args.target_dir, "status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(self.target.writes, [])
+
+    def test_receipt_only_default_still_proposes_metadata_update(self):
+        self.install_previous_bundle()
+        result = vu.deliver(self.source, self.target, self.args, self.files, self.manifest)
+        self.assertEqual(result["status"], "staged")
+        vu.signature(self.args.target_dir, result["commit"], self.fingerprint)
+
+    def test_changed_copied_payload_and_uncopied_bundle_artifact_are_not_skipped(self):
+        self.install_previous_bundle()
+        self.args.skip_receipt_only = True
+        for name in ["core.js", "core.jar"]:
+            with self.subTest(name=name):
+                files = self.files | {name: b"new payload"}
+                manifest = deepcopy(self.manifest)
+                manifest["artifacts"][name] = {"bytes": len(files[name]), "sha256": vu.digest(files[name])}
+                files[self.args.manifest] = vu.json_bytes(manifest)
+                vu.validate_manifest(files, self.args)
+                result = vu.deliver(self.source, self.target, self.args, files, manifest)
+                self.assertEqual(result["status"], "staged")
+
+    def test_changed_license_is_not_skipped(self):
+        self.args.copy_file.append("LICENSE")
+        self.args.artifact_file.append("LICENSE")
+        self.files["LICENSE"] = b"original license"
+        self.manifest["artifacts"]["LICENSE"] = {
+            "bytes": len(self.files["LICENSE"]), "sha256": vu.digest(self.files["LICENSE"])
+        }
+        self.files[self.args.manifest] = vu.json_bytes(self.manifest)
+        self.install_previous_bundle()
+        self.args.skip_receipt_only = True
+        self.files["LICENSE"] = b"updated license"
+        self.manifest["artifacts"]["LICENSE"] = {
+            "bytes": len(self.files["LICENSE"]), "sha256": vu.digest(self.files["LICENSE"])
+        }
+        self.files[self.args.manifest] = vu.json_bytes(self.manifest)
+        vu.validate_manifest(self.files, self.args)
+        result = vu.deliver(self.source, self.target, self.args, self.files, self.manifest)
+        self.assertEqual(result["status"], "staged")
+
+    def test_invalid_previous_receipts_are_repaired_instead_of_skipped(self):
+        def corrupt(files, manifest):
+            if corruption == "json":
+                files[self.args.manifest] = b"invalid"
+                return
+            if corruption == "source":
+                manifest["source"]["sha256"] = "0" * 64
+            elif corruption == "hash":
+                manifest["artifacts"]["core.js"]["sha256"] = "0" * 64
+            else:
+                manifest["artifacts"]["core.js"]["bytes"] += 1
+            files[self.args.manifest] = vu.json_bytes(manifest)
+        for corruption in ["json", "source", "hash", "size"]:
+            with self.subTest(corruption=corruption):
+                self.install_previous_bundle(mutate=corrupt)
+                self.args.skip_receipt_only = True
+                result = vu.deliver(self.source, self.target, self.args, self.files, self.manifest)
+                self.assertEqual(result["status"], "staged")
+
+    def test_missing_payload_or_receipt_is_repaired(self):
+        for missing in ["core.js", self.args.manifest]:
+            with self.subTest(missing=missing):
+                self.install_previous_bundle(missing=missing)
+                self.args.skip_receipt_only = True
+                result = vu.deliver(self.source, self.target, self.args, self.files, self.manifest)
+                self.assertEqual(result["status"], "staged")
 
     def test_source_receipt_and_stale_tree(self):
         vu.verify_source(self.source, self.args, self.manifest)

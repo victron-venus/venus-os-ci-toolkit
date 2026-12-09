@@ -37,6 +37,63 @@ class GeneratorTest(unittest.TestCase):
             "validation_workflows": ["ci.yml", "codeql.yml"],
         }
 
+    def test_release_triggers_share_a_non_cancelling_queue(self):
+        """A scheduled release must not replace a waiting manual release."""
+        for promotion in (None, "final-build", "promote-bytes"):
+            with self.subTest(promotion=promotion):
+                policy = dict(self.policy)
+                if promotion is not None:
+                    policy["versioning"] = {
+                        "schema": 1,
+                        "promotion": promotion,
+                        "files": [{"path": "version", "format": "text"}],
+                    }
+                workflow = installer.release(policy)
+                self.assertEqual(
+                    set(workflow["on"]), {"push", "schedule", "workflow_dispatch"}
+                )
+                self.assertEqual(
+                    workflow["concurrency"],
+                    {
+                        "group": "release-${{ github.repository }}",
+                        "cancel-in-progress": False,
+                        "queue": "max",
+                    },
+                )
+
+    def test_rendered_release_queue_preserves_pr_cancellation(self):
+        """Consumer YAML queues releases without changing superseded PR handling."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            for name in (*self.policy["validation_workflows"], "release-build.yml"):
+                (workflows / name).write_text("on: {workflow_call: {}}\njobs: {}\n")
+            for single_entry in (False, True):
+                with self.subTest(single_entry=single_entry):
+                    policy = dict(self.policy, single_entry_ci=single_entry)
+                    (root / installer.POLICY_FILE).write_text(json.dumps(policy))
+                    files = installer.render(root)
+                    release = installer.yaml.load(
+                        files[".github/workflows/release-pipeline.yml"],
+                        Loader=installer.WorkflowLoader,
+                    )
+                    quality = installer.yaml.load(
+                        files[".github/workflows/quality-gate.yml"],
+                        Loader=installer.WorkflowLoader,
+                    )
+                    self.assertEqual(release["concurrency"]["queue"], "max")
+                    self.assertIs(release["concurrency"]["cancel-in-progress"], False)
+                    self.assertEqual(
+                        release["concurrency"]["group"],
+                        "release-${{ github.repository }}",
+                    )
+                    self.assertEqual(
+                        quality["concurrency"]["cancel-in-progress"],
+                        "${{ github.event_name == 'pull_request' }}",
+                    )
+                    self.assertNotIn("queue", quality["concurrency"])
+
     def test_rendered_contract_jobs_install_shipped_hash_locked_dependencies(self):
         """Legacy and single-entry release jobs install dependencies before tests."""
         with tempfile.TemporaryDirectory() as temp:
@@ -87,6 +144,28 @@ class GeneratorTest(unittest.TestCase):
                             self.assertTrue(
                                 any("unittest discover" in command for command in commands[1:])
                             )
+
+    def test_bounded_download_contract_runs_from_vendored_bundle(self):
+        """A generated consumer receives the compatible engine and stream tests."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            adapter = root / ".github/workflows/release-build.yml"
+            adapter.parent.mkdir(parents=True)
+            adapter.write_text("on: {workflow_call: {}}\njobs: {}\n")
+            files = installer.release_files(root, self.policy)
+            contract = ".github/release-tests/test_release_download.py"
+            self.assertIn(contract, files)
+            for name, content in files.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content)
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", ".github/release-tests",
+                 "-p", "test_release_download.py"],
+                cwd=root, capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Ran 35 tests", result.stderr)
 
     def test_runner_preflight_is_vendored_without_rewriting_build_adapter(self):
         """Consumers get the helper/tests; owned packaging integration stays explicit."""
@@ -472,12 +551,21 @@ jobs:
                 installer.validate_build_secrets(root, policy)
 
     def test_pr_and_queue_have_aggregate_gate(self):
-        """Run an unconditional aggregate gate for PR and merge-queue validation."""
+        """Keep the required aggregate executable after dependency cancellation."""
         result = installer.quality(self.policy)
         self.assertIn("pull_request", result["on"])
         self.assertIn("merge_group", result["on"])
         self.assertEqual(result["jobs"]["gate"]["name"], "CI gate")
         self.assertEqual(result["jobs"]["gate"]["if"], "${{ always() }}")
+
+    def test_toolkit_self_release_keeps_generated_queue(self):
+        """The checked-in publisher must retain the generated bounded queue."""
+        policy = json.loads((installer.ROOT / installer.POLICY_FILE).read_text())
+        workflow = installer.yaml.load(
+            (installer.ROOT / ".github/workflows/release-pipeline.yml").read_text(),
+            Loader=installer.WorkflowLoader,
+        )
+        self.assertEqual(workflow["concurrency"], installer.release(policy)["concurrency"])
 
     def test_toolkit_self_release_uses_original_tests_without_exported_copies(self):
         """Self qualification keeps full tests and dependencies without duplication."""
@@ -488,21 +576,38 @@ jobs:
         self.assertIn("python3 -m unittest discover -s tests -p 'test_*.py' -v", commands)
         self.assertTrue(any("--require-hashes --only-binary=:all: -r .github/requirements-generator.txt" in command
                             for command in commands))
+        self.assertTrue(any("-r tools/secret_control/requirements-github-lock.txt" in command
+                            for command in commands))
         setup_uv = [step for step in workflow["jobs"]["release-contracts"]["steps"]
                     if step.get("uses", "").startswith("astral-sh/setup-uv@")]
         self.assertEqual(len(setup_uv), 1)
         self.assertEqual(setup_uv[0]["uses"], installer.ACTION_REFS["astral-sh/setup-uv"])
-        self.assertEqual(setup_uv[0]["with"], {"version": "0.12.18"})
+        self.assertEqual(setup_uv[0]["with"], {"version": "0.13.4"})
         consumer = installer.release_contract_job(self.policy, None)
         self.assertFalse(any(step.get("uses", "").startswith("astral-sh/setup-uv@")
                              for step in consumer["steps"]))
         commands = [step.get("run", "") for step in consumer["steps"]]
         self.assertIn("python3 -m unittest discover -s .github/release-tests -p 'test_*.py' -v", commands)
         self.assertTrue(any(installer.CONTRACT_REQUIREMENTS in command for command in commands))
+        self.assertFalse(any("requirements-github-lock.txt" in command for command in commands))
+
+    def test_toolkit_quality_runs_python_discovery_once_and_keeps_ruff(self):
+        files = installer.render(installer.ROOT)
+        quality = installer.yaml.load(files[".github/workflows/quality-gate.yml"], Loader=installer.WorkflowLoader)
+        adapter_path = ".github/workflows/contract-tests.yml"
+        adapter = installer.yaml.load((installer.ROOT / adapter_path).read_text(), Loader=installer.WorkflowLoader)
+        contracts = next(job for job in quality["jobs"].values() if job.get("uses") == f"./{adapter_path}")
+        release = quality["jobs"]["release-contracts"]
+        self.assertEqual(contracts["if"], release["if"])
+        self.assertIn("release-contracts", quality["jobs"]["gate"]["needs"])
+        lint = adapter["jobs"]["python-typecheck-contract"]
+        self.assertEqual(lint["name"], "Workflow contracts")
+        self.assertIn("python3 -m ruff check --config ruff.toml .", [step.get("run") for step in lint["steps"]])
+        suite = "unittest discover -s tests -p 'test_*.py'"
+        self.assertEqual(sum(suite in step.get("run", "") for job in (release, lint) for step in job["steps"]), 1)
 
     def test_exported_workflow_tests_run_without_the_generator(self):
         """A consumer's mandatory regression suite is self-contained after rendering."""
-        exported = ".github/workflow-tests/test_workflow_yaml_contracts.py"
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             shutil.copytree(installer.ROOT / ".github/workflows", root / ".github/workflows")
@@ -510,12 +615,31 @@ jobs:
             # The canonical toolkit is itself a fuzz-enabled release consumer.
             shutil.copyfile(installer.ROOT / ".github/fuzz.json", root / ".github/fuzz.json")
             files = installer.render(root)
-            for name in ("test_release_control.py", "test_version_plan.py", "test_versioned_release.py"):
-                self.assertIn(".github/release-tests/" + name, files)
-            for name in ("scripts/workflow_contracts.py", exported):
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(files[name])
+            for name in ("test_release_control.py", "test_github_missing_status.py",
+                         "test_version_plan.py", "test_versioned_release.py",
+                         "test_release_create.py"):
+                self.assertIn(".github/release-tests/" + name, tuple(files))
+            pagination_test = ".github/release-tests/test_github_missing_status.py"
+            rendered = subprocess.run(
+                [sys.executable, str(installer.ROOT / "scripts/install_release.py"),
+                 str(root)],
+                cwd=installer.ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(rendered.returncode, 0, rendered.stdout + rendered.stderr)
+            self.assertEqual(
+                (root / pagination_test).read_bytes(),
+                files[pagination_test].encode("utf-8"),
+            )
+            self.assertEqual(
+                files[pagination_test],
+                installer.consumer_python(
+                    (installer.ROOT / "tests/test_github_http_transport.py").read_text()
+                ),
+            )
             run = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s",
                  ".github/workflow-tests", "-p", "test_*.py", "-v"],
@@ -526,6 +650,60 @@ jobs:
             # tying self-containment to the suite's evolving test count.
             self.assertIn("test_duplicate_top_level_and_nested_keys_are_rejected", run.stderr)
             self.assertIn("test_docker_actions_require_full_content_digest", run.stderr)
+            # Exercise the new transport tests with only the generated consumer
+            # bundle on sys.path, including its adapted lifecycle dependencies.
+            check = subprocess.run(
+                [sys.executable, str(installer.ROOT / "scripts/install_release.py"),
+                 str(root), "--check"],
+                cwd=installer.ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            generated_pagination = root / pagination_test
+            original_bytes = generated_pagination.read_bytes()
+            crlf_bytes = original_bytes.replace(b"\n", b"\r\n")
+            self.assertNotEqual(original_bytes, crlf_bytes)
+            generated_pagination.write_bytes(crlf_bytes)
+            newline_checkout = subprocess.run(
+                [sys.executable, str(installer.ROOT / "scripts/install_release.py"),
+                 str(root), "--check"],
+                cwd=installer.ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(
+                newline_checkout.returncode, 0,
+                newline_checkout.stdout + newline_checkout.stderr,
+            )
+            generated_pagination.write_bytes(original_bytes)
+            generated_pagination.write_text(
+                generated_pagination.read_text().replace("paged_wire", "page_wire", 1)
+            )
+            drift = subprocess.run(
+                [sys.executable, str(installer.ROOT / "scripts/install_release.py"),
+                 str(root), "--check"],
+                cwd=installer.ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertNotEqual(drift.returncode, 0)
+            self.assertIn(pagination_test, drift.stderr)
+            created = subprocess.run(
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s",
+                 ".github/release-tests", "-p", "test_release_create.py", "-v"],
+                cwd=root, capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+            self.assertIn("test_only_typed_ambiguous_responses", created.stderr)
+            self.assertIn("test_full_page_without_link_requires_an_extra_page", created.stderr)
+            self.assertIn("test_fresh_nonce_strict_current_attempt_and_consumed_ledger", created.stderr)
         steps = installer.quality(dict(self.policy, single_entry_ci=True))[
             "jobs"
         ]["workflow-contracts"]["steps"]
@@ -564,6 +742,11 @@ jobs:
         self.assertEqual(jobs["final"]["environment"], "release")
         self.assertIn("build == 'true'", jobs["final"]["if"])
         self.assertIn("build == 'false'", jobs["stable"]["if"])
+        setup_python = next(
+            step for step in jobs["stable"]["steps"]
+            if step.get("uses", "").startswith("actions/setup-python@")
+        )
+        self.assertEqual(setup_python["with"]["python-version"], "3.13")
         self.assertNotIn("environment", jobs["candidate"])
         self.assertTrue(
             any(
@@ -584,6 +767,11 @@ jobs:
                 for step in workflow["jobs"]["stable"]["steps"]
             )
         )
+        setup_python = next(
+            step for step in workflow["jobs"]["stable"]["steps"]
+            if step.get("uses", "").startswith("actions/setup-python@")
+        )
+        self.assertEqual(setup_python["with"]["python-version"], "3.13")
         self.assertFalse(
             any(
                 "version_plan" in step.get("run", "")

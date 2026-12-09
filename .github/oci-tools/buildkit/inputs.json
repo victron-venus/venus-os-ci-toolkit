@@ -1,0 +1,25 @@
+{
+  "go_version": "go1.27.4",
+  "source": {
+    "allowed_symlinks": {
+      "examples/kube-consistent-hash": "kubernetes/consistenthash"
+    },
+    "archive_sha256": "114a26e1a3d30fdb875ac869b404c09264b8f7bd7a085106b89b18dabd8dd651",
+    "commit": "8c579433824224dc64a158cf8734495b6e2b186a",
+    "compressed_bytes": 12147502,
+    "downstream_version": "v0.34.2+victron.security.2",
+    "locked_files": {
+      "go.mod": "64be837bd33c4a13c1a7acd1042b3486bf6352567d51f0d814274ef0787d4032",
+      "go.sum": "26284fe4c1bfb8b3582515f6593d2ec0d6c3a8ea5bdea6e629fca11cfab169ca",
+      "modules.json": "9416a5102a989244a1c6217bcb164a6f002c5fa32d79da6cdd17312405ae2daa"
+    },
+    "original_locks": {
+      "go.mod": "4eb5c9ccb202ca5031f7a9ba12a00f8ca49915b65e1e633a1fc22408883a12fe",
+      "go.sum": "7531653b198978d003580b312f5b7ad4b874c88f3a95adf4dcef8084dcbe6437"
+    },
+    "release_tag": "v0.34.2",
+    "repository": "moby/buildkit",
+    "root": "buildkit-8c579433824224dc64a158cf8734495b6e2b186a",
+    "vendor_sha256": "d7dc181c966ee3393ea2088f8fa3451923777c3499d1913b8eff703dc466a806"
+  }
+}

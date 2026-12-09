@@ -1,0 +1,482 @@
+{
+  "archive_members": [
+    {
+      "mode": 33188,
+      "name": "debian-binary",
+      "sha256": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
+      "size": 4
+    },
+    {
+      "mode": 33188,
+      "name": "control.tar.zst",
+      "sha256": "f526d5c2b628eef6d5ca3bc39902c95090e6b5c1f342dd3a8d35dcb7b1bc84de",
+      "size": 24134
+    },
+    {
+      "mode": 33188,
+      "name": "data.tar.zst",
+      "sha256": "f47bac5171f7bcd9d2331c3c9095679dca7470113e87a2a94bab08b8ad626871",
+      "size": 1687603
+    }
+  ],
+  "control_members": [
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": ".",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "path": "control",
+      "sha256": "004919b164f290a03b7ded6546554da9f5e2753671a7010498f893062b66a186",
+      "size": 632,
+      "type": "file",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "path": "md5sums",
+      "sha256": "887774af1b682d5867ff38108d293669845eaff494d8d42d3fd2355b742de1d7",
+      "size": 65506,
+      "type": "file",
+      "uid": 0
+    }
+  ],
+  "data_directories": [
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": ".",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/asm-generic",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/drm",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/android",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/byteorder",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/caif",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/can",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/cifs",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/dvb",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/genwqe",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/hdlc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/hsi",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/iio",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/isdn",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/misc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/mmc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter/ipset",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter_arp",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter_bridge",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter_ipv4",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/netfilter_ipv6",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/nfsd",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/raid",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/sched",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/spi",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/sunrpc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/surface_aggregator",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/tc_act",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/tc_ematch",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/linux/usb",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/misc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/misc/uacce",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/mtd",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/rdma",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/rdma/hfi",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/regulator",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/scsi",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/scsi/fc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/sound",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/sound/intel",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/sound/intel/avs",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/sound/sof",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/video",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/x86_64-linux-gnu",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/x86_64-linux-gnu/asm",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/include/xen",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/share",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/share/doc",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "path": "usr/share/doc/linux-libc-dev",
+      "size": 0,
+      "type": "directory",
+      "uid": 0
+    }
+  ],
+  "links": [],
+  "maintainer_scripts": [],
+  "payload_bytes": 6868657,
+  "payload_count": 990,
+  "schema": 1,
+  "special_members": []
+}

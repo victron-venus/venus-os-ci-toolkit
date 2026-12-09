@@ -2,10 +2,12 @@
 
 import copy
 import hashlib
+import io
 import json
 import os
 import subprocess
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -34,7 +36,7 @@ class AutofixContract(unittest.TestCase):
         }
         self.repository = {"full_name": REPO, "private": False, "visibility": "public", "archived": False}
         self.pr = {"number": 17, "state": "open", "draft": False,
-                   "head": {"sha": HEAD, "repo": {"full_name": "contributor/fork"}},
+                   "head": {"sha": HEAD, "repo": {"full_name": REPO}},
                    "base": {"repo": {"full_name": REPO}}}
         self.current = copy.deepcopy(self.pr)
         self.identity = dict(BOT)
@@ -54,6 +56,8 @@ class AutofixContract(unittest.TestCase):
         self.paginate_threads = False
         self.graphql_error = False
         self.fail_post = False
+        self.associated = [[{"number": 17}]]
+        self.open_pages = [[]]
 
     def api_process(self, command, **kwargs):
         self.assertEqual(command[:2], ["gh", "api"])
@@ -65,7 +69,11 @@ class AutofixContract(unittest.TestCase):
         elif path == "user":
             result = self.identity
         elif path == f"{BASE}/commits/{HEAD}/pulls?per_page=100":
-            result = [[{"number": 17}]]
+            result = self.associated
+        elif path.startswith(f"{BASE}/pulls?state=open&per_page=100&page="):
+            self.assertEqual(command[3:], [])
+            page = int(path.rsplit("=", 1)[1])
+            result = self.open_pages[min(page - 1, len(self.open_pages) - 1)]
         elif path == f"{BASE}/pulls/17":
             self.reads += 1
             result = self.pr if self.reads == 1 else self.current
@@ -93,7 +101,7 @@ class AutofixContract(unittest.TestCase):
         elif path == f"{BASE}/issues/17/comments":
             self.assertEqual(command[3:], ["--method", "POST", "--input", "-"])
             body = json.loads(kwargs["input"])["body"]
-            self.assertTrue(body.startswith("@coderabbitai autofix\n\n<!-- toolkit-coderabbit-autofix:v1 "))
+            self.assertTrue(body.startswith("@coderabbitai fix comments stacked pr\n\n<!-- toolkit-coderabbit-autofix:v1 "))
             self.assertNotIn("Do not execute", body)
             self.posted.append(body)
             if self.fail_post:
@@ -109,14 +117,107 @@ class AutofixContract(unittest.TestCase):
         with patch.dict(os.environ, self.environment, clear=True), patch("subprocess.run", side_effect=self.api_process):
             exec(compile(self.code, str(WORKFLOW), "exec"), {"__name__": "__main__"})  # noqa: S102
 
-    def marked_comment(self, head=HEAD, fingerprint=None, author=None):
+    def marked_comment(self, head=HEAD, fingerprint=None, author=None, *, legacy=False):
         fingerprint = fingerprint or hashlib.sha256(b"thread-1").hexdigest()
-        return {"user": author or BOT, "body": f"@coderabbitai autofix\n\n<!-- toolkit-coderabbit-autofix:v1 head={head} findings={fingerprint} -->"}
+        command = "@coderabbitai autofix" if legacy else "@coderabbitai fix comments stacked pr"
+        return {"user": author or BOT, "body": f"{command}\n\n<!-- toolkit-coderabbit-autofix:v1 head={head} findings={fingerprint} -->"}
 
-    def test_completed_fork_review_posts_fixed_command(self):
+    def test_open_fork_is_skipped_without_requesting_unsupported_delivery(self):
+        self.pr["head"]["repo"]["full_name"] = "contributor/fork"
+        self.current = copy.deepcopy(self.pr)
+        self.execute()
+        self.assertEqual(self.posted, [])
+        self.assertEqual(self.reads, 1)
+        self.assertEqual(self.thread_reads, 0)
+
+    def test_request_is_a_one_off_stacked_proposal_not_direct_autofix(self):
+        self.execute()
+        self.assertEqual(self.posted[0].splitlines()[0], "@coderabbitai fix comments stacked pr")
+
+    def test_legacy_request_still_deduplicates_current_head_or_findings(self):
+        for head, fingerprint in ((HEAD, "c" * 64), ("b" * 40, None)):
+            with self.subTest(head=head):
+                self.setUp()
+                self.comments = [[self.marked_comment(head=head, fingerprint=fingerprint, legacy=True)]]
+                self.execute()
+                self.assertEqual(self.posted, [])
+
+    def test_legacy_and_proposal_requests_share_the_same_three_round_cap(self):
+        self.comments = [[self.marked_comment(head=c * 40, fingerprint=c * 64, legacy=(c != "c"))
+                          for c in "bcd"]]
+        self.execute()
+        self.assertEqual(self.posted, [])
+
+    def test_unrelated_new_review_can_request_proposal_below_legacy_cap(self):
+        self.comments = [[self.marked_comment(head="b" * 40, fingerprint="c" * 64, legacy=True)]]
+        self.execute()
+        self.assertEqual(self.posted, [self.marked_comment()["body"]])
+
+    def test_completed_same_repository_review_posts_fixed_command(self):
         self.execute()
         self.assertEqual(self.posted, [self.marked_comment()["body"]])
         self.assertEqual(self.reads, 2)
+
+    def test_default_branch_commit_falls_back_to_exact_open_same_repo_head(self):
+        self.associated = [[]]
+        self.pr["base"]["ref"] = "release-preview"
+        self.pr["head"]["repo"]["full_name"] = REPO
+        self.current = copy.deepcopy(self.pr)
+        self.open_pages = [[copy.deepcopy(self.pr)]]
+        self.execute()
+        self.assertEqual(self.posted, [self.marked_comment()["body"]])
+        self.assertEqual(self.reads, 2)
+
+    def test_open_fallback_rejects_forks_wrong_heads_and_ineligible_prs(self):
+        for changes in ({"state": "closed"}, {"draft": True},
+                        {"head": {"sha": "b" * 40, "repo": {"full_name": REPO}}},
+                        {"head": {"sha": HEAD, "repo": {"full_name": "contributor/fork"}}},
+                        {"head": {"sha": HEAD, "repo": None}},
+                        {"base": {"repo": {"full_name": "other/repo"}}}):
+            with self.subTest(changes=changes):
+                self.setUp()
+                self.associated = [[]]
+                candidate = copy.deepcopy(self.pr)
+                candidate["head"]["repo"]["full_name"] = REPO
+                candidate.update(changes)
+                self.open_pages = [[candidate]]
+                self.execute()
+                self.assertEqual(self.posted, [])
+                self.assertEqual(self.reads, 0)
+
+    def test_open_fallback_paginates_then_deduplicates_before_existing_guards(self):
+        self.pr["head"]["repo"]["full_name"] = REPO
+        self.current = copy.deepcopy(self.pr)
+        self.open_pages = [[copy.deepcopy(self.pr)] * 100, [copy.deepcopy(self.pr)]]
+        self.execute()
+        self.assertEqual(self.posted, [self.marked_comment()["body"]])
+        self.assertEqual(self.reads, 2)
+
+    def test_open_fallback_overflow_or_malformed_page_never_posts_partial_results(self):
+        for rows in ([copy.deepcopy(self.pr)] * 100, {}, [None], [{"number": True}],
+                     [{"number": 0}], [copy.deepcopy(self.pr)] * 101):
+            with self.subTest(rows=repr(rows)[:100]):
+                self.setUp()
+                self.open_pages = [rows]
+                with self.assertRaisesRegex(RuntimeError, "open PR discovery|Open PR discovery"):
+                    self.execute()
+                self.assertEqual(self.posted, [])
+                self.assertEqual(self.reads, 0)
+
+    def test_fallback_does_not_bypass_current_head_review_or_final_re_read(self):
+        for changed in ("review", "head"):
+            with self.subTest(changed=changed):
+                self.setUp()
+                self.associated = [[]]
+                self.pr["head"]["repo"]["full_name"] = REPO
+                self.current = copy.deepcopy(self.pr)
+                self.open_pages = [[copy.deepcopy(self.pr)]]
+                if changed == "review":
+                    self.reviews[0][0]["commit_id"] = "b" * 40
+                else:
+                    self.current["head"]["sha"] = "b" * 40
+                self.execute()
+                self.assertEqual(self.posted, [])
 
     def test_manual_dispatch_uses_exact_head_and_defaults_can_dry_run(self):
         self.environment.update(GITHUB_EVENT_NAME="workflow_dispatch", PR_NUMBER="17", EXPECTED_HEAD=HEAD, DRY_RUN="true")
@@ -276,6 +377,94 @@ class AutofixContract(unittest.TestCase):
             self.assertIn("github.event.sender.login == 'coderabbitai[bot]'", job["if"])
             self.assertIn("github.event.sender.type == 'Bot'", job["if"])
             self.assertEqual(set(job["secrets"]), {"BOT_PAT"})
+
+
+class ApiReadRetry(unittest.TestCase):
+    """Exercise the real inline API helper without replaying the workflow task."""
+
+    def setUp(self):
+        workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+        code = next(s["run"] for s in workflow["jobs"]["request-autofix"]["steps"] if "run" in s)
+        scope = {"__name__": "api_contract_test"}
+        exec(compile(code, str(WORKFLOW), "exec"), scope)  # noqa: S102
+        self.api = scope["api"]
+        self.command = ["gh", "api", "user"]
+        self.success = subprocess.CompletedProcess(self.command, 0, '{"id": 123}', "")
+
+    def failure(self, message):
+        return subprocess.CalledProcessError(1, self.command, stderr=message)
+
+    def test_transient_reads_retry_with_bounded_backoff(self):
+        for error in (self.failure("unexpected end of JSON input"),
+                      self.failure("Get endpoint: unexpected EOF"),
+                      self.failure("read: connection reset by peer"),
+                      self.failure("dial tcp api.github.com:443: connect: connection refused"),
+                      self.failure("upstream unavailable (HTTP 503)"),
+                      subprocess.TimeoutExpired(self.command, 30)):
+            with self.subTest(error=error), patch("subprocess.run", side_effect=[error, error, self.success]) as run, \
+                    patch("time.sleep") as sleep, redirect_stderr(io.StringIO()) as log:
+                self.assertEqual(self.api("user", "test-token"), {"id": 123})
+                self.assertEqual(run.call_count, 3)
+                self.assertEqual([call.args for call in sleep.call_args_list], [(1,), (2,)])
+                self.assertTrue(all(call.kwargs["timeout"] == 30 for call in run.call_args_list))
+                self.assertIn("retry 2/3", log.getvalue())
+                self.assertIn("retry 3/3", log.getvalue())
+                self.assertNotIn("test-token", log.getvalue())
+
+    def test_empty_and_malformed_json_are_retried_for_reads(self):
+        for output in ("", " ", '{"partial":', '<html>Bad gateway</html>'):
+            with self.subTest(output=output), patch("subprocess.run", side_effect=[
+                    subprocess.CompletedProcess(self.command, 0, output, ""), self.success]) as run, \
+                    patch("time.sleep"), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.api("user", "test-token"), {"id": 123})
+                self.assertEqual(run.call_count, 2)
+
+    def test_failed_reads_stop_after_three_attempts_and_redact_token(self):
+        with patch("subprocess.run", side_effect=self.failure("connection reset test-token")) as run, \
+                patch("time.sleep") as sleep, redirect_stderr(io.StringIO()) as log:
+            with self.assertRaisesRegex(RuntimeError, r"connection reset \*\*\*"):
+                self.api("user", "test-token")
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertNotIn("test-token", log.getvalue())
+
+    def test_permanent_errors_do_not_retry_even_with_transient_text(self):
+        for detail in ("denied (HTTP 401)", "rate limit (HTTP 403)", "missing (HTTP 404)",
+                       "invalid (HTTP 422)", "rate limit (HTTP 429)",
+                       "unexpected end of JSON input (HTTP 403)", "unknown failure"):
+            with self.subTest(detail=detail), patch("subprocess.run", side_effect=self.failure(detail)) as run, \
+                    patch("time.sleep") as sleep:
+                with self.assertRaises(RuntimeError):
+                    self.api("user", "test-token")
+                self.assertEqual(run.call_count, 1)
+                sleep.assert_not_called()
+
+    def test_paginated_read_restarts_without_partial_results(self):
+        partial = subprocess.CompletedProcess(self.command, 0, '[[{"id": 999}],', "")
+        complete = subprocess.CompletedProcess(self.command, 0, '[[{"id": 123}], []]', "")
+        with patch("subprocess.run", side_effect=[partial, complete]) as run, patch("time.sleep"), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(self.api("user", "test-token", paginate=True), [[{"id": 123}], []])
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args_list[0].args, run.call_args_list[1].args)
+            self.assertEqual(run.call_args.args[0][-2:], ["--paginate", "--slurp"])
+
+    def test_no_post_is_retried_for_transient_or_malformed_response(self):
+        for path, payload in (("graphql", {"query": "query { viewer { login } }"}),
+                              ("repos/example/project/issues/17/comments", {"body": "test"})):
+            for response in (self.failure("unavailable test-token (HTTP 502)"),
+                             self.failure("unexpected end of JSON input"),
+                             subprocess.TimeoutExpired(self.command, 30),
+                             subprocess.CompletedProcess(self.command, 0, "", ""),
+                             subprocess.CompletedProcess(self.command, 0, '{"partial":', "")):
+                with self.subTest(path=path, response=response), \
+                        patch("subprocess.run", side_effect=[response]) as run, patch("time.sleep") as sleep:
+                    with self.assertRaises(RuntimeError) as raised:
+                        self.api(path, "test-token", payload=payload)
+                    self.assertNotIn("test-token", str(raised.exception))
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(run.call_args.args[0][-4:], ["--method", "POST", "--input", "-"])
+                    sleep.assert_not_called()
 
 
 if __name__ == "__main__":
