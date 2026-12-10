@@ -927,23 +927,25 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
 class VendoredCheckTests(unittest.TestCase):
     """The read-only drift check must fit every consumer, not one allow-listed repository."""
 
+    def write_policy(self, consumer, policy):
+        """Write the only file the read-only check inspects before rendering."""
+        (consumer / ".release-policy.json").write_text(json.dumps(policy), encoding="utf-8")
+
     def test_reviewed_compact_consumer_uses_the_compact_migration(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(
             installer.release_distribution_migration, "load_specification",
             return_value={"repository": "owner/reviewed"},
         ), patch.object(
-            installer.release_distribution_migration, "load_policy"
-        ) as policy, patch.object(
             installer.release_distribution_migration, "render",
             return_value={"scripts/release_control.py": "compact"},
         ) as compact, patch.object(
             installer, "render", return_value={"scripts/release.py": "full"}
         ) as full:
+            self.write_policy(Path(temporary), {"repository": "owner/reviewed"})
             self.assertEqual(
                 installer.check_vendored(Path(temporary)),
                 {"scripts/release_control.py": "compact"},
             )
-        policy.assert_called_once()
         compact.assert_called_once()
         full.assert_not_called()
 
@@ -952,21 +954,31 @@ class VendoredCheckTests(unittest.TestCase):
             installer.release_distribution_migration, "load_specification",
             return_value={"repository": "owner/reviewed"},
         ), patch.object(
-            installer.release_distribution_migration, "load_policy",
-            side_effect=ValueError(
-                "Compact migration requires the reviewed public promote-bytes consumer"
-            ),
-        ), patch.object(
             installer.release_distribution_migration, "render"
         ) as compact, patch.object(
             installer, "render", return_value={"scripts/release.py": "full"}
         ) as full:
+            self.write_policy(Path(temporary), {"repository": "owner/other"})
             self.assertEqual(
                 installer.check_vendored(Path(temporary)),
                 {"scripts/release.py": "full"},
             )
         compact.assert_not_called()
         full.assert_called_once()
+
+    def test_compact_policy_error_is_reported_instead_of_a_full_render(self):
+        """A reviewed consumer must see its own policy error, not posted drift."""
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(installer, "render") as full:
+            self.write_policy(Path(temporary), {
+                "repository": "owner/reviewed",
+                "versioning": {"schema": 1, "promotion": "copy-bytes"},
+            })
+            with self.assertRaisesRegex(ValueError, "promote-bytes consumer"):
+                installer.check_vendored(Path(temporary))
+        full.assert_not_called()
 
     def test_vendored_check_refuses_to_render(self):
         errors = io.StringIO()
