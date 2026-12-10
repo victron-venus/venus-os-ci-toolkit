@@ -914,6 +914,63 @@ class RegistryCredentialTests(unittest.TestCase):
             "beta:beta-secret",
         )
 
+    def test_namespaced_docker_hub_alias_does_not_cover_the_namespace(self):
+        """containers/image matches a namespace key literally, never by alias."""
+        with (
+            tempfile.TemporaryDirectory() as config_dir,
+            self.docker_environment(
+                config_dir,
+                {"auths": {"index.docker.io/alvit": {"auth": "b3duZXI6c2VjcmV0"}}},
+            ),
+            mock.patch.object(publisher.subprocess, "run") as run,
+        ):
+            with self.assertRaisesRegex(
+                ReleaseError, "No registry credentials for docker.io"
+            ), publisher.registry_credentials(["docker.io/alvit/ottplay-foss"]):
+                pass
+        run.assert_not_called()
+
+    def test_literal_docker_hub_namespace_key_is_a_login(self):
+        """A namespace key on the reference host covers its own repository."""
+        with (
+            tempfile.TemporaryDirectory() as config_dir,
+            self.docker_environment(
+                config_dir,
+                {"auths": {"docker.io/alvit": {"auth": "b3duZXI6c2VjcmV0"}}},
+            ),
+            mock.patch.object(publisher.subprocess, "run") as run,
+            publisher.registry_credentials(
+                ["docker.io/alvit/ottplay-foss"]
+            ) as overrides,
+        ):
+            self.assertEqual(overrides, {})
+        run.assert_not_called()
+
+    def test_aliased_namespace_helper_is_written_under_the_reference_host(self):
+        """A helper keyed by an alias must still write a key skopeo resolves."""
+        queries = []
+
+        def helper(command, **kwargs):
+            queries.append(kwargs.get("input"))
+            return subprocess.CompletedProcess(
+                command, 0, '{"Username":"alvit","Secret":"hunter2"}', ""
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as config_dir,
+            self.docker_environment(
+                config_dir, {"credHelpers": {"index.docker.io/alvit": "pass"}}
+            ),
+            mock.patch.object(publisher.subprocess, "run", side_effect=helper),
+        ):
+            with publisher.registry_credentials(
+                ["docker.io/alvit/ottplay-foss"]
+            ) as overrides:
+                _, config = self.materialized(overrides)
+                entry = config["auths"]["docker.io/alvit"]["auth"]
+                self.assertEqual(base64.b64decode(entry).decode(), "alvit:hunter2")
+        self.assertEqual(queries, ["index.docker.io/alvit"])
+
     def test_skopeo_helper_for_another_namespace_is_not_a_login(self):
         """A skopeo helper scoped to another namespace does not cover the image."""
         with (
