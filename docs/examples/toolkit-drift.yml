@@ -4,7 +4,7 @@
 # `.github/workflows/` and call it from a declared consumer workflow; GitHub does
 # not run it on its own. It reads `versioning.toolkit_revision` from
 # `.release-policy.json`, checks out that exact toolkit commit and runs the
-# pinned renderer's `--release-distribution-only --check`. Adoption steps are in
+# pinned renderer's `--vendored-check --check`. Adoption steps are in
 # ../CONSUMER_GUIDE.md.
 name: Toolkit vendor drift
 on:
@@ -41,4 +41,4 @@ jobs:
       - name: Install the renderer's locked YAML dependency
         run: "python3 -m pip install --require-hashes --only-binary=:all: -r .toolkit/.github/requirements-workflow-contracts.txt"
       - name: Compare the vendored files with the recorded toolkit revision
-        run: python3 .toolkit/scripts/install_release.py "$GITHUB_WORKSPACE" --release-distribution-only --check
+        run: python3 .toolkit/scripts/install_release.py "$GITHUB_WORKSPACE" --vendored-check --check

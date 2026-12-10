@@ -536,14 +536,13 @@ Keep that caller in `validation_workflows` when `ci_execution` is `local` or
 `self-hosted`; the renderer rejects an undeclared caller. The job reads
 `versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
 toolkit commit, installs its hash-locked YAML dependency and runs
-`--release-distribution-only --check`. A file that is changed, missing or partly
+`--vendored-check --check`. A file that is changed, missing or partly
 migrated fails the job with exit status 1. The check writes nothing and does not
 change the pin.
 
-The pinned revision must be `688ee41e` or later; it is the first revision whose
-renderer accepts `--release-distribution-only`. An older pin cannot run the
-check, so adopt the workflow together with a pin update. A consumer whose
-vendored files come from a partial migration fails closed unless the migration
-loader knows its policy: today it accepts only the reviewed compact consumer,
-`open-ott-play/ottplay-foss`. Run the check locally against the candidate pin
+The pinned revision must contain `install_release.py --vendored-check`. An older
+pin fails the job with an unknown option, so adopt the workflow together with a
+pin update. The mode is read-only: it compares the reviewed compact consumer
+through its compact migration and every other consumer with its own full render,
+and it never writes a file. Run the check locally against the candidate pin
 before you add the caller.
