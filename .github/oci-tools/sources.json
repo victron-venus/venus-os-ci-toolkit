@@ -49,8 +49,8 @@
   "header_disposition_sha256": "f6102428ab2d08d63c8ef94d12f7dc5ec960f790659b32d1acb35a60dfe0eb50",
   "locks_reviewed": true,
   "native_locks": {
-    "amd64": "95cc0a3074df51b97995cb2a4e69807454d4e56f0092f0a0526b655569c631f9",
-    "arm64": "1f5cac4505c95e3bf290215a037efde5bea53953f4615ceb9e40f7c1a8ecc74a"
+    "amd64": "bb7cf931cc63622f29be86b63c43c950f7b8c580e4d9127fde134411853822f7",
+    "arm64": "468e784780d4534d225a024a871989ba5050feafed8082588dfa7e36fae334da"
   },
   "schema": 1,
   "trivy": {

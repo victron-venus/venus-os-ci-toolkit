@@ -1556,6 +1556,17 @@ class QualificationTests(unittest.TestCase):
             self.assertEqual(packages["zlib1g-dev"]["version"], packages["zlib1g"]["version"])
             self.assertEqual(packages["zlib1g-dev"]["architecture"], arch)
 
+    def test_native_libzstd_development_package_matches_the_locked_runtime(self):
+        for arch in ("amd64", "arm64"):
+            data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())
+            packages = {package["name"]: package for package in data["packages"]}
+            # The hosted images carry libzstd-dev, which requires libzstd1 at exactly
+            # the same version. Locking the pair keeps apt upgrading it instead of
+            # proposing a removal that --no-remove then refuses.
+            self.assertEqual(packages["libzstd-dev"]["version"], packages["libzstd1"]["version"])
+            self.assertEqual(packages["libzstd-dev"]["architecture"], arch)
+            self.assertEqual(packages["libzstd-dev"]["source"], packages["libzstd1"]["source"])
+
     def test_native_glibc_packages_share_the_exact_runtime_version(self):
         version_members = ("libc6", "libc6-dev", "libc-dev-bin")
         versions = set()
