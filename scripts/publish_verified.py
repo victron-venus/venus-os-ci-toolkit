@@ -291,9 +291,12 @@ def configured_helpers(document, image):
     helpers = document.get("credHelpers")
     entries = {}
     if isinstance(helpers, dict):
-        entries = {
-            normalised_auth_key(key): (value, key) for key, value in helpers.items()
-        }
+        for key, value in helpers.items():
+            normalised = normalised_auth_key(key)
+            # A Docker Hub login is normally keyed by its canonical server URL.
+            # Keep that entry when an alias for the same registry appears too.
+            if normalised not in entries or key == DOCKER_HUB_SERVER:
+                entries[normalised] = (value, key)
     matches = [entries[key] for key in destination_auth_keys(image) if key in entries]
     if matches:
         return matches
@@ -343,8 +346,11 @@ def skopeo_login(image):
         if inline_login_present(stored, image):
             return True, None, server
         for helper, query in configured_helpers(stored, image):
+            # Docker keys a registry-only login by its server URL, not by the
+            # image host, so ask for the canonical server first.
             credential = docker_helper_credentials(
-                helper, query, host, "skopeo's containers auth file"
+                helper, resolved_key(query, server), host,
+                "skopeo's containers auth file",
             )
             if credential is not None:
                 return True, credential, resolved_key(query, server)
@@ -393,12 +399,20 @@ def _helper_login(helpers, host, server):
     credential = None
     owner = server
     for helper, query in helpers:
-        credential = docker_helper_credentials(helper, query, host)
+        # A registry-only key is stored under its server URL; a namespace key
+        # is queried as written.
+        credential = docker_helper_credentials(
+            helper, resolved_key(query, server), host
+        )
         if credential is not None:
             owner = resolved_key(query, server)
             break
     if credential is None and helpers and helpers[0][1] != host:
         credential = docker_helper_credentials(helpers[0][0], host, host)
+        if credential is not None:
+            # The fallback answered for the image host; the credential still
+            # belongs to the namespace the helper was configured for.
+            owner = resolved_key(helpers[0][1], server)
     return owner, credential
 
 
