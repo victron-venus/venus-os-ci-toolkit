@@ -956,5 +956,73 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                 migration.render(consumer)
 
 
+class VendoredCheckTests(unittest.TestCase):
+    """The read-only drift check must fit every consumer, not one allow-listed repository."""
+
+    def test_reviewed_compact_consumer_uses_the_compact_migration(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(
+            installer.release_distribution_migration, "load_policy"
+        ) as policy, patch.object(
+            installer.release_distribution_migration, "render",
+            return_value={"scripts/release_control.py": "compact"},
+        ) as compact, patch.object(
+            installer, "render", return_value={"scripts/release.py": "full"}
+        ) as full:
+            self.assertEqual(
+                installer.check_vendored(Path(temporary)),
+                {"scripts/release_control.py": "compact"},
+            )
+        policy.assert_called_once()
+        compact.assert_called_once()
+        full.assert_not_called()
+
+    def test_other_consumer_is_compared_with_its_full_render(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(
+            installer.release_distribution_migration, "load_policy",
+            side_effect=ValueError(
+                "Compact migration requires the reviewed public promote-bytes consumer"
+            ),
+        ), patch.object(
+            installer.release_distribution_migration, "render"
+        ) as compact, patch.object(
+            installer, "render", return_value={"scripts/release.py": "full"}
+        ) as full:
+            self.assertEqual(
+                installer.check_vendored(Path(temporary)),
+                {"scripts/release.py": "full"},
+            )
+        compact.assert_not_called()
+        full.assert_called_once()
+
+    def test_vendored_check_refuses_to_render(self):
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            sys, "argv", ["install_release.py", temporary, "--vendored-check"]
+        ), patch.object(sys, "stderr", errors):
+            self.assertEqual(installer.main(), 1)
+        self.assertIn("read-only", errors.getvalue())
+
+    def test_vendored_check_reports_each_drifted_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer = Path(temporary)
+            (consumer / "scripts").mkdir()
+            (consumer / "scripts/release.py").write_text("stale")
+            errors = io.StringIO()
+            with patch.object(
+                sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+            ), patch.object(
+                installer, "check_vendored",
+                return_value={"scripts/release.py": "fresh"},
+            ), patch.object(sys, "stderr", errors):
+                self.assertEqual(installer.main(), 1)
+            self.assertIn("Generated files drift", errors.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

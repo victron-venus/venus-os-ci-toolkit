@@ -2459,6 +2459,24 @@ def render_release_distribution(directory: Path) -> dict[str, str]:
     return release_distribution_migration.render(directory)
 
 
+def check_vendored(directory: Path) -> dict[str, str]:
+    """Render the files this consumer declares, for a read-only drift check.
+
+    The reviewed compact consumer keeps its partial bundle and is compared through
+    the compact migration. Every other consumer is compared with its own full
+    render, so the check does not need a per-repository allow list. The mode only
+    reads: drift is reported and nothing is written.
+    """
+    specification = release_distribution_migration.load_specification()
+    try:
+        release_distribution_migration.load_policy(directory, specification)
+    except (OSError, ValueError):
+        # A policy outside the reviewed compact boundary is not a partial bundle;
+        # its whole render is the reviewed record of the vendored files.
+        return render(directory)
+    return release_distribution_migration.render(directory)
+
+
 def migrate_push_runtime(source):
     """Replace two known functions only; reject unreviewed consumer runtime drift."""
     canonical = (ROOT / RELEASE_VERSIONED_PATH).read_text()
@@ -3115,6 +3133,10 @@ def argument_parser() -> argparse.ArgumentParser:
         help="migrate reviewed compact stable scripts/tests/docs; preserve workflows and policy",
     )
     modes.add_argument(
+        "--vendored-check", action="store_const", dest="renderer", const=check_vendored,
+        help="compare a consumer with its pin through the renderer its policy selects; read-only",
+    )
+    modes.add_argument(
         "--release-push-admission-only", action="store_const", dest="renderer", const=render_release_push_admission,
         help="adopt reviewed automatic test-only push admission without replacing publication jobs",
     )
@@ -3141,6 +3163,8 @@ def main():
     """Render files or fail a read-only check when any generated file has drifted."""
     args = argument_parser().parse_args()
     try:
+        if args.renderer is check_vendored and not args.check:
+            raise ValueError("The vendored check is read-only; add --check")
         files = args.renderer(args.directory)
         if args.renderer is render_release_distribution and not args.check:
             release_distribution_migration.apply(args.directory, files)
