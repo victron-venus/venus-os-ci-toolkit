@@ -9,6 +9,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import tempfile
@@ -305,6 +306,27 @@ def compact_consumer(directory: Path, specification: dict) -> bool:
         return False
     policy = json.loads(policy_raw, object_pairs_hook=unique_object)
     return isinstance(policy, dict) and policy.get("repository") == specification["repository"]
+
+
+def recorded_revision(directory: Path) -> str | None:
+    """Return the toolkit revision the policy records for its vendored files."""
+    policy_raw = read_optional(directory, POLICY)
+    if policy_raw is None:
+        return None
+    policy = json.loads(policy_raw, object_pairs_hook=unique_object)
+    if not isinstance(policy, dict):
+        raise ValueError("Vendored check requires a policy object")
+    versioning = policy.get("versioning")
+    if versioning is None:
+        return None
+    if not isinstance(versioning, dict):
+        raise ValueError("versioning must be an object")
+    revision = versioning.get("toolkit_revision")
+    if revision is None:
+        return None
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("versioning.toolkit_revision must be a full 40-character commit SHA")
+    return revision
 
 
 def load_policy(directory: Path, specification: dict) -> None:
