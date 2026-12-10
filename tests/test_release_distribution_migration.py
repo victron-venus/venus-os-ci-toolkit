@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 migration = importlib.import_module("release_distribution_migration")
 installer = importlib.import_module("install_release")
+layer = importlib.import_module("release_distribution_layer")
 
 
 class CompactMigrationTests(unittest.TestCase):
@@ -949,6 +950,62 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                                  encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Unknown compact migration preimage"):
                 migration.render(consumer)
+
+
+class ReleaseDistributionLayerTests(unittest.TestCase):
+    """Prove that a successor layer is rebuilt from its own inputs."""
+
+    NAME = "scripts/publish_verified.py"
+
+    @staticmethod
+    def _entry(source: str) -> dict:
+        return {
+            "after_sha256": layer.digest(layer.vendored_text("scripts/publish_verified.py", source.encode())),
+            "canonical_source": "scripts/publish_verified.py",
+            "canonical_source_sha256": layer.digest(source),
+        }
+
+    def test_layer_rebuilds_the_new_postimage(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        changed = source + '\n\ndef key_twice(value):\n    """Return both values."""\n    return value + value\n'
+        entry = self._entry(source)
+        built = layer.layer_for(self.NAME, previous, changed.encode(), entry)
+        self.assertEqual(built["before_sha256"], layer.digest(previous))
+        self.assertEqual(
+            built["after_sha256"], layer.digest(layer.vendored_text(self.NAME, changed.encode())))
+        self.assertEqual(built["canonical_source_before_sha256"], entry["canonical_source_sha256"])
+        self.assertEqual(built["canonical_source_sha256"], layer.digest(changed))
+        self.assertIn("def key_twice", built["canonical_fragments"])
+        rendered = previous
+        for hunk in built["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(layer.digest(rendered), built["after_sha256"])
+
+    def test_layer_updates_an_existing_definition(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        changed = source.replace("return value", "return value.strip()")
+        built = layer.layer_for(self.NAME, previous, changed.encode(), self._entry(source))
+        rendered = previous
+        for hunk in built["hunks"]:
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, layer.vendored_text(self.NAME, changed.encode()))
+
+    def test_layer_rejects_a_stale_previous_postimage(self):
+        entry = self._entry("def key(value):\n    return value\n")
+        with self.assertRaisesRegex(ValueError, "does not match the recorded chain"):
+            layer.layer_for(
+                self.NAME, "stale\n",
+                b"def key(value):\n    return value.strip()\n", entry,
+            )
+
+    def test_layer_rejects_an_unchanged_source(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        with self.assertRaisesRegex(ValueError, "already renders"):
+            layer.layer_for(self.NAME, previous, source.encode(), self._entry(source))
 
 
 class VendoredCheckTests(unittest.TestCase):
