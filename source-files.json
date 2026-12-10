@@ -532,6 +532,7 @@
   "tests/test_docs_workflow.py",
   "tests/test_esp_web_installer.py",
   "tests/test_esp_web_installer_ui.mjs",
+  "tests/test_file_loaded_engine.py",
   "tests/test_fleet.py",
   "tests/test_fuzz_preflight.py",
   "tests/test_generated_yaml_scalars.py",
