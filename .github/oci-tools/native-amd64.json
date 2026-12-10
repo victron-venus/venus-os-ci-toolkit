@@ -2,8 +2,8 @@
   "schema": 1,
   "distribution": "ubuntu:24.04",
   "architecture": "amd64",
-  "snapshot": "20261118T000000Z",
-  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261118T000000Z/",
+  "snapshot": "20261208T000000Z",
+  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261208T000000Z/",
   "roots": [
     "gcc-13",
     "libc6-dev",
@@ -17,29 +17,29 @@
   "packages": [
     {
       "name": "binutils",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "b3b5a84181a38fd191820b2cdcc1a3eeb1cd6333ad472f2092f96e81047e9c74",
-      "size": 18154,
+      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "79ca084c77df63e9b4508ca3d92764231115540c0ca4e288a30f0f203807ead3",
+      "size": 17954,
       "source": "binutils"
     },
     {
       "name": "binutils-common",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "d136073f5e2153f3df11c1d08d66727b9466b28ff483f50085f14bbe3464b5ee",
-      "size": 240286,
+      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "8f1c43b47462f3afcf2d68fe444ecbe301272aac76139442204f5afd2ca48f54",
+      "size": 241056,
       "source": "binutils"
     },
     {
       "name": "binutils-x86-64-linux-gnu",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/binutils-x86-64-linux-gnu_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "1e510a15f30208d39edcd840e48f26a77bbca7c417805eeccb1e3f7de198ef29",
-      "size": 2462744,
+      "filename": "pool/main/b/binutils/binutils-x86-64-linux-gnu_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "693b6f0278e4627105579535c3ecb6d2594d7b89c25cd2946d499c575a319acb",
+      "size": 2462858,
       "source": "binutils"
     },
     {
@@ -116,11 +116,11 @@
     },
     {
       "name": "libbinutils",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "064dce00ce94e1fc2d33779cb0071088f4c8aac79e85345f2e78a020f7d14699",
-      "size": 576834,
+      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "db89b9cbe748872d98619c7b24adcf5c4ec2ea71f10e4695c2d0ffef7c52412b",
+      "size": 577684,
       "source": "binutils"
     },
     {
@@ -188,20 +188,20 @@
     },
     {
       "name": "libctf-nobfd0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "da352eb7fa6c4369d2a6c1e5e680f574eda2e38576563326b18d9e47e61c4078",
-      "size": 98012,
+      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "989d5582b6aa676c0294e57f5ce2eb5fec5b015af9c487596ba67227deda49ac",
+      "size": 98760,
       "source": "binutils"
     },
     {
       "name": "libctf0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "7ec86d697c3668503c85f308a6832f092075b5880ad002f22185264da0bd4645",
-      "size": 94474,
+      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "d2b4a3a616f6e2ab84746c3d4cae97a01155121337a830807594f515fccffc70",
+      "size": 94490,
       "source": "binutils"
     },
     {
@@ -242,11 +242,11 @@
     },
     {
       "name": "libgprofng0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "1b7e3c2fc162e8358ca6e5a3fffdb4d0d632f790630323215841bb36a63c0ab8",
-      "size": 848684,
+      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "2c11ce1f8344de57a86e8a351fa74984d53b426486bb14b93420d5aa8ac0e4b0",
+      "size": 849162,
       "source": "binutils"
     },
     {
@@ -350,11 +350,11 @@
     },
     {
       "name": "libsframe1",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "amd64",
-      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.10_amd64.deb",
-      "sha256": "72093fb456864db55f1352bfa5e952a94f7abaff64e71dff1fbf001db1984564",
-      "size": 15724,
+      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.11_amd64.deb",
+      "sha256": "e0bde78ba820853f76a9a7a8748ba8442f35b7d777a6a37c1bf29cbf203fefc0",
+      "size": 16552,
       "source": "binutils"
     },
     {
@@ -386,11 +386,20 @@
     },
     {
       "name": "libzstd1",
-      "version": "1.5.5+dfsg2-2build1.1",
+      "version": "1.5.5+dfsg2-2ubuntu0.1",
       "architecture": "amd64",
-      "filename": "pool/main/libz/libzstd/libzstd1_1.5.5+dfsg2-2build1.1_amd64.deb",
-      "sha256": "dfcf25061e07aad7efd3f4f880ba5ad4d4d09ebe7fc8cc77ab6b8a161d6d4727",
-      "size": 299472,
+      "filename": "pool/main/libz/libzstd/libzstd1_1.5.5+dfsg2-2ubuntu0.1_amd64.deb",
+      "sha256": "e1fde746dfc7e66f0606c2d4e2c55c8f1f430f37ac3a634680ba77e73c114bdb",
+      "size": 299934,
+      "source": "libzstd"
+    },
+    {
+      "name": "libzstd-dev",
+      "version": "1.5.5+dfsg2-2ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/libz/libzstd/libzstd-dev_1.5.5+dfsg2-2ubuntu0.1_amd64.deb",
+      "sha256": "9c5d4428904e88e691e82ee4a810161c1ded1037a139b7c4aabeeb6742ad6faa",
+      "size": 364232,
       "source": "libzstd"
     },
     {
