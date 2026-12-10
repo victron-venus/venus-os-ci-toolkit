@@ -59,6 +59,9 @@ python3 scripts/install_release.py /path/to/consumer --release-distribution-only
 python3 scripts/install_release.py /path/to/consumer --release-distribution-only --check
 ```
 
+A consumer can fail CI when the installed files no longer match the recorded
+revision; see [the vendor drift check](CONSUMER_GUIDE.md#vendored-release-files).
+
 This mode admits only the exact known consumer source shapes recorded in the
 reviewed migration delta. It applies scripts, generated tests and documentation
 only. It preserves the complete `.github/workflows` tree, existing bounded
