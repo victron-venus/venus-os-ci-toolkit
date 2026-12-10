@@ -770,9 +770,10 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                         self.assertEqual(text.count(fragment), 1, name)
         workflow = specification["files"]["docs/release-workflow.md"]
         self.assertEqual(workflow["after_sha256"],
-                         "8d9576bd62cfeaaebe4dfde00e7bb512c875136c630b7bfdf2148dd00d2f9144")
-        self.assertIn("using one bounded request\nper file", workflow["hunks"][0]["after"])
-        self.assertNotIn("Only an explicit HTTP 500", workflow["hunks"][0]["after"])
+                         "083c50a12cf0beaf413bf573ac6b13338271b5543f814fc8452d55ba9ebc38d2")
+        rendered = "".join(hunk["after"] for hunk in workflow["hunks"])
+        self.assertIn("Compact stable distribution is opt-in", rendered)
+        self.assertIn("- `.github/workflows/toolkit-drift.yml`", rendered)
 
     def test_historical_postimage_advances_as_one_successor_layer(self):
         with tempfile.TemporaryDirectory() as temporary:
