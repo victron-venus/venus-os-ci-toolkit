@@ -2468,13 +2468,12 @@ def check_vendored(directory: Path) -> dict[str, str]:
     reads: drift is reported and nothing is written.
     """
     specification = release_distribution_migration.load_specification()
-    try:
-        release_distribution_migration.load_policy(directory, specification)
-    except (OSError, ValueError):
-        # A policy outside the reviewed compact boundary is not a partial bundle;
-        # its whole render is the reviewed record of the vendored files.
-        return render(directory)
-    return release_distribution_migration.render(directory)
+    if release_distribution_migration.compact_consumer(directory, specification):
+        # Select the renderer by the declared identity. A policy that passes the
+        # identity check but fails its own validation must report that error, not
+        # fall through to the full render as if the bundle were not reviewed.
+        return release_distribution_migration.render(directory)
+    return render(directory)
 
 
 def migrate_push_runtime(source):

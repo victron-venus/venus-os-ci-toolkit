@@ -19,6 +19,7 @@ HEADER = (
     "# Vendored release toolkit; change the toolkit source, then render again.\n"
     "# ruff: noqa\n# mypy: ignore-errors\n# pylint: skip-file\n# fmt: off\n"
 )
+POLICY = ".release-policy.json"
 INVALID_COPIED_SOURCE_SUCCESSOR_CHAIN = "Invalid compact copied-source successor chain: "
 INVALID_PREVIOUS_GENERATION = "Invalid compact migration previous generation: "
 POSTIMAGE_CHANGED = "Compact migration postimage changed: "
@@ -291,9 +292,24 @@ def load_specification():
     return specification
 
 
+def compact_consumer(directory: Path, specification: dict) -> bool:
+    """Report whether the policy names the reviewed compact repository.
+
+    Only the reviewed consumer keeps a partial bundle, so only it is compared
+    through the compact migration. This reads the declared identity and runs no
+    migration validator: the compact render then reports its own policy error
+    instead of presenting that error as drift of a whole-render consumer.
+    """
+    policy_raw = read_optional(directory, POLICY)
+    if policy_raw is None:
+        return False
+    policy = json.loads(policy_raw, object_pairs_hook=unique_object)
+    return isinstance(policy, dict) and policy.get("repository") == specification["repository"]
+
+
 def load_policy(directory: Path, specification: dict) -> None:
     """Require the reviewed public promote-bytes consumer policy."""
-    policy_raw = read_optional(directory, ".release-policy.json")
+    policy_raw = read_optional(directory, POLICY)
     if policy_raw is None:
         raise ValueError("Compact migration requires an existing policy")
     policy = json.loads(policy_raw, object_pairs_hook=unique_object)
