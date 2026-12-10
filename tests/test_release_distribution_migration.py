@@ -908,6 +908,37 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                 self._expected_postimage(specification["files"][target]),
             )
 
+    def test_round_base_consumer_advances_and_keeps_asset_restrictions(self):
+        """A tree rendered from the round base must gain the round, not refuse."""
+        with tempfile.TemporaryDirectory() as temporary:
+            specification = json.loads(migration.DELTA.read_bytes())
+            base = json.loads(json.dumps(specification))
+            for name in self.ADVANCED_SUCCESSOR_FILES:
+                entry = base["files"][name]
+                entry["successor_layers"].pop()
+                chain = [entry["after_sha256"]] + [
+                    layer["after_sha256"] for layer in entry["successor_layers"]
+                ]
+                entry["test_only_overlay_successors"] = [
+                    group for group in entry.get("test_only_overlay_successors", [])
+                    if group["base_sha256"] in chain
+                ]
+            consumer, _ = self._delta_consumer(
+                temporary, base, "round-base-delta.json", ROOT,
+            )
+            changes = migration.render(consumer)
+            self.assertLessEqual(set(self.ADVANCED_SUCCESSOR_FILES), set(changes))
+            migration.apply(consumer, changes)
+            self.assertEqual(migration.render(consumer), {})
+            control = (consumer / "scripts/release_control.py").read_text()
+            self.assertIn("ASSET_RESTRICTIONS = ({'suffixes': ['.aab']", control)
+            self.assertNotIn("require_reviewers", control)
+            for name, entry in specification["files"].items():
+                self.assertEqual(
+                    hashlib.sha256((consumer / name).read_bytes()).hexdigest(),
+                    self._expected_postimage(entry), name,
+                )
+
     def test_mixed_successor_and_unknown_postimage_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             consumer, specification, _ = self._historical_consumer(temporary)

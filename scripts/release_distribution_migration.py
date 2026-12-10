@@ -234,9 +234,9 @@ def successor_generation(entry, identity, layers, previous_generation, name):
         raise ValueError(UNKNOWN_PREIMAGE + name)
     successor = None
     if previous_generation is not None:
-        # This file advances in the current round. Files that did not
-        # gain a layer stay at their latest generation and sit the
-        # round out, so only the files that must move are compared.
+        # This file advances in the current round. Files whose round already
+        # completed carry no marker and sit the round out, so only the files
+        # that must move together are compared.
         successor = generation == len(layers)
     elif layers and generation != len(layers):
         successor = False
