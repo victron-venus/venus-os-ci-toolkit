@@ -522,8 +522,8 @@ consumer revision with its actual GitHub Actions checks before adoption.
 
 The pin also fixes the release-distribution files that
 `install_release.py --release-distribution-only` writes. Copy the canonical
-`docs/examples/toolkit-drift.yml` into the consumer's `.github/workflows/` and
-call it from a declared consumer workflow. The example is `workflow_call` only,
+[`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into the
+consumer's `.github/workflows/` and call it from a declared consumer workflow. The example is `workflow_call` only,
 so GitHub does not run it on its own:
 
 ```yaml
@@ -539,3 +539,11 @@ toolkit commit, installs its hash-locked YAML dependency and runs
 `--release-distribution-only --check`. A file that is changed, missing or partly
 migrated fails the job with exit status 1. The check writes nothing and does not
 change the pin.
+
+The pinned revision must be `688ee41e` or later; it is the first revision whose
+renderer accepts `--release-distribution-only`. An older pin cannot run the
+check, so adopt the workflow together with a pin update. A consumer whose
+vendored files come from a partial migration fails closed unless the migration
+loader knows its policy: today it accepts only the reviewed compact consumer,
+`open-ott-play/ottplay-foss`. Run the check locally against the candidate pin
+before you add the caller.
