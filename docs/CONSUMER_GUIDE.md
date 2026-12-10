@@ -538,7 +538,10 @@ Keep that caller in `validation_workflows` when `ci_execution` is `local` or
 toolkit commit, installs its hash-locked YAML dependency and runs
 `--vendored-check --check`. A file that is changed, missing or partly
 migrated fails the job with exit status 1. The check writes nothing and does not
-change the pin.
+change the pin. It also refuses to compare from another toolkit checkout: it reads
+the recorded revision and fails with both revisions when the running checkout is
+different. An older pin therefore reports its own revision instead of another
+revision's drift.
 
 The pinned revision must contain `install_release.py --vendored-check`. An older
 pin fails the job with an unknown option, so adopt the workflow together with a
