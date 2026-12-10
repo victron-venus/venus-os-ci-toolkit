@@ -394,6 +394,15 @@
       "source": "libzstd"
     },
     {
+      "name": "libzstd-dev",
+      "version": "1.5.5+dfsg2-2ubuntu0.1",
+      "architecture": "amd64",
+      "filename": "pool/main/libz/libzstd/libzstd-dev_1.5.5+dfsg2-2ubuntu0.1_amd64.deb",
+      "sha256": "9c5d4428904e88e691e82ee4a810161c1ded1037a139b7c4aabeeb6742ad6faa",
+      "size": 364232,
+      "source": "libzstd"
+    },
+    {
       "name": "linux-libc-dev",
       "version": "6.8.0-151.151",
       "architecture": "amd64",

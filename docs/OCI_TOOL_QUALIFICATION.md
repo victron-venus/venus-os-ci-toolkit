@@ -476,26 +476,28 @@ runtime qualification remain required for the new input closure.
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
 The `ubuntu-24.04-arm` image built on 2026-12-07 began preinstalling
-`libmysqlclient-dev` and `libzstd-dev`. Both depend on the `libzstd1` the image
-already carries, which is the security revision
-`1.5.5+dfsg2-2ubuntu0.1` published after the `20261118T000000Z` snapshot. The
-locked closure still named `1.5.5+dfsg2-2build1.1`, so apt proposed downgrading
-`libzstd1` and removing the two development packages that require it. The
-installer stopped at `--no-remove` before compiling anything, as designed:
-`E: Packages need to be removed but remove is disabled.`
+`libmysqlclient-dev` and `libzstd-dev`. `libzstd-dev` requires `libzstd1` at
+exactly its own version, and the image's copy names the security revision
+`1.5.5+dfsg2-2ubuntu0.1` that was published after the `20261118T000000Z`
+snapshot. The locked closure still named `1.5.5+dfsg2-2build1.1`, so apt planned
+a downgrade and the removal of the two development packages that require the
+newer runtime. The installer stopped at `--no-remove` before compiling anything,
+as designed: `E: Packages need to be removed but remove is disabled.`
 
 `--no-remove` and `--no-download` stay. Instead the execution input was reviewed
 against the image that actually runs it. Nine packages moved in both
 architectures between the two snapshots: the `binutils` family from
 `2.42-4ubuntu2.10` to `2.42-4ubuntu2.11` and `libzstd1` from
-`1.5.5+dfsg2-2build1.1` to `1.5.5+dfsg2-2ubuntu0.1`. Each new record came from
-the signed `20261208T000000Z` snapshot, the index size and SHA-256 were compared
-with the downloaded bytes, and every other locked record was re-downloaded from
-that snapshot and confirmed byte-identical, so the snapshot move cannot swap an
-unrelated input. `linux-libc-dev` stays `6.8.0-151.151` with the same archive
-digest, which keeps the reviewed header inventory and every finite disposition
-bound to it. No apt fallback, implicit upgrade, package removal, wildcard or
-scanner rule changed.
+`1.5.5+dfsg2-2build1.1` to `1.5.5+dfsg2-2ubuntu0.1`. The matching `libzstd-dev`
+joins the closure at the same version, so the pair is upgraded together and the
+exact-version dependency the image carries is satisfied instead of removed.
+Each new record came from the signed `20261208T000000Z` snapshot, its index size
+and SHA-256 were compared with the downloaded bytes, and every other locked
+record was re-downloaded from that snapshot and confirmed byte-identical, so the
+snapshot move cannot swap an unrelated input. `linux-libc-dev` stays
+`6.8.0-151.151` with the same archive digest, which keeps the reviewed header
+inventory and every finite disposition bound to it. No apt fallback, implicit
+upgrade, package removal, wildcard or scanner rule changed.
 
 ## Pinned scanner database
 
