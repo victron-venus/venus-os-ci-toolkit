@@ -935,6 +935,22 @@
               "after": "        ),\n        \"Promotion requires a strict vX.Y.Z-rc.N tag\",\n    )\n    current_id = positive(args.run_id, RUN_ID_LABEL)\n    publisher_attempt = positive(os.environ.get(\"GITHUB_RUN_ATTEMPT\"), \"current run attempt\")\n    info = repository_info(gh)\n    execution_proof: list[ExecutionJobProof] = []\n"
             }
           ]
+        },
+        {
+          "before_sha256": "f5f2c6b300735cff9aaa5ebb3fcd76011d47eb55e170f360a326bd02a0385eae",
+          "after_sha256": "c2d4b50f4007e6ba601376dd37286e00f087526a788c0d7809a305e1152706c3",
+          "canonical_source_before_sha256": "8b1829376e93b8d4b81dacd3b0328b7ecb8cfb2248afddbae7fb781f8db4d682",
+          "canonical_source_sha256": "869179f1c30717092d2ab843a16a5334e4b1fb2658492ea0eb6b441c7a72a7ab",
+          "hunks": [
+            {
+              "before": "    \"\"\"Require the release environment to configure at least one reviewer.\"\"\"\n",
+              "after": "    \"\"\"Require the release environment without demanding a manual approval.\n\n    The environment still has to exist so publications stay bound to the\n    repository's deployment policy, its branch policy and its history. Reviewers\n    are optional: when they are configured GitHub gates the job on a human\n    approval, and the pinned owner accepts that cost explicitly. An owner who\n    wants an unattended stable lane removes the rule instead, and this check must\n    not turn that choice into a release failure.\n    \"\"\"\n"
+            },
+            {
+              "before": "    )\n    rules = environment.get(\"protection_rules\", [])\n    require(\n        any(\n            rule.get(\"type\") == \"required_reviewers\" and rule.get(\"reviewers\")\n            for rule in cast(list[JSONObject], rules)\n        ),\n        \"The release environment must have required reviewers configured\",\n",
+              "after": ""
+            }
+          ]
         }
       ],
       "previous_after_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973"
@@ -2217,6 +2233,18 @@
                   "after": "            )\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n"
                 }
               ]
+            },
+            {
+              "before_sha256": "a648d9407beb21d6c85f77355aaecb7aa9dad353b9726fca6a0df5b586cffebe",
+              "after_sha256": "4200df58d021761310f406740461aec5beca7287327c45c9bbcf475da7c4b115",
+              "canonical_source_before_sha256": "ede2acf99e6b8b084c47e7eb27c66f1edc0dac73afc9485173854fee5cd92272",
+              "canonical_source_sha256": "8074908cb2b21d4a0174550f86a319c724427a957fb47e332eeeec792bc258ae",
+              "hunks": [
+                {
+                  "before": "    def test_reviewers_are_required(self):\n        \"\"\"Reviewers are required.\"\"\"\n        for environment in (\n            {\"name\": \"release\", \"protection_rules\": []},\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"wait_timer\", \"wait_timer\": 1}],\n            },\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"required_reviewers\", \"reviewers\": []}],\n            },\n        ):\n            with self.subTest(environment=environment):\n                self.gh.environment = environment\n                self.reject_promotion()\n\n",
+                  "after": "    def test_release_environment_is_required(self):\n        \"\"\"A publication still has to run inside the repository's environment.\"\"\"\n        for environment in (\n            {\"name\": \"production\"},\n            {\"name\": \"\", \"protection_rules\": []},\n        ):\n            with self.subTest(environment=environment):\n                self.gh.environment = environment\n                self.reject_promotion()\n\n    def test_environment_without_reviewers_publishes_unattended(self):\n        \"\"\"An environment without reviewers must not block an unattended stable.\"\"\"\n        for environment in (\n            {\"name\": \"release\", \"protection_rules\": []},\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"wait_timer\", \"wait_timer\": 1}],\n            },\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"required_reviewers\", \"reviewers\": []}],\n            },\n        ):\n            with self.subTest(environment=environment):\n                self.setUp()\n                self.gh.environment = environment\n                result = rc.promote(self.args)\n                self.assertEqual(result[\"tag\"], \"v1.2.3\")\n                self.assertIn(\n                    (\"git/refs\", \"POST\", {\"ref\": \"refs/tags/v1.2.3\", \"sha\": SHA}),\n                    self.gh.writes,\n                )\n\n"
+                }
+              ]
             }
           ],
           "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f"
@@ -2573,6 +2601,18 @@
             "def test_unproven_replacement_continues_full_prepare(self):",
             "def test_publisher_keeps_both_superseded_rechecks(self):"
           ]
+        },
+        {
+          "before_sha256": "5924beaf538e3bbe1634b9ec50fcd8ee404023e2e985880c29f4b2b1b477fb12",
+          "after_sha256": "ced15513d8a3f0fd1c4b50dfdc8c134ad42ac0fb220fd51dadeca08caf33d6c6",
+          "canonical_source_before_sha256": "21a76a624adcc69abc384598366e2272175c94cddfec7fd801c96a6f06d985b2",
+          "canonical_source_sha256": "72c0c48e8da2294a69f5908b61955d40bf7b9cf283a2f40ec800e535b5ed075e",
+          "hunks": [
+            {
+              "before": "    def test_final_rechecks_gate_and_required_reviewers_before_any_publication(self):\n        candidate, _, _ = self.release_run(\"rc\", 100)\n        self.start_run(\"stable\", 101, candidate[\"tag\"])\n        lifecycle.prepare(self.args)\n        self.build_current()\n        previous = copy.deepcopy(self.gh.writes)\n        self.gh.jobs[0][\"conclusion\"] = \"failure\"\n        with self.assertRaisesRegex(rc.ReleaseError, \"Release gate\"):\n            lifecycle.publish_versioned(self.args)\n        self.assertEqual(self.gh.writes, previous)\n        self.gh.jobs[0][\"conclusion\"] = \"success\"\n        self.gh.environment[\"protection_rules\"] = []\n        with self.assertRaisesRegex(rc.ReleaseError, \"reviewer\"):\n            lifecycle.publish_versioned(self.args)\n        self.assertEqual(self.gh.writes, previous)\n\n",
+              "after": "    def test_final_rechecks_gate_and_publishes_without_environment_reviewers(self):\n        candidate, _, _ = self.release_run(\"rc\", 100)\n        self.start_run(\"stable\", 101, candidate[\"tag\"])\n        lifecycle.prepare(self.args)\n        self.build_current()\n        previous = copy.deepcopy(self.gh.writes)\n        self.gh.jobs[0][\"conclusion\"] = \"failure\"\n        with self.assertRaisesRegex(rc.ReleaseError, \"Release gate\"):\n            lifecycle.publish_versioned(self.args)\n        self.assertEqual(self.gh.writes, previous)\n        self.gh.jobs[0][\"conclusion\"] = \"success\"\n        self.gh.environment[\"protection_rules\"] = []\n        self.assertEqual(\n            lifecycle.publish_versioned(self.args)[\"status\"], \"published\"\n        )\n\n    def test_final_publication_still_requires_the_release_environment(self):\n        candidate, _, _ = self.release_run(\"rc\", 100)\n        self.start_run(\"stable\", 101, candidate[\"tag\"])\n        lifecycle.prepare(self.args)\n        self.build_current()\n        previous = copy.deepcopy(self.gh.writes)\n        self.gh.environment = {\"name\": \"production\"}\n        with self.assertRaisesRegex(rc.ReleaseError, \"environment is missing\"):\n            lifecycle.publish_versioned(self.args)\n        self.assertEqual(self.gh.writes, previous)\n\n"
+            }
+          ]
         }
       ]
     },
@@ -2725,6 +2765,24 @@
         {
           "before": "Stable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery.\n\nAssets are uploaded to the draft's known release ID, using one bounded request\nper file. Publication does not repeat a tag lookup for each upload: a draft may\n",
           "after": "Stable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery.\n\nCompact stable distribution is opt-in: the current driver's top-level policy\nmust explicitly set `stable_distribution` to `rc-payloads-v1`. Absent means the\nexisting full-manifest copy behavior; unknown, null and boolean values fail.\nThe historical RC policy need not contain this field. Opted-in byte promotions\nship unchanged payloads with a new schema-2 manifest linking the full RC proof.\nOnly declared, verified receipts and the exact declared fuzz report stay solely\non the RC; runtime JSON, feeds, metadata, checksums and signatures remain shipped.\nEvery omitted file is still verified before publication. Keep the referenced RC\nand its immutable Actions evidence available and unexpired. Old schema-1 stable\nand final-build paths remain supported. See [compact distribution](release-distribution.md)\nfor the narrow scripts/tests/docs migration and its workflow-preservation limits.\n\nAssets are uploaded to the draft's known release ID, using one bounded request\nper file. Publication does not repeat a tag lookup for each upload: a draft may\n"
+        }
+      ],
+      "successor_layers": [
+        {
+          "before_sha256": "8d9576bd62cfeaaebe4dfde00e7bb512c875136c630b7bfdf2148dd00d2f9144",
+          "after_sha256": "7643cfbde994a1557f46ad25f7ebb7b1654d7a7373ecc0f1f7c35298a1ec858e",
+          "canonical_source_before_sha256": "284e322b4a013eda4c77e1dc6c6d94d6d1dbf091a12517509ae69a8d04426829",
+          "canonical_source_sha256": "65e10335ac18d6b3ca8e56789e0633a8baf3c9f3545e7dfd0ac963986a401597",
+          "hunks": [
+            {
+              "before": "required release reviewers are configured and legacy production webhooks have\nbeen migrated. This prevents the first nightly/beta from reaching an old auto-deploy\nhandler. Manual beta/RC/stable requests fail with an explicit configuration error\nuntil enabled; build-only nightlies remain available in Actions artifacts.",
+              "after": "the `release` environment exists and legacy production webhooks have\nbeen migrated. This prevents the first nightly/beta from reaching an old auto-deploy\nhandler. Manual beta/RC/stable requests fail with an explicit configuration error\nuntil enabled; build-only nightlies remain available in Actions artifacts."
+            },
+            {
+              "before": "Approve the pending `release` environment in GitHub Actions. The publisher checks\nthat reviewers are configured, verifies the RC's successful run/attempt, default\nbranch ancestry, Release gate, immutable evidence and every payload checksum.\nStable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery.",
+              "after": "Approve the pending `release` environment in GitHub Actions when the environment\nstill asks for reviewers; an environment without that rule starts the publisher\nimmediately. The publisher verifies the RC's successful run/attempt, default\nbranch ancestry, Release gate, immutable evidence and every payload checksum.\nStable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery."
+            }
+          ]
         }
       ]
     },
