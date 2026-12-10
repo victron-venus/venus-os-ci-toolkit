@@ -4,6 +4,7 @@
 
 ### Changed
 
+- release: add `install_release.py --vendored-check --check`, a read-only drift check that fits every consumer. It compares the reviewed compact consumer through the compact migration and every other consumer with its own full render, so a consumer no longer needs a per-repository allow list to check its vendored files.
 - consumers: accept `ci_execution: self-hosted` in the local client, the renderer and the
   fleet submission path. This mode keeps local validation as the merge gate and runs
   dependency validation on the isolated private pool. The renderer writes only
