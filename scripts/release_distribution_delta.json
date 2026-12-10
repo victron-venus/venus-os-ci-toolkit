@@ -1507,6 +1507,69 @@
               "after": "            else []\n        )\n        # Fail on missing logins before the multi-hundred-megabyte verification.\n        with (registry_credentials(images) as registry_env,\n              tempfile.TemporaryDirectory(prefix=\"verified-publication-\") as temp):\n            directory = Path(temp)\n            manifest = verified_assets(gh, args.tag, directory)\n            if args.target == \"containers\":\n                commands = container_commands(\n                    policy, manifest, directory, args.latest, registry_env\n                )\n            else:\n                commands = pypi_commands(policy, manifest, directory)\n            print(\n                json.dumps(\n                    {\n                        \"repository\": gh.repo,\n                        \"stable_tag\": args.tag,\n                        \"candidate\": manifest[\"tag\"],\n                        \"commands\": commands,\n                        \"execute\": args.execute,\n                    },\n                    indent=2,\n                )\n            )\n            if args.execute:\n                for command in commands:\n                    # Commands come only from the verified builders above;\n                    # the resolved credentials stay scoped to skopeo.\n                    subprocess.run(  # nosec B603\n                        command,\n                        check=True,\n                        env=registry_environment(registry_env),\n                    )\n        return 0\n    except (\n        ReleaseError,\n"
             }
           ]
+        },
+        {
+          "before_sha256": "5e4f364acb4e8136119343d41121a39fdf321cc4cae8914632e6d12b17544142",
+          "after_sha256": "7702e8c6b1d5a017d63a5fb0eb4016f8d98ee7bb53bc8f11fd876332a6d7ecd7",
+          "canonical_source_before_sha256": "777b4fdab296656fc99ac7644ce1ff35efb9f11c252c6379717de6c708b9d9fa",
+          "canonical_source_sha256": "80c1fac59af2eb6f1e8081e02c07c5009af452c702b867c17faf2986eb3dca1d",
+          "canonical_fragments": [
+            "def normalised_auth_key("
+          ],
+          "hunks": [
+            {
+              "before": "DOCKER_HUB_ALIAS = \"index.docker.io\"\nDOCKER_HUB_HOSTS = {\"docker.io\", DOCKER_HUB_ALIAS, \"registry-1.docker.io\"}\n",
+              "after": "DOCKER_HUB_ALIAS = \"index.docker.io\"\nDOCKER_HUB_REFERENCE = \"docker.io\"\nDOCKER_HUB_HOSTS = {\"docker.io\", DOCKER_HUB_ALIAS, \"registry-1.docker.io\"}\n"
+            },
+            {
+              "before": "    host, _, path = stripped.partition(\"/\")\n    if host in DOCKER_HUB_HOSTS:\n        host = DOCKER_HUB_ALIAS\n",
+              "after": "    host, _, path = stripped.partition(\"/\")\n    path = path.rstrip(\"/\")\n    # containers/image matches a namespace key literally against\n    # \"docker.io/<namespace>\"; an alias resolves only as a registry-only key.\n    if host in DOCKER_HUB_HOSTS and not path:\n        host = DOCKER_HUB_ALIAS\n"
+            },
+            {
+              "before": "        host = DOCKER_HUB_ALIAS\n    return host + (\"/\" + path.rstrip(\"/\") if path else \"\")\n\n",
+              "after": "        host = DOCKER_HUB_ALIAS\n    return host + (\"/\" + path if path else \"\")\n\n"
+            },
+            {
+              "before": "    parts = image.split(\"/\")\n    keys = [normalised_auth_key(parts[0])]\n    for part in parts[1:]:\n",
+              "after": "    parts = image.split(\"/\")\n    hub = parts[0] in DOCKER_HUB_HOSTS\n    keys = [DOCKER_HUB_REFERENCE if hub else parts[0]]\n    for part in parts[1:]:\n"
+            },
+            {
+              "before": "    keys.reverse()\n    return keys\n",
+              "after": "    keys.reverse()\n    if hub:\n        # A registry-only login may be stored under any Docker Hub alias.\n        keys.append(DOCKER_HUB_ALIAS)\n    return keys\n"
+            },
+            {
+              "before": "    return keys\n\n",
+              "after": "    return keys\n\n\ndef auth_file_key(key):\n    \"\"\"Return the key containers/image resolves for one namespaced entry.\"\"\"\n    normalised = normalised_auth_key(key)\n    host, _, path = normalised.partition(\"/\")\n    if path and host in DOCKER_HUB_HOSTS:\n        # A namespace key is matched literally, so an alias never resolves.\n        return DOCKER_HUB_REFERENCE + \"/\" + path\n    return normalised\n\n\ndef written_key(query, server):\n    \"\"\"Return the auth key skopeo's config must carry for a helper answer.\"\"\"\n    return auth_file_key(query) if \"/\" in normalised_auth_key(query) else server\n\n"
+            },
+            {
+              "before": "    if isinstance(helpers, dict):\n        entries = {\n            normalised_auth_key(key): (value, key) for key, value in helpers.items()\n        }\n    matches = [entries[key] for key in destination_auth_keys(image) if key in entries]\n",
+              "after": "    if isinstance(helpers, dict):\n        for key, value in helpers.items():\n            normalised = auth_file_key(key)\n            # A Docker Hub login is normally keyed by its canonical server URL.\n            # Keep that entry when an alias for the same registry appears too.\n            if normalised not in entries or key == DOCKER_HUB_SERVER:\n                entries[normalised] = (value, key)\n    matches = [entries[key] for key in destination_auth_keys(image) if key in entries]\n"
+            },
+            {
+              "before": "        for helper, query in configured_helpers(stored, image):\n            credential = docker_helper_credentials(\n",
+              "after": "        for helper, query in configured_helpers(stored, image):\n            # Docker keys a registry-only login by its server URL, not by the\n            # image host, so ask for the canonical server first.\n            credential = docker_helper_credentials(\n"
+            },
+            {
+              "before": "            credential = docker_helper_credentials(\n                helper, query, host, \"skopeo's containers auth file\"\n            )\n",
+              "after": "            credential = docker_helper_credentials(\n                helper, resolved_key(query, server), host,\n                \"skopeo's containers auth file\",\n            )\n"
+            },
+            {
+              "before": "            if credential is not None:\n                return True, credential, resolved_key(query, server)\n    return False, None, server\n",
+              "after": "            if credential is not None:\n                return True, credential, written_key(query, server)\n    return False, None, server\n"
+            },
+            {
+              "before": "    for helper, query in helpers:\n        credential = docker_helper_credentials(helper, query, host)\n        if credential is not None:\n",
+              "after": "    for helper, query in helpers:\n        # A registry-only key is stored under its server URL; a namespace key\n        # is queried as written.\n        credential = docker_helper_credentials(\n            helper, resolved_key(query, server), host\n        )\n        if credential is not None:\n"
+            },
+            {
+              "before": "        if credential is not None:\n            owner = resolved_key(query, server)\n            break\n",
+              "after": "        if credential is not None:\n            owner = written_key(query, server)\n            break\n"
+            },
+            {
+              "before": "        credential = docker_helper_credentials(helpers[0][0], host, host)\n    return owner, credential\n",
+              "after": "        credential = docker_helper_credentials(helpers[0][0], host, host)\n        if credential is not None:\n            # The fallback answered for the image host; the credential still\n            # belongs to the namespace the helper was configured for.\n            owner = written_key(helpers[0][1], server)\n    return owner, credential\n"
+            }
+          ]
         }
       ],
       "previous_after_sha256": "337a6960fbf4b353c9e499d2d878095620e6eaaa2539e21c12373caeff8ed483"
@@ -2662,6 +2725,41 @@
           ],
           "canonical_fragments": [
             "def test_helper_answer_without_a_credential_object_is_not_a_login(self):"
+          ]
+        },
+        {
+          "before_sha256": "f256f0f7c97a7ec56e9d5a8bf07def7598d11243ecf5dfe2ccc3657353013a19",
+          "after_sha256": "a35ff0fad1628b812f11a7bd02bc445ba9ab8d136afc081eceb422470983ecc0",
+          "canonical_source_before_sha256": "36938178b18d17b0bd99db9760078048dc33cda6109a8c98df41cf1ac2f78c9a",
+          "canonical_source_sha256": "973661e6a9b52ce88eb13c96a779a104d58252de6dd1983fdfab651df6ad5a19",
+          "canonical_fragments": [
+            "def test_skopeo_helper_for_another_namespace_is_not_a_login("
+          ],
+          "hunks": [
+            {
+              "before": "        ]\n        with (\n            mock.patch.object(\n                publisher, \"_read_stable_release\",\n                return_value=(release, ref, assets, raw, {\"tag\": \"v1.2.3\"}),\n            ),\n            mock.patch.object(publisher, \"_read_versioned_stable_release\", return_value=None),\n            mock.patch.object(publisher, \"validate_manifest\", return_value=manifest),\n            mock.patch.object(publisher, \"verify_evidence\"),\n            mock.patch.object(\n                publisher, \"download_asset\",\n            ) as download,\n            mock.patch(\"release_versioned.verified_rc\", return_value=({}, {\n                **manifest[\"derived_from_rc\"], \"manifest_sha256\": \"c\" * 64,\n            })),\n            self.assertRaisesRegex(ReleaseError, \"Final package RC provenance mismatch\"),\n        ):\n            with tempfile.TemporaryDirectory() as temp:\n                publisher.verified_assets(gh, \"v1.2.3\", Path(temp))\n        download.assert_not_called()\n",
+              "after": "        ]\n        with tempfile.TemporaryDirectory() as temp:\n            destination = Path(temp)\n            with (\n                mock.patch.object(\n                    publisher, \"_read_stable_release\",\n                    return_value=(release, ref, assets, raw, {\"tag\": \"v1.2.3\"}),\n                ),\n                mock.patch.object(publisher, \"_read_versioned_stable_release\", return_value=None),\n                mock.patch.object(publisher, \"validate_manifest\", return_value=manifest),\n                mock.patch.object(publisher, \"verify_evidence\"),\n                mock.patch.object(\n                    publisher, \"download_asset\",\n                ) as download,\n                mock.patch(\"release_versioned.verified_rc\", return_value=({}, {\n                    **manifest[\"derived_from_rc\"], \"manifest_sha256\": \"c\" * 64,\n                })),\n                self.assertRaisesRegex(ReleaseError, \"Final package RC provenance mismatch\"),\n            ):\n                publisher.verified_assets(gh, \"v1.2.3\", destination)\n        download.assert_not_called()\n"
+            },
+            {
+              "before": "\n    def test_skopeo_helper_for_another_namespace_is_not_a_login(self):\n",
+              "after": "\n    def test_namespaced_docker_hub_alias_does_not_cover_the_namespace(self):\n        \"\"\"containers/image matches a namespace key literally, never by alias.\"\"\"\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir,\n                {\"auths\": {\"index.docker.io/alvit\": {\"auth\": \"b3duZXI6c2VjcmV0\"}}},\n            ),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n        ):\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for docker.io\"\n            ), publisher.registry_credentials([\"docker.io/alvit/ottplay-foss\"]):\n                pass\n        run.assert_not_called()\n\n    def test_literal_docker_hub_namespace_key_is_a_login(self):\n        \"\"\"A namespace key on the reference host covers its own repository.\"\"\"\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir,\n                {\"auths\": {\"docker.io/alvit\": {\"auth\": \"b3duZXI6c2VjcmV0\"}}},\n            ),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n            publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\"]\n            ) as overrides,\n        ):\n            self.assertEqual(overrides, {})\n        run.assert_not_called()\n\n    def test_aliased_namespace_helper_is_written_under_the_reference_host(self):\n        \"\"\"A helper keyed by an alias must still write a key skopeo resolves.\"\"\"\n        queries = []\n\n        def helper(command, **kwargs):\n            queries.append(kwargs.get(\"input\"))\n            return subprocess.CompletedProcess(\n                command, 0, '{\"Username\":\"alvit\",\"Secret\":\"hunter2\"}', \"\"\n            )\n\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir, {\"credHelpers\": {\"index.docker.io/alvit\": \"pass\"}}\n            ),\n            mock.patch.object(publisher.subprocess, \"run\", side_effect=helper),\n        ):\n            with publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\"]\n            ) as overrides:\n                _, config = self.materialized(overrides)\n                entry = config[\"auths\"][\"docker.io/alvit\"][\"auth\"]\n                self.assertEqual(base64.b64decode(entry).decode(), \"alvit:hunter2\")\n        self.assertEqual(queries, [\"index.docker.io/alvit\"])\n\n    def test_skopeo_helper_for_another_namespace_is_not_a_login(self):\n"
+            },
+            {
+              "before": "            self.docker_environment(config_dir, {\"auths\": {}}),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n            self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ),\n        ):\n            self.skopeo_auth_document(\n",
+              "after": "            self.docker_environment(config_dir, {\"auths\": {}}),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n        ):\n            self.skopeo_auth_document(\n"
+            },
+            {
+              "before": "            )\n            with publisher.registry_credentials([\"ghcr.io/owner/image\"]):\n                pass\n",
+              "after": "            )\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ), publisher.registry_credentials([\"ghcr.io/owner/image\"]):\n                pass\n"
+            },
+            {
+              "before": "            mock.patch.object(publisher.subprocess, \"run\"),\n            self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ),\n        ):\n",
+              "after": "            mock.patch.object(publisher.subprocess, \"run\"),\n        ):\n"
+            },
+            {
+              "before": "            )\n            with publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\", \"ghcr.io/owner/image\"]\n",
+              "after": "            )\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ), publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\", \"ghcr.io/owner/image\"]\n"
+            }
           ]
         }
       ],

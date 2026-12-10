@@ -4,6 +4,7 @@
 
 ### Changed
 
+- release: add `install_release.py --vendored-check --check`, a read-only drift check that fits every consumer. It compares the reviewed compact consumer through the compact migration and every other consumer with its own full render, so a consumer no longer needs a per-repository allow list to check its vendored files. A consumer that records `versioning.toolkit_revision` is compared only from that revision; a check from another checkout fails and names both revisions, so an older pin cannot report another revision's drift. A partial bundle outside the reviewed compact boundary still fails closed: only the reviewed consumer keeps a partial bundle.
 - consumers: accept `ci_execution: self-hosted` in the local client, the renderer and the
   fleet submission path. This mode keeps local validation as the merge gate and runs
   dependency validation on the isolated private pool. The renderer writes only
@@ -40,6 +41,7 @@
 
 ### Fixed
 
+- release: keep a Docker Hub namespace auth key on `docker.io`. containers/image matches a namespace key literally, so an entry written as `index.docker.io/<namespace>`, or a helper keyed that way, never covered `docker.io/<namespace>`; the publisher now reads and writes the namespace key on the reference host and still accepts a registry-only alias (#631).
 - native OCI: keep the lock's Ubuntu snapshot as the reviewed `.deb` origin and use the official
   archive only as a per-package transport fallback after a transient snapshot 5xx, still gated by
   the locked size and SHA-256. The archive no longer carries a superseded detail revision such as
