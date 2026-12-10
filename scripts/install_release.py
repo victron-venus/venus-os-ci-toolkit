@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -2459,6 +2460,65 @@ def render_release_distribution(directory: Path) -> dict[str, str]:
     return release_distribution_migration.render(directory)
 
 
+def toolkit_revision() -> str | None:
+    """Return this toolkit checkout's commit, or None when it is not proven."""
+    if not (ROOT / "source-files.json").is_file():
+        return None
+    try:
+        completed = subprocess.run(  # nosec B603,B607 -- fixed argv without a shell
+            ["git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    revision = completed.stdout.strip()
+    return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
+
+
+def require_recorded_revision(directory: Path) -> None:
+    """Refuse to compare vendored files with an unrelated toolkit revision.
+
+    A consumer records the revision that rendered its files. Comparing it with
+    another checkout would report drift that the consumer never had, and a pin
+    older than the recorded one would show unrelated sources. Only a consumer
+    that records no revision keeps the previous comparison.
+    """
+    recorded = release_distribution_migration.recorded_revision(directory)
+    if recorded is None:
+        return
+    running = toolkit_revision()
+    if running is None:
+        raise ValueError(
+            "The vendored check cannot prove this toolkit revision; run it from a "
+            "git checkout of the recorded revision " + recorded
+        )
+    if running != recorded:
+        raise ValueError(
+            "Vendored files are recorded at toolkit revision " + recorded +
+            ", but this checkout is " + running + "; run the check from the "
+            "recorded revision, or update the pin after a release that includes it"
+        )
+
+
+def check_vendored(directory: Path) -> dict[str, str]:
+    """Render the files this consumer declares, for a read-only drift check.
+
+    The reviewed compact consumer keeps its partial bundle and is compared through
+    the compact migration. Every other consumer is compared with its own full
+    render, so the check does not need a per-repository allow list. The mode only
+    reads: drift is reported and nothing is written. A consumer that records a
+    toolkit revision is compared only from that revision.
+    """
+    specification = release_distribution_migration.load_specification()
+    require_recorded_revision(directory)
+    if release_distribution_migration.compact_consumer(directory, specification):
+        # Select the renderer by the declared identity. A policy that passes the
+        # identity check but fails its own validation must report that error, not
+        # fall through to the full render as if the bundle were not reviewed.
+        return release_distribution_migration.render(directory)
+    return render(directory)
+
+
 def migrate_push_runtime(source):
     """Replace two known functions only; reject unreviewed consumer runtime drift."""
     canonical = (ROOT / RELEASE_VERSIONED_PATH).read_text()
@@ -3116,6 +3176,10 @@ def argument_parser() -> argparse.ArgumentParser:
         help="migrate reviewed compact stable scripts/tests/docs; preserve workflows and policy",
     )
     modes.add_argument(
+        "--vendored-check", action="store_const", dest="renderer", const=check_vendored,
+        help="compare a consumer with its pin through the renderer its policy selects; read-only",
+    )
+    modes.add_argument(
         "--release-push-admission-only", action="store_const", dest="renderer", const=render_release_push_admission,
         help="adopt reviewed automatic test-only push admission without replacing publication jobs",
     )
@@ -3142,6 +3206,8 @@ def main():
     """Render files or fail a read-only check when any generated file has drifted."""
     args = argument_parser().parse_args()
     try:
+        if args.renderer is check_vendored and not args.check:
+            raise ValueError("The vendored check is read-only; add --check")
         files = args.renderer(args.directory)
         if args.renderer is render_release_distribution and not args.check:
             release_distribution_migration.apply(args.directory, files)
