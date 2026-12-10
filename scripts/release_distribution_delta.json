@@ -938,7 +938,7 @@
         },
         {
           "before_sha256": "f5f2c6b300735cff9aaa5ebb3fcd76011d47eb55e170f360a326bd02a0385eae",
-          "after_sha256": "1d12d0279dcb1a81810b195decdd145178d6befbc49c59d16a46e22a9d821c88",
+          "after_sha256": "6137af30dbf5d4e6b9341d7c11c64c48460a00b20b9b4f48adf32d9cc4e890ac",
           "canonical_source_before_sha256": "8b1829376e93b8d4b81dacd3b0328b7ecb8cfb2248afddbae7fb781f8db4d682",
           "canonical_source_sha256": "0bf3ed7fb48c8831fe84615ffb7d21ccbca4c52d0d810f9913c64ef58ae098d6",
           "canonical_fragments": [
@@ -956,6 +956,10 @@
             {
               "before": "        require_reviewers(gh)\n        check_workflow_publication(gh, cast(str, manifest[\"source_sha\"]))",
               "after": "        check_workflow_publication(gh, cast(str, manifest[\"source_sha\"]))"
+            },
+            {
+              "before": "ASSET_RESTRICTIONS = ()\n",
+              "after": "ASSET_RESTRICTIONS = ({'suffixes': ['.aab'], 'reason': 'Play Store AAB publication belongs to open-ott-play/ottplay-android'},)\n"
             }
           ]
         }
@@ -1539,8 +1543,7 @@
             }
           ]
         }
-      ],
-      "previous_after_sha256": "337a6960fbf4b353c9e499d2d878095620e6eaaa2539e21c12373caeff8ed483"
+      ]
     },
     "scripts/version_receipt.py": {
       "before_sha256": "0a4867299cf1f75108c1e4cb52b151069776209739c23215c8e8aaf70fad707e",
@@ -2779,8 +2782,7 @@
             "def test_helper_answer_without_a_credential_object_is_not_a_login(self):"
           ]
         }
-      ],
-      "previous_after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade"
+      ]
     },
     ".github/release-tests/test_release_download.py": {
       "before_sha256": "497e398212649e7f98a1997c8a1d10467d39654bd2599503d0f427d9802afd6c",
@@ -3343,8 +3345,7 @@
             }
           ]
         }
-      ],
-      "previous_after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496"
+      ]
     },
     ".github/release-tests/release_push_scope.py": {
       "before_sha256": null,
@@ -3370,8 +3371,7 @@
             }
           ]
         }
-      ],
-      "previous_after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496"
+      ]
     }
   }
 }
