@@ -2726,6 +2726,41 @@
           "canonical_fragments": [
             "def test_helper_answer_without_a_credential_object_is_not_a_login(self):"
           ]
+        },
+        {
+          "before_sha256": "f256f0f7c97a7ec56e9d5a8bf07def7598d11243ecf5dfe2ccc3657353013a19",
+          "after_sha256": "a35ff0fad1628b812f11a7bd02bc445ba9ab8d136afc081eceb422470983ecc0",
+          "canonical_source_before_sha256": "36938178b18d17b0bd99db9760078048dc33cda6109a8c98df41cf1ac2f78c9a",
+          "canonical_source_sha256": "973661e6a9b52ce88eb13c96a779a104d58252de6dd1983fdfab651df6ad5a19",
+          "canonical_fragments": [
+            "def test_skopeo_helper_for_another_namespace_is_not_a_login("
+          ],
+          "hunks": [
+            {
+              "before": "        ]\n        with (\n            mock.patch.object(\n                publisher, \"_read_stable_release\",\n                return_value=(release, ref, assets, raw, {\"tag\": \"v1.2.3\"}),\n            ),\n            mock.patch.object(publisher, \"_read_versioned_stable_release\", return_value=None),\n            mock.patch.object(publisher, \"validate_manifest\", return_value=manifest),\n            mock.patch.object(publisher, \"verify_evidence\"),\n            mock.patch.object(\n                publisher, \"download_asset\",\n            ) as download,\n            mock.patch(\"release_versioned.verified_rc\", return_value=({}, {\n                **manifest[\"derived_from_rc\"], \"manifest_sha256\": \"c\" * 64,\n            })),\n            self.assertRaisesRegex(ReleaseError, \"Final package RC provenance mismatch\"),\n        ):\n            with tempfile.TemporaryDirectory() as temp:\n                publisher.verified_assets(gh, \"v1.2.3\", Path(temp))\n        download.assert_not_called()\n",
+              "after": "        ]\n        with tempfile.TemporaryDirectory() as temp:\n            destination = Path(temp)\n            with (\n                mock.patch.object(\n                    publisher, \"_read_stable_release\",\n                    return_value=(release, ref, assets, raw, {\"tag\": \"v1.2.3\"}),\n                ),\n                mock.patch.object(publisher, \"_read_versioned_stable_release\", return_value=None),\n                mock.patch.object(publisher, \"validate_manifest\", return_value=manifest),\n                mock.patch.object(publisher, \"verify_evidence\"),\n                mock.patch.object(\n                    publisher, \"download_asset\",\n                ) as download,\n                mock.patch(\"release_versioned.verified_rc\", return_value=({}, {\n                    **manifest[\"derived_from_rc\"], \"manifest_sha256\": \"c\" * 64,\n                })),\n                self.assertRaisesRegex(ReleaseError, \"Final package RC provenance mismatch\"),\n            ):\n                publisher.verified_assets(gh, \"v1.2.3\", destination)\n        download.assert_not_called()\n"
+            },
+            {
+              "before": "\n    def test_skopeo_helper_for_another_namespace_is_not_a_login(self):\n",
+              "after": "\n    def test_namespaced_docker_hub_alias_does_not_cover_the_namespace(self):\n        \"\"\"containers/image matches a namespace key literally, never by alias.\"\"\"\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir,\n                {\"auths\": {\"index.docker.io/alvit\": {\"auth\": \"b3duZXI6c2VjcmV0\"}}},\n            ),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n        ):\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for docker.io\"\n            ), publisher.registry_credentials([\"docker.io/alvit/ottplay-foss\"]):\n                pass\n        run.assert_not_called()\n\n    def test_literal_docker_hub_namespace_key_is_a_login(self):\n        \"\"\"A namespace key on the reference host covers its own repository.\"\"\"\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir,\n                {\"auths\": {\"docker.io/alvit\": {\"auth\": \"b3duZXI6c2VjcmV0\"}}},\n            ),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n            publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\"]\n            ) as overrides,\n        ):\n            self.assertEqual(overrides, {})\n        run.assert_not_called()\n\n    def test_aliased_namespace_helper_is_written_under_the_reference_host(self):\n        \"\"\"A helper keyed by an alias must still write a key skopeo resolves.\"\"\"\n        queries = []\n\n        def helper(command, **kwargs):\n            queries.append(kwargs.get(\"input\"))\n            return subprocess.CompletedProcess(\n                command, 0, '{\"Username\":\"alvit\",\"Secret\":\"hunter2\"}', \"\"\n            )\n\n        with (\n            tempfile.TemporaryDirectory() as config_dir,\n            self.docker_environment(\n                config_dir, {\"credHelpers\": {\"index.docker.io/alvit\": \"pass\"}}\n            ),\n            mock.patch.object(publisher.subprocess, \"run\", side_effect=helper),\n        ):\n            with publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\"]\n            ) as overrides:\n                _, config = self.materialized(overrides)\n                entry = config[\"auths\"][\"docker.io/alvit\"][\"auth\"]\n                self.assertEqual(base64.b64decode(entry).decode(), \"alvit:hunter2\")\n        self.assertEqual(queries, [\"index.docker.io/alvit\"])\n\n    def test_skopeo_helper_for_another_namespace_is_not_a_login(self):\n"
+            },
+            {
+              "before": "            self.docker_environment(config_dir, {\"auths\": {}}),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n            self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ),\n        ):\n            self.skopeo_auth_document(\n",
+              "after": "            self.docker_environment(config_dir, {\"auths\": {}}),\n            mock.patch.object(publisher.subprocess, \"run\") as run,\n        ):\n            self.skopeo_auth_document(\n"
+            },
+            {
+              "before": "            )\n            with publisher.registry_credentials([\"ghcr.io/owner/image\"]):\n                pass\n",
+              "after": "            )\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ), publisher.registry_credentials([\"ghcr.io/owner/image\"]):\n                pass\n"
+            },
+            {
+              "before": "            mock.patch.object(publisher.subprocess, \"run\"),\n            self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ),\n        ):\n",
+              "after": "            mock.patch.object(publisher.subprocess, \"run\"),\n        ):\n"
+            },
+            {
+              "before": "            )\n            with publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\", \"ghcr.io/owner/image\"]\n",
+              "after": "            )\n            with self.assertRaisesRegex(\n                ReleaseError, \"No registry credentials for ghcr.io\"\n            ), publisher.registry_credentials(\n                [\"docker.io/alvit/ottplay-foss\", \"ghcr.io/owner/image\"]\n"
+            }
+          ]
         }
       ],
       "previous_after_sha256": "02686290d12598906a2cb859fddb7a178f124bc7ed0094e43af1a8d2c4b33ade"
