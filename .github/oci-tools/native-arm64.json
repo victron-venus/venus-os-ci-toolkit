@@ -2,8 +2,8 @@
   "schema": 1,
   "distribution": "ubuntu:24.04",
   "architecture": "arm64",
-  "snapshot": "20261118T000000Z",
-  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261118T000000Z/",
+  "snapshot": "20261208T000000Z",
+  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261208T000000Z/",
   "roots": [
     "gcc-13",
     "libc6-dev",
@@ -16,29 +16,29 @@
   "packages": [
     {
       "name": "binutils",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "f3333e2ef1b857f35905194f42e9541ff6a42bef8fbba6d8bb56abff460d4fa2",
-      "size": 18116,
+      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "6fce4c28a57ffeb8b4e89f9c7ed52888901758034682224c7b50d92e97dc243d",
+      "size": 18096,
       "source": "binutils"
     },
     {
       "name": "binutils-aarch64-linux-gnu",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "b5311d11d56f2daa82e952612b9578ef675af67714edb9aef7e3dc6cf2531575",
-      "size": 3304470,
+      "filename": "pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "09bef0a7169677325806467c3f22311478e0bcc71afa0077f0a1aa77e1721282",
+      "size": 3305008,
       "source": "binutils"
     },
     {
       "name": "binutils-common",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "e2930005b9e4d599cfa8ebddd1d888cbcef7ebec38c8c7dfbc4babbdeaa52c3b",
-      "size": 240286,
+      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "3a1eda00eb1ccf64c608f93cada0170d4f9f60614238df19ca0ff3983929c1f8",
+      "size": 241056,
       "source": "binutils"
     },
     {
@@ -115,11 +115,11 @@
     },
     {
       "name": "libbinutils",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "c86634a7471aa27439b9bef7bd91ca8136f01f938c93bf6abe16a8fca758e849",
-      "size": 766448,
+      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "a0c4833d63530dd6c476cdbaa2bc2ae22e4d86344a82c4c1a003d5122c062992",
+      "size": 777490,
       "source": "binutils"
     },
     {
@@ -178,20 +178,20 @@
     },
     {
       "name": "libctf-nobfd0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "c80063890a430e42181e7ad3f0277bb563abc22d556fd5e65c798c4ee8318684",
-      "size": 100868,
+      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "78b713134fe3ba8129984428f0cfa3b19927cac4a14535265168ce2128c0664b",
+      "size": 101598,
       "source": "binutils"
     },
     {
       "name": "libctf0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "2516f90d292d01eefe9207a623251550d93665f25d262f206f5c6b803389ed6b",
-      "size": 95744,
+      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "743fd8197b0fb290d3789a61c3446a35e5c3fb97693c3b578cfb8a6e58b6960d",
+      "size": 95740,
       "source": "binutils"
     },
     {
@@ -232,11 +232,11 @@
     },
     {
       "name": "libgprofng0",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "ee37f8539eab25c43bd622589932006c6ba90d44e2b7442325fc237f01a3ab5b",
-      "size": 776452,
+      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "17ebaba04110f2ea2b84fc1a591a4de025160d0422d6f44c16c691a48b45d77c",
+      "size": 776728,
       "source": "binutils"
     },
     {
@@ -331,11 +331,11 @@
     },
     {
       "name": "libsframe1",
-      "version": "2.42-4ubuntu2.10",
+      "version": "2.42-4ubuntu2.11",
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.10_arm64.deb",
-      "sha256": "4e2ef8c92da324c7f8e8f055c8c698e37c93b886602766e7e72ac178835c9a31",
-      "size": 15428,
+      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.11_arm64.deb",
+      "sha256": "9af2aeec32f64c7759e7009df293f04e99335e93f0123ae57cf316f2e3d10443",
+      "size": 16196,
       "source": "binutils"
     },
     {
@@ -367,11 +367,20 @@
     },
     {
       "name": "libzstd1",
-      "version": "1.5.5+dfsg2-2build1.1",
+      "version": "1.5.5+dfsg2-2ubuntu0.1",
       "architecture": "arm64",
-      "filename": "pool/main/libz/libzstd/libzstd1_1.5.5+dfsg2-2build1.1_arm64.deb",
-      "sha256": "ea7d6e9fde577ea14dbf07fdfb74d6287eb09c6cba4a9d63abdcb87b0ec54bcc",
-      "size": 271278,
+      "filename": "pool/main/libz/libzstd/libzstd1_1.5.5+dfsg2-2ubuntu0.1_arm64.deb",
+      "sha256": "6d62f40da7c3602f0faf0d375954f4e18bdb99ce635943b5d7c664bec567fb19",
+      "size": 271650,
+      "source": "libzstd"
+    },
+    {
+      "name": "libzstd-dev",
+      "version": "1.5.5+dfsg2-2ubuntu0.1",
+      "architecture": "arm64",
+      "filename": "pool/main/libz/libzstd/libzstd-dev_1.5.5+dfsg2-2ubuntu0.1_arm64.deb",
+      "sha256": "9423d497ee4f14faa397f4970e1d74d08e3848f82d12998226ec85c5f16c89cd",
+      "size": 343916,
       "source": "libzstd"
     },
     {
