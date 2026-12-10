@@ -993,6 +993,78 @@ class ReleaseDistributionLayerTests(unittest.TestCase):
             rendered = rendered.replace(hunk["before"], hunk["after"], 1)
         self.assertEqual(rendered, layer.vendored_text(self.NAME, changed.encode()))
 
+    @staticmethod
+    def _overlay_entry():
+        canonical = "tests/test_release_demo.py"
+        source = "def test_base():\n    assert value() == 1\n"
+        production = layer.vendored_text(canonical, source.encode())
+        hunk = {
+            "before": "    assert value() == 1\n",
+            "after": "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n",
+        }
+        consumer = production.replace(hunk["before"], hunk["after"], 1)
+        entry = {
+            "after_sha256": layer.digest(production),
+            "canonical_source": canonical,
+            "canonical_source_sha256": layer.digest(source),
+            "test_only_overlay_successors": [{
+                "base_sha256": layer.digest(production),
+                "layers": [{
+                    "before_sha256": layer.digest(production),
+                    "after_sha256": layer.digest(consumer),
+                    "canonical_source_sha256": layer.digest(source),
+                    "hunks": [hunk],
+                }],
+            }],
+        }
+        return source, consumer, entry
+
+    def test_layer_keeps_the_test_only_overlay_postimage(self):
+        canonical = "tests/test_release_demo.py"
+        name = ".github/release-tests/test_release_demo.py"
+        source, consumer, entry = self._overlay_entry()
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        production = layer.vendored_text(canonical, source.encode())
+        production_after = layer.vendored_text(canonical, changed.encode())
+        built = layer.layer_for(name, consumer, changed.encode(), entry)
+        self.assertEqual(built["before_sha256"], entry["after_sha256"])
+        self.assertEqual(built["after_sha256"], layer.digest(production_after))
+        rendered = production
+        for hunk in built["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, production_after)
+        group = built["test_only_overlay_successors"][0]
+        self.assertEqual(group["base_sha256"], layer.digest(production_after))
+        overlay = group["layers"][0]
+        consumer_after = production_after.replace(
+            "    assert value() == 1\n",
+            "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n", 1)
+        self.assertEqual(overlay["before_sha256"], layer.digest(production_after))
+        self.assertEqual(overlay["after_sha256"], layer.digest(consumer_after))
+        self.assertEqual(overlay["canonical_source_sha256"], layer.digest(changed))
+        rendered = production_after
+        for hunk in overlay["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, consumer_after)
+
+    def test_layer_reports_an_overlay_that_no_longer_applies(self):
+        source, consumer, entry = self._overlay_entry()
+        changed = source.replace("    assert value() == 1", "    assert value() == 0")
+        with self.assertRaisesRegex(ValueError, "no longer applies"):
+            layer.layer_for(
+                ".github/release-tests/test_release_demo.py", consumer, changed.encode(), entry)
+
+    def test_layer_rejects_consumer_text_that_does_not_match_the_overlay(self):
+        source, consumer, entry = self._overlay_entry()
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        with self.assertRaisesRegex(ValueError, "does not match the recorded chain"):
+            layer.layer_for(
+                ".github/release-tests/test_release_demo.py",
+                consumer.replace("test_local_only", "test_other"), changed.encode(), entry,
+            )
+
     def test_layer_rejects_a_stale_previous_postimage(self):
         entry = self._entry("def key(value):\n    return value\n")
         with self.assertRaisesRegex(ValueError, "does not match the recorded chain"):
