@@ -320,6 +320,33 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
             return test_layers[-1]["after_sha256"]
         return production
 
+    def test_rendered_fixture_reaches_the_repinned_publisher_postimages(self):
+        """The new layers must take the shipped fixture to their exact postimages."""
+        names = (
+            "scripts/publish_verified.py",
+            ".github/release-tests/test_verified_publication.py",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer = Path(temporary) / "consumer"
+            consumer.mkdir()
+            self._extract_pinned_ott_snapshot(consumer)
+            changes = migration.render(consumer)
+            self.assertLessEqual(set(names), set(changes))
+            migration.apply(consumer, changes)
+            self.assertEqual(migration.render(consumer), {})
+            specification = json.loads(migration.DELTA.read_bytes())
+            for name in names:
+                entry = specification["files"][name]
+                self.assertEqual(
+                    hashlib.sha256((consumer / name).read_bytes()).hexdigest(),
+                    self._expected_postimage(entry), name,
+                )
+                self.assertEqual(
+                    entry["successor_layers"][-1]["canonical_source_sha256"],
+                    hashlib.sha256((ROOT / entry["canonical_source"]).read_bytes()).hexdigest(),
+                    name,
+                )
+
     def test_compact_consumer_adds_shared_process_supervisor_and_regressions(self):
         with tempfile.TemporaryDirectory() as temporary:
             consumer = Path(temporary) / "consumer"
@@ -922,6 +949,164 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                                  encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Unknown compact migration preimage"):
                 migration.render(consumer)
+
+
+class VendoredCheckTests(unittest.TestCase):
+    """The read-only drift check must fit every consumer, not one allow-listed repository."""
+
+    def write_policy(self, consumer, policy):
+        """Write the only file the read-only check inspects before rendering."""
+        (consumer / ".release-policy.json").write_text(json.dumps(policy), encoding="utf-8")
+
+    def test_reviewed_compact_consumer_uses_the_compact_migration(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(
+            installer.release_distribution_migration, "render",
+            return_value={"scripts/release_control.py": "compact"},
+        ) as compact, patch.object(
+            installer, "render", return_value={"scripts/release.py": "full"}
+        ) as full, patch.object(installer, "toolkit_revision", return_value="1" * 40):
+            self.write_policy(Path(temporary), {
+                "repository": "owner/reviewed",
+                "versioning": {"schema": 1, "toolkit_revision": "1" * 40},
+            })
+            self.assertEqual(
+                installer.check_vendored(Path(temporary)),
+                {"scripts/release_control.py": "compact"},
+            )
+        compact.assert_called_once()
+        full.assert_not_called()
+
+    def test_other_consumer_is_compared_with_its_full_render(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(
+            installer.release_distribution_migration, "render"
+        ) as compact, patch.object(
+            installer, "render", return_value={"scripts/release.py": "full"}
+        ) as full:
+            self.write_policy(Path(temporary), {"repository": "owner/other"})
+            self.assertEqual(
+                installer.check_vendored(Path(temporary)),
+                {"scripts/release.py": "full"},
+            )
+        compact.assert_not_called()
+        full.assert_called_once()
+
+    def test_compact_policy_error_is_reported_instead_of_a_full_render(self):
+        """A reviewed consumer must see its own policy error, not posted drift."""
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed"},
+        ), patch.object(installer, "render") as full:
+            self.write_policy(Path(temporary), {
+                "repository": "owner/reviewed",
+                "versioning": {"schema": 1, "promotion": "copy-bytes"},
+            })
+            with self.assertRaisesRegex(ValueError, "promote-bytes consumer"):
+                installer.check_vendored(Path(temporary))
+        full.assert_not_called()
+
+    def test_recorded_revision_must_match_this_checkout(self):
+        """An old pin must name its own revision, not another one's drift."""
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+        ), patch.object(installer, "toolkit_revision", return_value="2" * 40), \
+                patch.object(installer, "render") as full, \
+                patch.object(installer.release_distribution_migration, "render") as compact, \
+                patch.object(sys, "stderr", errors):
+            self.write_policy(Path(temporary), {
+                "repository": "owner/other",
+                "versioning": {"schema": 1, "toolkit_revision": "1" * 40},
+            })
+            self.assertEqual(installer.main(), 1)
+        message = errors.getvalue()
+        self.assertIn("1" * 40, message)
+        self.assertIn("2" * 40, message)
+        self.assertIn("run the check from the recorded revision", message)
+        full.assert_not_called()
+        compact.assert_not_called()
+
+    def test_unproven_checkout_revision_refuses_to_compare(self):
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+        ), patch.object(installer, "toolkit_revision", return_value=None), \
+                patch.object(installer, "render") as full, \
+                patch.object(sys, "stderr", errors):
+            self.write_policy(Path(temporary), {
+                "repository": "owner/other",
+                "versioning": {"schema": 1, "toolkit_revision": "1" * 40},
+            })
+            self.assertEqual(installer.main(), 1)
+        self.assertIn("cannot prove this toolkit revision", errors.getvalue())
+        full.assert_not_called()
+
+    def test_recorded_revision_must_be_a_full_commit(self):
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+        ), patch.object(installer, "render") as full, patch.object(sys, "stderr", errors):
+            self.write_policy(Path(temporary), {
+                "repository": "owner/other",
+                "versioning": {"schema": 1, "toolkit_revision": "main"},
+            })
+            self.assertEqual(installer.main(), 1)
+        self.assertIn("full 40-character commit SHA", errors.getvalue())
+        full.assert_not_called()
+
+    def test_partial_bundle_outside_the_compact_boundary_fails_closed(self):
+        """Only the reviewed compact consumer may keep a partial bundle."""
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer = Path(temporary)
+            shutil.copytree(installer.ROOT / ".github/workflows", consumer / ".github/workflows")
+            shutil.copyfile(installer.ROOT / installer.POLICY_FILE, consumer / installer.POLICY_FILE)
+            shutil.copyfile(installer.ROOT / ".github/fuzz.json", consumer / ".github/fuzz.json")
+            policy = json.loads((consumer / installer.POLICY_FILE).read_text(encoding="utf-8"))
+            revision = policy["versioning"]["toolkit_revision"]
+            expected = installer.render(consumer)
+            kept = "scripts/release.py"
+            (consumer / kept).parent.mkdir()
+            (consumer / kept).write_text(expected[kept], encoding="utf-8")
+            errors = io.StringIO()
+            with patch.object(
+                sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+            ), patch.object(installer, "toolkit_revision", return_value=revision), \
+                    patch.object(installer.release_distribution_migration, "render") as compact, \
+                    patch.object(sys, "stderr", errors):
+                self.assertEqual(installer.main(), 1)
+            compact.assert_not_called()
+            message = errors.getvalue()
+            self.assertIn("Generated files drifted", message)
+            self.assertIn(".github/workflows/quality-gate.yml", message)
+            self.assertNotIn(kept, message)
+
+    def test_vendored_check_refuses_to_render(self):
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            sys, "argv", ["install_release.py", temporary, "--vendored-check"]
+        ), patch.object(sys, "stderr", errors):
+            self.assertEqual(installer.main(), 1)
+        self.assertIn("read-only", errors.getvalue())
+
+    def test_vendored_check_reports_each_drifted_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer = Path(temporary)
+            (consumer / "scripts").mkdir()
+            (consumer / "scripts/release.py").write_text("stale")
+            errors = io.StringIO()
+            with patch.object(
+                sys, "argv", ["install_release.py", temporary, "--vendored-check", "--check"]
+            ), patch.object(
+                installer, "check_vendored",
+                return_value={"scripts/release.py": "fresh"},
+            ), patch.object(sys, "stderr", errors):
+                self.assertEqual(installer.main(), 1)
+            self.assertIn("Generated files drift", errors.getvalue())
 
 
 if __name__ == "__main__":
