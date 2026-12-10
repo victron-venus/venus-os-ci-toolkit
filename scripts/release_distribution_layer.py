@@ -32,10 +32,24 @@ def digest(text: str | bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def current_postimage(entry: dict) -> str:
-    """Return the latest recorded consumer postimage digest."""
+def production_postimage(entry: dict) -> str:
+    """Return the latest recorded production postimage digest."""
     layers = entry.get("successor_layers", [])
     return layers[-1]["after_sha256"] if layers else entry["after_sha256"]
+
+
+def overlay_group(entry: dict) -> dict | None:
+    """Return the test-only overlay group that sits on the latest production postimage."""
+    production = production_postimage(entry)
+    groups = [group for group in entry.get("test_only_overlay_successors", [])
+              if group.get("base_sha256") == production]
+    return groups[-1] if groups else None
+
+
+def consumer_postimage(entry: dict) -> str:
+    """Return the postimage the consumer holds: production plus its test-only overlay."""
+    group = overlay_group(entry)
+    return group["layers"][-1]["after_sha256"] if group else production_postimage(entry)
 
 
 def current_source_pin(entry: dict) -> str:
@@ -79,25 +93,61 @@ def grow_region(region, before_lines, after_lines, before_text: str) -> dict:
             raise ValueError("Changed region has no unique line context")
 
 
-def build_hunks(before: str, after: str) -> list[dict]:
-    """Return ordered line hunks that rebuild after from before."""
-    before_lines = before.splitlines(keepends=True)
-    after_lines = after.splitlines(keepends=True)
-    matcher = difflib.SequenceMatcher(None, before_lines, after_lines, autojunk=False)
-    hunks = [
-        grow_region(region, before_lines, after_lines, before)
-        for region in change_regions(before_lines, after_lines, matcher)
-    ]
-    if not hunks:
-        raise ValueError("Source renders to the recorded postimage; there is no layer to build")
+def hunks_apply(hunks: list[dict], before: str, after: str) -> bool:
+    """Report whether the ordered hunks rebuild after from before."""
     source = before
     for hunk in hunks:
         if source.count(hunk["before"]) != 1:
-            raise ValueError("Hunk preimage is no longer unique")
+            return False
         source = source.replace(hunk["before"], hunk["after"], 1)
-    if digest(source) != digest(after):
-        raise ValueError("Hunks do not rebuild the new postimage")
-    return hunks
+    return digest(source) == digest(after)
+
+
+def build_hunks(before: str, after: str) -> list[dict]:
+    """Return ordered line hunks that rebuild after from before.
+
+    Regions that disturb a neighbour keep merging until every hunk applies in
+    order. Repeated test bodies make a short fragment non-unique, so the merge
+    keeps the reviewed text moving instead of failing on duplicate context.
+    """
+    before_lines = before.splitlines(keepends=True)
+    after_lines = after.splitlines(keepends=True)
+    matcher = difflib.SequenceMatcher(None, before_lines, after_lines, autojunk=False)
+    regions = change_regions(before_lines, after_lines, matcher)
+    if not regions:
+        raise ValueError("Source renders to the recorded postimage; there is no layer to build")
+    while True:
+        try:
+            hunks = [
+                grow_region(region, before_lines, after_lines, before)
+                for region in regions
+            ]
+        except ValueError:
+            hunks = None
+        if hunks is not None and hunks_apply(hunks, before, after):
+            return hunks
+        if len(regions) == 1:
+            raise ValueError("Changed region cannot be described by unique line hunks")
+        regions = merge_regions(regions, hunks, before, after)
+
+
+def merge_regions(regions, hunks, before: str, after: str):
+    """Join the region that breaks the ordered application with its neighbour."""
+    if hunks is not None:
+        source = before
+        for index, hunk in enumerate(hunks):
+            if source.count(hunk["before"]) != 1:
+                break
+            source = source.replace(hunk["before"], hunk["after"], 1)
+        else:
+            index = len(hunks) - 1
+    else:
+        index = 0
+    start = index if index + 1 < len(regions) else index - 1
+    first, second = regions[start], regions[start + 1]
+    merged = (min(first[0], second[0]), max(first[1], second[1]),
+              min(first[2], second[2]), max(first[3], second[3]))
+    return regions[:start] + [merged] + regions[start + 2:]
 
 
 def canonical_fragments(hunks: list[dict], source_text: str) -> list[str]:
@@ -114,26 +164,80 @@ def canonical_fragments(hunks: list[dict], source_text: str) -> list[str]:
     return fragments
 
 
+def rebuild_overlay(text: str, group: dict, source: bytes, name: str) -> list[dict]:
+    """Replay the reviewed test-only hunks on a new production postimage.
+
+    The reviewed hunks stay byte-identical. Only their chain digests move, so the
+    overlay remains the same test change the reviewer accepted.
+    """
+    layers = []
+    for previous in group["layers"]:
+        started = text
+        for hunk in previous["hunks"]:
+            if not hunk.get("before") or text.count(hunk["before"]) != 1:
+                raise ValueError("Test-only overlay no longer applies to the new production text: " + name)
+            text = text.replace(hunk["before"], hunk["after"], 1)
+        rebuilt = {
+            "before_sha256": digest(started),
+            "after_sha256": digest(text),
+            "canonical_source_sha256": digest(source),
+            "hunks": previous["hunks"],
+        }
+        if previous.get("canonical_source_before_sha256"):
+            rebuilt["canonical_source_before_sha256"] = previous["canonical_source_before_sha256"]
+        if previous.get("source_hunks"):
+            rebuilt["source_hunks"] = previous["source_hunks"]
+        if previous.get("canonical_fragments"):
+            for fragment in previous["canonical_fragments"]:
+                if text.count(fragment) != 1:
+                    raise ValueError("Test-only overlay fragment is missing or not unique: " + name)
+            rebuilt["canonical_fragments"] = previous["canonical_fragments"]
+        layers.append(rebuilt)
+    return layers
+
+
 def layer_for(name: str, previous: str, source: bytes, entry: dict) -> dict:
-    """Return a checked successor layer for one postimage and source pair."""
-    expected = current_postimage(entry)
+    """Return a checked successor layer for one postimage and source pair.
+
+    A file with test-only overlays keeps a second postimage: production plus the
+    reviewed test changes. The returned layer carries that overlay group for the
+    new production digest, so the delta keeps both parts in step.
+    """
+    expected = consumer_postimage(entry)
     if digest(previous) != expected:
         raise ValueError(
             "Previous postimage does not match the recorded chain: "
             f"{name}: expected {expected}, actual {digest(previous)}"
         )
+    production = production_postimage(entry)
+    group = overlay_group(entry)
+    if group is not None:
+        try:
+            production_before = migration.undo_overlay_layers(previous, group["layers"], name)
+        except ValueError as error:
+            raise ValueError("Previous postimage cannot lose its test-only overlay: " + str(error)) from error
+        if digest(production_before) != production:
+            raise ValueError("Previous postimage does not reduce to the recorded production postimage: " + name)
+    else:
+        production_before = previous
     after = vendored_text(entry["canonical_source"], source)
-    if digest(after) == expected:
+    if digest(after) == production:
         raise ValueError("Source already renders to the recorded postimage: " + name)
-    hunks = build_hunks(previous, after)
-    return {
-        "before_sha256": expected,
+    hunks = build_hunks(production_before, after)
+    built = {
+        "before_sha256": production,
         "after_sha256": digest(after),
         "canonical_source_before_sha256": current_source_pin(entry),
         "canonical_source_sha256": digest(source),
         "hunks": hunks,
         "canonical_fragments": canonical_fragments(hunks, after),
     }
+    if group is not None:
+        layers = rebuild_overlay(after, group, source, name)
+        built["test_only_overlay_successors"] = [
+            {"base_sha256": digest(after), "layers": layers}
+        ]
+    return built
 
 
 def parse_arguments(argv):
