@@ -60,6 +60,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 DOCKER_TRANSPORT = "docker://"
 DOCKER_HUB_ALIAS = "index.docker.io"
+DOCKER_HUB_REFERENCE = "docker.io"
 DOCKER_HUB_HOSTS = {"docker.io", DOCKER_HUB_ALIAS, "registry-1.docker.io"}
 DOCKER_HUB_SERVER = "https://index.docker.io/v1/"
 DOCKER_CONFIG_FILE = "config.json"
@@ -247,9 +248,12 @@ def normalised_auth_key(key):
         # A URL key names only the registry; any path there is legacy.
         stripped = stripped.split("/", 1)[0]
     host, _, path = stripped.partition("/")
-    if host in DOCKER_HUB_HOSTS:
+    path = path.rstrip("/")
+    # containers/image matches a namespace key literally against
+    # "docker.io/<namespace>"; an alias resolves only as a registry-only key.
+    if host in DOCKER_HUB_HOSTS and not path:
         host = DOCKER_HUB_ALIAS
-    return host + ("/" + path.rstrip("/") if path else "")
+    return host + ("/" + path if path else "")
 
 
 def normalised_registry(key):
@@ -260,11 +264,30 @@ def normalised_registry(key):
 def destination_auth_keys(image):
     """Return the auth keys containers/image checks, most specific first."""
     parts = image.split("/")
-    keys = [normalised_auth_key(parts[0])]
+    hub = parts[0] in DOCKER_HUB_HOSTS
+    keys = [DOCKER_HUB_REFERENCE if hub else parts[0]]
     for part in parts[1:]:
         keys.append(keys[-1] + "/" + part)
     keys.reverse()
+    if hub:
+        # A registry-only login may be stored under any Docker Hub alias.
+        keys.append(DOCKER_HUB_ALIAS)
     return keys
+
+
+def auth_file_key(key):
+    """Return the key containers/image resolves for one namespaced entry."""
+    normalised = normalised_auth_key(key)
+    host, _, path = normalised.partition("/")
+    if path and host in DOCKER_HUB_HOSTS:
+        # A namespace key is matched literally, so an alias never resolves.
+        return DOCKER_HUB_REFERENCE + "/" + path
+    return normalised
+
+
+def written_key(query, server):
+    """Return the auth key skopeo's config must carry for a helper answer."""
+    return auth_file_key(query) if "/" in normalised_auth_key(query) else server
 
 
 def inline_login_present(document, image):
@@ -292,7 +315,7 @@ def configured_helpers(document, image):
     entries = {}
     if isinstance(helpers, dict):
         for key, value in helpers.items():
-            normalised = normalised_auth_key(key)
+            normalised = auth_file_key(key)
             # A Docker Hub login is normally keyed by its canonical server URL.
             # Keep that entry when an alias for the same registry appears too.
             if normalised not in entries or key == DOCKER_HUB_SERVER:
@@ -353,7 +376,7 @@ def skopeo_login(image):
                 "skopeo's containers auth file",
             )
             if credential is not None:
-                return True, credential, resolved_key(query, server)
+                return True, credential, written_key(query, server)
     return False, None, server
 
 
@@ -405,14 +428,14 @@ def _helper_login(helpers, host, server):
             helper, resolved_key(query, server), host
         )
         if credential is not None:
-            owner = resolved_key(query, server)
+            owner = written_key(query, server)
             break
     if credential is None and helpers and helpers[0][1] != host:
         credential = docker_helper_credentials(helpers[0][0], host, host)
         if credential is not None:
             # The fallback answered for the image host; the credential still
             # belongs to the namespace the helper was configured for.
-            owner = resolved_key(helpers[0][1], server)
+            owner = written_key(helpers[0][1], server)
     return owner, credential
 
 
