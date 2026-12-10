@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 748 observed
+commit; the reviewed finite applicability guard below now covers all 848 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,8 +219,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 748 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
-106-ID extension, a 155-ID extension, a 42-ID extension and a 13-ID extension)
+set of 848 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension and a
+100-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -470,8 +471,49 @@ and no patch touches `include/uapi` or an architecture UAPI path, so these 13
 finite dispositions are bound to the hosted gate artifacts of OCI native Trivy
 run 47512458631, with no other policy change.
 
+A seventh batch reviewed the 100 HIGH/CRITICAL kernel advisories (9 CRITICAL, 91
+HIGH) that the pinned scanner database reports for the same `6.8.0-151.151`
+package, with CNA publication dates from 2026-11-10 to 2026-12-03. Ubuntu 24.04
+`noble-security` now publishes `linux-libc-dev 6.8.0-155.155`, but the Ubuntu
+security tracker still marks the noble `linux` source package `Vulnerable` for
+every one of these advisories, so no newer package is a fixed version and no
+package pin can clear them. Their CVEProject CNA records were fetched and
+SHA-256 bound, every programFile was compared with both locked package
+inventories, and all 599 referenced stable patch files were fetched, hashed and
+checked for exported UAPI changes. No record names a packaged exported header
+and no patch touches `include/uapi` or an architecture UAPI path, so the seventh
+review batch adds these 100 finite dispositions, bound to the hosted gate
+artifacts of OCI native Trivy run 48425497230 on commit `a01780f`, with no
+other change to the package, snapshot or scanner rule.
+
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
+
+## Native closure re-lock for the refreshed ARM64 hosted image
+
+The `ubuntu-24.04-arm` image built on 2026-12-07 began preinstalling
+`libmysqlclient-dev` and `libzstd-dev`. `libzstd-dev` requires `libzstd1` at
+exactly its own version, and the image's copy names the security revision
+`1.5.5+dfsg2-2ubuntu0.1` that was published after the `20261118T000000Z`
+snapshot. The locked closure still named `1.5.5+dfsg2-2build1.1`, so apt planned
+a downgrade and the removal of the two development packages that require the
+newer runtime. The installer stopped at `--no-remove` before compiling anything,
+as designed: `E: Packages need to be removed but remove is disabled.`
+
+`--no-remove` and `--no-download` stay. Instead the execution input was reviewed
+against the image that actually runs it. Nine packages moved in both
+architectures between the two snapshots: the `binutils` family from
+`2.42-4ubuntu2.10` to `2.42-4ubuntu2.11` and `libzstd1` from
+`1.5.5+dfsg2-2build1.1` to `1.5.5+dfsg2-2ubuntu0.1`. The matching `libzstd-dev`
+joins the closure at the same version, so the pair is upgraded together and the
+exact-version dependency the image carries is satisfied instead of removed.
+Each new record came from the signed `20261208T000000Z` snapshot, its index size
+and SHA-256 were compared with the downloaded bytes, and every other locked
+record was re-downloaded from that snapshot and confirmed byte-identical, so the
+snapshot move cannot swap an unrelated input. `linux-libc-dev` stays
+`6.8.0-151.151` with the same archive digest, which keeps the reviewed header
+inventory and every finite disposition bound to it. No apt fallback, implicit
+upgrade, package removal, wildcard or scanner rule changed.
 
 ## Pinned scanner database
 
