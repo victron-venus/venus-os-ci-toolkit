@@ -41,6 +41,7 @@
 
 ### Fixed
 
+- release: keep a Docker Hub namespace auth key on `docker.io`. containers/image matches a namespace key literally, so an entry written as `index.docker.io/<namespace>`, or a helper keyed that way, never covered `docker.io/<namespace>`; the publisher now reads and writes the namespace key on the reference host and still accepts a registry-only alias (#631).
 - native OCI: keep the lock's Ubuntu snapshot as the reviewed `.deb` origin and use the official
   archive only as a per-package transport fallback after a transient snapshot 5xx, still gated by
   the locked size and SHA-256. The archive no longer carries a superseded detail revision such as
