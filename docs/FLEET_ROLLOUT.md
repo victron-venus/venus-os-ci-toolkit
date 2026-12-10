@@ -56,10 +56,12 @@ entire fleet after changing the template or an individual policy.
    Existing environments/rulesets must be imported if they already exist. These
    examples and governance resources target public repositories only; never upgrade
    a private plan or enable paid features to satisfy this migration.
-6. For public release/deployment adapters, configure required reviewers and
-   default-branch-only policies for `release` and `production` where used. The
-   default single-maintainer example allows 4alvit to request and
-   approve a promotion. For a team, add independent reviewers and prevent self-review.
+6. For public release/deployment adapters, create a `release` (and `production`
+   where used) environment with a default-branch-only policy. Reviewers are
+   optional: add them when a promotion must wait for a human, and leave the rule
+   out when the owner wants the stable lane to run unattended. The single-maintainer
+   fleet runs the latter, because the same owner would otherwise approve their own
+   dispatch.
    Private deployments use explicit manual source approval and ordinary pass/fail
    checks. They do not require an environment or an independent reviewer service.
 7. After the deployment-hook and environment prerequisites are complete, enable
