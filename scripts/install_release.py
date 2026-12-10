@@ -2700,7 +2700,7 @@ ownership, hotfixes and rollback. This document is the operational runbook.
 
 During rollout, checks and builds run but public candidate publication is disabled
 until repository variable `RELEASE_CHANNELS_ENABLED=true`. Enable it only after
-required release reviewers are configured and legacy production webhooks have
+the `release` environment exists and legacy production webhooks have
 been migrated. This prevents the first nightly/beta from reaching an old auto-deploy
 handler. Manual beta/RC/stable requests fail with an explicit configuration error
 until enabled; build-only nightlies remain available in Actions artifacts.
@@ -2786,8 +2786,9 @@ python3 scripts/release.py stable --rc v1.2.3-rc.1 --dry-run
 python3 scripts/release.py stable --rc v1.2.3-rc.1
 ```
 
-Approve the pending `release` environment in GitHub Actions. The publisher checks
-that reviewers are configured, verifies the RC's successful run/attempt, default
+Approve the pending `release` environment in GitHub Actions when the environment
+still asks for reviewers; an environment without that rule starts the publisher
+immediately. The publisher verifies the RC's successful run/attempt, default
 branch ancestry, Release gate, immutable evidence and every payload checksum.
 Stable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or
 force-tag option exists. Expired/missing evidence requires a new RC. A partial
