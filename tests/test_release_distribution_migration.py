@@ -113,6 +113,30 @@ class CompactMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Partially migrated"):
             migration.render(self.consumer)
 
+    def test_one_file_one_layer_behind_is_accepted(self):
+        """A single successor layer may land while every other file is current."""
+        name = "scripts/release_control.py"
+        current = self.expected[name]
+        updated = current + "NEXT = 1\n"
+        self.files[name]["successor_layers"] = [{
+            "before_sha256": migration.digest(current.encode()),
+            "after_sha256": migration.digest(updated.encode()),
+            "hunks": [{"before": "VALUE = 'compact'\n", "after": "VALUE = 'compact'\nNEXT = 1\n"}],
+        }]
+        for entry in self.files.values():
+            entry["previous_after_sha256"] = entry["after_sha256"]
+        for file_name, content in self.expected.items():
+            if file_name != name:
+                (self.consumer / file_name).write_text(content)
+        (self.consumer / name).write_text(current)
+        self.expected[name] = updated
+        self.write_delta()
+        changes = migration.render(self.consumer)
+        self.assertEqual(changes, {name: updated})
+        migration.apply(self.consumer, changes)
+        self.assertEqual(migration.render(self.consumer), {})
+        self.assertEqual((self.consumer / name).read_text(), updated)
+
     def test_changed_canonical_copy_and_postimage_are_rejected(self):
         path = self.canonical / "scripts/release_distribution.py"
         original = path.read_text()
