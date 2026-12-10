@@ -320,6 +320,33 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
             return test_layers[-1]["after_sha256"]
         return production
 
+    def test_rendered_fixture_reaches_the_repinned_publisher_postimages(self):
+        """The new layers must take the shipped fixture to their exact postimages."""
+        names = (
+            "scripts/publish_verified.py",
+            ".github/release-tests/test_verified_publication.py",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            consumer = Path(temporary) / "consumer"
+            consumer.mkdir()
+            self._extract_pinned_ott_snapshot(consumer)
+            changes = migration.render(consumer)
+            self.assertLessEqual(set(names), set(changes))
+            migration.apply(consumer, changes)
+            self.assertEqual(migration.render(consumer), {})
+            specification = json.loads(migration.DELTA.read_bytes())
+            for name in names:
+                entry = specification["files"][name]
+                self.assertEqual(
+                    hashlib.sha256((consumer / name).read_bytes()).hexdigest(),
+                    self._expected_postimage(entry), name,
+                )
+                self.assertEqual(
+                    entry["successor_layers"][-1]["canonical_source_sha256"],
+                    hashlib.sha256((ROOT / entry["canonical_source"]).read_bytes()).hexdigest(),
+                    name,
+                )
+
     def test_compact_consumer_adds_shared_process_supervisor_and_regressions(self):
         with tempfile.TemporaryDirectory() as temporary:
             consumer = Path(temporary) / "consumer"
