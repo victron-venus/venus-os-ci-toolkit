@@ -14,6 +14,7 @@ concurrency:
         description: Require real validation for a release or explicit qualification
 permissions:
   contents: read
+  actions: write  # NOSONAR - a called workflow must declare every scope its callers may grant; each validator job narrows actions to its own need.
 jobs:
   scope:
     name: Change scope
