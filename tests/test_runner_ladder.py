@@ -1,5 +1,6 @@
 """Keep the shared runner ladder able to fail over inside one run."""
 
+import sys
 import unittest
 from pathlib import Path
 
@@ -264,6 +265,76 @@ class RunnerLadderTests(unittest.TestCase):
             scan = next(i for i, n in enumerate(names) if n.startswith("Block high and critical"))
             suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
             self.assertLess(scan, suite, tier)
+
+
+class RunnerLadderEmissionTests(unittest.TestCase):
+    """The generator can emit the ladder call instead of leaving it to hand edits."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import install_release as generator  # noqa: E402
+
+        self.generator = generator
+
+    def policy(self, **overrides):
+        policy = {
+            "repository": "owner/repo",
+            "single_entry_ci": True,
+            "runner_ladder": {
+                "toolkit_ref": "a" * 40,
+                "suite": "bash scripts/ci.sh",
+                "timeout": 30,
+            },
+        }
+        policy.update(overrides)
+        return policy
+
+    def test_declared_suite_is_accepted(self):
+        config = self.generator.runner_ladder_policy(self.policy())
+        self.assertEqual(config["toolkit_ref"], "a" * 40)
+        self.assertEqual(config["setup"], "")
+        self.assertEqual(config["timeout"], 30)
+
+    def test_absent_policy_keeps_the_gate_unchanged(self):
+        self.assertIsNone(self.generator.runner_ladder_policy({"repository": "owner/repo"}))
+
+    def test_mutable_pin_and_unknown_keys_are_rejected(self):
+        for overrides in (
+            {"toolkit_ref": "main"},
+            {"suite": "   "},
+            {"timeout": 0},
+            {"timeout": 151},
+            {"secrets": "BOT_PAT"},
+        ):
+            config = {"toolkit_ref": "a" * 40, "suite": "bash scripts/ci.sh", **overrides}
+            with self.assertRaises(ValueError, msg=str(overrides)):
+                self.generator.runner_ladder_policy(
+                    {"repository": "owner/repo", "single_entry_ci": True, "runner_ladder": config}
+                )
+
+    def test_the_ladder_requires_one_owned_suite(self):
+        with self.assertRaises(ValueError):
+            self.generator.runner_ladder_policy(self.policy(single_entry_ci=False))
+
+
+class MetadataRoutingTests(unittest.TestCase):
+    """Metadata jobs must not take the single private worker by default."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import runner_selection  # noqa: E402
+
+        self.selection = runner_selection
+
+    def test_metadata_jobs_honour_their_own_variable_and_keep_the_default(self):
+        expression = self.selection.metadata_labels()
+        self.assertIn("vars.CI_METADATA_LABELS != ''", expression)
+        # The previous selection stays the fallback, so an unset variable changes
+        # nothing for deployments that do not opt in.
+        self.assertIn("vars.CI_RUNNER_LABELS", expression)
+        self.assertIn("'[\"ubuntu-latest\"]'", expression)
+        self.assertTrue(expression.startswith("${{ fromJSON("))
+        self.assertTrue(expression.endswith(") }}"))
 
 
 if __name__ == "__main__":
