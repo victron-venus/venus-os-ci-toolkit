@@ -376,7 +376,7 @@ def validate_scanner_database(manifest):
 
 
 def validate_locks(manifest):
-    require(manifest["schema"] == 1 and manifest["go_version"] == "go1.27.4",
+    require(manifest["schema"] == 1 and manifest["go_version"] == "go1.27.5",
             "Unexpected recipe schema/toolchain")
     require(set(manifest["components"]) == {"buildkit", "runc"}, "Unexpected component set")
     require(type(manifest["locks_reviewed"]) is bool, "Explicit lock review status required")

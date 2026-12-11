@@ -5,14 +5,14 @@
     "commit": "6cbc19a3fd59e305fb814dca4d854a4fb67d2941",
     "archive_sha256": "2293b570f258dfc6e38e0bfdd3fa0e710324a7cf0449994304b524af8fb4f06c"
   },
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "original_locks": {
     "go.mod": "4af3e0f8be78563fb4793b24f38d9efa51bb07147d4bcfbfe5751be47f7bbd62",
     "go.sum": "c7958ca4e417c9da1dc013e51923633385fe1e7814f651cdc432719bb0607dd8"
   },
   "fixed_locks": {
-    "go.mod": "b676ee5cd734a2366ff88d0bbe23c4be442df9b21116e5ca6ade0452b32aaa92",
-    "go.sum": "4b10f5783608bfd60a488ac77bef645f2eb9104a64a79a0d083fb0e1f4e817ee"
+    "go.mod": "becaadbed8134e29507fa5273b6a320cf4c0440b03d9f173d2f03f0d6a582449",
+    "go.sum": "50e0650ba31c22b796c5ba5f1b6ce1f6df36272668e4b626555dd174753f57b8"
   },
   "oci_error_test_fix": {
     "before_sha256": "2d070da80c42b6efbd59b9280556d914522e21515c7199fd89dd46123fa8ad18",

@@ -50,6 +50,6 @@ def apply(workflow: dict, pins: dict) -> None:
             raise ValueError(f"Review checkout order before installing release CLI in {name}")
         steps[1:1] = [
             release_python_setup(steps, pins, name),
-            {"uses": pins["actions/setup-go"], "with": {"go-version": "1.27.4", "cache": False}},
+            {"uses": pins["actions/setup-go"], "with": {"go-version": "1.27.5", "cache": False}},
             installer(),
         ]

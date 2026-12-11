@@ -1240,7 +1240,7 @@ class QualificationTests(unittest.TestCase):
 
     def test_new_derivative_labels_are_embedded_in_every_candidate_binary(self):
         manifest = json.loads(build.MANIFEST.read_text())
-        self.assertEqual(manifest["go_version"], "go1.27.4")
+        self.assertEqual(manifest["go_version"], "go1.27.5")
         for name, spec in manifest["components"].items():
             suffix = spec["downstream_version"].split("+", 1)[1]
             self.assertEqual(suffix, "victron.security.2")

@@ -5,7 +5,7 @@
     "commit": "3c4cbd35852fc1a476923627a780a7836c28b654",
     "archive_sha256": "02bac8e7542eee39ab36228403c2d92d6822defab3f4bcf292052d74c644e732"
   },
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "original_locks": {
     "go.mod": "64826abe20bb482bb0c7747b7397c371f42b8efa91c19672e2bfac8106f08060",
     "go.sum": "07063b1e7e4885d061d6aa9efd48cead00cdd3a7e68527ce0863d18ae0ed5766"

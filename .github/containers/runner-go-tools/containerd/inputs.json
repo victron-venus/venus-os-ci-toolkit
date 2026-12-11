@@ -5,14 +5,14 @@
     "commit": "b7a25261e029d68978bbf290df0a62fc819b3c51",
     "archive_sha256": "e38df0eeb40d2304f3450edb148aee838cb0a57f3976a47c78870f92c80f1796"
   },
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "original_locks": {
     "go.mod": "160493ce61c5b7a0639dcc4dc3cba19958384db3dd51d63c5e7b087d67e687cc",
     "go.sum": "a38ac3f5c1c0a5ea2747e12b57fbd3547703251bfe02e49647939bec8860b4ff"
   },
   "fixed_locks": {
-    "go.mod": "42535821d5d66eae84e7c8ae639c94234a553a2d5d8131fd9397d242c767a20e",
-    "go.sum": "9678ec1cf0541993a9f9ef2a885a2d923be8aeca162ea30c874ec518500a82b6"
+    "go.mod": "830d76b7d23b82038c775c9675f1f576156646b8e39a86b61d3c74c3cbf198ce",
+    "go.sum": "c67e811ead74e58da9d135be350474be5eaff8ad9bc41214eb92455c88774a8d"
   },
   "updates": [
     "golang.org/x/net@v0.62.0",

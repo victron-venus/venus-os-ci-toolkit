@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "components": {
     "containerd": {
       "repository": "containerd/containerd",
@@ -19,8 +19,8 @@
         "go.sum": "a38ac3f5c1c0a5ea2747e12b57fbd3547703251bfe02e49647939bec8860b4ff"
       },
       "fixed_locks": {
-        "go.mod": "42535821d5d66eae84e7c8ae639c94234a553a2d5d8131fd9397d242c767a20e",
-        "go.sum": "9678ec1cf0541993a9f9ef2a885a2d923be8aeca162ea30c874ec518500a82b6"
+        "go.mod": "830d76b7d23b82038c775c9675f1f576156646b8e39a86b61d3c74c3cbf198ce",
+        "go.sum": "c67e811ead74e58da9d135be350474be5eaff8ad9bc41214eb92455c88774a8d"
       },
       "downstream_version": "v2.4.2+victron.security.5",
       "backport": "https://github.com/containerd/containerd/commit/1350ed10d68320f0f3e944b86b92c4dfdf4791a3",
@@ -79,8 +79,8 @@
         "go.sum": "c7958ca4e417c9da1dc013e51923633385fe1e7814f651cdc432719bb0607dd8"
       },
       "fixed_locks": {
-        "go.mod": "b676ee5cd734a2366ff88d0bbe23c4be442df9b21116e5ca6ade0452b32aaa92",
-        "go.sum": "4b10f5783608bfd60a488ac77bef645f2eb9104a64a79a0d083fb0e1f4e817ee"
+        "go.mod": "becaadbed8134e29507fa5273b6a320cf4c0440b03d9f173d2f03f0d6a582449",
+        "go.sum": "50e0650ba31c22b796c5ba5f1b6ce1f6df36272668e4b626555dd174753f57b8"
       },
       "oci_error_test_fix": {
         "before_sha256": "2d070da80c42b6efbd59b9280556d914522e21515c7199fd89dd46123fa8ad18",

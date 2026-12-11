@@ -152,8 +152,8 @@ def download(url: str) -> bytes:
                 "CGO_ENABLED": "0", "GODEBUG": "fips140=on", "GOMAXPROCS": "2", "GOFLAGS": "-p=2"})
     go = resolve_executable("go")
     result = run_process([go, "version"], env=env, timeout=15)
-    if not result.stdout.startswith(b"go version go1.27.4 "):
-        raise ValueError("Release CLI downloader requires exactly Go 1.27.4")
+    if not result.stdout.startswith(b"go version go1.27.5 "):
+        raise ValueError("Release CLI downloader requires exactly Go 1.27.5")
     with tempfile.TemporaryDirectory(prefix="release-gh-download-") as directory:
         output = Path(directory) / "artifact"
         run_process([go, "run", str(ROOT / "scripts/download_release_gh.go"), url, str(output)],

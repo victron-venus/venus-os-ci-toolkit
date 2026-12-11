@@ -60,7 +60,7 @@ jobs:
         run: python3 scripts/prepare_oci_promotion.py
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Build the source-locked native Buildx client
         env:
@@ -68,7 +68,7 @@ jobs:
         run: python3 scripts/build_runner_go_tools.py buildx --ci
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Build and test the fixed-path cgroup reader
         run: python3 scripts/prepare_oci_builder_tools.py helper
