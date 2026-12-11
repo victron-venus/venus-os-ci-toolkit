@@ -19,8 +19,10 @@ version, and atomically replaces the selected output only after validation.
 Go build and requires the same FIPS runtime setting. Unsupported platforms fail.
 
 The downloader compiler is pinned separately from the retained CLI executable.
-Go 1.27.5 includes the standard-library fix for GO-2026-6859; changing this
-bootstrap compiler does not change or requalify the official CLI binaries above.
+That compiler is Go 1.27.5, which includes the standard-library fix for
+GO-2026-6859. The official CLI binaries above embed Go 1.27.4, so they do not
+inherit that fix; changing the bootstrap compiler does not change or requalify
+them.
 
 The downloader makes at most three top-level GET attempts for HTTP 429, 500,
 502, 503 or 504. One 60-second deadline covers all attempts, redirects, response
