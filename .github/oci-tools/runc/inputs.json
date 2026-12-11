@@ -9,9 +9,9 @@
     "compressed_bytes": 2666129,
     "downstream_version": "v1.5.2+victron.security.2",
     "locked_files": {
-      "go.mod": "e58a4888d2fe0a7ae0abdd1ab2936c2680b408d139a33b72a820dc7cc7eb5df1",
-      "go.sum": "b279aff47638491fc31214571090858efdc0da30964ac0b1481e4b549870e301",
-      "modules.json": "ba623d1b86dfce254c164445cd7c1e5764d4d5edd417648a2ffd917aa48c1a64"
+      "go.mod": "195dcbcadc6d9fe5c2fad544eacb5a0d55dfc362b85949ce80b7e8ccc9990de0",
+      "go.sum": "0f85074d10e0d87d08c08b48ab2835ff329f3eb1f413eaee32743ee5cdf34976",
+      "modules.json": "ab4f4bdd5bf7241e8e236638bc335dea4d7622b739344fe81a2f9cb4f6112ed3"
     },
     "original_locks": {
       "go.mod": "8a0003c2cffd24dbd449e6a891ae03d62f56f43151c5844f327268261eb6e8e7",
@@ -20,6 +20,6 @@
     "release_tag": "v1.5.2",
     "repository": "opencontainers/runc",
     "root": "runc-29dd3dc2b13b4123162e5fe132504bb4b15569f1",
-    "vendor_sha256": "1e9f8b38ce08797173c98587e93c7c72fe74b9192d85d4ae49bcc603f885a62c"
+    "vendor_sha256": "dfa625320d05e20ea610bfe9704c35e9ef1960fb7e3e9a455ba9c259abb67910"
   }
 }

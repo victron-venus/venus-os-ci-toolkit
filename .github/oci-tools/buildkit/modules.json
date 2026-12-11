@@ -2197,7 +2197,7 @@
   },
   {
     "Path": "golang.org/x/crypto",
-    "Version": "v0.58.1-0.20261009181718-2f1f834330b2"
+    "Version": "v0.60.0"
   },
   {
     "Path": "golang.org/x/crypto/openpgp",
@@ -2209,11 +2209,11 @@
   },
   {
     "Path": "golang.org/x/mod",
-    "Version": "v0.41.0"
+    "Version": "v0.42.0"
   },
   {
     "Path": "golang.org/x/net",
-    "Version": "v0.62.0"
+    "Version": "v0.64.0"
   },
   {
     "Path": "golang.org/x/oauth2",
@@ -2225,11 +2225,11 @@
   },
   {
     "Path": "golang.org/x/sync",
-    "Version": "v0.24.0"
+    "Version": "v0.25.0"
   },
   {
     "Path": "golang.org/x/sys",
-    "Version": "v0.49.0"
+    "Version": "v0.50.0"
   },
   {
     "Path": "golang.org/x/telemetry",
@@ -2237,11 +2237,11 @@
   },
   {
     "Path": "golang.org/x/term",
-    "Version": "v0.47.0"
+    "Version": "v0.48.0"
   },
   {
     "Path": "golang.org/x/text",
-    "Version": "v0.43.0"
+    "Version": "v0.44.0"
   },
   {
     "Path": "golang.org/x/time",
@@ -2249,7 +2249,7 @@
   },
   {
     "Path": "golang.org/x/tools",
-    "Version": "v0.51.0"
+    "Version": "v0.52.0"
   },
   {
     "Path": "golang.org/x/tools/go/expect",
