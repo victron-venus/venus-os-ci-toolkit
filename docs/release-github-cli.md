@@ -1,6 +1,6 @@
 # Qualified GitHub CLI for release operations
 
-Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.4**,
+Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.5**,
 before prepare, candidate publication, stable promotion and final publication.
 `.github/gh/release.json` pins both archive and extracted executable SHA-256 for
 native Linux/macOS amd64/arm64. The checksums were checked against the official
@@ -153,7 +153,7 @@ indefinite exception or a blanket clean scan.
 
 The 2.106.0 pin was verified without a new scoped `govulncheck` run: all four
 official artifacts match the archive and executable SHA-256 values in
-`.github/gh/release.json`, `go version -m` reports `go1.27.4` and module
+`.github/gh/release.json`, `go version -m` reports `go1.27.5` and module
 `v2.106.0` for each, and the binaries import `golang.org/x/net` 0.62.0, which
 closes CVE-2026-78661. The 2026-10-22 assessment above remains the record for
 2.103.0 and is not a claim about 2.106.0; reassess the scoped dependency graph

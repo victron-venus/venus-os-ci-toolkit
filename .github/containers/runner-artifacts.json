@@ -146,7 +146,7 @@
           "mode": "100644"
         },
         ".github/gh/release.json": {
-          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
+          "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8",
           "bytes": 1392,
           "mode": "100644"
         },
@@ -251,7 +251,7 @@
       "recipe": "deploy/arc-private/Dockerfile",
       "files": {
         ".github/gh/release.json": {
-          "sha256": "ed66d69d5f8a980d7f6bb5014b77062fea39fb7228ed12341191c4e47651e776",
+          "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8",
           "bytes": 1392,
           "mode": "100644"
         },
