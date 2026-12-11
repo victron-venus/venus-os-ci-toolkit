@@ -1,6 +1,6 @@
 # Qualified GitHub CLI for release operations
 
-Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.5**,
+Generated release jobs install official GitHub CLI **2.106.0**, built with **Go 1.27.4**,
 before prepare, candidate publication, stable promotion and final publication.
 `.github/gh/release.json` pins both archive and extracted executable SHA-256 for
 native Linux/macOS amd64/arm64. The checksums were checked against the official
@@ -19,8 +19,10 @@ version, and atomically replaces the selected output only after validation.
 Go build and requires the same FIPS runtime setting. Unsupported platforms fail.
 
 The downloader compiler is pinned separately from the retained CLI executable.
-Go 1.27.5 includes the standard-library fix for GO-2026-6859; changing this
-bootstrap compiler does not change or requalify the official CLI binaries above.
+That compiler is Go 1.27.5, which includes the standard-library fix for
+GO-2026-6859. The official CLI binaries above embed Go 1.27.4, so they do not
+inherit that fix; changing the bootstrap compiler does not change or requalify
+them.
 
 The downloader makes at most three top-level GET attempts for HTTP 429, 500,
 502, 503 or 504. One 60-second deadline covers all attempts, redirects, response
@@ -151,7 +153,7 @@ indefinite exception or a blanket clean scan.
 
 The 2.106.0 pin was verified without a new scoped `govulncheck` run: all four
 official artifacts match the archive and executable SHA-256 values in
-`.github/gh/release.json`, `go version -m` reports `go1.27.5` and module
+`.github/gh/release.json`, `go version -m` reports `go1.27.4` and module
 `v2.106.0` for each, and the binaries import `golang.org/x/net` 0.62.0, which
 closes CVE-2026-78661. The 2026-10-22 assessment above remains the record for
 2.103.0 and is not a claim about 2.106.0; reassess the scoped dependency graph
