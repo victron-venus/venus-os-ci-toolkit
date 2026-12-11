@@ -1,7 +1,7 @@
 {
   "version": "2.106.0",
   "source_commit": "529111a21612ff1e29dc45e567a157df24e0e243",
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "reviewed_on": "2026-11-28",
   "artifacts": {
     "linux_amd64": {

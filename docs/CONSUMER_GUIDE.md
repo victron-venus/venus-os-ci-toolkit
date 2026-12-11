@@ -265,7 +265,7 @@ Review all version changes and run the action matrix, the offline path/hash
 regressions and a vulnerability audit of every locked version, including
 platform-specific dependencies. Consumer application locks remain independent.
 
-The Go action defaults to Go 1.26.11. It builds `govulncheck v1.8.0` and
+The Go action defaults to Go 1.26.12. It builds `govulncheck v1.8.0` and
 `golangci-lint v1.64.8` from separate committed `go.mod`/`go.sum` files using
 `go install -mod=readonly`. The v1 linter preserves existing consumer configs;
 its locked transitive dependencies include fixes for known mapstructure,
@@ -276,7 +276,7 @@ lock files for a project with a v2 configuration. Consult the
 before changing the configuration generation.
 
 The contract matrix runs real lint, vulnerability analysis and tests with
-Go 1.26.11/v1 and Go 1.27.4/v2. These qualified patch-level toolchains include the
+Go 1.26.12/v1 and Go 1.27.5/v2. These qualified patch-level toolchains include the
 standard-library fixes for GO-2026-6859. A selected Go toolchain of at least 1.26 is
 required. The pinned `actions/setup-go` exports `GOTOOLCHAIN=local`, so an older
 requested version fails instead of silently downloading a newer compiler.
@@ -325,13 +325,13 @@ No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC;
 
 #### `go-ci.yml`
 
-The workflow uses Go 1.26.11 by default and installs its tools from the action's
+The workflow uses Go 1.26.12 by default and installs its tools from the action's
 isolated, checked-in Go module graphs. Select `golangci-lint-major: '2'` for a
 version 2 configuration; the default preserves version 1 configurations.
 
 | Input | Type | Default | Required |
 |---|---|---|---|
-| `go-version` | string | `'1.26.11'` | No |
+| `go-version` | string | `'1.26.12'` | No |
 | `golangci-lint-major` | string | `'1'` | No |
 | `working-directory` | string | `'.'` | No |
 | `run-lint` | boolean | `true` | No |
@@ -517,3 +517,35 @@ toolkit revisions. Running those with `act` exercises their pinned code, not
 uncommitted changes or the current toolkit branch. A local run does not establish
 hosted permissions, artifact publication or Codecov delivery; verify the proposed
 consumer revision with its actual GitHub Actions checks before adoption.
+
+### Vendored release files
+
+The pin also fixes the release-distribution files that
+`install_release.py --release-distribution-only` writes. Copy the canonical
+[`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into the
+consumer's `.github/workflows/` and call it from a declared consumer workflow. The example is `workflow_call` only,
+so GitHub does not run it on its own:
+
+```yaml
+jobs:
+  toolkit-drift:
+    uses: ./.github/workflows/toolkit-drift.yml
+```
+
+Keep that caller in `validation_workflows` when `ci_execution` is `local` or
+`self-hosted`; the renderer rejects an undeclared caller. The job reads
+`versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
+toolkit commit, installs its hash-locked YAML dependency and runs
+`--vendored-check --check`. A file that is changed, missing or partly
+migrated fails the job with exit status 1. The check writes nothing and does not
+change the pin. It also refuses to compare from another toolkit checkout: it reads
+the recorded revision and fails with both revisions when the running checkout is
+different. An older pin therefore reports its own revision instead of another
+revision's drift.
+
+The pinned revision must contain `install_release.py --vendored-check`. An older
+pin fails the job with an unknown option, so adopt the workflow together with a
+pin update. The mode is read-only: it compares the reviewed compact consumer
+through its compact migration and every other consumer with its own full render,
+and it never writes a file. Run the check locally against the candidate pin
+before you add the caller.
