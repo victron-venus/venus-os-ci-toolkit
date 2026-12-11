@@ -250,6 +250,26 @@ class CoverageProducerIdentityTests(unittest.TestCase):
                 }
                 contracts.validate_coverage_producer(producer, report, self.ref)
 
+    def test_runner_ladder_can_publish_the_artifact_it_downloads(self):
+        """A producer that moved onto the ladder keeps the same export identity."""
+        producer = {
+            "uses": "victron-venus/venus-os-ci-toolkit/.github/workflows/"
+            "runner-ladder.yml@" + self.ref,
+            "with": {"artifact-name": self.artifact, "artifact-path": self.report["path"]},
+        }
+        contracts.validate_coverage_producer(producer, self.report, self.ref)
+        for changed in (
+            {"artifact-name": "coverage-python"},
+            {"artifact-path": "coverage.out"},
+            {"artifact-name": self.artifact},
+        ):
+            altered = {**producer, "with": changed}
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "producer"):
+                contracts.validate_coverage_producer(altered, self.report, self.ref)
+        mutable = {**producer, "uses": producer["uses"].replace(self.ref, "main")}
+        with self.assertRaisesRegex(ValueError, "producer pin"):
+            contracts.validate_coverage_producer(mutable, self.report, self.ref)
+
     def test_reusable_non_producers_cannot_reuse_an_approved_commit(self):
         references = (
             f"untrusted/toolkit/.github/workflows/python-ci.yml@{self.ref}",
