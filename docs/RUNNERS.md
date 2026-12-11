@@ -71,6 +71,34 @@ malformed JSON also fails. Neither case guesses a private pool or silently sends
 the job back to GitHub. Existing explicit `runner`/`runner-labels` inputs retain
 their behavior for private callers and override shared routing when provided.
 
+`CI_METADATA_LABELS`: JSON array selecting a pool for metadata-only jobs. The
+change-scope classifier and the aggregate gate install no project toolchain and
+reach nothing on the private network, yet in `self-hosted` mode they used to take
+the same single worker as the heavy suites, so a twenty-second classifier delayed
+every other repository on the host. Set this variable to move only those jobs,
+for example `["ubuntu-24.04"]`; leaving it empty keeps the previous selection
+exactly.
+
+The generator emits the shared ladder itself when a repository declares its
+suite. The `runner_ladder` block in `.release-policy.json` names an immutable
+toolkit revision, an optional `setup` command, the `suite` command and a
+`timeout`; rendering adds a `CI suite` job that calls
+`runner-ladder.yml@<revision>`, and the generated gate then requires it like any
+other validator:
+
+```json
+"runner_ladder": {
+  "toolkit_ref": "0123456789abcdef0123456789abcdef01234567",
+  "suite": "bash scripts/ci.sh",
+  "timeout": 30
+}
+```
+
+The block requires `single_entry_ci`: the ladder runs one suite on whichever
+provider can start it, so a repository with several independent CI entry points
+keeps its own routing. Long-lived publication credentials stay out of the suite;
+the ladder forwards only the suite command and the toolchains it installs.
+
 `runner-labels` is declared as a `string` that carries the JSON array in text
 form. Pass a literal such as `runner-labels: '["runcloud-standard-4"]'`, or a
 expression that produces one string, for example
