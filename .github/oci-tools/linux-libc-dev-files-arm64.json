@@ -8643,8 +8643,8 @@
     "gid": 0,
     "mode": 420,
     "path": "usr/share/doc/linux-libc-dev/changelog.Debian.gz",
-    "sha256": "a0429d2b8e44ac54c0e0d7104f69d30d0a39febbd7b0ae6cdb29022812cee11e",
-    "size": 310366,
+    "sha256": "6959d2cd55016efe0bfc605d82d3049c0cb8e81abe765abd30eb8adc80b1b3b8",
+    "size": 231301,
     "type": "file",
     "uid": 0
   },

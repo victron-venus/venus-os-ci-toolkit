@@ -208,8 +208,8 @@ includes `libc6-i386` at that version because it requires the exact `libc6`
 version. Canonical's signed package indexes match the sizes and SHA-256 values
 of all 87 other package records. The locks retain `linux-libc-dev 6.8.0-149.149`,
 its byte-level evidence and the finite reviewed header policy; the header package
-was later refreshed to `6.8.0-151.151` from the same snapshot, as described in the
-second header security refresh below.
+was later refreshed to `6.8.0-151.151` from the same snapshot and then to
+`6.8.0-155.155`, as described in the header security refreshes below.
 [Canonical security notice](https://ubuntu.com/security/notices/USN-9065-1).
 
 Keep `--no-download` and `--no-remove`. Accept the refresh after both hosted
@@ -222,7 +222,7 @@ The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a fini
 set of 928 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
 100-ID extension and an 80-ID extension)
-to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
+to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-155.155`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
 installed-file hashes. It is **inactive while `reviewed` is false**. It is not a
@@ -498,6 +498,31 @@ touches `include/uapi` or an architecture UAPI path, so these 80 finite disposit
 are bound to the hosted gate artifacts of the native Trivy run that first reported
 them, with no other policy change.
 
+The same database refresh published `6.8.0-155.155` as the fixed version for six
+of those 80 advisories, so the package refresh below installs that revision and
+those six findings disappear. The other 74 remain unfixed kernel advisories and
+stay covered by the finite policy.
+
+## Third header security refresh: 6.8.0-155.155
+
+The refreshed scanner database reported `linux-libc-dev 6.8.0-155.155` as the fixed
+version for six reviewed advisories, and glibc `2.39-0ubuntu8.13` as the fixed
+version for `CVE-2026-136270` on `libc6`, `libc6-dev`, `libc-dev-bin` and
+`libc6-i386`. The gate keeps fixed-version findings blocking, so the native
+closure moved to snapshot `20261211T000000Z`, which publishes both revisions.
+
+Only the intended records changed: the four glibc packages on AMD64 and three on
+ARM64 moved to `2.39-0ubuntu8.13`, and `linux-libc-dev` moved to `6.8.0-155.155`
+on both architectures. Every other locked record was re-downloaded from the new
+snapshot and confirmed byte-identical, so the snapshot move cannot swap an
+unrelated input. The header package inventories were regenerated from the
+verified `.deb` files: both architectures keep 990/962 regular data files, and the
+only changed member is the packaged Debian changelog. No exported header bytes
+moved between `6.8.0-151.151` and `6.8.0-155.155`, so the 928 finite dispositions,
+their review units and the exported conntrack boundary carry over unchanged; the
+input revalidation records the empty exported-header diff and names the eighth
+batch. No vulnerability was suppressed and no scanner rule changed.
+
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
 
@@ -530,10 +555,10 @@ upgrade, package removal, wildcard or scanner rule changed.
 ## Pinned scanner database
 
 Trivy publishes its vulnerability database under the moving `:2` tag about every
-six hours. Ubuntu keeps `linux-libc-dev` at `6.8.0-151.151` as the newest
-`noble-security` package, so every refresh that adds advisories to that exact
-version used to turn the native gate red on an unrelated commit and demand
-another reviewed batch. The database is therefore a reviewed input like the
+six hours. Ubuntu kept `linux-libc-dev` at `6.8.0-151.151` as the newest
+`noble-security` package for several weeks, so every refresh that added
+advisories to that exact version turned the native gate red on an unrelated
+commit and demanded another reviewed batch. The database is therefore a reviewed input like the
 toolchain and the native packages: `trivy_db` in
 [sources.json](../.github/oci-tools/sources.json) names one manifest digest, the
 SHA-256 of `trivy.db`, and the exact database `Version`, `UpdatedAt` and
