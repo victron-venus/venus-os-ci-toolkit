@@ -132,6 +132,12 @@ class CompactMigrationTests(unittest.TestCase):
         self.write_delta()
         changes = migration.render(self.consumer)
         self.assertEqual(changes, {name: updated})
+        self.files[name]["previous_after_sha256"] = migration.digest(updated.encode())
+        self.write_delta()
+        with self.assertRaisesRegex(ValueError, "Partially migrated"):
+            migration.render(self.consumer)
+        self.files[name]["previous_after_sha256"] = migration.digest(current.encode())
+        self.write_delta()
         migration.apply(self.consumer, changes)
         self.assertEqual(migration.render(self.consumer), {})
         self.assertEqual((self.consumer / name).read_text(), updated)
