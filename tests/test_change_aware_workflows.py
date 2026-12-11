@@ -962,6 +962,14 @@ class ToolkitValidationPolicy(unittest.TestCase):
             "  actions: write  # NOSONAR - a called workflow must declare every scope",
             text,
         )
+        release = yaml.safe_load(
+            (ROOT / ".github/workflows/release-pipeline.yml").read_text()
+        )["jobs"]
+        checks = next(job for job in release.values()
+                      if job.get("uses") == "./.github/workflows/quality-gate.yml")
+        # The callee declares actions: write, so every caller has to grant it or
+        # the release run stops at startup.
+        self.assertEqual(checks["permissions"]["actions"], "write")
 
     def setUp(self):
         self.jobs = yaml.safe_load(
