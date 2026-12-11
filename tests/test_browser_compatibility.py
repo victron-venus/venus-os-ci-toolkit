@@ -1707,3 +1707,101 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class HostedUbuntuIndexTests(unittest.TestCase):
+    STEP_NAME = "Ensure hosted Ubuntu package indexes"
+    APT = """#!/bin/sh
+set -eu
+root="$FAKE_ROOT"
+echo "$*" >> "$root/apt.log"
+if [ "$1" = "update" ]; then
+  if [ -f "$root/etc/apt/sources.list.d/microsoft-prod.sources" ]; then
+    echo "E: Failed to fetch third-party source" >&2
+    exit 100
+  fi
+  if grep -rqs "archive.ubuntu.com" "$root/etc/apt/sources.list.d"; then
+    mkdir -p "$root/var/lib/apt/lists"
+    : > "$root/var/lib/apt/lists/archive_Packages"
+  fi
+fi
+exit 0
+"""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for name in ("etc/apt/sources.list.d", "var/lib/apt/lists", "bin", "usr/share/keyrings"):
+            (self.root / name).mkdir(parents=True, exist_ok=True)
+        (self.root / "bin/apt-get").write_text(self.APT)
+        (self.root / "bin/apt-get").chmod(0o755)
+        (self.root / "usr/share/keyrings/ubuntu-archive-keyring.gpg").write_bytes(b"keyring")
+        self.step = next(step for step in WORKFLOW["jobs"]["browser"]["steps"]
+                         if step.get("name") == self.STEP_NAME)
+        body = self.step["run"].split("<<'NODE'\n", 1)[1].removesuffix("NODE\n")
+        self.assertEqual(body.count("const ROOT = '/';"), 1)
+        self.body = body.replace("const ROOT = '/';", f"const ROOT = {json.dumps(str(self.root))};")
+
+    def execute(self):
+        return subprocess.run(
+            ["node", "-e", self.body], cwd=self.root,
+            env=os.environ | {
+                "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                "FAKE_ROOT": str(self.root),
+                "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
+            },
+            capture_output=True, text=True, check=False,
+        )
+
+    def sources(self, name, text):
+        (self.root / "etc/apt/sources.list.d" / name).write_text(text)
+
+    def os_release(self, text):
+        (self.root / "etc/os-release").write_text(text)
+
+    def test_healthy_image_is_left_alone(self):
+        self.os_release('ID=ubuntu\nVERSION_CODENAME=resolute\n')
+        self.sources("ubuntu.sources", "Types: deb\nURIs: https://archive.ubuntu.com/ubuntu/\n")
+        (self.root / "var/lib/apt/lists/archive_Packages").write_text("")
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.root.joinpath("etc/apt/sources.list.d").iterdir()),
+                         sorted([self.root / "etc/apt/sources.list.d/ubuntu.sources"]))
+        self.assertNotIn("Added an explicit Ubuntu archive source", result.stdout)
+
+    def test_missing_archive_source_is_replaced_with_the_explicit_https_one(self):
+        self.os_release('ID=ubuntu\nVERSION_CODENAME=resolute\n')
+        self.sources("microsoft-prod.sources",
+                     "Types: deb\nURIs: https://packages.microsoft.com/ubuntu/26.04/prod\n")
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        fallback = self.root / "etc/apt/sources.list.d/ubuntu-toolkit-archive.sources"
+        body = fallback.read_text()
+        self.assertIn("https://archive.ubuntu.com/ubuntu/", body)
+        self.assertIn("resolute resolute-updates resolute-security resolute-backports", body)
+        self.assertTrue((self.root / "var/lib/apt/lists/archive_Packages").exists())
+        self.assertIn("Added an explicit Ubuntu archive source for resolute", result.stdout)
+
+    def test_unreachable_third_party_source_is_disabled_before_retrying(self):
+        self.os_release('ID=ubuntu\nVERSION_CODENAME=resolute\n')
+        self.sources("ubuntu.sources", "Types: deb\nURIs: https://archive.ubuntu.com/ubuntu/\n")
+        self.sources("microsoft-prod.sources",
+                     "Types: deb\nURIs: https://packages.microsoft.com/ubuntu/26.04/prod\n")
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.root / "etc/apt/sources.list.d/microsoft-prod.sources").exists())
+        self.assertTrue((self.root / "etc/apt/sources.list.d/microsoft-prod.sources.disabled").exists())
+        self.assertIn("Disabled an unreachable third-party APT source", result.stdout)
+        self.assertTrue((self.root / "var/lib/apt/lists/archive_Packages").exists())
+
+    def test_wrong_base_image_is_reported_instead_of_masked(self):
+        self.os_release('ID=debian\nVERSION_CODENAME=bookworm\n')
+        result = self.execute()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Ubuntu package indexes remain unavailable", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
