@@ -49,7 +49,7 @@ COPY scripts/patch_runner_webutilities.py scripts/patch_runner_webutilities.py
 COPY .github/containers/runner-webutilities.json .github/containers/runner-webutilities.json
 USER 10001:10001
 RUN umask 022 && python3 scripts/patch_runner_webutilities.py
-FROM --platform=$BUILDPLATFORM docker.io/library/golang@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS patched-go-tools
+FROM --platform=$BUILDPLATFORM docker.io/library/golang@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS patched-go-tools
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
