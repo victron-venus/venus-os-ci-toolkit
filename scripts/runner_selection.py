@@ -87,6 +87,24 @@ def _explicit_input_selection(managed, trusted, explicit_input, scalar, hosted_b
     )
 
 
+def metadata_labels():
+    """Route metadata-only jobs away from a single-worker private pool.
+
+    A change-scope classifier or an aggregate gate holds no project toolchain and
+    reaches nothing on the private network, yet in `self-hosted` mode it used to
+    take the same single private worker as the heavy suites. One 20-second job
+    there delays every other repository on the host. `CI_METADATA_LABELS` selects
+    another pool for these jobs; when it is unset the previous selection stays,
+    so a deployment without the variable keeps the exact reviewed behaviour.
+    """
+    managed = runner_labels()
+    inner = managed[len("${{ fromJSON("):-len(") }}")]
+    return (
+        "${{ fromJSON(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || "
+        + inner + ") }}"
+    )
+
+
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
