@@ -26,7 +26,7 @@ import yaml
 
 # Absolute sibling source is shared by the generators and their import-based tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runner_selection import render_consumer, runner_labels  # pylint: disable=wrong-import-position
+from runner_selection import metadata_labels, render_consumer, runner_labels  # pylint: disable=wrong-import-position
 import release_validation  # pylint: disable=wrong-import-position
 import release_fuzz  # pylint: disable=wrong-import-position
 import release_signing_workflow  # pylint: disable=wrong-import-position
@@ -504,7 +504,7 @@ def scope_job(policy, *, force_input=False):
         )
     return {
         "name": "Change scope",
-        "runs-on": runner_labels(),
+        "runs-on": metadata_labels(),
         "timeout-minutes": 5,
         "outputs": {
             "run": "${{ steps.scope.outputs.run }}",
@@ -838,6 +838,39 @@ def consumer_retry_files(retries):
     return selected
 
 
+def runner_ladder_policy(policy):
+    """Validate the optional shared-ladder suite a consumer declares for its CI.
+
+    The ladder is the only mechanism that gives one suite an ordered provider
+    fallback inside a single run: run.cloud, then GitHub-hosted, then Blacksmith,
+    then the private pool. A repository adopts it by naming one suite command, so
+    the generator can emit the call instead of leaving the repository to edit a
+    generated gate by hand.
+    """
+    config = policy.get("runner_ladder")
+    if config is None:
+        return None
+    if not isinstance(config, dict) or set(config) - {"toolkit_ref", "setup", "suite", "timeout"}:
+        raise ValueError(
+            "runner_ladder must contain only toolkit_ref, setup, suite and timeout"
+        )
+    ref = config.get("toolkit_ref")
+    if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+        raise ValueError("runner_ladder.toolkit_ref must be a full 40-character commit SHA")
+    suite = config.get("suite")
+    if not isinstance(suite, str) or not suite.strip():
+        raise ValueError("runner_ladder.suite must name the commands the suite runs")
+    setup = config.get("setup", "")
+    if not isinstance(setup, str):
+        raise ValueError("runner_ladder.setup must be a shell string")
+    timeout = config.get("timeout", 60)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 150:
+        raise ValueError("runner_ladder.timeout must be an integer between 1 and 150")
+    if policy.get("single_entry_ci") is not True:
+        raise ValueError("runner_ladder requires single_entry_ci: the ladder runs one suite")
+    return {"toolkit_ref": ref, "setup": setup, "suite": suite, "timeout": timeout}
+
+
 def consumer_checks_policy(policy):
     """Validate optional consumer-owned tests instead of assuming one layout."""
     config = policy.get("consumer_checks")
@@ -949,6 +982,21 @@ def quality(policy, directory=None):
         jobs[f"check-{i}"] = validation_job(policy, directory, filename, oidc)
         if filename in config["always_validate_workflows"]:
             always.add(f"check-{i}")
+    ladder = runner_ladder_policy(policy)
+    if ladder is not None:
+        # The gate composes local validators; the suite itself runs on whichever
+        # provider can start it, so one exhausted pool no longer fails the run.
+        jobs["suite"] = {
+            "name": "CI suite",
+            "uses": f"{TOOLKIT}/.github/workflows/runner-ladder.yml@{ladder['toolkit_ref']}",
+            "permissions": {"contents": "read", "actions": "write"},
+            "with": {
+                "gate-name": "CI suite",
+                "setup-command": ladder["setup"],
+                "suite-command": ladder["suite"],
+                "suite-timeout-minutes": ladder["timeout"],
+            },
+        }
     if policy.get("single_entry_ci"):
         jobs["workflow-contracts"] = workflow_contract_job(directory, policy)
         if len(always) > 1:
@@ -970,7 +1018,7 @@ def quality(policy, directory=None):
         # GitHub accepts a skipped required check. Always evaluate the results
         # so cancellation cannot hide an unfinished or unsuccessful validator.
         "if": "${{ always() }}",
-        "runs-on": runner_labels(),
+        "runs-on": metadata_labels(),
         "timeout-minutes": 5,
         "steps": [
             {
@@ -1630,6 +1678,7 @@ def validate_policy_sources(directory: Path, policy: dict) -> None:
     publication_token_env(policy)
     scope_policy(policy)
     consumer_checks_policy(policy)
+    runner_ladder_policy(policy)
 
 
 def validate_execution_policy(directory: Path, policy: dict, mode: object) -> None:
