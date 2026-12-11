@@ -357,7 +357,7 @@ credential is requested by this workflow.
 
 ## Pending OpenTelemetry security refresh
 
-The source candidate uses Go 1.27.4 and OpenTelemetry SDK/trace 1.47.0 to address
+The source candidate uses Go 1.27.5 and OpenTelemetry SDK/trace 1.47.0 to address
 [GHSA-q7gw-24fr-5p69](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69).
 BuildKit and runc receive new `victron.security.2` identities; old binary receipts
 cannot qualify these new compiler/module inputs. Hosted preparation from
@@ -572,7 +572,7 @@ database bump is not a reason to exempt findings or to relax `--skip-db-update`.
 
 Prepare changes in a disposable source directory, outside primary repositories:
 verify the exact commit archive, record original locks, apply the explicitly
-selected module versions with Go 1.27.4, then run `go mod tidy`, `go mod verify`,
+selected module versions with Go 1.27.5, then run `go mod tidy`, `go mod verify`,
 `go mod vendor` and `go list -mod=readonly -m -json all`. The recipe's
 `locked_modules()` removes machine paths, and `tree_digest()` binds vendor paths
 and file contents independently of timestamps. Review the complete lock diff and

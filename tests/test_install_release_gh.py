@@ -465,12 +465,12 @@ class InstallReleaseGhTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_downloader_requires_exact_toolchain_before_network(self):
-        for version in ("go1.27.3", "go1.27.40", "go1.28.0", "devel go1.27.4"):
+        for version in ("go1.27.3", "go1.27.40", "go1.28.0", "devel go1.27.5"):
             with self.subTest(version=version), \
                     patch.object(installer, "resolve_executable", return_value="/tools/go"), \
                     patch.object(installer, "run_process") as run:
                 run.return_value = SimpleNamespace(stdout=f"go version {version} linux/amd64\n".encode())
-                with self.assertRaisesRegex(ValueError, "exactly Go 1.27.4"):
+                with self.assertRaisesRegex(ValueError, "exactly Go 1.27.5"):
                     installer.download("https://example.invalid/test")
                 self.assertEqual(run.call_count, 1)
                 env = run.call_args.kwargs["env"]
@@ -487,7 +487,7 @@ class InstallReleaseGhTests(unittest.TestCase):
             self.assertEqual({key: value for key, value in env.items() if key.startswith(("GO", "CGO"))}, expected)
             if command[1:] == ["version"]:
                 self.assertEqual(kwargs["timeout"], 15)
-                return SimpleNamespace(stdout=b"go version go1.27.4 linux/amd64\n")
+                return SimpleNamespace(stdout=b"go version go1.27.5 linux/amd64\n")
             self.assertEqual(command[1:4], ["run", str(ROOT / "scripts/download_release_gh.go"),
                                              "https://example.invalid/test"])
             self.assertEqual(kwargs["timeout"], 180)
@@ -505,14 +505,14 @@ class InstallReleaseGhTests(unittest.TestCase):
 
     def test_downloader_runtime_and_all_direct_producers_use_one_sdk(self):
         for name in ("download_release_gh.go", "download_release_gh_test.go"):
-            self.assertIn('runtime.Version() != "go1.27.4"', (ROOT / "scripts" / name).read_text())
+            self.assertIn('runtime.Version() != "go1.27.5"', (ROOT / "scripts" / name).read_text())
         contracts = yaml.load((ROOT / ".github/workflows/contract-tests.yml").read_text(), Loader=yaml.BaseLoader)
         for job in ("release-gh-contract", "scorecard-contracts"):
             setup = [step for step in contracts["jobs"][job]["steps"]
                      if step.get("uses", "").startswith("actions/setup-go@")]
             self.assertEqual(len(setup), 1)
-            self.assertEqual(setup[0]["with"]["go-version"], "1.27.4")
-        self.assertRegex((ROOT / "tools/scorecard-scan/go.mod").read_text(), r"(?m)^go 1\.27\.4$")
+            self.assertEqual(setup[0]["with"]["go-version"], "1.27.5")
+        self.assertRegex((ROOT / "tools/scorecard-scan/go.mod").read_text(), r"(?m)^go 1\.27\.5$")
 
     def test_every_publication_stage_installs_same_client_after_checkout(self):
         names = ("prepare", "candidate", "stable", "final", "closed_stable_resolve", "closed_existing_resolve")
@@ -524,7 +524,7 @@ class InstallReleaseGhTests(unittest.TestCase):
         for job in workflow["jobs"].values():
             self.assertEqual(job["steps"][1]["uses"], "actions/setup-python@pin")
             self.assertEqual(job["steps"][1]["with"]["python-version"], "3.13")
-            self.assertEqual(job["steps"][2]["with"]["go-version"], "1.27.4")
+            self.assertEqual(job["steps"][2]["with"]["go-version"], "1.27.5")
             self.assertEqual(job["steps"][3], release_gh_workflow.installer())
             self.assertEqual(job["steps"][4], {"run": "publish"})
 
@@ -544,7 +544,7 @@ class InstallReleaseGhTests(unittest.TestCase):
         self.assertIs(steps[1], python_setup)
         self.assertEqual(python_setup["with"], {"python-version": "3.13", "cache": "pip"})
         self.assertEqual(sum(step.get("uses", "").startswith("actions/setup-python@") for step in steps), 1)
-        self.assertEqual(steps[2]["with"]["go-version"], "1.27.4")
+        self.assertEqual(steps[2]["with"]["go-version"], "1.27.5")
         self.assertIn("scripts/install_release_gh.py", steps[3]["run"])
         self.assertEqual(steps[4], {"run": "promote"})
 
