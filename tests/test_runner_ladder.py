@@ -267,6 +267,46 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertLess(scan, suite, tier)
 
 
+class RunnerLadderArtifactTests(unittest.TestCase):
+    """A suite that writes a report keeps publishing it on every provider."""
+
+    def setUp(self):
+        self.text = LADDER.read_text()
+        self.workflow = yaml.load(self.text, Loader=yaml.BaseLoader)
+
+    def test_the_artifact_inputs_are_optional(self):
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["artifact-name"]["type"], "string")
+        self.assertEqual(inputs["artifact-name"]["default"], "")
+        self.assertEqual(inputs["artifact-path"]["default"], "")
+        self.assertEqual(inputs["artifact-if-no-files-found"]["default"], "ignore")
+
+    def test_every_tier_publishes_only_when_the_caller_names_an_artifact(self):
+        for tier in TIERS:
+            steps = self.workflow["jobs"][tier]["steps"]
+            uploads = [s for s in steps
+                       if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+            self.assertEqual(len(uploads), 1, tier)
+            upload = uploads[0]
+            # A tier that cannot start leaves the suite unrun; only the tier that
+            # actually produced the files may publish them, and a failed suite
+            # must still leave its diagnostics behind.
+            self.assertIn("always()", upload["if"], tier)
+            self.assertIn("inputs.artifact-name != ''", upload["if"], tier)
+            self.assertEqual(upload["with"]["name"], "${{ inputs.artifact-name }}", tier)
+            self.assertEqual(upload["with"]["path"], "${{ inputs.artifact-path }}", tier)
+            # Two tiers can run in one ladder, so the later one replaces the
+            # earlier name instead of failing the job on a duplicate.
+            self.assertEqual(upload["with"]["overwrite"], "true", tier)
+
+    def test_the_artifact_is_published_after_the_suite(self):
+        for tier in TIERS:
+            names = [step.get("name", "") for step in self.workflow["jobs"][tier]["steps"]]
+            suite = next(i for i, n in enumerate(names) if n.startswith("Run suite"))
+            upload = next(i for i, n in enumerate(names) if n.startswith("Publish suite artifacts"))
+            self.assertGreater(upload, suite, tier)
+
+
 class RunnerLadderEmissionTests(unittest.TestCase):
     """The generator can emit the ladder call instead of leaving it to hand edits."""
 

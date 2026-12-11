@@ -49,6 +49,13 @@ scale set, so every repository sharing that node serializes behind whichever job
 holds it. Routine CI and routine merge work must not depend on it, or one
 repository's matrix starves every other queue.
 
+A suite that writes a report keeps publishing it: pass `artifact-name` and
+`artifact-path` to the ladder and every tier uploads after the suite, including a
+failed one, so coverage and diagnostics survive a provider change. The name is
+overwritten, not duplicated, because two tiers can run in one ladder. One thing
+does not move: a reusable workflow cannot forward arbitrary caller secrets, so a
+suite that needs a token other than `suite-token` keeps its own job.
+
 ## Configuration
 
 Configure Actions variables in the **calling repository or its organization**:
