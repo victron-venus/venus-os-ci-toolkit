@@ -952,6 +952,25 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
 class ToolkitValidationPolicy(unittest.TestCase):
     """The toolkit's real required security contexts survive documentation skips."""
 
+    def test_gate_explains_the_called_workflow_write_grant(self):
+        # A caller may grant only a scope the called workflow declares, and the
+        # release pipeline grants actions: write for the runner ladder. Sonar's
+        # githubactions:S8233 cannot move that grant to a job, so the reviewed
+        # note has to stay on the workflow-level line.
+        text = (ROOT / ".github/workflows/quality-gate.yml").read_text()
+        self.assertIn(
+            "  actions: write  # NOSONAR - a called workflow must declare every scope",
+            text,
+        )
+        release = yaml.safe_load(
+            (ROOT / ".github/workflows/release-pipeline.yml").read_text()
+        )["jobs"]
+        checks = next(job for job in release.values()
+                      if job.get("uses") == "./.github/workflows/quality-gate.yml")
+        # The callee declares actions: write, so every caller has to grant it or
+        # the release run stops at startup.
+        self.assertEqual(checks["permissions"]["actions"], "write")
+
     def setUp(self):
         self.jobs = yaml.safe_load(
             (ROOT / ".github/workflows/quality-gate.yml").read_text()

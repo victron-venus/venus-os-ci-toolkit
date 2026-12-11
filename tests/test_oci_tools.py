@@ -78,6 +78,90 @@ NEW_HEADER_REVIEW_FILES = {
     "CVE-2026-99311": ["fs/udf/inode.c"],
 }
 
+# Eighth batch: the 80 advisories the refreshed scanner database reports for this package.
+EIGHTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-139281": ["net/ipv6/netfilter/nf_conntrack_reasm.c"],
+    "CVE-2026-143414": ["fs/ntfs3/index.c"],
+    "CVE-2026-143426": ["drivers/vhost/vringh.c"],
+    "CVE-2026-143434": ["drivers/net/ethernet/broadcom/asp2/bcmasp_intf.c"],
+    "CVE-2026-143440": ["drivers/net/wireless/mediatek/mt76/mt76x02_mac.c"],
+    "CVE-2026-143441": ["drivers/net/wireless/mediatek/mt76/mt7915/main.c"],
+    "CVE-2026-143448": ["drivers/infiniband/hw/bnxt_re/ib_verbs.c", "drivers/infiniband/hw/bnxt_re/qplib_sp.c"],
+    "CVE-2026-143461": ["net/core/skbuff.c"],
+    "CVE-2026-143466": ["include/linux/net.h", "net/core/sock.c", "net/ipv4/af_inet.c", "net/ipv6/af_inet6.c", "net/ipv6/ipv6_sockglue.c"],
+    "CVE-2026-143471": ["include/net/ip_vs.h", "net/netfilter/ipvs/ip_vs_conn.c", "net/netfilter/ipvs/ip_vs_sync.c"],
+    "CVE-2026-143477": ["fs/ext4/inline.c", "fs/ext4/xattr.c"],
+    "CVE-2026-143483": ["sound/core/timer.c"],
+    "CVE-2026-143489": ["drivers/gpu/drm/i915/i915_vma.c", "drivers/gpu/drm/i915/i915_vma_types.h"],
+    "CVE-2026-143490": ["drivers/vhost/vhost.c"],
+    "CVE-2026-143504": ["fs/smb/client/smb2transport.c", "fs/smb/client/transport.c"],
+    "CVE-2026-143507": ["drivers/target/iscsi/iscsi_target_nego.c"],
+    "CVE-2026-143510": ["drivers/nvme/target/admin-cmd.c", "drivers/nvme/target/pr.c"],
+    "CVE-2026-143514": ["drivers/nvme/target/tcp.c"],
+    "CVE-2026-143516": ["drivers/nvme/target/fc.c"],
+    "CVE-2026-143522": ["include/linux/skbuff.h", "include/net/dropreason-core.h", "net/core/dev.c", "net/ipv4/ip_input.c", "net/ipv6/ip6_input.c"],
+    "CVE-2026-143524": ["drivers/net/ethernet/freescale/gianfar.c"],
+    "CVE-2026-143528": ["lib/test_xarray.c", "lib/xarray.c"],
+    "CVE-2026-143532": ["include/net/inet_hashtables.h", "net/ipv4/inet_connection_sock.c"],
+    "CVE-2026-143534": ["net/sctp/socket.c"],
+    "CVE-2026-143542": ["drivers/scsi/mpi3mr/mpi3mr.h", "drivers/scsi/mpi3mr/mpi3mr_fw.c"],
+    "CVE-2026-143551": ["drivers/infiniband/ulp/srpt/ib_srpt.c", "drivers/infiniband/ulp/srpt/ib_srpt.h"],
+    "CVE-2026-143552": ["drivers/infiniband/ulp/srpt/ib_srpt.c"],
+    "CVE-2026-143553": ["drivers/infiniband/ulp/srpt/ib_srpt.c"],
+    "CVE-2026-143554": ["drivers/infiniband/sw/siw/siw.h", "drivers/infiniband/sw/siw/siw_mem.c"],
+    "CVE-2026-143556": ["include/asm-generic/tlb.h", "include/linux/mm.h", "mm/memory.c", "mm/mmu_gather.c"],
+    "CVE-2026-143557": ["include/linux/mm.h", "mm/gup.c"],
+    "CVE-2026-143558": ["fs/fuse/dev.c", "include/linux/mm.h", "mm/filemap.c", "mm/internal.h", "mm/shmem.c"],
+    "CVE-2026-143559": ["include/linux/mm.h", "mm/filemap.c", "mm/folio.c", "mm/huge_memory.c", "mm/memory.c", "mm/migrate.c", "mm/userfaultfd.c"],
+    "CVE-2026-143568": ["mm/filemap.c"],
+    "CVE-2026-143571": ["arch/powerpc/kvm/book3s_hv.c"],
+    "CVE-2026-143572": ["arch/powerpc/kvm/book3s_hv_nested.c"],
+    "CVE-2026-143574": ["include/net/ip_vs.h", "net/netfilter/ipvs/ip_vs_ctl.c"],
+    "CVE-2026-143575": ["net/netfilter/ipvs/ip_vs_sync.c"],
+    "CVE-2026-143578": ["net/netfilter/ipvs/ip_vs_ftp.c"],
+    "CVE-2026-143582": ["net/mac802154/llsec.c"],
+    "CVE-2026-143604": ["fs/fuse/readdir.c"],
+    "CVE-2026-143606": ["drivers/video/fbdev/vfb.c"],
+    "CVE-2026-143620": ["drivers/bluetooth/hci_qca.c"],
+    "CVE-2026-143624": ["sound/soc/qcom/qdsp6/q6asm-dai.c"],
+    "CVE-2026-143625": ["sound/soc/qcom/qdsp6/q6apm-dai.c"],
+    "CVE-2026-143630": ["drivers/gpu/drm/vmwgfx/vmwgfx_surface.c"],
+    "CVE-2026-143632": ["drivers/gpu/drm/vmwgfx/vmwgfx_execbuf.c"],
+    "CVE-2026-143633": ["drivers/gpu/drm/vmwgfx/vmwgfx_execbuf.c", "drivers/gpu/drm/vmwgfx/vmwgfx_shader.c", "drivers/gpu/drm/vmwgfx/vmwgfx_streamoutput.c"],
+    "CVE-2026-143638": ["drivers/gpu/drm/vmwgfx/vmwgfx_resource.c"],
+    "CVE-2026-143639": ["drivers/gpu/drm/vmwgfx/vmwgfx_gem.c"],
+    "CVE-2026-143642": ["drivers/gpu/drm/vc4/vc4_validate.c"],
+    "CVE-2026-143643": ["drivers/gpu/drm/vc4/vc4_crtc.c"],
+    "CVE-2026-143645": ["drivers/gpu/drm/amd/amdkfd/kfd_priv.h", "drivers/gpu/drm/amd/amdkfd/kfd_svm.c"],
+    "CVE-2026-143647": ["drivers/gpu/drm/amd/amdkfd/kfd_migrate.c"],
+    "CVE-2026-143661": ["drivers/gpu/drm/scheduler/sched_rq.c"],
+    "CVE-2026-143663": ["drivers/gpu/drm/radeon/radeon_atombios.c"],
+    "CVE-2026-143675": ["drivers/net/ethernet/broadcom/tg3.c"],
+    "CVE-2026-143678": ["net/core/skmsg.c"],
+    "CVE-2026-143681": ["net/core/filter.c"],
+    "CVE-2026-143697": ["kernel/bpf/cgroup.c"],
+    "CVE-2026-143702": ["include/linux/bpf.h", "include/linux/btf.h", "kernel/bpf/btf.c", "kernel/bpf/core.c", "kernel/bpf/syscall.c"],
+    "CVE-2026-143703": ["kernel/bpf/syscall.c", "kernel/bpf/verifier.c"],
+    "CVE-2026-143705": ["net/ipv4/af_inet.c", "net/ipv6/af_inet6.c"],
+    "CVE-2026-143717": ["net/core/sock_reuseport.c"],
+    "CVE-2026-143720": ["fs/btrfs/reflink.c"],
+    "CVE-2026-143725": ["sound/soc/fsl/fsl_easrc.c"],
+    "CVE-2026-143726": ["sound/soc/fsl/fsl_asrc.c"],
+    "CVE-2026-143743": ["include/linux/skbuff.h", "net/core/skbuff.c"],
+    "CVE-2026-143753": ["drivers/net/ethernet/mellanox/mlx5/core/en_accel/en_accel.h", "drivers/net/ethernet/mellanox/mlx5/core/en_accel/ktls_txrx.h", "drivers/net/ethernet/mellanox/mlx5/core/en_rx.c"],
+    "CVE-2026-143754": ["drivers/net/ethernet/broadcom/bcm4908_enet.c"],
+    "CVE-2026-143755": ["drivers/net/ethernet/broadcom/bcm4908_enet.c"],
+    "CVE-2026-143758": ["drivers/net/ethernet/chelsio/cxgb4/cxgb4_ethtool.c"],
+    "CVE-2026-143763": ["net/bluetooth/hci_sync.c", "net/bluetooth/mgmt.c"],
+    "CVE-2026-143765": ["net/bluetooth/hci_core.c"],
+    "CVE-2026-143777": ["include/net/bluetooth/hci_core.h", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c", "net/bluetooth/smp.c"],
+    "CVE-2026-143780": ["net/bluetooth/hci_core.c"],
+    "CVE-2026-143781": ["net/bluetooth/mgmt.c"],
+    "CVE-2026-145903": ["drivers/irqchip/irq-gic-v4.c"],
+    "CVE-2026-145913": ["fs/nfs/flexfilelayout/flexfilelayout.c", "fs/nfs/flexfilelayout/flexfilelayout.h"],
+    "CVE-2026-145919": ["include/net/bluetooth/l2cap.h", "net/bluetooth/l2cap_core.c"],
+}
+
 # Extension batch: the two advisories published after the 45-ID review.
 HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99312": ["arch/x86/kvm/x86.c"],
@@ -323,7 +407,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 7, "Unexpected header review batch count")
+    headers.need(len(batches) == 8, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -421,8 +505,29 @@ def validate_new_header_review(review, policy, inventories):
     validate_header_batch(review, seventh, SEVENTH_HEADER_REVIEW_FILES, 599, policy,
                           inventories)
 
+    eighth = batches[7]
+    headers.need(eighth["finding_count"] == 80
+                 and len(eighth["finding_ids"]) == 80
+                 and eighth["finding_ids"] == sorted(set(eighth["finding_ids"]))
+                 and eighth["severity_counts"] == {"CRITICAL": 2, "HIGH": 78}
+                 and eighth["referenced_stable_patch_count"] == 411
+                 and eighth["exported_uapi_patch_hits"] == []
+                 and eighth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and eighth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64",
+                 "Eighty-advisory review batch changed")
+    headers.need(set(eighth["finding_ids"]) == set(EIGHTH_HEADER_REVIEW_FILES),
+                 "Eighty-advisory review batch changed")
+    validate_header_batch(review, eighth, EIGHTH_HEADER_REVIEW_FILES, 411, policy,
+                          inventories)
+    headers.need(len({cve for unit in (review["base_review"], *batches)
+                      for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
+                 "Review units overlap or miss a policy finding")
+
     revalidation = policy["input_revalidation"]
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 848,
+    # The recorded revalidation predates the later advisory batches, so its count
+    # stays historical while the finite policy grows with each reviewed batch.
+    headers.need(revalidation["finite_cve_count_unchanged"] == 848
+                 and len(policy["cve_ids"]) == 928,
                  "Finite CVE counter differs from the reviewed disposition list")
     headers.need(revalidation["new_findings_count"] == seventh["finding_count"]
                  and revalidation["new_dispositions"] == seventh["finding_ids"],
