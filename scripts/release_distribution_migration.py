@@ -136,6 +136,24 @@ def unique_object(pairs):
     return result
 
 
+def copy_text(name: str, data: bytes) -> bytes:
+    """Apply the reviewed copy transformation to one source file.
+
+    A copied test moves its repository root up one level, and every Python copy
+    receives the consumer header. Layer building uses the same rules, so a copy
+    always renders to the bytes the migration installs.
+    """
+    source = data.decode("utf-8")
+    if name.startswith("tests/"):
+        source = source.replace("Path(__file__).parents[1]", "Path(__file__).parents[2]")
+        source = source.replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
+    if name.endswith(".py"):
+        lines = source.splitlines(keepends=True)
+        lines.insert(1 if lines and lines[0].startswith("#!") else 0, HEADER)
+        source = "".join(lines)
+    return source.encode("utf-8")
+
+
 def canonical_copy(specification: dict) -> bytes:
     """Copy only newly introduced, hash-pinned helper/test/document sources."""
     name = specification["source"]
@@ -151,15 +169,7 @@ def canonical_copy(specification: dict) -> bytes:
         expected_source = copy_layers[-1].get("canonical_source_sha256")
     if data is None or digest(data) != expected_source:
         raise ValueError("Compact source changed; review migration inventory: " + name)
-    source = data.decode("utf-8")
-    if name.startswith("tests/"):
-        source = source.replace("Path(__file__).parents[1]", "Path(__file__).parents[2]")
-        source = source.replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
-    if name.endswith(".py"):
-        lines = source.splitlines(keepends=True)
-        lines.insert(1 if lines and lines[0].startswith("#!") else 0, HEADER)
-        source = "".join(lines)
-    return source.encode("utf-8")
+    return copy_text(name, data)
 
 
 def overlay_successors(test_layers, test_overlays, production_digests, name):
@@ -395,9 +405,19 @@ def finish_change(source, layers, start_layer, overlay_groups, applied_overlay, 
     return source
 
 
-def check_bundle(states, successor_states, additions) -> None:
-    """Refuse a bundle that mixes migrations of different rounds."""
-    if len(states) > 1 or len(successor_states) > 1:
+def check_bundle(states, successor_states, additions, lagging=()) -> None:
+    """Refuse a bundle that mixes migrations of different rounds.
+
+    One reviewed successor layer can land alone. The consumer then lags by that
+    single layer in one file while every other file already sits on the current
+    round, so the bundle advances just that file.
+    """
+    if len(states) > 1:
+        raise ValueError(PARTIAL_BUNDLE)
+    if len(successor_states) > 1 and not (
+            successor_states == {True, False} and len(lagging) == 1 and
+            lagging[0]["lag"] == 1 and
+            lagging[0]["previous"] == lagging[0]["layer_before"]):
         raise ValueError(PARTIAL_BUNDLE)
     for group, generations in additions.items():
         check_addition_group(group, generations, states, successor_states)
@@ -472,14 +492,21 @@ def collect_original_change(before, entry, layers, name, bundle, overlay_groups,
 def collect_current_change(before, entry, identity, layers, previous_generation, name,
                            bundle, overlay_groups, applied_overlay) -> None:
     """Advance one entry already on an accepted postimage through its layers."""
-    # A consumer already on an accepted postimage may advance through
-    # successors, but every selected file must be on the same layer.
+    # A consumer already on an accepted postimage may advance through its
+    # successors. One file may lag by one layer; see check_bundle.
     generation, successor, expected = successor_generation(
         entry, identity, layers, previous_generation, name
     )
     bundle["states"].add("current")
     if successor is not None:
         bundle["successor_states"].add(successor)
+    if len(layers) - generation > 0:
+        bundle["lagging"].append({
+            "name": name,
+            "lag": len(layers) - generation,
+            "previous": previous_generation,
+            "layer_before": layers[-1]["before_sha256"],
+        })
     if digest(before) != expected:
         raise ValueError("Compact migration successor preimage changed: " + name)
     if generation == len(layers) and overlay_already_applied(
@@ -559,10 +586,13 @@ def render(directory: Path) -> dict[str, str]:
     check_absent_paths(directory, specification)
     bundle = {
         "states": set(), "successor_states": set(), "additions": {}, "changes": {},
+        "lagging": [],
     }
     for name, entry in specification["files"].items():
         collect_change(directory, name, entry, bundle)
-    check_bundle(bundle["states"], bundle["successor_states"], bundle["additions"])
+    check_bundle(
+        bundle["states"], bundle["successor_states"], bundle["additions"], bundle["lagging"],
+    )
     return bundle["changes"]
 
 
