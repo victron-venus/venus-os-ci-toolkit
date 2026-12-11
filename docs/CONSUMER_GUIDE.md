@@ -517,3 +517,35 @@ toolkit revisions. Running those with `act` exercises their pinned code, not
 uncommitted changes or the current toolkit branch. A local run does not establish
 hosted permissions, artifact publication or Codecov delivery; verify the proposed
 consumer revision with its actual GitHub Actions checks before adoption.
+
+### Vendored release files
+
+The pin also fixes the release-distribution files that
+`install_release.py --release-distribution-only` writes. Copy the canonical
+[`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into the
+consumer's `.github/workflows/` and call it from a declared consumer workflow. The example is `workflow_call` only,
+so GitHub does not run it on its own:
+
+```yaml
+jobs:
+  toolkit-drift:
+    uses: ./.github/workflows/toolkit-drift.yml
+```
+
+Keep that caller in `validation_workflows` when `ci_execution` is `local` or
+`self-hosted`; the renderer rejects an undeclared caller. The job reads
+`versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
+toolkit commit, installs its hash-locked YAML dependency and runs
+`--vendored-check --check`. A file that is changed, missing or partly
+migrated fails the job with exit status 1. The check writes nothing and does not
+change the pin. It also refuses to compare from another toolkit checkout: it reads
+the recorded revision and fails with both revisions when the running checkout is
+different. An older pin therefore reports its own revision instead of another
+revision's drift.
+
+The pinned revision must contain `install_release.py --vendored-check`. An older
+pin fails the job with an unknown option, so adopt the workflow together with a
+pin update. The mode is read-only: it compares the reviewed compact consumer
+through its compact migration and every other consumer with its own full render,
+and it never writes a file. Run the check locally against the candidate pin
+before you add the caller.
