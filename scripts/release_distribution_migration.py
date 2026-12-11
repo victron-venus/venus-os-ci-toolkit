@@ -405,7 +405,9 @@ def check_bundle(states, successor_states, additions, lagging=()) -> None:
     if len(states) > 1:
         raise ValueError(PARTIAL_BUNDLE)
     if len(successor_states) > 1 and not (
-            successor_states == {True, False} and len(lagging) == 1 and lagging[0][1] == 1):
+            successor_states == {True, False} and len(lagging) == 1 and
+            lagging[0]["lag"] == 1 and
+            lagging[0]["previous"] == lagging[0]["layer_before"]):
         raise ValueError(PARTIAL_BUNDLE)
     for group, generations in additions.items():
         check_addition_group(group, generations, states, successor_states)
@@ -489,7 +491,12 @@ def collect_current_change(before, entry, identity, layers, previous_generation,
     if successor is not None:
         bundle["successor_states"].add(successor)
     if len(layers) - generation > 0:
-        bundle["lagging"].append((name, len(layers) - generation))
+        bundle["lagging"].append({
+            "name": name,
+            "lag": len(layers) - generation,
+            "previous": previous_generation,
+            "layer_before": layers[-1]["before_sha256"],
+        })
     if digest(before) != expected:
         raise ValueError("Compact migration successor preimage changed: " + name)
     if generation == len(layers) and overlay_already_applied(
