@@ -262,6 +262,7 @@
   "docs/examples/review-policy.yml",
   "docs/examples/secret-control/README.md",
   "docs/examples/secret-control/catalog.synthetic.json",
+  "docs/examples/toolkit-drift.yml",
   "docs/gvisor-vfs-candidate-build.md",
   "docs/images/arc-recovery.svg",
   "docs/images/rc-fuzzing/process.svg",
