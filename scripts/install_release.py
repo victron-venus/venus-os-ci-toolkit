@@ -893,7 +893,7 @@ def consumer_release_cli_retries(job, directory, config):
     job["steps"].extend([
         {
             "uses": ACTION_REFS["actions/setup-go"],
-            "with": {"go-version": "1.27.4", "cache": False},
+            "with": {"go-version": "1.27.5", "cache": False},
         },
         {
             "name": "Test bounded release CLI download retries",

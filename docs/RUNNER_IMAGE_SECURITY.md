@@ -11,7 +11,7 @@ The proposed containerd, Buildx and Compose module locks resolve SDK and trace
 1.47.0 for [GHSA-q7gw-24fr-5p69](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69).
 Their new derivative identities are `v2.4.2+victron.security.5`,
 `v0.38.2+victron.security.2` and `v5.6.1+victron.security.3`. The source-built
-Go stage is pinned to the official multi-platform Go 1.27.4 Bookworm image;
+Go stage is pinned to the official multi-platform Go 1.27.5 Bookworm image;
 registry digest identity alone does not establish its final-image acceptance.
 Existing source backports, retained namesgenerator/license files and independent
 OpenPGP/manifest-client guards remain required.
@@ -51,7 +51,7 @@ The following sections retain the earlier input and qualification history.
   image still needs its actual package scan.
 
 The existing GitHub CLI 2.106.0 release manifest remains authoritative. Its
-official executables use Go 1.27.4. The Go versions address
+official executables use Go 1.27.5. The Go versions address
 [GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809); source version strings alone
 do not replace inspection and scanning of the actual image payloads.
 

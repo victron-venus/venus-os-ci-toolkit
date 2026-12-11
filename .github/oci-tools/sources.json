@@ -45,7 +45,7 @@
       "vendor_sha256": "1e9f8b38ce08797173c98587e93c7c72fe74b9192d85d4ae49bcc603f885a62c"
     }
   },
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "header_disposition_sha256": "f6102428ab2d08d63c8ef94d12f7dc5ec960f790659b32d1acb35a60dfe0eb50",
   "locks_reviewed": true,
   "native_locks": {

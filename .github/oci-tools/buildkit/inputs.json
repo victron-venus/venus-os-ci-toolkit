@@ -1,5 +1,5 @@
 {
-  "go_version": "go1.27.4",
+  "go_version": "go1.27.5",
   "source": {
     "allowed_symlinks": {
       "examples/kube-consistent-hash": "kubernetes/consistenthash"
