@@ -1079,6 +1079,66 @@ class ReleaseDistributionLayerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already renders"):
             layer.layer_for(self.NAME, previous, source.encode(), self._entry(source))
 
+    def test_layer_removes_an_overlay_that_the_canonical_source_already_has(self):
+        canonical = "tests/test_release_demo.py"
+        name = ".github/release-tests/test_release_demo.py"
+        clean = "def test_base():\n    assert value() == 1\n"
+        hunk = {
+            "before": "    assert value() == 1\n",
+            "after": "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n",
+        }
+        production = layer.vendored_text(canonical, clean.encode())
+        consumer = production.replace(hunk["before"], hunk["after"], 1)
+        # The real canonical test file already carries the reviewed local test.
+        source = clean + "\n\ndef test_local_only():\n    assert value() == 2\n"
+        entry = {
+            "after_sha256": layer.digest(production),
+            "canonical_source": canonical,
+            "canonical_source_sha256": layer.digest(source),
+            "test_only_overlay_successors": [{
+                "base_sha256": layer.digest(production),
+                "layers": [{
+                    "before_sha256": layer.digest(production),
+                    "after_sha256": layer.digest(consumer),
+                    "canonical_source_sha256": layer.digest(source),
+                    "hunks": [hunk],
+                }],
+            }],
+        }
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        production_after = layer.vendored_text(
+            canonical,
+            (clean + "\n\ndef test_added():\n    assert value() == 3\n").encode(),
+        )
+        built = layer.layer_for(name, consumer, changed.encode(), entry)
+        self.assertEqual(built["after_sha256"], layer.digest(production_after))
+        self.assertNotIn("test_local_only", "".join(item["after"] for item in built["hunks"]))
+        group = built["test_only_overlay_successors"][0]
+        rendered = production_after
+        for overlay in group["layers"][0]["hunks"]:
+            self.assertEqual(rendered.count(overlay["before"]), 1)
+            rendered = rendered.replace(overlay["before"], overlay["after"], 1)
+        self.assertEqual(layer.digest(rendered), group["layers"][-1]["after_sha256"])
+        self.assertIn("def test_local_only", rendered)
+
+    def test_layer_renders_a_copied_source_with_the_copy_rules(self):
+        name = ".github/release-tests/test_release_demo.py"
+        source = "def test_base():\n    assert value() == 1\n"
+        previous = migration.copy_text("tests/test_release_demo.py", source.encode()).decode()
+        entry = {
+            "after_sha256": migration.digest(previous.encode()),
+            "source": "tests/test_release_demo.py",
+            "source_sha256": layer.digest(source),
+        }
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        built = layer.layer_for(name, previous, changed.encode(), entry)
+        self.assertEqual(
+            built["after_sha256"],
+            migration.digest(migration.copy_text("tests/test_release_demo.py", changed.encode())),
+        )
+        self.assertEqual(built["canonical_source_before_sha256"], entry["source_sha256"])
+        self.assertEqual(built["canonical_source_sha256"], layer.digest(changed))
+
     def test_layer_output_is_confined_to_the_trusted_directories(self):
         with tempfile.TemporaryDirectory() as temporary:
             inside = layer.confined_output(Path(temporary) / "layer.json")

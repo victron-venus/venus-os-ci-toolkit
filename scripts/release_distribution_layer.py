@@ -14,12 +14,12 @@ import hashlib
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import release_control  # noqa: E402
 import release_distribution_migration as migration  # noqa: E402
 from check_release_distribution_pins import vendored_text  # noqa: E402
 
@@ -33,9 +33,30 @@ def digest(text: str | bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def successor_chain(entry: dict) -> list[dict]:
+    """Return the source or copy layer chain the entry advances through."""
+    if "successor_layers" in entry:
+        return entry["successor_layers"]
+    return entry.get("copy_successor_layers", [])
+
+
+def source_name(entry: dict) -> str:
+    """Return the canonical source a copied file or a regular entry reads."""
+    if "canonical_source" in entry:
+        return entry["canonical_source"]
+    return entry["source"]
+
+
+def source_pin(entry: dict) -> str:
+    """Return the recorded digest of the entry's canonical source."""
+    if "canonical_source_sha256" in entry:
+        return entry["canonical_source_sha256"]
+    return entry["source_sha256"]
+
+
 def production_postimage(entry: dict) -> str:
     """Return the latest recorded production postimage digest."""
-    layers = entry.get("successor_layers", [])
+    layers = successor_chain(entry)
     return layers[-1]["after_sha256"] if layers else entry["after_sha256"]
 
 
@@ -55,8 +76,16 @@ def consumer_postimage(entry: dict) -> str:
 
 def current_source_pin(entry: dict) -> str:
     """Return the canonical source digest pinned by the latest layer."""
-    layers = entry.get("successor_layers", [])
-    return layers[-1].get("canonical_source_sha256") if layers else entry["canonical_source_sha256"]
+    layers = successor_chain(entry)
+    return layers[-1].get("canonical_source_sha256") if layers else source_pin(entry)
+
+
+def rendered_source(entry: dict, source: bytes) -> str:
+    """Render a canonical source with the rules of the entry that owns it."""
+    name = source_name(entry)
+    if "canonical_source" in entry:
+        return vendored_text(name, source)
+    return migration.copy_text(name, source).decode("utf-8")
 
 
 def change_regions(before_lines, after_lines, matcher, merge_gap: int = MERGE_GAP):
@@ -197,6 +226,15 @@ def rebuild_overlay(text: str, group: dict, source: bytes, name: str) -> list[di
     return layers
 
 
+def overlay_embedded(text: str, group: dict) -> bool:
+    """Report whether the canonical text already contains the whole overlay."""
+    return all(
+        hunk.get("after") and text.count(hunk["after"]) == 1
+        for layer in group["layers"]
+        for hunk in layer["hunks"]
+    )
+
+
 def layer_for(name: str, previous: str, source: bytes, entry: dict) -> dict:
     """Return a checked successor layer for one postimage and source pair.
 
@@ -221,7 +259,12 @@ def layer_for(name: str, previous: str, source: bytes, entry: dict) -> dict:
             raise ValueError("Previous postimage does not reduce to the recorded production postimage: " + name)
     else:
         production_before = previous
-    after = vendored_text(entry["canonical_source"], source)
+    after = rendered_source(entry, source)
+    if group is not None and overlay_embedded(after, group):
+        # The canonical source of a file with a test-only overlay can already
+        # carry that overlay. Remove it before deriving production hunks, so the
+        # reviewed overlay is replayed onto the new production text below.
+        after = migration.undo_overlay_layers(after, group["layers"], name)
     if digest(after) == production:
         raise ValueError("Source already renders to the recorded postimage: " + name)
     hunks = build_hunks(production_before, after)
@@ -244,18 +287,18 @@ def layer_for(name: str, previous: str, source: bytes, entry: dict) -> dict:
 def confined_output(path: Path) -> Path:
     """Return a write target confined to the working or system temporary directory.
 
-    The output path comes from the command line. Resolve it and refuse traversal,
-    symlinks and any target outside the two directories the operator runs in.
+    The output path comes from the command line, so it uses the repository's
+    shared review guard instead of a second confinement copy.
     """
-    if ".." in path.parts:
-        raise ValueError("Output path cannot contain parent traversal")
-    destination = path.parent.resolve() / path.name
-    trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
-    if not any(destination.is_relative_to(root) for root in trusted):
-        raise ValueError("Output path must stay inside the working or temporary directory")
-    if destination.is_symlink():
-        raise ValueError("Output path cannot be a symlink")
-    return destination
+    try:
+        return release_control.reviewed_path(
+            path,
+            "Output path",
+            must_exist=False,
+            scope="working or temporary directory",
+        )
+    except release_control.ReleaseError as error:
+        raise ValueError(str(error)) from error
 
 
 def parse_arguments(argv):
@@ -274,7 +317,7 @@ def main(argv=None) -> int:
     try:
         specification = migration.load_specification()
         entry = specification["files"][arguments.name]
-        source_path = arguments.source or ROOT / entry["canonical_source"]
+        source_path = arguments.source or ROOT / source_name(entry)
         output = confined_output(arguments.output) if arguments.output else None
         layer = layer_for(
             arguments.name,
