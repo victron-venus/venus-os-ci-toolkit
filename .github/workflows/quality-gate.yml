@@ -46,7 +46,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      actions: write
+      actions: read
       security-events: write
     needs:
       - scope
@@ -55,7 +55,7 @@ jobs:
     uses: ./.github/workflows/security-required.yml
     permissions:
       contents: read
-      actions: write
+      actions: read
       security-events: write
     needs:
       - scope
@@ -64,7 +64,7 @@ jobs:
     uses: ./.github/workflows/contract-tests.yml
     permissions:
       contents: read
-      actions: write
+      actions: read
     needs:
       - scope
       - workflow-contracts
