@@ -1113,12 +1113,12 @@
   "reason": "The exact reviewed CVE defects occur in kernel implementation absent from this userspace component. This does not clear linked native libraries or the booted kernel, and does not claim that headers cannot contain executable inline code.",
   "review_batch": {
     "finding_count": 80,
-    "id": "oci-native-trivy-header-applicability-48882067744",
+    "id": "oci-native-trivy-header-applicability-PENDING",
     "package_scope": "linux-libc-dev package only; does not clear the booted host kernel or any other native/binary component",
-    "review_evidence_sha256": "b5789660fc7f7d6ca857c8f0cb8890c23b7bcf628031dfb39d1e076ea2f7a64c",
-    "source_commit": "d36accdc72e1e14b032c55d5c7e9dda597f7afca"
+    "review_evidence_sha256": "d9618535e58e3c0d9ba29bb671aca4802d90c22a7d51b677049690145ab5a973",
+    "source_commit": "PENDING"
   },
-  "review_evidence": "b5789660fc7f7d6ca857c8f0cb8890c23b7bcf628031dfb39d1e076ea2f7a64c",
+  "review_evidence": "d9618535e58e3c0d9ba29bb671aca4802d90c22a7d51b677049690145ab5a973",
   "reviewed": true,
   "schema": 1
 }
