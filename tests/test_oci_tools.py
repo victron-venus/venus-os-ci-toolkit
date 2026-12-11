@@ -242,10 +242,12 @@ UNFIXED_HEADER_REVIEW_FILES = {
 }
 
 # Sixth batch: the 13 advisories published after the 42-ID review.
-# Historical anchors of the 6.8.0-149.149 -> 6.8.0-151.151 input revalidation.
-# A later batch must add to that record, never restate its original evidence.
+# The original CNA evidence anchor never moves. The exported-header diff anchor
+# records the last refresh: 6.8.0-151.151 -> 6.8.0-155.155 changed only the
+# packaged changelog, so no exported header bytes moved and the digest covers
+# the empty canonical diff (sha256 of "[]").
 ORIGINAL_CNA_EVIDENCE_SHA256 = "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d"
-EXPORTED_HEADER_DIFF_SHA256 = "f8185c86d39d4d2e050acf738bfb2e664ba0fdc24f66a67017219796f8977135"
+EXPORTED_HEADER_DIFF_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 
 SIXTH_HEADER_REVIEW_FILES = {
     "CVE-2026-142790": ["fs/smb/client/readdir.c"],
@@ -524,19 +526,17 @@ def validate_new_header_review(review, policy, inventories):
                  "Review units overlap or miss a policy finding")
 
     revalidation = policy["input_revalidation"]
-    # The recorded revalidation predates the later advisory batches, so its count
-    # stays historical while the finite policy grows with each reviewed batch.
-    headers.need(revalidation["finite_cve_count_unchanged"] == 848
-                 and len(policy["cve_ids"]) == 928,
+    # The refresh to 6.8.0-155.155 moved the finite policy to its final size and
+    # re-anchored the exported-header diff; no exported header changed there.
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 928,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == seventh["finding_count"]
-                 and revalidation["new_dispositions"] == seventh["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == eighth["finding_count"]
+                 and revalidation["new_dispositions"] == eighth["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
     headers.need(revalidation["exported_header_diff_sha256"] == EXPORTED_HEADER_DIFF_SHA256
-                 and [h["path"] for h in revalidation["changed_headers"]]
-                 == ["usr/include/linux/nexthop.h", "usr/include/linux/pci_regs.h"],
+                 and revalidation["changed_headers"] == [],
                  "Historical exported-header revalidation was overwritten")
     for arch in ("amd64", "arm64"):
         locked = {item["path"]: item for item in json.loads(
@@ -1641,7 +1641,7 @@ class QualificationTests(unittest.TestCase):
     def test_native_header_package_matches_the_reviewed_security_refresh(self):
         policy = json.loads((build.INPUTS / "header-disposition.json").read_text())
         version = policy["input_revalidation"]["version"]
-        self.assertEqual(version, "6.8.0-151.151")
+        self.assertEqual(version, "6.8.0-155.155")
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):
                 data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())

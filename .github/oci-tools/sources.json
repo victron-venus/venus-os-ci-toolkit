@@ -46,11 +46,11 @@
     }
   },
   "go_version": "go1.27.5",
-  "header_disposition_sha256": "37a6fe3fec0a4f619d1c9607d99ed801e3332c115ddb75df44b3eec2b5989a90",
+  "header_disposition_sha256": "803158b912b037aa677542a286a84d4f6980aa7ee32377221f4a060d8fdea6e1",
   "locks_reviewed": true,
   "native_locks": {
-    "amd64": "bb7cf931cc63622f29be86b63c43c950f7b8c580e4d9127fde134411853822f7",
-    "arm64": "468e784780d4534d225a024a871989ba5050feafed8082588dfa7e36fae334da"
+    "amd64": "6d3b80900ff69cdda20e50df6c1fb19c80a0c90a373bca5310d85c24038a27dd",
+    "arm64": "f2f6bc883fbd7f2d63e33b880c2ab539c3ef1823efc8dd663803b145093e2b65"
   },
   "schema": 1,
   "trivy": {
