@@ -472,6 +472,115 @@ jobs:
           fs.writeFileSync(mirrorFile, updated);
           console.log(`Removed the recognized preferred Ubuntu mirror (${preferred[0].fields[0]}); retained the image-provisioned HTTPS fallback`);
           NODE
+      # Image builds have shipped without a reachable Ubuntu archive source and
+      # with an unreachable third-party repository, and both abort the browser
+      # dependency install. Repair the APT state before Playwright runs apt.
+      - name: Ensure hosted Ubuntu package indexes
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' }}
+        run: |
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" "$(command -v node)" <<'NODE'
+          if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.env.RUNNER_OS !== 'Linux') {
+            console.log('Ubuntu package preparation does not apply to this runner');
+            process.exit(0);
+          }
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const {execFileSync} = require('node:child_process');
+          const ROOT = '/';
+          const target = (...parts) => path.join(ROOT, ...parts);
+          const aptGet = process.env.APT_GET || 'apt-get';
+
+          function update() {
+            try {
+              execFileSync(aptGet, ['update'], {stdio: 'inherit'});
+              return true;
+            } catch (error) {
+              console.log(`APT update failed: ${error.status === undefined ? error.message : error.status}`);
+              return false;
+            }
+          }
+          function indexes() {
+            const directory = target('var/lib/apt/lists');
+            let names = [];
+            try {
+              names = fs.readdirSync(directory);
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+            return names.some((name) => /_Packages(?:$|\.)/.test(name));
+          }
+          function release() {
+            let text;
+            try {
+              text = fs.readFileSync(target('etc/os-release'), 'utf8');
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+              return {};
+            }
+            const field = (key) => {
+              const match = new RegExp(`^${key}="?([^"\\n]*)"?$`, 'm').exec(text);
+              return match ? match[1] : '';
+            };
+            return {id: field('ID'), codename: field('VERSION_CODENAME') || field('UBUNTU_CODENAME')};
+          }
+          function ubuntuUri(uri) {
+            if (uri.startsWith('mirror+file:')) return true;
+            const host = /^[a-z][a-z0-9+.-]*:\/\/([^/]+)/i.exec(uri);
+            return Boolean(host) && (host[1] === 'ubuntu.com' || host[1].endsWith('.ubuntu.com'));
+          }
+          function thirdParty() {
+            const directory = target('etc/apt/sources.list.d');
+            let names = [];
+            try {
+              names = fs.readdirSync(directory);
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+              return [];
+            }
+            return names
+              .filter((name) => /\.(?:list|sources)$/.test(name))
+              .map((name) => path.join(directory, name))
+              .filter((file) => {
+                const uris = fs.readFileSync(file, 'utf8').match(/^[A-Za-z-]+:[ \t]+\S+|^deb[ \t]+(?:\[[^\]]*\][ \t]+)?\S+/gm) || [];
+                return uris.length > 0 && !uris.some((entry) => ubuntuUri(entry.replace(/^[A-Za-z-]+:[ \t]+/, '').replace(/^deb[ \t]+(?:\[[^\]]*\][ \t]+)?/, '')));
+              });
+          }
+          function disable(files) {
+            let changed = false;
+            for (const file of files) {
+              fs.renameSync(file, `${file}.disabled`);
+              console.log(`::warning::Disabled an unreachable third-party APT source: ${file}`);
+              changed = true;
+            }
+            return changed;
+          }
+          function addArchive(codename) {
+            const file = target('etc/apt/sources.list.d/ubuntu-toolkit-archive.sources');
+            if (fs.existsSync(file)) return false;
+            const suites = [codename, `${codename}-updates`, `${codename}-security`, `${codename}-backports`];
+            const lines = [
+              'Types: deb',
+              'URIs: https://archive.ubuntu.com/ubuntu/',
+              `Suites: ${suites.join(' ')}`,
+              'Components: main restricted universe multiverse',
+            ];
+            const keyring = target('usr/share/keyrings/ubuntu-archive-keyring.gpg');
+            if (fs.existsSync(keyring)) lines.push(`Signed-By: ${keyring}`);
+            fs.writeFileSync(file, lines.join('\n') + '\n', {mode: 0o644});
+            console.log(`Added an explicit Ubuntu archive source for ${codename}`);
+            return true;
+          }
+
+          let ok = update();
+          if (!ok) ok = disable(thirdParty()) && update();
+          if (!indexes()) {
+            const detected = release();
+            if (detected.id === 'ubuntu' && detected.codename) {
+              ok = addArchive(detected.codename) ? update() : ok;
+            }
+          }
+          if (!ok || !indexes()) throw new Error('Ubuntu package indexes remain unavailable');
+          NODE
       - name: Install hosted Linux WebKit system dependencies
         if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.engine == 'webkit' && matrix.channel == '' }}
         # The image-provisioned HTTPS fallback can spend several minutes on a

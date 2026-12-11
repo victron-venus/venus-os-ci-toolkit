@@ -422,6 +422,17 @@ inside the existing 35-minute browser-job budget. Either timeout fails the
 browser target; runtime identity, application scenarios, evidence and the
 selected-scope/release gates still have to pass.
 
+Before Playwright runs `apt-get`, a hosted Linux browser job verifies that the
+image exposes Ubuntu package indexes. When the update fails only because a
+third-party repository is unreachable, that repository file is disabled and
+named in a warning, and the update is retried. When no Ubuntu archive source is
+reachable, the job adds an explicit `https://archive.ubuntu.com/ubuntu/` deb822
+source for the image's own release codename and updates again. The step fails
+when indexes are still unavailable, so a broken image is reported rather than
+masked. This repairs the APT state only for the disposable hosted job; it does
+not change the checked-in browser inventory, runner labels, dependency lists or
+the application's browser assertions.
+
 GitHub-hosted systems remain the default. Only `ubuntu-latest` targets may select
 the existing, opt-in, isolated Linux reserve via `CI_RUNNER_MODE`. The planner
 uses that same reserve policy. Forks and untrusted events stay hosted. Fixed
