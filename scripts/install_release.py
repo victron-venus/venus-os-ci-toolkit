@@ -409,6 +409,28 @@ def dump(data):
     return text
 
 
+GATE_PERMISSION_NOTE = (
+    "  actions: write  # NOSONAR - a called workflow must declare every scope its "
+    "callers may grant; each validator job narrows actions to its own need.\n"
+)
+
+
+def dump_gate(data):
+    """Serialize a gate and explain its required workflow-level write grant.
+
+    GitHub refuses a caller that grants `actions: write` to a called workflow
+    whose top-level block omits that scope (startup_failure), and the release
+    pipeline grants it for the runner ladder. Sonar's githubactions:S8233 asks
+    for that grant to move down to a job, which the callee contract forbids, so
+    the reviewed line keeps the required grant and explains it.
+    """
+    text = dump(data)
+    note = "\n  actions: write\n"
+    if text.count(note) != 1:
+        raise ValueError("Generated gate must declare one workflow-level actions scope")
+    return text.replace(note, "\n" + GATE_PERMISSION_NOTE)
+
+
 def scope_policy(policy):
     """Validate explicit documentation exceptions and mandatory validators."""
     config = policy.get("change_scope", {})
@@ -2093,7 +2115,8 @@ def release_files(directory: Path, policy: dict) -> dict[str, str]:
         files.update(attempt_scoped_build_adapters(directory, policy))
     files.update(runtime_release_files(policy))
     if release_validation.channel_workflows(policy) is not None:
-        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump(release_quality(policy, directory))
+        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump_gate(
+            release_quality(policy, directory))
     files["RELEASING.md"] = release_strategy(directory, policy)
     release_control_file(files, policy)
     if release_signing_workflow.enabled(policy):
@@ -2288,13 +2311,14 @@ def render_coverage(directory: Path) -> dict[str, str]:
         raise ValueError("Existing versioned CI requires scripts/version_plan.py")
     validate_workflow_adapters(directory, policy)
     files = {
-        WORKFLOWS + "/quality-gate.yml": dump(quality(policy, directory)),
+        WORKFLOWS + "/quality-gate.yml": dump_gate(quality(policy, directory)),
         CHANGE_SCOPE_PATH: (ROOT / CHANGE_SCOPE_PATH).read_text(),
         WORKFLOW_CONTRACTS_PATH: (ROOT / WORKFLOW_CONTRACTS_PATH).read_text(),
         CONTRACT_REQUIREMENTS: (ROOT / CONTRACT_REQUIREMENTS).read_text(),
     }
     if channel_validation:
-        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump(release_quality(policy, directory))
+        files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump_gate(
+            release_quality(policy, directory))
         files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
     files.update(coverage_adapters(directory, policy))
     files.update(coverage_release_caller(directory, policy))
@@ -2608,11 +2632,17 @@ def render(directory: Path) -> dict[str, str]:
     files = (
         {}
         if local
-        else {".github/workflows/quality-gate.yml": dump(quality(policy, directory))}
+        else {".github/workflows/quality-gate.yml": dump_gate(quality(policy, directory))}
     )
     if not local:
         files[CHANGE_SCOPE_PATH] = (
             ROOT / CHANGE_SCOPE_PATH
+        ).read_text()
+        # actionlint rejects the reviewed concurrency queue before any other
+        # check. Ship the wrapper that validates and blanks only that field so
+        # a consumer linter stays on the pinned version without ignoring more.
+        files["scripts/actionlint_compat.py"] = (
+            ROOT / "scripts/actionlint_compat.py"
         ).read_text()
     if not local and (
         policy.get("single_entry_ci") or policy.get("mode", "release") == "release"

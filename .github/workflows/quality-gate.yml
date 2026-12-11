@@ -14,6 +14,7 @@ concurrency:
         description: Require real validation for a release or explicit qualification
 permissions:
   contents: read
+  actions: write  # NOSONAR - a called workflow must declare every scope its callers may grant; each validator job narrows actions to its own need.
 jobs:
   scope:
     name: Change scope
@@ -45,7 +46,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
       security-events: write
     needs:
       - scope
@@ -54,7 +55,7 @@ jobs:
     uses: ./.github/workflows/security-required.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
       security-events: write
     needs:
       - scope
@@ -63,7 +64,7 @@ jobs:
     uses: ./.github/workflows/contract-tests.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
     needs:
       - scope
       - workflow-contracts
