@@ -1079,6 +1079,15 @@ class ReleaseDistributionLayerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already renders"):
             layer.layer_for(self.NAME, previous, source.encode(), self._entry(source))
 
+    def test_layer_output_is_confined_to_the_trusted_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inside = layer.confined_output(Path(temporary) / "layer.json")
+            self.assertEqual(inside, Path(temporary).resolve() / "layer.json")
+        with self.assertRaisesRegex(ValueError, "parent traversal"):
+            layer.confined_output(Path("..") / "layer.json")
+        with self.assertRaisesRegex(ValueError, "working or temporary directory"):
+            layer.confined_output(Path("/etc") / "layer.json")
+
 
 class VendoredCheckTests(unittest.TestCase):
     """The read-only drift check must fit every consumer, not one allow-listed repository."""

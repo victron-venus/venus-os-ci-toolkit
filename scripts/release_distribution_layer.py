@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,6 +241,23 @@ def layer_for(name: str, previous: str, source: bytes, entry: dict) -> dict:
     return built
 
 
+def confined_output(path: Path) -> Path:
+    """Return a write target confined to the working or system temporary directory.
+
+    The output path comes from the command line. Resolve it and refuse traversal,
+    symlinks and any target outside the two directories the operator runs in.
+    """
+    if ".." in path.parts:
+        raise ValueError("Output path cannot contain parent traversal")
+    destination = path.parent.resolve() / path.name
+    trusted = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+    if not any(destination.is_relative_to(root) for root in trusted):
+        raise ValueError("Output path must stay inside the working or temporary directory")
+    if destination.is_symlink():
+        raise ValueError("Output path cannot be a symlink")
+    return destination
+
+
 def parse_arguments(argv):
     """Read the file name, the previous postimage and the source override."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -257,6 +275,7 @@ def main(argv=None) -> int:
         specification = migration.load_specification()
         entry = specification["files"][arguments.name]
         source_path = arguments.source or ROOT / entry["canonical_source"]
+        output = confined_output(arguments.output) if arguments.output else None
         layer = layer_for(
             arguments.name,
             arguments.previous.read_text(encoding="utf-8"),
@@ -267,8 +286,8 @@ def main(argv=None) -> int:
         print(f"release layer: {error}", file=sys.stderr)
         return 1
     text = json.dumps(layer, indent=2, ensure_ascii=False) + "\n"
-    if arguments.output:
-        arguments.output.write_text(text, encoding="utf-8")
+    if output is not None:
+        output.write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
     return 0
