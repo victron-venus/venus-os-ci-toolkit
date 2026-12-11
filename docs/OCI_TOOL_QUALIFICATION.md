@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 848 observed
+commit; the reviewed finite applicability guard below now covers all 928 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,9 +219,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 848 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
-106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension and a
-100-ID extension)
+set of 928 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
+100-ID extension and an 80-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-151.151`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -485,6 +485,18 @@ and no patch touches `include/uapi` or an architecture UAPI path, so the seventh
 review batch adds these 100 finite dispositions, bound to the hosted gate
 artifacts of OCI native Trivy run 48425497230 on commit `a01780f`, with no
 other change to the package, snapshot or scanner rule.
+
+An eighth batch reviewed the 80 HIGH/CRITICAL advisories (2 CRITICAL, 78 HIGH) that the
+refreshed pinned scanner database (updated 2026-12-11T19:05Z, next update
+2026-12-12T19:05Z) newly reports for the same `6.8.0-151.151` package, with CNA
+publication dates from 2026-11-28 to 2026-12-11. Ubuntu still publishes no fixed
+`linux-libc-dev` for these advisories. Their CVEProject CNA records were fetched and
+SHA-256 bound, every programFile was compared with both locked package inventories,
+and all 411 referenced stable patch files were fetched, hashed and checked for
+exported UAPI changes. No record names a packaged exported header and no patch
+touches `include/uapi` or an architecture UAPI path, so these 80 finite dispositions
+are bound to the hosted gate artifacts of the native Trivy run that first reported
+them, with no other policy change.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.

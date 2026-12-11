@@ -46,7 +46,7 @@
     }
   },
   "go_version": "go1.27.5",
-  "header_disposition_sha256": "f6102428ab2d08d63c8ef94d12f7dc5ec960f790659b32d1acb35a60dfe0eb50",
+  "header_disposition_sha256": "6dcc47190f32018cd66365de9e85c70d14d4e482db34ec6e6655276982cde7e5",
   "locks_reviewed": true,
   "native_locks": {
     "amd64": "bb7cf931cc63622f29be86b63c43c950f7b8c580e4d9127fde134411853822f7",
@@ -66,11 +66,11 @@
     }
   },
   "trivy_db": {
-    "db_sha256": "bcc6fab7e41b45e5c2ccb640cf6548da1a79057e9d355120482b3cf4c65aead3",
-    "digest": "sha256:6bc06d30bdb6e094ed657a60c6c2c20f207c99d2662a673d52515ae95be3b6a3",
-    "next_update": "2026-12-09T19:09:48.712879569Z",
+    "db_sha256": "b8a0b04973cbd373c819fab256d9a1928b59d47be23ea7ea25d2baaecba8bde3",
+    "digest": "sha256:cddd1b3d090471a4665a24d168881edee728e54a5f53f4fdc41aa4936fdd67d8",
+    "next_update": "2026-12-12T19:05:46.652928652Z",
     "repository": "ghcr.io/aquasecurity/trivy-db",
-    "updated_at": "2026-12-08T19:09:48.71287982Z",
+    "updated_at": "2026-12-11T19:05:46.652929043Z",
     "version": 2
   }
 }
