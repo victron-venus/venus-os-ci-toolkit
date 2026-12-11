@@ -12,6 +12,7 @@ import base64
 from contextlib import suppress
 import contextvars
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -43,12 +44,37 @@ if __package__:
         resolve_executable, run_process,
     )
 else:
-    from async_process import (
-        CLEANUP_TIMEOUT_SECONDS, ProcessCleanupError, ProcessOutputLimit, ProcessResult, ProcessTimeout,
-        _decode_supervisor_status, _kill_owned_process, _launch_supervised_process,
-        _process_has_exited, _require_nonreaping_wait_support,
-        resolve_executable, run_process,
-    )
+    try:
+        from async_process import (
+            CLEANUP_TIMEOUT_SECONDS, ProcessCleanupError, ProcessOutputLimit, ProcessResult, ProcessTimeout,
+            _decode_supervisor_status, _kill_owned_process, _launch_supervised_process,
+            _process_has_exited, _require_nonreaping_wait_support,
+            resolve_executable, run_process,
+        )
+    except ImportError:
+        # A consumer backport test loads this file by path, so scripts/ is not on sys.path.
+        _async_spec = importlib.util.spec_from_file_location(
+            "async_process", Path(__file__).resolve().with_name("async_process.py"),
+        )
+        _async_module = importlib.util.module_from_spec(_async_spec)
+        sys.modules.setdefault("async_process", _async_module)
+        try:
+            _async_spec.loader.exec_module(_async_module)
+        except Exception:
+            sys.modules.pop("async_process", None)
+            raise
+        CLEANUP_TIMEOUT_SECONDS = _async_module.CLEANUP_TIMEOUT_SECONDS
+        ProcessCleanupError = _async_module.ProcessCleanupError
+        ProcessOutputLimit = _async_module.ProcessOutputLimit
+        ProcessResult = _async_module.ProcessResult
+        ProcessTimeout = _async_module.ProcessTimeout
+        _decode_supervisor_status = _async_module._decode_supervisor_status
+        _kill_owned_process = _async_module._kill_owned_process
+        _launch_supervised_process = _async_module._launch_supervised_process
+        _process_has_exited = _async_module._process_has_exited
+        _require_nonreaping_wait_support = _async_module._require_nonreaping_wait_support
+        resolve_executable = _async_module.resolve_executable
+        run_process = _async_module.run_process
 
 WORKFLOW = ".github/workflows/release-pipeline.yml"
 GITHUB_HOSTNAME = "github.com"

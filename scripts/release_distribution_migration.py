@@ -136,6 +136,24 @@ def unique_object(pairs):
     return result
 
 
+def copy_text(name: str, data: bytes) -> bytes:
+    """Apply the reviewed copy transformation to one source file.
+
+    A copied test moves its repository root up one level, and every Python copy
+    receives the consumer header. Layer building uses the same rules, so a copy
+    always renders to the bytes the migration installs.
+    """
+    source = data.decode("utf-8")
+    if name.startswith("tests/"):
+        source = source.replace("Path(__file__).parents[1]", "Path(__file__).parents[2]")
+        source = source.replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
+    if name.endswith(".py"):
+        lines = source.splitlines(keepends=True)
+        lines.insert(1 if lines and lines[0].startswith("#!") else 0, HEADER)
+        source = "".join(lines)
+    return source.encode("utf-8")
+
+
 def canonical_copy(specification: dict) -> bytes:
     """Copy only newly introduced, hash-pinned helper/test/document sources."""
     name = specification["source"]
@@ -151,15 +169,7 @@ def canonical_copy(specification: dict) -> bytes:
         expected_source = copy_layers[-1].get("canonical_source_sha256")
     if data is None or digest(data) != expected_source:
         raise ValueError("Compact source changed; review migration inventory: " + name)
-    source = data.decode("utf-8")
-    if name.startswith("tests/"):
-        source = source.replace("Path(__file__).parents[1]", "Path(__file__).parents[2]")
-        source = source.replace("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parents[2]")
-    if name.endswith(".py"):
-        lines = source.splitlines(keepends=True)
-        lines.insert(1 if lines and lines[0].startswith("#!") else 0, HEADER)
-        source = "".join(lines)
-    return source.encode("utf-8")
+    return copy_text(name, data)
 
 
 def overlay_successors(test_layers, test_overlays, production_digests, name):
