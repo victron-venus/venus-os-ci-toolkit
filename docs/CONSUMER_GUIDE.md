@@ -535,7 +535,7 @@ jobs:
 Keep that caller in `validation_workflows` when `ci_execution` is `local` or
 `self-hosted`; the renderer rejects an undeclared caller. The job reads
 `versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
-toolkit commit, installs its hash-locked YAML dependency and runs
+toolkit commit, installs its hash-locked YAML dependencies and runs
 `--vendored-check --check`. A file that is changed, missing or partly
 migrated fails the job with exit status 1. The check writes nothing and does not
 change the pin. It also refuses to compare from another toolkit checkout: it reads
