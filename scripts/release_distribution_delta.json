@@ -951,6 +951,23 @@
               "after": ""
             }
           ]
+        },
+        {
+          "before_sha256": "c2d4b50f4007e6ba601376dd37286e00f087526a788c0d7809a305e1152706c3",
+          "after_sha256": "ef9e892f762359425b48184059ead7ddd97acb5ce8f8ffa1ceedbe7b8e9c61b2",
+          "canonical_source_before_sha256": "869179f1c30717092d2ab843a16a5334e4b1fb2658492ea0eb6b441c7a72a7ab",
+          "canonical_source_sha256": "b1c97cc617f78820bc6fc3e05e508ed49053c5c21e6973c8c62183feca81d0ca",
+          "hunks": [
+            {
+              "before": "import hashlib\nimport io\n",
+              "after": "import hashlib\nimport importlib.util\nimport io\n"
+            },
+            {
+              "before": "    from async_process import (\n        CLEANUP_TIMEOUT_SECONDS, ProcessCleanupError, ProcessOutputLimit, ProcessResult, ProcessTimeout,\n        _decode_supervisor_status, _kill_owned_process, _launch_supervised_process,\n        _process_has_exited, _require_nonreaping_wait_support,\n        resolve_executable, run_process,\n    )\n",
+              "after": "    try:\n        from async_process import (\n            CLEANUP_TIMEOUT_SECONDS, ProcessCleanupError, ProcessOutputLimit, ProcessResult, ProcessTimeout,\n            _decode_supervisor_status, _kill_owned_process, _launch_supervised_process,\n            _process_has_exited, _require_nonreaping_wait_support,\n            resolve_executable, run_process,\n        )\n    except ImportError:\n        # A consumer backport test loads this file by path, so scripts/ is not on sys.path.\n        _async_spec = importlib.util.spec_from_file_location(\n            \"async_process\", Path(__file__).resolve().with_name(\"async_process.py\"),\n        )\n        _async_module = importlib.util.module_from_spec(_async_spec)\n        sys.modules.setdefault(\"async_process\", _async_module)\n        try:\n            _async_spec.loader.exec_module(_async_module)\n        except Exception:\n            sys.modules.pop(\"async_process\", None)\n            raise\n        CLEANUP_TIMEOUT_SECONDS = _async_module.CLEANUP_TIMEOUT_SECONDS\n        ProcessCleanupError = _async_module.ProcessCleanupError\n        ProcessOutputLimit = _async_module.ProcessOutputLimit\n        ProcessResult = _async_module.ProcessResult\n        ProcessTimeout = _async_module.ProcessTimeout\n        _decode_supervisor_status = _async_module._decode_supervisor_status\n        _kill_owned_process = _async_module._kill_owned_process\n        _launch_supervised_process = _async_module._launch_supervised_process\n        _process_has_exited = _async_module._process_has_exited\n        _require_nonreaping_wait_support = _async_module._require_nonreaping_wait_support\n        resolve_executable = _async_module.resolve_executable\n        run_process = _async_module.run_process\n"
+            }
+          ],
+          "canonical_fragments": []
         }
       ],
       "previous_after_sha256": "bd402f1d5b1596d88f722b9032beaa8bc8bd1aebde0a7691be4d39847b105973"

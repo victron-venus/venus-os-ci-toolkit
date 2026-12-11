@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 migration = importlib.import_module("release_distribution_migration")
 installer = importlib.import_module("install_release")
+layer = importlib.import_module("release_distribution_layer")
 
 
 class CompactMigrationTests(unittest.TestCase):
@@ -1000,6 +1001,203 @@ class ShippedDistributionDeltaTests(unittest.TestCase):
                                  encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Unknown compact migration preimage"):
                 migration.render(consumer)
+
+
+class ReleaseDistributionLayerTests(unittest.TestCase):
+    """Prove that a successor layer is rebuilt from its own inputs."""
+
+    NAME = "scripts/publish_verified.py"
+
+    @staticmethod
+    def _entry(source: str) -> dict:
+        return {
+            "after_sha256": layer.digest(layer.vendored_text("scripts/publish_verified.py", source.encode())),
+            "canonical_source": "scripts/publish_verified.py",
+            "canonical_source_sha256": layer.digest(source),
+        }
+
+    def test_layer_rebuilds_the_new_postimage(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        changed = source + '\n\ndef key_twice(value):\n    """Return both values."""\n    return value + value\n'
+        entry = self._entry(source)
+        built = layer.layer_for(self.NAME, previous, changed.encode(), entry)
+        self.assertEqual(built["before_sha256"], layer.digest(previous))
+        self.assertEqual(
+            built["after_sha256"], layer.digest(layer.vendored_text(self.NAME, changed.encode())))
+        self.assertEqual(built["canonical_source_before_sha256"], entry["canonical_source_sha256"])
+        self.assertEqual(built["canonical_source_sha256"], layer.digest(changed))
+        self.assertIn("def key_twice", built["canonical_fragments"])
+        rendered = previous
+        for hunk in built["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(layer.digest(rendered), built["after_sha256"])
+
+    def test_layer_updates_an_existing_definition(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        changed = source.replace("return value", "return value.strip()")
+        built = layer.layer_for(self.NAME, previous, changed.encode(), self._entry(source))
+        rendered = previous
+        for hunk in built["hunks"]:
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, layer.vendored_text(self.NAME, changed.encode()))
+
+    @staticmethod
+    def _overlay_entry():
+        canonical = "tests/test_release_demo.py"
+        source = "def test_base():\n    assert value() == 1\n"
+        production = layer.vendored_text(canonical, source.encode())
+        hunk = {
+            "before": "    assert value() == 1\n",
+            "after": "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n",
+        }
+        consumer = production.replace(hunk["before"], hunk["after"], 1)
+        entry = {
+            "after_sha256": layer.digest(production),
+            "canonical_source": canonical,
+            "canonical_source_sha256": layer.digest(source),
+            "test_only_overlay_successors": [{
+                "base_sha256": layer.digest(production),
+                "layers": [{
+                    "before_sha256": layer.digest(production),
+                    "after_sha256": layer.digest(consumer),
+                    "canonical_source_sha256": layer.digest(source),
+                    "hunks": [hunk],
+                }],
+            }],
+        }
+        return source, consumer, entry
+
+    def test_layer_keeps_the_test_only_overlay_postimage(self):
+        canonical = "tests/test_release_demo.py"
+        name = ".github/release-tests/test_release_demo.py"
+        source, consumer, entry = self._overlay_entry()
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        production = layer.vendored_text(canonical, source.encode())
+        production_after = layer.vendored_text(canonical, changed.encode())
+        built = layer.layer_for(name, consumer, changed.encode(), entry)
+        self.assertEqual(built["before_sha256"], entry["after_sha256"])
+        self.assertEqual(built["after_sha256"], layer.digest(production_after))
+        rendered = production
+        for hunk in built["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, production_after)
+        group = built["test_only_overlay_successors"][0]
+        self.assertEqual(group["base_sha256"], layer.digest(production_after))
+        overlay = group["layers"][0]
+        consumer_after = production_after.replace(
+            "    assert value() == 1\n",
+            "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n", 1)
+        self.assertEqual(overlay["before_sha256"], layer.digest(production_after))
+        self.assertEqual(overlay["after_sha256"], layer.digest(consumer_after))
+        self.assertEqual(overlay["canonical_source_sha256"], layer.digest(changed))
+        rendered = production_after
+        for hunk in overlay["hunks"]:
+            self.assertEqual(rendered.count(hunk["before"]), 1)
+            rendered = rendered.replace(hunk["before"], hunk["after"], 1)
+        self.assertEqual(rendered, consumer_after)
+
+    def test_layer_reports_an_overlay_that_no_longer_applies(self):
+        source, consumer, entry = self._overlay_entry()
+        changed = source.replace("    assert value() == 1", "    assert value() == 0")
+        with self.assertRaisesRegex(ValueError, "no longer applies"):
+            layer.layer_for(
+                ".github/release-tests/test_release_demo.py", consumer, changed.encode(), entry)
+
+    def test_layer_rejects_consumer_text_that_does_not_match_the_overlay(self):
+        source, consumer, entry = self._overlay_entry()
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        with self.assertRaisesRegex(ValueError, "does not match the recorded chain"):
+            layer.layer_for(
+                ".github/release-tests/test_release_demo.py",
+                consumer.replace("test_local_only", "test_other"), changed.encode(), entry,
+            )
+
+    def test_layer_rejects_a_stale_previous_postimage(self):
+        entry = self._entry("def key(value):\n    return value\n")
+        with self.assertRaisesRegex(ValueError, "does not match the recorded chain"):
+            layer.layer_for(
+                self.NAME, "stale\n",
+                b"def key(value):\n    return value.strip()\n", entry,
+            )
+
+    def test_layer_rejects_an_unchanged_source(self):
+        source = "def key(value):\n    return value\n"
+        previous = layer.vendored_text(self.NAME, source.encode())
+        with self.assertRaisesRegex(ValueError, "already renders"):
+            layer.layer_for(self.NAME, previous, source.encode(), self._entry(source))
+
+    def test_layer_removes_an_overlay_that_the_canonical_source_already_has(self):
+        canonical = "tests/test_release_demo.py"
+        name = ".github/release-tests/test_release_demo.py"
+        clean = "def test_base():\n    assert value() == 1\n"
+        hunk = {
+            "before": "    assert value() == 1\n",
+            "after": "    assert value() == 1\n\n\ndef test_local_only():\n    assert value() == 2\n",
+        }
+        production = layer.vendored_text(canonical, clean.encode())
+        consumer = production.replace(hunk["before"], hunk["after"], 1)
+        # The real canonical test file already carries the reviewed local test.
+        source = clean + "\n\ndef test_local_only():\n    assert value() == 2\n"
+        entry = {
+            "after_sha256": layer.digest(production),
+            "canonical_source": canonical,
+            "canonical_source_sha256": layer.digest(source),
+            "test_only_overlay_successors": [{
+                "base_sha256": layer.digest(production),
+                "layers": [{
+                    "before_sha256": layer.digest(production),
+                    "after_sha256": layer.digest(consumer),
+                    "canonical_source_sha256": layer.digest(source),
+                    "hunks": [hunk],
+                }],
+            }],
+        }
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        production_after = layer.vendored_text(
+            canonical,
+            (clean + "\n\ndef test_added():\n    assert value() == 3\n").encode(),
+        )
+        built = layer.layer_for(name, consumer, changed.encode(), entry)
+        self.assertEqual(built["after_sha256"], layer.digest(production_after))
+        self.assertNotIn("test_local_only", "".join(item["after"] for item in built["hunks"]))
+        group = built["test_only_overlay_successors"][0]
+        rendered = production_after
+        for overlay in group["layers"][0]["hunks"]:
+            self.assertEqual(rendered.count(overlay["before"]), 1)
+            rendered = rendered.replace(overlay["before"], overlay["after"], 1)
+        self.assertEqual(layer.digest(rendered), group["layers"][-1]["after_sha256"])
+        self.assertIn("def test_local_only", rendered)
+
+    def test_layer_renders_a_copied_source_with_the_copy_rules(self):
+        name = ".github/release-tests/test_release_demo.py"
+        source = "def test_base():\n    assert value() == 1\n"
+        previous = migration.copy_text("tests/test_release_demo.py", source.encode()).decode()
+        entry = {
+            "after_sha256": migration.digest(previous.encode()),
+            "source": "tests/test_release_demo.py",
+            "source_sha256": layer.digest(source),
+        }
+        changed = source + "\n\ndef test_added():\n    assert value() == 3\n"
+        built = layer.layer_for(name, previous, changed.encode(), entry)
+        self.assertEqual(
+            built["after_sha256"],
+            migration.digest(migration.copy_text("tests/test_release_demo.py", changed.encode())),
+        )
+        self.assertEqual(built["canonical_source_before_sha256"], entry["source_sha256"])
+        self.assertEqual(built["canonical_source_sha256"], layer.digest(changed))
+
+    def test_layer_output_is_confined_to_the_trusted_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inside = layer.confined_output(Path(temporary) / "layer.json")
+            self.assertEqual(inside, Path(temporary).resolve() / "layer.json")
+        with self.assertRaisesRegex(ValueError, "parent traversal"):
+            layer.confined_output(Path("..") / "layer.json")
+        with self.assertRaisesRegex(ValueError, "working or temporary directory"):
+            layer.confined_output(Path("/etc") / "layer.json")
 
 
 class VendoredCheckTests(unittest.TestCase):
