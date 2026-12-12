@@ -64,5 +64,8 @@
   "container_assets": {
     "oci-builder-linux-amd64.oci.tar": "ghcr.io/victron-venus/oci-builder-amd64",
     "oci-builder-linux-arm64.oci.tar": "ghcr.io/victron-venus/oci-builder-arm64"
+  },
+  "release_concurrency": {
+    "queue": "single"
   }
 }

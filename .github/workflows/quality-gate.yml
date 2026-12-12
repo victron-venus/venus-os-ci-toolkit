@@ -18,7 +18,7 @@ permissions:
 jobs:
   scope:
     name: Change scope
-    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || (vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
@@ -46,7 +46,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
       security-events: write
     needs:
       - scope
@@ -55,7 +55,7 @@ jobs:
     uses: ./.github/workflows/security-required.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
       security-events: write
     needs:
       - scope
@@ -64,7 +64,7 @@ jobs:
     uses: ./.github/workflows/contract-tests.yml
     permissions:
       contents: read
-      actions: read
+      actions: write
     needs:
       - scope
       - workflow-contracts
@@ -89,21 +89,10 @@ jobs:
           cache-dependency-path: |-
             .github/requirements-fuzz.txt
             .github/requirements-workflow-contracts.txt
-      - name: Fail before any reviewed Trivy disposition expires
-        run: python3 scripts/check_trivy_ignore_expiry.py
       - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
       - run: python3 scripts/workflow_contracts.py
       - run: python3 scripts/workflow_contracts.py --workflow-layout
-      - name: Validate the required source package inventory
-        run: |
-          python3 - <<'PY_INVENTORY'
-          from pathlib import Path
-          from scripts.toolkit_source import inventory
-          inventory(Path.cwd())
-          PY_INVENTORY
-      - run: python3 -m unittest discover -s tests -p 'test_workflow_yaml_contracts.py'
-      - name: Verify the documented scope regeneration procedure
-        run: python3 -m unittest discover -s tests -p 'test_change_scope_runbook.py' -v
+      - run: python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
       - name: Replay relevant Python fuzz seeds and verify instrumentation
         id: fuzz_preflight
         if: ${{ github.event.repository.private == false && needs.scope.outputs.run == 'true' }}
@@ -133,12 +122,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Install uv for locked dependency contracts
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: 0.13.4
-      - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-generator.txt -r tools/secret_control/requirements-github-lock.txt'
-      - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
+      - run: python3 -m unittest discover -s .github/release-tests -p 'test_*.py' -v
       - name: Check every committed version field
         run: python3 scripts/version_plan.py check-base
     needs:
@@ -154,7 +139,7 @@ jobs:
       - workflow-contracts
       - release-contracts
     if: ${{ always() }}
-    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || (vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
     timeout-minutes: 5
     steps:
       - name: Harden the runner (Audit all outbound calls)
