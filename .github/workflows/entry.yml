@@ -39,7 +39,7 @@ on:
       policy-fallback:
         description: head reads the event tree's policy when the trusted checkout has none (bootstrap only)
         type: string
-        default: none
+        default: 'none'
       runner-labels:
         description: JSON array of labels for the jobs this file runs itself
         type: string
