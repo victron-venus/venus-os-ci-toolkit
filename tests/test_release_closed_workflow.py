@@ -53,6 +53,16 @@ class ClosedWorkflowTests(unittest.TestCase):
         self.assertNotIn("closed_request", baseline["jobs"])
         self.assertNotIn("operation", baseline["on"]["workflow_dispatch"]["inputs"])
 
+    def test_declared_single_queue_survives_the_closed_build_adapter(self):
+        """The adapter adds jobs; the policy still owns publication concurrency."""
+        config = policy()
+        config["fuzzing"] = {"toolkit_ref": "a" * 40}
+        config["release_concurrency"] = {"queue": "single"}
+        result = installer.release(config)
+        self.assertNotIn("queue", result["concurrency"])
+        self.assertIs(result["concurrency"]["cancel-in-progress"], False)
+        self.assertIn("closed_request", result["jobs"])
+
     def test_secretless_resolvers_and_workers_are_separate(self):
         jobs = installer.release(policy())["jobs"]
         for name in ("closed_request", "closed_existing_resolve", "closed_stable_resolve"):

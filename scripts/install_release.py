@@ -1627,6 +1627,9 @@ def release(policy):
     release_attempt_workflow.scope(workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
     release_attempt_workflow.collect_every_attempts(
         workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
+    # Adapters add jobs, not publication concurrency: the policy owns that one
+    # block, so a `single` declaration survives the closed-build adapter.
+    workflow["concurrency"] = pipeline_concurrency(policy)
     return workflow
 
 
