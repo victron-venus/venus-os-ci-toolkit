@@ -9,7 +9,7 @@
 
 ### Upgrade
 
-Consumers take both fixes by raising `versioning.toolkit_revision` to this commit and rendering again; every caller already pinned to the toolkit picks the ladder up automatically. A consumer whose own workflow linter still rejects `concurrency.queue` must declare `"release_concurrency": {"queue": "single"}` before rendering, or its lint step reports `unexpected key "queue" for "concurrency" section`. The declaration changes only that rendered block, and the operator guide records how to restore `max` once that lint step runs `scripts/actionlint_compat.py`. Publishing this source release does not update consumer pins.
+Consumers take both fixes by moving every toolkit reference to this commit: `versioning.toolkit_revision`, `runner_ladder.toolkit_ref` where the policy declares one, and any direct `runner-ladder.yml@<sha>` call in the consumer's own workflows (the renderer stamps the policy pin and never rewrites a hand-written caller). Updating only `versioning.toolkit_revision` keeps the old ladder ref and therefore the old gate, so the re-render has to cover all three. A consumer whose own workflow linter still rejects `concurrency.queue` must declare `"release_concurrency": {"queue": "single"}` before rendering, or its lint step reports `unexpected key "queue" for "concurrency" section`; the declaration changes only that rendered block, survives the closed-build adapter, and the operator guide records how to restore `max` once that lint step runs `scripts/actionlint_compat.py`. Publishing this source release does not update consumer pins.
 
 ### Security
 

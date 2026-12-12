@@ -509,14 +509,17 @@ jobs:
               print("deferred=%s" % value)
 
           def jobs_in_run():
-              # A matrix calls this ladder once per leg, so the hosted job of
-              # another leg can sit beyond the first 100 jobs of the run.
+              # A matrix calls this ladder once per leg, so this ladder's hosted
+              # job can sit beyond the first 100 rows. Stop at the page that holds
+              # it; the remaining tiers are not read here.
               listed, page = [], url
               for _ in range(20):
                   request = urllib.request.Request(page, headers=headers)
                   with urllib.request.urlopen(request, timeout=30) as response:
                       listed.extend(json.load(response)["jobs"])
                       link = response.headers.get("Link", "")
+                  if hosted_job(listed) is not None:
+                      break
                   page = next((part.split(";")[0].strip()[1:-1]
                                for part in link.split(",")
                                if 'rel="next"' in part), "")
@@ -721,13 +724,20 @@ jobs:
 
           def jobs_in_run():
               # One page holds 100 jobs, and a matrix calls this ladder once per
-              # leg, so a large run lists the tiers beyond the first page.
+              # leg, so a large run lists this invocation's jobs beyond the first
+              # page. Stop at the page that completes them: every extra page is
+              # another request against the run's hourly API budget.
               listed, page = [], url
               for _ in range(20):
                   request = urllib.request.Request(page, headers=headers)
                   with urllib.request.urlopen(request, timeout=30) as response:
                       listed.extend(json.load(response)["jobs"])
                       link = response.headers.get("Link", "")
+                  prefix = caller_prefix(listed)
+                  if prefix is not None and all(
+                          any(job["name"] == (prefix + " / " + name if prefix else name)
+                              for job in listed) for _key, name in TIERS):
+                      break
                   page = next((part.split(";")[0].strip()[1:-1]
                                for part in link.split(",")
                                if 'rel="next"' in part), "")
@@ -865,12 +875,18 @@ jobs:
 
           def jobs_in_run():
               # This run holds a ladder per matrix leg and per validation entry,
-              # so its tiers do not all fit on the first page.
+              # so its tiers do not all fit on the first page. Stop at the page
+              # that completes this ladder's four tiers.
               listed, page = [], run_api + "/jobs?per_page=100"
               for _ in range(20):
                   with request(page) as response:
                       listed.extend(json.load(response)["jobs"])
                       link = response.headers.get("Link", "")
+                  prefix = caller_prefix(listed)
+                  if prefix is not None and all(
+                          any(job["name"] == (prefix + " / " + name if prefix else name)
+                              for job in listed) for name in TIERS):
+                      break
                   page = next((part.split(";")[0].strip()[1:-1]
                                for part in link.split(",")
                                if 'rel="next"' in part), "")
