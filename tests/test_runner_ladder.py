@@ -31,16 +31,26 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertNotIn("${{", name, tier)
             self.assertTrue(name.startswith("Runner ladder"), tier)
 
-    def test_gate_looks_up_the_static_tier_names_by_suffix(self):
+    def test_gate_binds_tiers_to_its_own_invocation(self):
         # A nested call prefixes the published name with the caller chain
-        # ("CI / Runner ladder (github-hosted)"), so an equality lookup never
-        # matches and the gate waits on a tier that already succeeded.
+        # ("CI / Runner ladder (github-hosted)"), and one run holds a ladder per
+        # matrix leg and per validation entry. A suffix lookup therefore binds
+        # to whichever ladder the API lists first, so the gate must resolve its
+        # own caller chain from its own job before it reads any tier.
+        for job in ("ladder-gate", "ladder-run-closer", "ladder-self-hosted"):
+            steps = self.workflow["jobs"][job]["steps"]
+            script = "\n".join(step.get("run", "") for step in steps)
+            envs = [step.get("env", {}) for step in steps if step.get("run")]
+            self.assertTrue(
+                any(env.get("JOB_CHECK_RUN_ID") == "${{ job.check_run_id }}" for env in envs),
+                job)
+            self.assertIn("check_run_url", script, job)
         steps = self.workflow["jobs"]["ladder-gate"]["steps"]
         script = "\n".join(step.get("run", "") for step in steps)
         for tier in TIERS:
             name = self.workflow["jobs"][tier]["name"]
             self.assertIn('"%s"' % name, script, tier)
-        self.assertIn("endswith", script)
+        self.assertIn('prefix + " / " + name', script)
         self.assertNotIn('jobs.get(name)', script)
 
     def test_gate_is_the_only_job_that_owns_the_check_name(self):
@@ -128,7 +138,8 @@ class RunnerLadderTests(unittest.TestCase):
         environment = {"PATH": "/usr/bin:/bin", "REPO": "o/r", "RUN_ID": "1",
                        "GH_TOKEN": "x", "GATE_NAME": "CI", "POLL_SECONDS": "0",
                        "HARD_LIMIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "1",
-                       "SETTLE_SECONDS": "0", "GATE": "success"}
+                       "SETTLE_SECONDS": "0", "GATE": "success",
+                       "JOB_CHECK_RUN_ID": "4242"}
         environment.update(extra_env or {})
         driver = (
             "import json, sys, types\n"
@@ -136,6 +147,7 @@ class RunnerLadderTests(unittest.TestCase):
             "mod = types.ModuleType('urllib.request')\n"
             "class R:\n"
             "    def __init__(self, d): self._d = d\n"
+            "    headers = {}\n"
             "    def read(self, *a): return self._d\n"
             "    def __enter__(self): return self\n"
             "    def __exit__(self, *a): return False\n"
@@ -165,6 +177,8 @@ class RunnerLadderTests(unittest.TestCase):
     def _nested_payload():
         # A called workflow prefixes the caller chain onto every job name.
         return {"jobs": [
+            {"name": "CI / CI", "status": "completed", "conclusion": "failure",
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
             {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
              "conclusion": "success", "steps": []},
             {"name": "CI / Runner ladder (runcloud)", "status": "completed",
@@ -175,11 +189,61 @@ class RunnerLadderTests(unittest.TestCase):
              "conclusion": "skipped", "steps": []},
         ]}
 
+    @staticmethod
+    def _two_ladder_payload(own_conclusion):
+        """One run holding a failing sibling ladder and this ladder's tiers."""
+        def tier(name, status, conclusion):
+            return {"name": name, "status": status, "conclusion": conclusion,
+                    "steps": []}
+        return {"jobs": [
+            # The sibling ladder the API lists first. Its gate and its tiers are
+            # the jobs a suffix lookup resolves instead of this ladder's own.
+            {"name": "Repository validation / Repository validation",
+             "status": "completed", "conclusion": "failure",
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/9999"},
+            tier("Repository validation / Runner ladder (runcloud)",
+                 "completed", "failure"),
+            tier("Repository validation / Runner ladder (github-hosted)",
+                 "completed", "failure"),
+            tier("Repository validation / Runner ladder (blacksmith)",
+                 "completed", "skipped"),
+            tier("Repository validation / Runner ladder (self-hosted)",
+                 "completed", "skipped"),
+            # This invocation: the gate job names its own caller chain.
+            {"name": "Lint / Lint", "status": "in_progress", "conclusion": None,
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            tier("Lint / Runner ladder (runcloud)", "completed", "failure"),
+            tier("Lint / Runner ladder (github-hosted)", "completed", own_conclusion),
+            tier("Lint / Runner ladder (blacksmith)", "completed", "skipped"),
+            tier("Lint / Runner ladder (self-hosted)", "completed", "skipped"),
+        ]}
+
     def test_gate_script_decides_a_nested_run(self):
         result = self._run_embedded_script(
             "ladder-gate", "PY_GATE", self._nested_payload())
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn("succeeded on github-hosted", result.stdout)
+
+    def test_gate_ignores_a_failing_sibling_ladder(self):
+        # Every ladder of the run shares one job list, so one real failure in
+        # the Repository validation ladder used to red every sibling gate with
+        # "every configured tier failed or was skipped" while its own tier had
+        # already succeeded.
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._two_ladder_payload("success"),
+            extra_env={"GATE_NAME": "Lint"})
+        self.assertEqual(result.returncode, 0, result.stdout[-1500:] + result.stderr[-1500:])
+        self.assertIn("succeeded on github-hosted", result.stdout)
+
+    def test_gate_does_not_borrow_a_sibling_ladder_success(self):
+        # The same binding must not turn a real failure green.
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._two_ladder_payload("failure"),
+            extra_env={"GATE_NAME": "Lint"})
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("every configured tier failed or was skipped", result.stdout)
 
     def test_closer_script_reads_a_nested_run(self):
         # The closer reads the same job list; reading it as a mapping crashed it

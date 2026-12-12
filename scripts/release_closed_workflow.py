@@ -116,7 +116,6 @@ def apply(workflow: dict, policy: dict, pins: dict) -> None:
     if config is None:
         return
     jobs = workflow["jobs"]
-    workflow["concurrency"]["queue"] = "max"
     workflow["on"]["workflow_dispatch"]["inputs"].update({
         "operation": {"type": "choice", "description": "Release or rebuild closed inputs against an existing release",
                       "options": ["release", "closed-rebuild"], "default": "release", "required": True},

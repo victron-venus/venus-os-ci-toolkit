@@ -61,6 +61,21 @@ class GeneratorTest(unittest.TestCase):
                     },
                 )
 
+    def test_declared_single_queue_omits_only_the_unsupported_key(self):
+        """A linter that rejects `queue` gets the reviewed block without it."""
+        policy = dict(self.policy, release_concurrency={"queue": "single"})
+        self.assertEqual(
+            installer.release(policy)["concurrency"],
+            {
+                "group": "release-${{ github.repository }}",
+                "cancel-in-progress": False,
+            },
+        )
+        for invalid in ("max ", "none", {"queue": "max", "group": "release"}, []):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    installer.release_concurrency({"release_concurrency": invalid})
+
     def test_rendered_release_queue_preserves_pr_cancellation(self):
         """Consumer YAML queues releases without changing superseded PR handling."""
         with tempfile.TemporaryDirectory() as temporary:
