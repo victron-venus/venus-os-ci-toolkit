@@ -2803,17 +2803,6 @@ therefore retain a short queued aggregate; do not trade this protection for
 faster queue cleanup. Keep the separate release publication and signing guards
 unchanged: cancellation must still stop those operations.
 
-The release pipeline never cancels a running publication (`cancel-in-progress:
-false`) and, unless the policy says otherwise, also opts into GitHub's
-`queue: max`, which keeps up to 100 pending publication runs instead of the
-single pending run GitHub queues by default. A consumer whose own workflow linter
-cannot parse that key declares `"release_concurrency": {{"queue": "single"}}` in
-`.release-policy.json`; the renderer then writes the reviewed
-`cancel-in-progress: false` block without the key rather than syntax that linter
-rejects. Restore `max` once that lint step runs `scripts/actionlint_compat.py`,
-which validates the field and blanks only it in the lint copy (actionlint 1.7.12
-reports it as an unexpected key, rhysd/actionlint#654).
-
 The optional `change_scope` policy provides exact `documentation_paths`, exact
 `required_paths` for documentation used as a build input, and
 `always_validate_workflows` for independently required checks. Documentation paths
@@ -2869,6 +2858,19 @@ Callable validation workflows:
             "All platform packages and artifact checks remain required. "
             "A beta cannot be promoted to stable; it needs a fully validated RC.\n"
         )
+    if release_concurrency(policy) == "single":
+        text += """
+This repository's generated release pipeline omits `concurrency.queue`. It still
+never cancels a running publication (`cancel-in-progress: false`), but it keeps the
+single pending run GitHub queues by default instead of the 100 that `queue: max`
+allows, because this repository's own workflow linter reports the key as an
+unexpected `concurrency` entry (actionlint 1.7.12, rhysd/actionlint#654). The
+declaration is `"release_concurrency": {"queue": "single"}` in
+`.release-policy.json`. Restore `max` once that lint step runs
+`scripts/actionlint_compat.py`, which validates the field and blanks only it in
+the lint copy.
+"""
+
     if policy.get("mode", "release") == "release":
         text += """
 The [release strategy](../RELEASING.md) defines versioning, channels, acceptance,
