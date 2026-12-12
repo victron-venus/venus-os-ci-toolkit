@@ -32,7 +32,7 @@ inputs:
   policy-fallback:
     description: head reads the event tree's policy when the trusted checkout has none (bootstrap only)
     required: false
-    default: none
+    default: 'none'
   consumer:
     description: Consumer checkout the policy is read from
     required: false
