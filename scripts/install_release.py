@@ -42,6 +42,12 @@ from workflow_hardening import harden_jobs  # pylint: disable=wrong-import-posit
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLKIT_REPOSITORY = "victron-venus/venus-os-ci-toolkit"
+SONAR_CONFIG_FILES = (".sonarcloud.properties", "sonar-project.properties")
+SONAR_CPD_EXCLUSIONS = "sonar.cpd.exclusions="
+SONAR_EXCLUSION_NOTE = (
+    "# Generated: the vendored and generated toolkit paths are excluded from duplication,",
+    "# because every consumer carries the same bytes and a re-pin reports them as new code.",
+)
 ACTION_PINS = json.loads((ROOT / ".github/action-pins.json").read_text())
 ACTION_REFS = {
     pin["packageName"]: pin["packageName"] + "@" + pin["digest"] for pin in ACTION_PINS
@@ -2914,9 +2920,49 @@ def render(directory: Path) -> dict[str, str]:
     if policy.get("mode", "release") == "release":
         files.update(release_files(directory, policy))
     files.update(coverage_adapters(directory, policy))
+    if is_consumer(directory, policy):
+        files.update(sonar_configuration(directory, files))
     # Consumers use different format/type policies. These copies are verified by
     # the toolkit's tests and the mandatory Release tooling contracts job.
     return prepare_consumer_files(directory, files)
+
+
+def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str]:
+    """Exclude the vendored toolkit paths from a consumer's duplication analysis.
+
+    A consumer runs SonarCloud automatic analysis from its own configuration, so
+    a re-pin lands the same toolkit bytes next to the code they mirror and the
+    gate reports them as duplicated new code. Only the paths this render writes
+    are excluded; a consumer's own entries and every other property are kept.
+    """
+    name = next(
+        (candidate for candidate in SONAR_CONFIG_FILES
+         if (directory / candidate).is_file()),
+        None,
+    )
+    if name is None:
+        return {}
+    generated = sorted(
+        path for path in files
+        if path.startswith(("scripts/", ".github/release-tests/", ".github/workflow-tests/"))
+        and path.endswith(".py")
+    )
+    path = directory / name
+    lines = path.read_text(encoding="utf-8").splitlines()
+    existing = next(
+        (line for line in lines if line.startswith(SONAR_CPD_EXCLUSIONS)), ""
+    )
+    declared = [entry for entry in existing[len(SONAR_CPD_EXCLUSIONS):].split(",") if entry]
+    excluded = sorted(set(declared) | set(generated))
+    merged = [
+        line for line in lines
+        if not line.startswith(SONAR_CPD_EXCLUSIONS) and line not in SONAR_EXCLUSION_NOTE
+    ]
+    while merged and not merged[-1].strip():
+        merged.pop()
+    merged.extend(SONAR_EXCLUSION_NOTE)
+    merged.append(SONAR_CPD_EXCLUSIONS + ",".join(excluded))
+    return {name: "\n".join(merged) + "\n"}
 
 
 def prepare_consumer_files(directory: Path, files: dict[str, str]) -> dict[str, str]:
