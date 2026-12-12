@@ -1,6 +1,21 @@
 # Changelog
 
-## [0.1.17] - Unreleased
+## [0.1.18] - Unreleased
+
+### Fixed
+
+- runners: bind every ladder job to its own invocation. The gate, the run closer and the self-hosted priority wait resolved their tiers with a name suffix match, and one run lists a ladder per matrix leg and per validation entry, so a lookup bound to whichever ladder the API listed first. One real tier failure then reded every sibling gate with "every configured tier failed or was skipped" while that ladder's own tier had already succeeded, and the closer could cancel a run on a sibling's stuck tier. Each job now reads its own `job.check_run_id` from the job list, takes its caller chain from that job's name, and matches only tiers carrying the same chain; an ambiguous lookup without that context fails loudly instead of guessing. The job list is also read across every page, so a large run no longer reports tiers beyond the first 100 jobs as missing.
+- release: keep the rendered release pipeline parseable by the consumer's linter. `concurrency.queue: max` stays the default, but a consumer declares `"release_concurrency": {"queue": "single"}` and the renderer then writes the reviewed `cancel-in-progress: false` block without the key. actionlint 1.7.12, the current release, reports `unexpected key "queue" for "concurrency" section` (rhysd/actionlint#654, #657), so every consumer that lints its workflows failed on the rendered pipeline even though GitHub accepts the key; the renderer must not hand a linter syntax its pinned version rejects. `scripts/actionlint_compat.py` existing is not enough on its own: a consumer's own lint step calls `actionlint` directly, and no rendered file can redirect it. Declaring `single` keeps the reviewed non-cancelling publication guard, and the operator guide documents restoring `max` once that lint step runs the wrapper.
+
+### Upgrade
+
+Consumers take both fixes by raising `versioning.toolkit_revision` to this commit and rendering again; every caller already pinned to the toolkit picks the ladder up automatically. A consumer whose own workflow linter still rejects `concurrency.queue` must declare `"release_concurrency": {"queue": "single"}` before rendering, or its lint step reports `unexpected key "queue" for "concurrency" section`. The declaration changes only that rendered block, and the operator guide records how to restore `max` once that lint step runs `scripts/actionlint_compat.py`. Publishing this source release does not update consumer pins.
+
+### Security
+
+The ladder reads only its own run's job list with the caller's existing `actions: read`. When a job cannot identify its own invocation it fails with an explicit error instead of reading another ladder's tiers, and the run closer still cancels only on that ladder's own verdict. The renderer change removes workflow syntax that the pinned linter rejects from the checked-in surface; `cancel-in-progress: false` and every publication, provenance and signature guard stay unchanged. This release adds no credentials, permissions or deployed-runner changes.
+
+## [0.1.17] - 2026-12-11
 
 ### Changed
 
