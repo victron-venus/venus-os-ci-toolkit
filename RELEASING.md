@@ -18,10 +18,7 @@ there is no separate permanent beta, RC or release branch. Branch/tag pushes do
 not publish stable releases. Every repository versions and releases independently.
 
 When present, `release-version-state` is a persistent allocation ledger. Retain
-it separately from development branches; never merge development work into it,
-rebase it or reset it. Refreshing its inherited tree from the default branch to
-keep a strict configuration check quiet is allowed and keeps the ledger
-unchanged. See
+it separately from development branches; never merge, rebase or reset it. See
 [ledger retention and recovery](https://github.com/victron-venus/venus-os-ci-toolkit/blob/main/docs/VERSIONING.md#durable-allocation-and-retries).
 
 The committed base version comes from `SOURCE_VERSION`. A release preparation PR
