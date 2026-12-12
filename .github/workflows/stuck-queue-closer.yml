@@ -1,0 +1,314 @@
+# Close the queued jobs of one run that can never be assigned a runner.
+#
+# A job that never gets a runner sits in `queued` indefinitely: `timeout-minutes`
+# does not apply before a runner assigns the job, and every job that `needs` it
+# waits forever. One job queued on a label no live runner carries therefore hangs
+# the whole run, and the run then holds its concurrency group, its PR checks and
+# its release queue with it.
+#
+# This closer does not route or retry anything; it only converts that hang into a
+# finished run with a named reason. It is deliberately conservative:
+#
+#   * it closes jobs only when NOTHING else in the run is running or waiting, so
+#     a job queued behind a healthy dependency is never touched;
+#   * it closes a job only when the job name matches the caller's `watch-jobs`
+#     regex, so release, approval and concurrency-bound jobs stay untouched
+#     unless a caller names them;
+#   * it closes queued jobs, never the run. One run also holds the caller's other
+#     validation entries; cancelling the run would turn their results into a
+#     cancelled aggregate and hide which job actually starved.
+#
+# Callers opt in per job name, because the closer cannot see the runner pools a
+# repository can reach: a repo-scoped token cannot enumerate organization
+# runners, so "no runner matches these labels" is not knowable here.
+#
+#   jobs:
+#     ci:
+#       uses: .../runner-ladder.yml@<sha>
+#     queued-closer:
+#       uses: victron-venus/venus-os-ci-toolkit/.github/workflows/stuck-queue-closer.yml@<sha>
+#       permissions:
+#         contents: read
+#         actions: write
+#       with:
+#         watch-jobs: '^(CI|fixtures|native-core .*)$'
+#
+# The job publishes its own check, which nothing requires: a healthy run ends it
+# with success, and the run's own aggregate gate is the one that reports the
+# cancelled job. A reading failure never fails the run, because losing the API
+# for a minute must not block a merge.
+name: Stuck queue closer
+
+on:
+  workflow_call:
+    inputs:
+      watch-jobs:
+        description: >-
+          Regular expression matched against the job name. Only a queued job
+          whose name matches is ever closed. The default matches nothing, so a
+          caller that omits it changes no run.
+        type: string
+        default: '^$'
+      grace-minutes:
+        description: >-
+          How old the run must be before a queued job counts as starved. This
+          keeps a job that is merely waiting for the first runner of a young run
+          out of reach. A hosted queue under load regularly takes tens of
+          minutes, so the default is well above that.
+        type: number
+        default: 30
+      settle-seconds:
+        description: >-
+          How long the run must stay with nothing running and something queued
+          before the closer acts, so a job that was just released by its
+          dependency still gets its runner.
+        type: number
+        default: 120
+      poll-seconds:
+        description: Interval between two reads of the run's job list.
+        type: number
+        default: 30
+      dry-run:
+        description: >-
+          Report the jobs that would be closed without closing them. Use it to
+          review a `watch-jobs` pattern before it cancels anything.
+        type: boolean
+        default: false
+    outputs:
+      closed:
+        description: JSON array of the job names this closer closed.
+        value: ${{ jobs.closer.outputs.closed }}
+      verdict:
+        description: >-
+          `idle` when nothing was queued, `closed` when starved jobs were
+          closed, `clear` when the queue resolved on its own.
+        value: ${{ jobs.closer.outputs.verdict }}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  closer:
+    name: Stuck queue closer
+    # The closer must start even when every other job is starved, so it cannot
+    # share the pool it is meant to police. Reuse the pool the ladder's own gate
+    # runs on - the configured run.cloud tier when a repository has one - and
+    # fall back to the hosted runner last, because an exhausted hosted quota
+    # refuses a job at startup and would leave the closer unstarted too.
+    runs-on: ${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || '["ubuntu-latest"]') }}
+    # The step stops itself before this ceiling so it can explain what it saw.
+    timeout-minutes: 150
+    outputs:
+      closed: ${{ steps.close.outputs.closed }}
+      verdict: ${{ steps.close.outputs.verdict }}
+    steps:
+      - name: Close the queued jobs that can never start
+        id: close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
+          WATCH_JOBS: ${{ inputs.watch-jobs }}
+          GRACE_MINUTES: ${{ inputs.grace-minutes }}
+          SETTLE_SECONDS: ${{ inputs.settle-seconds }}
+          POLL_SECONDS: ${{ inputs.poll-seconds }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          python3 - <<'PY_CLOSER'
+          import json, os, re, time, urllib.error, urllib.request
+          from datetime import datetime, timezone
+
+          REPO = os.environ["REPO"]
+          RUN_ID = os.environ["RUN_ID"]
+          API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+          WATCH = re.compile(os.environ.get("WATCH_JOBS") or "^$")
+          GRACE = float(os.environ.get("GRACE_MINUTES") or 15) * 60
+          SETTLE = float(os.environ.get("SETTLE_SECONDS") or 120)
+          POLL = float(os.environ.get("POLL_SECONDS") or 30)
+          DRY_RUN = (os.environ.get("DRY_RUN") or "").lower() == "true"
+          OWN_JOB = (os.environ.get("JOB_CHECK_RUN_ID") or "").strip()
+          # Stop below the job ceiling so a slow run still gets an explanation
+          # instead of a runner that disappears in the middle of a read.
+          HARD_LIMIT = float(os.environ.get("HARD_LIMIT_MINUTES") or 140) * 60
+
+          HEADERS = {
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          REPO_API = "%s/repos/%s" % (API, REPO)
+          RUN_API = REPO_API + "/actions/runs/" + RUN_ID
+
+
+          def request(url, method="GET"):
+              # A transient 5xx or a throttled read must not decide anything:
+              # retry it, then let the caller report the run as unreadable.
+              last = None
+              for attempt in range(4):
+                  call = urllib.request.Request(url, method=method, headers=HEADERS)
+                  try:
+                      return urllib.request.urlopen(call, timeout=30)
+                  except urllib.error.HTTPError as error:
+                      last = error
+                      if error.code < 500 and error.code != 429:
+                          raise
+                      time.sleep(2 * (attempt + 1))
+              raise last
+
+
+          def emit(name, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as sink:
+                  sink.write("%s=%s\n" % (name, value))
+
+
+          def is_own(job):
+              # The closer is in the list it reads, and it is never starved.
+              return OWN_JOB.isdigit() and str(job.get("check_run_url") or "").endswith("/" + OWN_JOB)
+
+
+          def run_record():
+              with request(RUN_API) as response:
+                  return json.load(response)
+
+
+          def run_jobs(attempt):
+              # One run holds every nested caller's jobs, so this list is paged
+              # and long. A superseded attempt's jobs must not be judged here.
+              listed, page = [], RUN_API + "/jobs?per_page=100"
+              for _ in range(50):
+                  with request(page) as response:
+                      listed.extend(json.load(response)["jobs"])
+                      link = response.headers.get("Link", "")
+                  page = next((part.split(";")[0].strip()[1:-1]
+                               for part in link.split(",")
+                               if 'rel="next"' in part), "")
+                  if not page:
+                      break
+              return [job for job in listed
+                      if job.get("run_attempt") in (None, attempt)]
+
+
+          def age_seconds(stamp):
+              if not stamp:
+                  return 0.0
+              return (datetime.now(timezone.utc)
+                      - datetime.fromisoformat(stamp.replace("Z", "+00:00"))).total_seconds()
+
+
+          def snapshot():
+              record = run_record()
+              return record, run_jobs(record.get("run_attempt"))
+
+
+          def queues(listed):
+              # `waiting` is a protected environment or a pending approval, not a
+              # missing runner, so it counts as occupied and is never closable.
+              others = [job for job in listed if not is_own(job)]
+              queued = [job for job in others
+                        if job.get("status") == "queued" and not job.get("runner_name")]
+              occupied = [job for job in others
+                          if job.get("status") in ("in_progress", "waiting")]
+              return queued, occupied
+
+
+          def describe(jobs):
+              return ", ".join(str(job.get("name")) for job in jobs)
+
+
+          def main():
+              started = time.time()
+              stuck_since = None
+              while True:
+                  record, listed = snapshot()
+                  if record.get("status") == "completed":
+                      print("The run already finished; nothing is left in the queue.")
+                      emit("verdict", "idle")
+                      emit("closed", "[]")
+                      return
+                  queued, occupied = queues(listed)
+                  if not queued:
+                      print("Every job of this run is assigned or finished; the queue is moving.")
+                      emit("verdict", "idle")
+                      emit("closed", "[]")
+                      return
+                  watched = [job for job in queued if WATCH.search(str(job.get("name") or ""))]
+                  if not watched:
+                      print("::notice title=Nothing to close::%d queued job(s) do not match "
+                            "watch-jobs, so this run is left alone: %s"
+                            % (len(queued), describe(queued)))
+                      emit("verdict", "idle")
+                      emit("closed", "[]")
+                      return
+                  if occupied:
+                      # Something still runs, so a queued job can still be
+                      # released by it. That is a wait, not a freeze.
+                      stuck_since = None
+                  else:
+                      if stuck_since is None:
+                          stuck_since = time.time()
+                      settled = time.time() - stuck_since >= SETTLE
+                      aged = age_seconds(
+                          record.get("run_started_at") or record.get("created_at")
+                      ) >= GRACE
+                      if settled and aged:
+                          break
+                  if time.time() - started >= HARD_LIMIT:
+                      print("::warning title=Queue closer out of time::%s still queued and "
+                            "nothing running after %d minutes; no job was closed."
+                            % (describe(watched), int((time.time() - started) / 60)))
+                      emit("verdict", "clear")
+                      emit("closed", "[]")
+                      return
+                  time.sleep(POLL)
+
+              print("::warning title=Queued job can never start::%s stayed queued with no "
+                    "runner while nothing else in this run was running." % describe(watched))
+              if DRY_RUN:
+                  print("Dry run: leaving %s queued." % describe(watched))
+                  emit("verdict", "clear")
+                  emit("closed", json.dumps([str(job.get("name")) for job in watched]))
+                  return
+              closed = []
+              for job in watched:
+                  try:
+                      with request(REPO_API + "/actions/jobs/%s/force-cancel" % job["id"],
+                                   method="POST"):
+                          pass
+                  except urllib.error.HTTPError as error:
+                      print("::warning title=Cannot close a queued job::%s returned %s."
+                            % (job.get("name"), error.code))
+                      continue
+                  closed.append(str(job.get("name")))
+                  print("Closed the queued job %s." % job.get("name"))
+              # Confirm the queue drained: a cancelled job comes back completed on
+              # the next read, and a job that starts instead was never starved.
+              remaining, deadline = [], time.time() + 180
+              while closed and time.time() < deadline:
+                  _record, listed = snapshot()
+                  remaining = [job for job in listed
+                               if str(job.get("name")) in closed
+                               and job.get("status") == "queued"
+                               and not job.get("runner_name")]
+                  if not remaining:
+                      break
+                  time.sleep(POLL)
+              if remaining:
+                  print("::warning title=Queue did not drain::%s is still queued after the "
+                        "close." % describe(remaining))
+              emit("verdict", "closed")
+              emit("closed", json.dumps(closed))
+              print("::notice title=Queue closed::Closed %d queued job(s): %s"
+                    % (len(closed), ", ".join(closed) or "none"))
+
+
+          try:
+              main()
+          except (urllib.error.URLError, ValueError) as error:
+              # Losing the API for a minute must not block a merge, so an
+              # unreadable run is reported without failing anything.
+              print("::warning title=Queue closer could not read the run::%s" % error)
+          except SystemExit:
+              raise
+          PY_CLOSER
