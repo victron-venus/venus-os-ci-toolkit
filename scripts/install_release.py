@@ -2367,18 +2367,20 @@ def release_strategy(directory: Path, policy: dict) -> str:
     return text
 
 
+VENDOR_MARKER = (
+    "# Vendored release toolkit; change the toolkit source, then render again.\n"
+    "# ruff: noqa\n# mypy: ignore-errors\n# pylint: skip-file\n# fmt: off\n"
+)
+
+
 def consumer_python(source: str) -> str:
     """Mark verified toolkit copies without applying a consumer's formatting policy."""
+    # A source that was itself rendered must not accumulate a second marker.
+    while VENDOR_MARKER in source:
+        source = source.replace(VENDOR_MARKER, "", 1)
     lines = source.splitlines(keepends=True)
     offset = 1 if lines and lines[0].startswith("#!") else 0
-    lines.insert(
-        offset,
-        (
-            "# Vendored release toolkit; change the toolkit source, then "
-            "render again.\n# ruff: noqa\n# mypy: ignore-errors\n# pylint: "
-            "skip-file\n# fmt: off\n"
-        ),
-    )
+    lines.insert(offset, VENDOR_MARKER)
     return "".join(lines)
 
 
