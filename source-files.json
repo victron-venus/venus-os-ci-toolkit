@@ -601,6 +601,7 @@
   "tests/test_release_signing_workflow.py",
   "tests/test_release_state.py",
   "tests/test_release_state_http.py",
+  "tests/test_release_strategy_notes.py",
   "tests/test_release_validation.py",
   "tests/test_render_change_scope.py",
   "tests/test_renovate_completion_wrapper.py",
