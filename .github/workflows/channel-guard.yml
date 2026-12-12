@@ -39,10 +39,15 @@ jobs:
       - name: Verify every channel tag
         env:
           TRUSTED_TAGGERS: ${{ vars.CHANNEL_TRUSTED_TAGGERS }}
+          EXEMPT_CHANNELS: ${{ vars.CHANNEL_EXEMPT_CHANNELS }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           trusted="${TRUSTED_TAGGERS:-alvit}"
+          # A prototype channel is exempt from main ancestry on purpose: it exists to be
+          # exercised before a merge, and the control that replaces ancestry is the
+          # consumer's allowed_revisions, which resolve.py refuses to run without.
+          exempt="${EXEMPT_CHANNELS:-prototype}"
           failures=0
           for tag in $(git tag --list 'channel/*'); do
             name="${tag#channel/}"
@@ -55,6 +60,9 @@ jobs:
               *) echo "::error::$tag was tagged by $tagger, outside $trusted"; failures=$((failures+1)); continue ;;
             esac
             revision=$(git rev-parse "$tag^{commit}")
+            case ",$exempt," in
+              *",$name,"*) echo "$tag -> $revision (exempt: prototype channel)"; continue ;;
+            esac
             if ! git merge-base --is-ancestor "$revision" refs/remotes/origin/main; then
               echo "::error::$tag resolves to $revision, which is not on main"; failures=$((failures+1)); continue
             fi
