@@ -38,7 +38,7 @@
   "versioning": {
     "schema": 1,
     "promotion": "promote-bytes",
-    "toolkit_revision": "59fdf8a865dfc33eaf571af26979277158581edf",
+    "toolkit_revision": "4978df4e307ef77a8c56c3bdd0a30b5c275084fb",
     "files": [
       {
         "path": "SOURCE_VERSION",
@@ -59,7 +59,7 @@
     ]
   },
   "fuzzing": {
-    "toolkit_ref": "59fdf8a865dfc33eaf571af26979277158581edf"
+    "toolkit_ref": "4978df4e307ef77a8c56c3bdd0a30b5c275084fb"
   },
   "container_assets": {
     "oci-builder-linux-amd64.oci.tar": "ghcr.io/victron-venus/oci-builder-amd64",
