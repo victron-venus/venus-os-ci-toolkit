@@ -5,15 +5,20 @@
 # from a channel tag and verifies it against the consumer's own `.release-policy.json`
 # before any payload code runs (see entry/resolve.py and docs/STABLE_ENTRY_POINT.md).
 #
+# The verified revision is a job output. Every job that executes payload checks that
+# revision out by SHA and re-asserts HEAD, so a tag that moves after `resolve` cannot
+# change what runs.
+#
 # What moves without a consumer commit: everything this file executes as code
 # (entry/*.py, scripts/*, the actionlint release, the contract rules).
 # What still needs a new pin: this file's own job graph, because GitHub resolves
 # `uses:` statically and a reusable workflow cannot call a workflow at a moving ref.
 #
-# `approve` and `merge` are deliberately NOT payload-mobile. They call the implementation
-# workflows with a relative `uses:`, which resolves to this file's own commit, so a channel
-# move can never change what approves or lands a pull request. See the blast-radius table
-# in docs/STABLE_ENTRY_POINT.md.
+# `approve` and `merge` are deliberately NOT payload-mobile, and they do not depend on
+# `resolve`: they call the implementation workflows with a relative `uses:`, which
+# resolves to this file's own commit, so neither a channel move nor a broken channel can
+# change what approves or lands a pull request. See the blast-radius table in
+# docs/STABLE_ENTRY_POINT.md.
 name: Toolkit entry
 
 on:
@@ -31,6 +36,10 @@ on:
         description: Toolkit repository the payload is checked out from
         type: string
         default: victron-venus/venus-os-ci-toolkit
+      policy-fallback:
+        description: head reads the event tree's policy when the trusted checkout has none (bootstrap only)
+        type: string
+        default: none
       runner-labels:
         description: JSON array of labels for the jobs this file runs itself
         type: string
@@ -101,19 +110,30 @@ permissions:
 jobs:
   resolve:
     name: Resolve and verify the payload
+    if: inputs.task == 'verify' || inputs.task == 'contracts'
     runs-on: ${{ fromJSON(inputs.runner-labels) }}
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      revision: ${{ steps.verify.outputs.revision }}
+      version: ${{ steps.verify.outputs.version }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
-      - name: Check out the consumer policy
+      - name: Check out the consumer tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Check out the policy from the trusted revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: .policy
           persist-credentials: false
 
       - name: Check out the payload at the channel
@@ -132,14 +152,28 @@ jobs:
           '+refs/tags/channel/*:refs/tags/channel/*'
           '+refs/heads/main:refs/remotes/origin/main'
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install the payload's locked YAML dependency
+        run: >-
+          python3 -m pip install --require-hashes --only-binary=:all:
+          -r .toolkit-entry/.github/requirements-workflow-contracts.txt
+
       - name: Verify the payload against the consumer allow-list
         id: verify
         env:
           CHANNEL: ${{ inputs.channel }}
+          TOOLKIT_REPOSITORY: ${{ inputs.toolkit-repository }}
+          POLICY_FALLBACK: ${{ inputs.policy-fallback }}
         run: |
           python3 .toolkit-entry/entry/resolve.py \
             --consumer "$GITHUB_WORKSPACE" \
             --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
+            --policy "$GITHUB_WORKSPACE/.policy/.release-policy.json" \
+            --policy-fallback "$POLICY_FALLBACK" \
+            --toolkit-repository "$TOOLKIT_REPOSITORY" \
             --channel "$CHANNEL" \
             --json
 
@@ -161,20 +195,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the payload at the verified revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.toolkit-repository }}
-          ref: channel/${{ inputs.channel }}
+          ref: ${{ needs.resolve.outputs.revision }}
           path: .toolkit-entry
           persist-credentials: false
-          fetch-depth: 0
-          fetch-tags: true
 
-      - name: Fetch the channel tags and the main tip
-        run: >-
-          git -C .toolkit-entry fetch --force --tags origin
-          '+refs/tags/channel/*:refs/tags/channel/*'
-          '+refs/heads/main:refs/remotes/origin/main'
+      - name: Require the verified revision
+        env:
+          VERIFIED: ${{ needs.resolve.outputs.revision }}
+        run: |
+          actual=$(git -C .toolkit-entry rev-parse HEAD)
+          if [ "$actual" != "$VERIFIED" ]; then
+            echo "::error::checked out $actual but the verified revision is $VERIFIED" >&2
+            exit 1
+          fi
+          echo "entry: payload is the verified revision $actual"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -199,7 +237,6 @@ jobs:
 
   approve:
     name: Auto Approve
-    needs: resolve
     if: inputs.task == 'approve'
     permissions:
       contents: read
@@ -216,7 +253,6 @@ jobs:
 
   merge:
     name: Auto Merge
-    needs: resolve
     if: inputs.task == 'merge'
     permissions:
       contents: read

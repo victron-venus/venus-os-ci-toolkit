@@ -113,8 +113,38 @@ class EntryWorkflow(unittest.TestCase):
         self.assertEqual(jobs["contracts"]["if"], "inputs.task == 'contracts'")
         self.assertEqual(jobs["approve"]["if"], "inputs.task == 'approve'")
         self.assertEqual(jobs["merge"]["if"], "inputs.task == 'merge'")
-        for name in ("contracts", "approve", "merge"):
-            self.assertEqual(jobs[name]["needs"], "resolve")
+        self.assertEqual(jobs["contracts"]["needs"], "resolve")
+
+    def test_the_automation_jobs_do_not_depend_on_the_channel(self) -> None:
+        jobs = self.workflow["jobs"]
+        for name in ("approve", "merge"):
+            self.assertNotIn("needs", jobs[name], name)
+        self.assertEqual(
+            jobs["resolve"]["if"], "inputs.task == 'verify' || inputs.task == 'contracts'"
+        )
+
+    def test_the_verified_revision_is_a_job_output(self) -> None:
+        outputs = self.workflow["jobs"]["resolve"]["outputs"]
+        self.assertEqual(outputs["revision"], "${{ steps.verify.outputs.revision }}")
+        self.assertEqual(outputs["version"], "${{ steps.verify.outputs.version }}")
+
+    def test_the_payload_job_checks_out_the_verified_revision_and_asserts_it(self) -> None:
+        contracts = self.workflow["jobs"]["contracts"]
+        payload = next(step for step in contracts["steps"] if step.get("name") == "Check out the payload at the verified revision")
+        self.assertEqual(payload["with"]["ref"], "${{ needs.resolve.outputs.revision }}")
+        assertion = next(step for step in contracts["steps"] if step.get("name") == "Require the verified revision")
+        self.assertEqual(assertion["env"]["VERIFIED"], "${{ needs.resolve.outputs.revision }}")
+        self.assertIn("rev-parse HEAD", assertion["run"])
+
+    def test_the_policy_is_read_from_the_trusted_revision(self) -> None:
+        resolve = self.workflow["jobs"]["resolve"]
+        policy = next(step for step in resolve["steps"] if step.get("name") == "Check out the policy from the trusted revision")
+        self.assertEqual(policy["with"]["ref"], "${{ github.event.pull_request.base.sha || github.sha }}")
+        self.assertEqual(policy["with"]["path"], ".policy")
+        verify = next(step for step in resolve["steps"] if step.get("id") == "verify")
+        self.assertIn("--policy", verify["run"])
+        self.assertIn("--policy-fallback", verify["run"])
+        self.assertIn("--toolkit-repository", verify["run"])
 
     def test_the_verification_job_reads_the_consumer_policy_and_the_channel(self) -> None:
         resolve = next(step for step in self.steps if step.get("id") == "verify")

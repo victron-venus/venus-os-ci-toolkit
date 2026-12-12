@@ -6,6 +6,10 @@ That SHA is the pointer. The payload (the toolkit code the entry point executes)
 resolved at run time from a channel tag and must pass every check below before any
 of it runs. Nothing here falls back to the pinned copy when a check fails: a rejected
 channel is a failed run with a reason, not a silently frozen one.
+
+The tagger check reads a field the pusher chooses, so it is advisory. The control that
+makes it real is the `refs/tags/channel/*` ruleset, or a signature; see
+docs/STABLE_ENTRY_POINT.md.
 """
 
 from __future__ import annotations
@@ -19,8 +23,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 DEFAULT_TOOLKIT_REPOSITORY = "victron-venus/venus-os-ci-toolkit"
 ENTRY_WORKFLOW = ".github/workflows/entry.yml"
+ACTION_PATH = "actions/toolkit-entry"
 POLICY_PATH = ".release-policy.json"
 MANIFEST_DIRECTORY = "channels"
 TAG_PREFIX = "channel/"
@@ -28,9 +35,6 @@ MAIN_REF = "refs/remotes/origin/main"
 
 CHANNEL_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
-ENTRY_CALLER = re.compile(
-    r"uses:\s*(?P<repository>[\w.-]+/[\w.-]+)/" + re.escape(ENTRY_WORKFLOW) + r"@(?P<revision>\S+)"
-)
 
 POLICY_KEYS = {
     "entry",
@@ -81,6 +85,7 @@ class Resolution:
     annotated: bool
     version: str
     accepted_by: str
+    policy_source: str
     policy: Policy
 
     def payload(self) -> dict:
@@ -92,6 +97,7 @@ class Resolution:
             "annotated": self.annotated,
             "version": self.version,
             "accepted_by": self.accepted_by,
+            "policy_source": self.policy_source,
             "entry_revision": self.policy.entry_revision,
             "allowed_revisions": list(self.policy.allowed_revisions),
         }
@@ -119,14 +125,33 @@ def boolean(value: object, name: str, default: bool) -> bool:
     return value
 
 
-def read_document(consumer: Path) -> dict:
-    path = consumer / POLICY_PATH
+def read_document(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())  # constant policy name under a resolved checkout  # NOSONAR
+        document = json.loads(path.read_text())  # NOSONAR: the workflow names this path
     except FileNotFoundError:
-        raise Rejection(EXIT_POLICY, f"{POLICY_PATH} is missing; the entry point fails closed") from None
+        raise Rejection(EXIT_POLICY, f"{path} is missing; the entry point fails closed") from None
     except (OSError, ValueError) as error:
-        raise Rejection(EXIT_POLICY, f"{POLICY_PATH} is unreadable: {error}") from None
+        raise Rejection(EXIT_POLICY, f"{path} is unreadable: {error}") from None
+    if not isinstance(document, dict):
+        raise Rejection(EXIT_POLICY, f"{path} must be a JSON object")
+    return document
+
+
+def policy_path(consumer: Path, policy: str | None, fallback: str) -> tuple[Path, str]:
+    """Choose the policy file: the trusted checkout first, the event tree only on bootstrap."""
+    if policy:
+        candidate = Path(policy).resolve()
+        if candidate.is_file():
+            return candidate, "trusted checkout"
+        if fallback != "head":
+            raise Rejection(
+                EXIT_POLICY,
+                f"{candidate} is missing from the trusted checkout; the entry point fails closed",
+            )
+    local = consumer / POLICY_PATH
+    if local.is_file():
+        return local, "consumer tree (bootstrap: no trusted policy)" if policy else "consumer tree"
+    raise Rejection(EXIT_POLICY, f"no {POLICY_PATH} to read; the entry point fails closed")
 
 
 def policy_from_block(block: object, toolkit_repository: str) -> Policy:
@@ -135,9 +160,10 @@ def policy_from_block(block: object, toolkit_repository: str) -> Policy:
     unknown = sorted(set(block) - POLICY_KEYS)
     if unknown:
         raise Rejection(EXIT_POLICY, f"toolkit block has unknown keys: {', '.join(unknown)}")
+    expected_entry = f"{toolkit_repository}/{ENTRY_WORKFLOW}"
     entry = block.get("entry")
-    if not isinstance(entry, str) or not entry.startswith(f"{toolkit_repository}/"):
-        raise Rejection(EXIT_POLICY, f"toolkit.entry must point into {toolkit_repository}")
+    if entry != expected_entry:
+        raise Rejection(EXIT_POLICY, f"toolkit.entry must be exactly {expected_entry}")
     entry_revision = block.get("entry_revision")
     if not isinstance(entry_revision, str) or SHA_PATTERN.fullmatch(entry_revision) is None:
         raise Rejection(EXIT_POLICY, "toolkit.entry_revision must be a full lowercase commit SHA")
@@ -157,6 +183,12 @@ def policy_from_block(block: object, toolkit_repository: str) -> Policy:
             EXIT_POLICY,
             "toolkit.require_main_ancestry=false is only valid together with allowed_revisions",
         )
+    trusted_taggers = strings(block.get("trusted_taggers", []), "trusted_taggers")
+    if not trusted_taggers:
+        raise Rejection(
+            EXIT_POLICY,
+            "toolkit.trusted_taggers must name at least one identity; an empty list would accept any tagger",
+        )
     return Policy(
         entry=entry,
         entry_revision=entry_revision,
@@ -165,12 +197,13 @@ def policy_from_block(block: object, toolkit_repository: str) -> Policy:
         allowed_revisions=allowed_revisions,
         require_annotated_tag=boolean(block.get("require_annotated_tag"), "require_annotated_tag", True),
         require_main_ancestry=require_main_ancestry,
-        trusted_taggers=strings(block.get("trusted_taggers", []), "trusted_taggers"),
+        trusted_taggers=trusted_taggers,
     )
 
 
-def load_policy(consumer: Path, toolkit_repository: str) -> Policy:
-    return policy_from_block(read_document(consumer).get("toolkit"), toolkit_repository)
+def load_policy(consumer: Path, policy: str | None, fallback: str, toolkit_repository: str) -> tuple[Policy, str]:
+    path, source = policy_path(consumer, policy, fallback)
+    return policy_from_block(read_document(path).get("toolkit"), toolkit_repository), source
 
 
 def git(toolkit: Path, *arguments: str) -> str:
@@ -195,6 +228,16 @@ def optional_git(toolkit: Path, *arguments: str) -> str:
     return completed.stdout.strip() if completed.returncode == 0 else ""
 
 
+def require_repository(toolkit: Path, toolkit_repository: str) -> None:
+    """Refuse a checkout that is not the repository the policy names."""
+    remote = optional_git(toolkit, "config", "--get", "remote.origin.url")
+    if toolkit_repository not in remote:
+        raise Rejection(
+            EXIT_POLICY,
+            f"toolkit checkout origin is {remote or 'unset'}, which is not {toolkit_repository}",
+        )
+
+
 def channel_revision(toolkit: Path, policy: Policy) -> tuple[str, str, bool]:
     """Return the payload revision, its tagger and whether the tag is annotated."""
     tag = f"refs/tags/{TAG_PREFIX}{policy.channel}"
@@ -217,7 +260,7 @@ def channel_revision(toolkit: Path, policy: Policy) -> tuple[str, str, bool]:
             "the payload was not checked out from the channel",
         )
     tagger = optional_git(toolkit, "for-each-ref", "--format=%(taggername)", tag)
-    if policy.trusted_taggers and tagger not in policy.trusted_taggers:
+    if tagger not in policy.trusted_taggers:
         raise Rejection(
             EXIT_TAG,
             f"channel {policy.channel} was tagged by {tagger or 'an unknown identity'}, "
@@ -258,30 +301,41 @@ def require_allowed(policy: Policy, revision: str) -> str:
     return "revision" if policy.allowed_revisions else "channel"
 
 
-def require_manifest(toolkit: Path, policy: Policy, revision: str, version: str) -> None:
+def require_manifest(toolkit: Path, policy: Policy, revision: str) -> str:
+    """Require the manifest and the version it declares; absence is not agreement."""
+    version = optional_git(toolkit, "show", f"{revision}:SOURCE_VERSION")
+    if not version:
+        raise Rejection(EXIT_TAG, f"{revision} carries no SOURCE_VERSION")
     manifest = optional_git(toolkit, "show", f"{revision}:{MANIFEST_DIRECTORY}/{policy.channel}.json")
     if not manifest:
-        return
+        raise Rejection(
+            EXIT_TAG,
+            f"{revision} carries no {MANIFEST_DIRECTORY}/{policy.channel}.json; "
+            "the channel does not declare a release",
+        )
     try:
         record = json.loads(manifest)
     except ValueError:
-        raise Rejection(EXIT_TAG, f"channels/{policy.channel}.json at {revision} is not valid JSON") from None
+        raise Rejection(EXIT_TAG, f"{MANIFEST_DIRECTORY}/{policy.channel}.json at {revision} is not valid JSON") from None
+    if not isinstance(record, dict):
+        raise Rejection(EXIT_TAG, f"{MANIFEST_DIRECTORY}/{policy.channel}.json at {revision} is not an object")
     if record.get("channel") != policy.channel:
-        raise Rejection(EXIT_TAG, f"channels/{policy.channel}.json names channel {record.get('channel')!r}")
-    if version and record.get("version") != version:
+        raise Rejection(EXIT_TAG, f"{MANIFEST_DIRECTORY}/{policy.channel}.json names channel {record.get('channel')!r}")
+    if record.get("version") != version:
         raise Rejection(
             EXIT_TAG,
-            f"channels/{policy.channel}.json names version {record.get('version')!r} "
+            f"{MANIFEST_DIRECTORY}/{policy.channel}.json names version {record.get('version')!r} "
             f"but the tagged tree carries {version!r}",
         )
+    return version
 
 
-def verify(toolkit: Path, policy: Policy) -> Resolution:
+def verify(toolkit: Path, policy: Policy, policy_source: str, toolkit_repository: str) -> Resolution:
+    require_repository(toolkit, toolkit_repository)
     revision, tagger, annotated = channel_revision(toolkit, policy)
     require_on_main(toolkit, policy, revision)
     accepted_by = require_allowed(policy, revision)
-    version = optional_git(toolkit, "show", f"{revision}:SOURCE_VERSION")
-    require_manifest(toolkit, policy, revision, version)
+    version = require_manifest(toolkit, policy, revision)
     return Resolution(
         channel=policy.channel,
         revision=revision,
@@ -290,27 +344,52 @@ def verify(toolkit: Path, policy: Policy) -> Resolution:
         annotated=annotated,
         version=version,
         accepted_by=accepted_by,
+        policy_source=policy_source,
         policy=policy,
     )
 
 
+def uses_references(path: Path) -> list[str]:
+    """Every `uses:` scalar in one workflow, including quoted and step-level ones."""
+    try:
+        document = yaml.compose(path.read_text())
+    except yaml.YAMLError as error:
+        raise Rejection(EXIT_POLICY, f"{path.name} is not valid YAML: {error}") from None
+    references = []
+    pending = [document]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                if key.value == "uses" and isinstance(value, yaml.ScalarNode):
+                    references.append(value.value)
+                pending.append(value)
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+    return references
+
+
 def check_callers(consumer: Path, policy: Policy, toolkit_repository: str) -> list[str]:
+    """Require every caller to name entry_revision, and at least one caller to exist."""
     directory = consumer / ".github" / "workflows"
+    entry_prefix = f"{toolkit_repository}/{ENTRY_WORKFLOW}@"
+    action_prefix = f"{toolkit_repository}/{ACTION_PATH}@"
     callers = []
     for path in sorted(directory.glob("*.y*ml")):
-        for match in ENTRY_CALLER.finditer(path.read_text()):
-            if match.group("repository") != toolkit_repository:
-                continue
-            revision = match.group("revision")
-            if revision != policy.entry_revision:
-                raise Rejection(
-                    EXIT_POLICY,
-                    f"{path.name} calls the entry point at {revision} but toolkit.entry_revision is "
-                    f"{policy.entry_revision}",
-                )
-            callers.append(path.name)
+        for reference in uses_references(path):
+            for prefix, label in ((entry_prefix, "the entry point"), (action_prefix, "the toolkit action")):
+                if not reference.startswith(prefix):
+                    continue
+                revision = reference[len(prefix):]
+                if revision != policy.entry_revision:
+                    raise Rejection(
+                        EXIT_POLICY,
+                        f"{path.name} calls {label} at {revision} but toolkit.entry_revision is "
+                        f"{policy.entry_revision}",
+                    )
+                callers.append(path.name)
     if not callers:
-        raise Rejection(EXIT_POLICY, f"no workflow calls {toolkit_repository}/{ENTRY_WORKFLOW}")
+        raise Rejection(EXIT_POLICY, f"no workflow calls {toolkit_repository}/{ENTRY_WORKFLOW} or its action")
     return sorted(set(callers))
 
 
@@ -324,10 +403,11 @@ def summary(resolution: Resolution, callers: list[str]) -> str:
         f"| Pointer (pinned entry) | `{resolution.policy.entry_revision}` |",
         f"| Channel | `{resolution.channel}` |",
         f"| Payload revision | `{resolution.revision}` |",
-        f"| Toolkit version | `{resolution.version or 'unknown'}` |",
+        f"| Toolkit version | `{resolution.version}` |",
         f"| Tag | `{resolution.tag}` ({'annotated' if resolution.annotated else 'lightweight'}), "
-        f"tagged by {resolution.tagger or 'unknown'} |",
+        f"tagged by {resolution.tagger} |",
         f"| Accepted by | {accepted} |",
+        f"| Policy source | {resolution.policy_source} |",
     ]
     if callers:
         lines.append(f"| Callers | {', '.join(f'`{name}`' for name in callers)} |")
@@ -346,15 +426,23 @@ def append(environment: str, text: str) -> None:
 def publish(resolution: Resolution, callers: list[str]) -> None:
     append(
         "GITHUB_OUTPUT",
-        f"revision={resolution.revision}\nchannel={resolution.channel}\nversion={resolution.version}\n",
+        f"revision={resolution.revision}\nchannel={resolution.channel}\nversion={resolution.version}\n"
+        f"tag={resolution.tag}\npolicy_source={resolution.policy_source}\n",
     )
-    append("GITHUB_STEP_SUMMARY", summary(resolution, callers))
+    append("GITHUB_STEP_SUMMARY", summary(resolution, callers))  # NOSONAR
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--consumer", default=".", help="consumer checkout to read the policy from")
+    parser.add_argument("--consumer", default=".", help="consumer checkout whose callers are checked")
     parser.add_argument("--toolkit", required=True, help="toolkit checkout the payload runs from")
+    parser.add_argument("--policy", default=None, help="policy file from the trusted checkout")
+    parser.add_argument(
+        "--policy-fallback",
+        choices=("head", "none"),
+        default="none",
+        help="head reads the consumer tree's policy when the trusted checkout has none (bootstrap only)",
+    )
     parser.add_argument("--channel", default=None, help="the channel this call resolves; must match the policy")
     parser.add_argument("--toolkit-repository", default=DEFAULT_TOOLKIT_REPOSITORY)
     parser.add_argument("--json", action="store_true", help="print the resolution as JSON")
@@ -362,19 +450,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         consumer = checkout(arguments.consumer, "consumer")
         toolkit = checkout(arguments.toolkit, "toolkit")
-        policy = load_policy(consumer, arguments.toolkit_repository)
+        policy, policy_source = load_policy(
+            consumer, arguments.policy, arguments.policy_fallback, arguments.toolkit_repository
+        )
         if arguments.channel is not None and arguments.channel != policy.channel:
             raise Rejection(
                 EXIT_POLICY,
                 f"this call resolves channel {arguments.channel} but toolkit.channel is {policy.channel}",
             )
         callers = check_callers(consumer, policy, arguments.toolkit_repository)
-        resolution = verify(toolkit, policy)
+        resolution = verify(toolkit, policy, policy_source, arguments.toolkit_repository)
     except Rejection as rejection:
         print(f"entry: rejected: {rejection.reason}", file=sys.stderr)
         print(f"entry: exit {rejection.code}", file=sys.stderr)
         return rejection.code
-    publish(resolution, callers)  # NOSONAR
+    publish(resolution, callers)
     if arguments.json:
         print(json.dumps(resolution.payload(), indent=2))
     else:

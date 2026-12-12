@@ -3,8 +3,12 @@
 #
 # This is the replacement for a consumer that vendors `scripts/workflow_contracts.py`
 # and `scripts/actionlint_compat.py` and byte-compares them. The consumer carries no
-# copy: the action resolves the payload from a channel, verifies it against the
-# consumer's `.release-policy.json`, and runs the toolkit's own checkers.
+# copy: the action resolves the payload from a channel, verifies it against the policy
+# from the trusted revision, and runs the toolkit's own checkers.
+#
+# The payload runs inside this job, so it holds this job's permissions and any secret
+# that job exports. Make this the last step of a job that grants only `contents: read`,
+# or give it its own job. See the blast-radius table in docs/STABLE_ENTRY_POINT.md.
 name: Toolkit entry
 description: Verify the toolkit payload revision against the consumer allow-list, then optionally run the toolkit workflow checks.
 
@@ -25,6 +29,10 @@ inputs:
     description: Toolkit repository the payload is checked out from
     required: false
     default: victron-venus/venus-os-ci-toolkit
+  policy-fallback:
+    description: head reads the event tree's policy when the trusted checkout has none (bootstrap only)
+    required: false
+    default: none
   consumer:
     description: Consumer checkout the policy is read from
     required: false
@@ -51,6 +59,13 @@ runs:
         fetch-depth: 0
         fetch-tags: true
 
+    - name: Check out the policy from the trusted revision
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.pull_request.base.sha || github.sha }}
+        path: .policy
+        persist-credentials: false
+
     - name: Fetch the channel tags and the main tip
       shell: bash
       run: >-
@@ -58,31 +73,34 @@ runs:
         '+refs/tags/channel/*:refs/tags/channel/*'
         '+refs/heads/main:refs/remotes/origin/main'
 
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.12'
+
+    - name: Install the payload's locked YAML dependency
+      shell: bash
+      run: >-
+        python3 -m pip install --require-hashes --only-binary=:all:
+        -r .toolkit-entry/.github/requirements-workflow-contracts.txt
+
     - name: Verify the payload against the consumer allow-list
       id: verify
       shell: bash
       env:
         CHANNEL: ${{ inputs.channel }}
         CONSUMER: ${{ inputs.consumer }}
+        TOOLKIT_REPOSITORY: ${{ inputs.toolkit-repository }}
+        POLICY_FALLBACK: ${{ inputs.policy-fallback }}
       run: |
         python3 .toolkit-entry/entry/resolve.py \
           --consumer "$CONSUMER" \
           --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
+          --policy "$GITHUB_WORKSPACE/.policy/.release-policy.json" \
+          --policy-fallback "$POLICY_FALLBACK" \
+          --toolkit-repository "$TOOLKIT_REPOSITORY" \
           --channel "$CHANNEL" \
           --json
-
-    - name: Set up Python
-      if: inputs.mode != 'verify'
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: '3.12'
-
-    - name: Install the payload's locked YAML dependency
-      if: inputs.mode != 'verify'
-      shell: bash
-      run: >-
-        python3 -m pip install --require-hashes --only-binary=:all:
-        -r .toolkit-entry/.github/requirements-workflow-contracts.txt
 
     - name: Install the payload's actionlint release
       if: inputs.mode != 'verify'
