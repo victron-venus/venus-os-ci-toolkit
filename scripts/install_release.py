@@ -476,6 +476,43 @@ def scope_policy(policy):
     return result
 
 
+def validation_secrets(policy):
+    """Forward only explicitly reviewed secrets to configured validators."""
+    declared = policy.get("validation_secrets", {})
+    if not isinstance(declared, dict):
+        raise ValueError("validation_secrets must map validator filenames to names")
+    validators = policy.get("validation_workflows", [])
+    if not isinstance(validators, list) or any(
+        not isinstance(name, str) for name in validators
+    ):
+        raise ValueError("validation_workflows must be a list of filenames")
+    forwarded = {}
+    for filename, names in declared.items():
+        if filename not in validators:
+            raise ValueError("validation_secrets must name configured validators")
+        if not isinstance(names, list) or not names:
+            raise ValueError(
+                f"validation_secrets.{filename} must be a nonempty list"
+            )
+        for name in names:
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name)
+                or name.startswith("GITHUB_")
+            ):
+                raise ValueError(
+                    f"validation_secrets.{filename} must hold explicit secret names"
+                )
+        if len(set(names)) != len(names):
+            raise ValueError(
+                f"validation_secrets.{filename} must hold unique secret names"
+            )
+        forwarded[filename] = {
+            name: "${{ secrets." + name + " }}" for name in sorted(names)
+        }
+    return forwarded
+
+
 def validation_oidc_workflows(policy):
     """Allow OIDC only for explicitly selected, configured validator filenames."""
     selected = policy.get("validation_oidc_workflows", [])
@@ -680,6 +717,24 @@ def validator_inputs(policy):
     return declared
 
 
+def declared_workflow_secrets(directory, filename):
+    """Read the secret names a configured validator actually declares."""
+    path = directory / WORKFLOWS / filename
+    if not path.is_file():
+        raise ValueError(f"validation_secrets names an absent validator: {filename}")
+    # BaseLoader constructs only strings and containers from consumer YAML.
+    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # nosec B506
+    triggers = workflow.get("on")
+    if not isinstance(triggers, dict) or not isinstance(
+        triggers.get("workflow_call"), dict
+    ):
+        raise ValueError(f"validation_secrets requires workflow_call: {filename}")
+    secrets = triggers["workflow_call"].get("secrets") or {}
+    if not isinstance(secrets, dict):
+        raise ValueError(f"{filename}: workflow_call secrets must be a mapping")
+    return set(secrets)
+
+
 def declared_workflow_inputs(directory, filename):
     """Read the input names a configured validator actually declares."""
     path = directory / WORKFLOWS / filename
@@ -698,7 +753,7 @@ def declared_workflow_inputs(directory, filename):
     return set(inputs)
 
 
-def validation_job(policy, directory, filename, oidc):
+def validation_job(policy, directory, filename, oidc, secrets=None):
     """Build one callable validator with its explicitly required permissions."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+\.ya?ml", filename) or filename in {
         QUALITY_GATE_NAME,
@@ -729,6 +784,16 @@ def validation_job(policy, directory, filename, oidc):
                 )
         job["with"] = dict(inputs)
     job["permissions"] = permissions
+    forwarded = (secrets or {}).get(filename)
+    if forwarded:
+        if directory is not None:
+            undeclared = set(forwarded) - declared_workflow_secrets(directory, filename)
+            if undeclared:
+                # A secret the callee does not declare is dropped silently.
+                raise ValueError(
+                    f"{filename}: undeclared workflow_call secrets: {sorted(undeclared)}"
+                )
+        job["secrets"] = dict(forwarded)
     return job
 
 
@@ -1063,10 +1128,11 @@ def quality(policy, directory=None):
     release_contract_python(policy)
     config = scope_policy(policy)
     oidc = validation_oidc_workflows(policy)
+    secrets = validation_secrets(policy)
     jobs = {"scope": scope_job(policy, force_input=True)}
     always = {"scope"}
     for i, filename in enumerate(validators):
-        jobs[f"check-{i}"] = validation_job(policy, directory, filename, oidc)
+        jobs[f"check-{i}"] = validation_job(policy, directory, filename, oidc, secrets)
         if filename in config["always_validate_workflows"]:
             always.add(f"check-{i}")
     ladder = runner_ladder_policy(policy)
@@ -1237,6 +1303,18 @@ def _legacy_release(policy):
     """Build the gated candidate/publication workflow from the reviewed policy."""
     publication_env = publication_token_env(policy)
     oidc = validation_oidc_workflows(policy)
+    # The release caller is the only path into quality-gate.yml, so it forwards
+    # every secret the reviewed validators declare or the nested call drops it.
+    validator_credentials = {
+        name: '${{ secrets.' + name + ' }}'
+        for name in sorted(
+            {
+                name
+                for mapping in validation_secrets(policy).values()
+                for name in mapping
+            }
+        )
+    }
     build_credentials = build_secrets(policy)
     branch = policy.get("default_branch", "main")
     candidate = "${{ needs.prepare.outputs.build == 'true' }}"
@@ -1331,6 +1409,7 @@ PY
                 "security-events": "write",
                 **({"id-token": "write"} if oidc or coverage_policy(policy) else {}),
             },
+            **({"secrets": validator_credentials} if validator_credentials else {}),
         },
         "build": {
             # Secretless packaging can overlap validation; signing must wait.
@@ -1791,6 +1870,7 @@ def validate_policy_sources(directory: Path, policy: dict) -> None:
     validate_asset_restrictions(policy)
     release_contract_python(policy)
     validation_oidc_workflows(policy)
+    validation_secrets(policy)
     coverage_policy(policy)
     publication_token_env(policy)
     scope_policy(policy)
