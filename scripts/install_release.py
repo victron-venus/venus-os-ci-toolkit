@@ -1405,13 +1405,40 @@ PY
             },
         },
         "permissions": {"contents": "read"},
-        "concurrency": {
-            "group": "release-${{ github.repository }}",
-            "cancel-in-progress": False,
-            "queue": "max",
-        },
+        "concurrency": pipeline_concurrency(policy),
         "jobs": jobs,
     }
+
+
+def release_concurrency(policy):
+    """Return the declared release-pipeline queue, defaulting to GitHub's maximum."""
+    config = policy.get("release_concurrency", {"queue": "max"})
+    if (
+        not isinstance(config, dict)
+        or set(config) != {"queue"}
+        or config["queue"] not in {"max", "single"}
+    ):
+        raise ValueError(
+            "release_concurrency.queue must be max or single"
+        )
+    return config["queue"]
+
+
+def pipeline_concurrency(policy):
+    """Keep publication runs uncancelled; opt into the queue only where declared.
+
+    GitHub accepts `queue: max` (up to 100 pending runs instead of one), but
+    actionlint reads it as an unknown key. A consumer whose own linter rejects it
+    declares `single` and gets the reviewed `cancel-in-progress: false` block
+    alone, instead of rendered syntax in a workflow its lint step must parse.
+    """
+    concurrency = {
+        "group": "release-${{ github.repository }}",
+        "cancel-in-progress": False,
+    }
+    if release_concurrency(policy) == "max":
+        concurrency["queue"] = "max"
+    return concurrency
 
 
 def build_secrets(policy):
@@ -1600,6 +1627,9 @@ def release(policy):
     release_attempt_workflow.scope(workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
     release_attempt_workflow.collect_every_attempts(
         workflow, policy.get("artifact_pattern", DEFAULT_ARTIFACT_PATTERN))
+    # Adapters add jobs, not publication concurrency: the policy owns that one
+    # block, so a `single` declaration survives the closed-build adapter.
+    workflow["concurrency"] = pipeline_concurrency(policy)
     return workflow
 
 
@@ -1679,6 +1709,7 @@ def validate_policy_sources(directory: Path, policy: dict) -> None:
     scope_policy(policy)
     consumer_checks_policy(policy)
     runner_ladder_policy(policy)
+    release_concurrency(policy)
 
 
 def validate_execution_policy(directory: Path, policy: dict, mode: object) -> None:
@@ -2830,6 +2861,19 @@ Callable validation workflows:
             "All platform packages and artifact checks remain required. "
             "A beta cannot be promoted to stable; it needs a fully validated RC.\n"
         )
+    if release_concurrency(policy) == "single":
+        text += """
+This repository's generated release pipeline omits `concurrency.queue`. It still
+never cancels a running publication (`cancel-in-progress: false`), but it keeps the
+single pending run GitHub queues by default instead of the 100 that `queue: max`
+allows, because this repository's own workflow linter reports the key as an
+unexpected `concurrency` entry (actionlint 1.7.12, rhysd/actionlint#654). The
+declaration is `"release_concurrency": {"queue": "single"}` in
+`.release-policy.json`. Restore `max` once that lint step runs
+`scripts/actionlint_compat.py`, which validates the field and blanks only it in
+the lint copy.
+"""
+
     if policy.get("mode", "release") == "release":
         text += """
 The [release strategy](../RELEASING.md) defines versioning, channels, acceptance,
