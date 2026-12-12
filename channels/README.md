@@ -53,8 +53,10 @@ secret must be an organization admin so that the push clears the ruleset bypass.
 2. Record the promoted version in `channels/<name>.json` on `main` (a reviewed PR):
    `{"channel": "<name>", "version": "<SOURCE_VERSION>", "released_at": "<ISO-8601>", "promote_run": "<run URL>", "notes": "<what changed>"}`.
 3. Run *Channel promote* with the channel and the full commit SHA. Every check run and every
-   commit status at that commit is read, so a failed or still-running check anywhere on it
-   blocks the promotion.
+   commit status at that commit is read — except the promotion's own check runs, because the
+   run doing the reading is still in progress and a refused promotion would otherwise leave a
+   failed `Promote <channel>` check run that disqualifies its own target — so a failed or
+   still-running check anywhere else on that commit blocks the promotion.
 4. It re-creates the annotated tag at that commit with a message naming the version, the
    manifest and the promotion run, then pushes it. Consumers pick it up on their next run.
 

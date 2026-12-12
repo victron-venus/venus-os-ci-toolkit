@@ -145,7 +145,9 @@ must be able to bypass the tag ruleset. The environment holds no required review
 promotion needs no approval: the workflow refuses to run when that ruleset or that
 environment does not exist, so it cannot create a channel it cannot protect. It also refuses
 a commit that is not on `main`, whose check runs are not all
-successful and completed, whose commit statuses are not clean, whose `SOURCE_VERSION` carries
+successful and completed — the promotion's own check runs apart, because the run doing the
+reading is still in progress and a refusal would disqualify its own target — whose commit
+statuses are not clean, whose `SOURCE_VERSION` carries
 a preview suffix when promoting `stable`, or whose `channels/<channel>.json` does not name
 that version. Two dispatches for one channel are serialised by `concurrency`.
 
@@ -368,7 +370,7 @@ What exists in this change, and what has to be applied before `channel/stable` i
 | `entry.yml`, `channel-promote.yml`, `channel-guard.yml` | **On `main`** since `be947e2` (#661). The guard's six-hourly schedule and the promotion workflow run from there. |
 | `refs/tags/channel/*` ruleset | **Applied out of band.** Ruleset `29378002` is active on the repository and refuses create, update, delete and non-fast-forward past the `OrganizationAdmin` bypass. `4alvit/terraform-github-victron#146` carries the same object as configuration, but HCP Terraform is suspended, so that configuration has never been planned or applied: the live object was created through the API and the Terraform file is its record, not its author. |
 | `channel-release` environment | **Applied out of band.** Same creation: no required reviewer, `can_admins_bypass` false, one deployment branch policy for `main`. `channel-promote.yml` refuses to run without it. |
-| `RELEASE_TOKEN` repository secret | **Missing.** Every gate in the promotion workflow reads the API through that token and the tag push needs it, so no promotion can run until it exists. Its account must be an organization admin to clear the ruleset bypass. |
+| `RELEASE_TOKEN` repository secret | Required. Every gate reads the API through it and the tag push needs it, so no promotion can run without it; the owning account must be an organization admin to clear the ruleset bypass. |
 | `CHANNEL_TRUSTED_TAGGERS` / `CHANNEL_ANCESTRY_EXEMPT` repository variables | Optional; the workflows default to `alvit` and `prototype`. |
 
 With the ruleset applied, a channel is no longer movable by every write-level actor: a
