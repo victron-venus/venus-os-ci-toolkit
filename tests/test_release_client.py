@@ -63,8 +63,10 @@ class GeneratorTest(unittest.TestCase):
                 },
             )
             (root / installer.POLICY_FILE).write_text(json.dumps(policy))
+            policy_source = (root / installer.POLICY_FILE).read_text()
+            rendered = installer.render(root)
             quality = installer.yaml.load(
-                installer.render(root)[".github/workflows/quality-gate.yml"],
+                rendered[".github/workflows/quality-gate.yml"],
                 Loader=installer.WorkflowLoader,
             )
             self.assertEqual(
@@ -76,12 +78,12 @@ class GeneratorTest(unittest.TestCase):
                 quality["jobs"]["check-0"]["permissions"],
                 {"contents": "read", "actions": "write"},
             )
-            previous = json.dumps(policy)
+            again = installer.render(root)
             self.assertEqual(
-                installer.render(root)[".github/workflows/quality-gate.yml"],
-                installer.render(root)[".github/workflows/quality-gate.yml"],
+                again[".github/workflows/quality-gate.yml"],
+                rendered[".github/workflows/quality-gate.yml"],
             )
-            self.assertEqual(json.dumps(policy), previous)
+            self.assertEqual((root / installer.POLICY_FILE).read_text(), policy_source)
 
     def test_undeclared_validator_input_is_rejected(self):
         """An input the callee does not declare is dropped silently by GitHub."""
