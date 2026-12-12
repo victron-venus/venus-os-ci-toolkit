@@ -19,6 +19,7 @@ control plane and release process that make up the CI toolkit.
 | [Native auto-merge for protected CI gates](AUTO_MERGE.md) | Reusable `auto-merge.yml` behaviour and its stability requirements. |
 | [CodeRabbit review requests](CODERABBIT.md) | Advisory CodeRabbit review integration and its pinned caller. |
 | [Review policy with a CodeRabbit quota exception](REVIEW_POLICY.md) | Optional policy that keeps a quota outage from blocking merges. |
+| [The stable entry point: pin the pointer, not the payload](STABLE_ENTRY_POINT.md) | One pinned entry point, a verified channel tag and an allow-list, so a toolkit release needs no consumer commit. |
 | [Consumer-local reusable workflow distribution](WORKFLOW_DISTRIBUTION.md) | Distributing callers while keeping runner selection explicit. |
 | [Dependency updates](DEPENDENCY_UPDATES.md) | Centrally scheduled updates of actions and reusable workflows. |
 | [Shared coverage publication](COVERAGE.md) | Collecting coverage once in the test job and publishing it. |

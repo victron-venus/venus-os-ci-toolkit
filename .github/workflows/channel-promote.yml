@@ -1,0 +1,103 @@
+# Move a channel tag onto a reviewed commit. The only thing that may do so.
+#
+# Manual, behind the `channel-release` environment (required reviewer), with a token
+# whose account is the only bypass actor on the `refs/tags/channel/*` ruleset. Every
+# refusal below is a refusal to move the payload consumers execute.
+name: Channel promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to move
+        type: choice
+        options: [stable, beta, prototype]
+        required: true
+      revision:
+        description: Full 40-character commit SHA on main to promote
+        type: string
+        required: true
+      reason:
+        description: Why this revision is promoted
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Promote ${{ inputs.channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: channel-release
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refuse anything that is not a reviewed main commit
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$REVISION" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "revision must be a full lowercase commit SHA" >&2; exit 1
+          fi
+          git cat-file -e "${REVISION}^{commit}" 2>/dev/null || { echo "unknown revision $REVISION" >&2; exit 1; }
+          git merge-base --is-ancestor "$REVISION" refs/remotes/origin/main || {
+            echo "$REVISION is not on main" >&2; exit 1; }
+          version=$(git show "$REVISION:SOURCE_VERSION")
+          case "$CHANNEL:$version" in
+            stable:*-*) echo "stable cannot take preview version $version" >&2; exit 1 ;;
+          esac
+          manifest=$(git show "$REVISION:channels/${CHANNEL}.json") || {
+            echo "channels/${CHANNEL}.json is missing at $REVISION; commit it first" >&2; exit 1; }
+          recorded=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+          if [ "$recorded" != "$version" ]; then
+            echo "manifest names $recorded but the tree carries $version" >&2; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Refuse a commit whose required checks are not green
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          failing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length')
+          if [ "$failing" != "0" ]; then
+            echo "$failing check run(s) at $REVISION are not successful" >&2; exit 1
+          fi
+
+      - name: Move the annotated channel tag
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
+          REVISION: ${{ inputs.revision }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_TOKEN:-}" ]; then
+            echo "RELEASE_TOKEN is required; the default token cannot bypass the tag ruleset" >&2; exit 1
+          fi
+          git config --local user.name "channel-promote"
+          git config --local user.email "channel-promote@users.noreply.github.com"
+          tag="channel/${CHANNEL}"
+          message=$(printf '%s %s\n\nPromoted from %s by %s/%s/actions/runs/%s\nManifest: channels/%s.json\nReason: %s' \
+            "$tag" "$VERSION" "$REVISION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$CHANNEL" "$REASON")
+          git tag -f -a "$tag" -m "$message" "$REVISION"
+          git push --force "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
+          echo "Moved ${tag} to ${REVISION} (${VERSION})"
