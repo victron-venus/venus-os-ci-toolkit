@@ -1,6 +1,8 @@
 {
   "schema": 1,
   "repository": "open-ott-play/ottplay-foss",
+  "compact": false,
+  "compact_note": "Retired: open-ott-play/ottplay-foss now carries the full render and is verified against every rendered file.",
   "consumer_source": "7677cfbbe1395169403790307d3d9dd0fc25a43b",
   "canonical_base": "d983dfa5975a2ebf35fb8240ce418864fdbbaf5b",
   "scope": "Current-task scripts/tests/docs hunks only; no workflows, policy or whole-toolkit revision update.",
