@@ -3485,7 +3485,9 @@ def compare_or_write(directory: Path, files: dict[str, str], check: bool) -> lis
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode("utf-8"))
-        if path.suffix == ".py":
+        # A rendered consumer script is executable; the toolkit's own tree keeps
+        # the modes its canonical manifest pins.
+        if path.suffix == ".py" and is_consumer(directory):
             path.chmod(0o755)
     return drift
 

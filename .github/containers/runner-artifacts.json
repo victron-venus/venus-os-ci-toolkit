@@ -186,8 +186,8 @@
           "mode": "100644"
         },
         "scripts/async_process.py": {
-          "sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
-          "bytes": 36871,
+          "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c",
+          "bytes": 36968,
           "mode": "100644"
         },
         "scripts/browser-toolchains.json": {
@@ -286,8 +286,8 @@
           "mode": "100644"
         },
         "scripts/async_process.py": {
-          "sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
-          "bytes": 36871,
+          "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c",
+          "bytes": 36968,
           "mode": "100644"
         },
         "scripts/install_release_gh.py": {
