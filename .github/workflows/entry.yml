@@ -1,0 +1,235 @@
+# Stable entry point: the one reference a consumer pins.
+#
+# A consumer pins this file at a full commit SHA and never changes that pin for a
+# toolkit release. On every run the `resolve` job checks the payload revision out
+# from a channel tag and verifies it against the consumer's own `.release-policy.json`
+# before any payload code runs (see entry/resolve.py and docs/STABLE_ENTRY_POINT.md).
+#
+# What moves without a consumer commit: everything this file executes as code
+# (entry/*.py, scripts/*, the actionlint release, the contract rules).
+# What still needs a new pin: this file's own job graph, because GitHub resolves
+# `uses:` statically and a reusable workflow cannot call a workflow at a moving ref.
+name: Toolkit entry
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: verify, contracts, approve or merge
+        type: string
+        required: true
+      channel:
+        description: Channel tag (channel/<name>) the payload is resolved from; must equal toolkit.channel
+        type: string
+        default: stable
+      toolkit-repository:
+        description: Toolkit repository the payload is checked out from
+        type: string
+        default: victron-venus/venus-os-ci-toolkit
+      runner-labels:
+        description: JSON array of labels for the jobs this file runs itself
+        type: string
+        default: '["ubuntu-latest"]'
+      contracts-mode:
+        description: layout, actionlint or all
+        type: string
+        default: all
+      authors:
+        description: JSON array of trusted PR authors eligible for automatic approval
+        type: string
+        default: '["dependabot[bot]","renovate[bot]","4alvit","californiantiramisu"]'
+      pull-request-number:
+        description: Optional explicit PR number for reviewed workflow_dispatch recovery only
+        type: string
+        default: ''
+      expected-head:
+        description: Required exact 40-character head SHA for explicit recovery
+        type: string
+        default: ''
+      pr-author:
+        description: Comma-separated subset of trusted PR authors for merging
+        type: string
+        default: '4alvit,californiantiramisu,dependabot[bot],renovate[bot]'
+      merge-method:
+        description: Merge method (merge, squash, rebase)
+        type: string
+        default: squash
+      native-auto-merge:
+        description: Request auto-merge immediately; requires all validation in the protected CI gate
+        type: boolean
+        default: false
+      withdrawal-only:
+        description: Cancel only the matching withdrawn request; never enable or merge
+        type: boolean
+        default: false
+      reviewed-merge:
+        description: Wait for successful named checks and an independent trusted current-head approval, then merge that head
+        type: boolean
+        default: false
+      reviewed-single-pass:
+        description: Evaluate once without holding a runner
+        type: boolean
+        default: false
+      allow-dependabot-actions-review:
+        description: Trust same-repository GitHub Actions approvals of genuine Dependabot PRs in reviewed mode
+        type: boolean
+        default: false
+      allow-owned-bot-actions-review:
+        description: Trust the existing GitHub Actions fallback for same-repository bot PRs
+        type: boolean
+        default: false
+      required-status-checks:
+        description: Additional exact check names required before merging
+        type: string
+        default: ''
+    secrets:
+      BOT_PAT:
+        description: Independent reviewer and merge token; forward it from the caller
+        required: false
+      APPROVAL_PAT:
+        description: Optional separate reviewer token when BOT_PAT owns the PR
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  resolve:
+    name: Resolve and verify the payload
+    runs-on: ${{ fromJSON(inputs.runner-labels) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out the consumer policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the payload at the channel
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.toolkit-repository }}
+          ref: channel/${{ inputs.channel }}
+          path: .toolkit-entry
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Fetch the channel tags and the main tip
+        run: >-
+          git -C .toolkit-entry fetch --force --tags origin
+          '+refs/tags/channel/*:refs/tags/channel/*'
+          '+refs/heads/main:refs/remotes/origin/main'
+
+      - name: Verify the payload against the consumer allow-list
+        id: verify
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          python3 .toolkit-entry/entry/resolve.py \
+            --consumer "$GITHUB_WORKSPACE" \
+            --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
+            --channel "$CHANNEL" \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY" \
+            --json
+
+  contracts:
+    name: Toolkit workflow checks
+    needs: resolve
+    if: inputs.task == 'contracts'
+    runs-on: ${{ fromJSON(inputs.runner-labels) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.toolkit-repository }}
+          ref: channel/${{ inputs.channel }}
+          path: .toolkit-entry
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Fetch the channel tags and the main tip
+        run: >-
+          git -C .toolkit-entry fetch --force --tags origin
+          '+refs/tags/channel/*:refs/tags/channel/*'
+          '+refs/heads/main:refs/remotes/origin/main'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install the payload's locked YAML dependency
+        run: >-
+          python3 -m pip install --require-hashes --only-binary=:all:
+          -r .toolkit-entry/.github/requirements-workflow-contracts.txt
+
+      - name: Install the payload's actionlint release
+        run: bash .toolkit-entry/entry/install-actionlint.sh
+
+      - name: Run the payload's workflow checks
+        env:
+          MODE: ${{ inputs.contracts-mode }}
+        run: |
+          python3 .toolkit-entry/entry/contracts.py \
+            --consumer "$GITHUB_WORKSPACE" \
+            --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
+            --mode "$MODE"
+
+  approve:
+    name: Auto Approve
+    needs: resolve
+    if: inputs.task == 'approve'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/auto-approve-reusable.yml
+    with:
+      runner-labels: ${{ inputs.runner-labels }}
+      pull-request-number: ${{ inputs.pull-request-number }}
+      expected-head: ${{ inputs.expected-head }}
+      authors: ${{ inputs.authors }}
+    secrets:
+      BOT_PAT: ${{ secrets.BOT_PAT }}
+      APPROVAL_PAT: ${{ secrets.APPROVAL_PAT }}
+
+  merge:
+    name: Auto Merge
+    needs: resolve
+    if: inputs.task == 'merge'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/auto-merge.yml
+    with:
+      runner-labels: ${{ inputs.runner-labels }}
+      pr-author: ${{ inputs.pr-author }}
+      merge-method: ${{ inputs.merge-method }}
+      native-auto-merge: ${{ inputs.native-auto-merge }}
+      withdrawal-only: ${{ inputs.withdrawal-only }}
+      reviewed-merge: ${{ inputs.reviewed-merge }}
+      reviewed-single-pass: ${{ inputs.reviewed-single-pass }}
+      allow-dependabot-actions-review: ${{ inputs.allow-dependabot-actions-review }}
+      allow-owned-bot-actions-review: ${{ inputs.allow-owned-bot-actions-review }}
+      required-status-checks: ${{ inputs.required-status-checks }}
+    secrets:
+      BOT_PAT: ${{ secrets.BOT_PAT }}

@@ -1,0 +1,76 @@
+# Re-verify every channel tag against the rules the entry point enforces.
+#
+# A channel that moved without the promotion workflow, lost its annotation, or now
+# points outside main is a failed run and an issue. Consumers refuse the same tag on
+# their next run, so this is the detection half of the same control.
+name: Channel guard
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  push:
+    tags: ['channel/*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify channel tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify every channel tag
+        env:
+          TRUSTED_TAGGERS: ${{ vars.CHANNEL_TRUSTED_TAGGERS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          trusted="${TRUSTED_TAGGERS:-alvit}"
+          failures=0
+          for tag in $(git tag --list 'channel/*'); do
+            name="${tag#channel/}"
+            if [ "$(git cat-file -t "$tag")" != "tag" ]; then
+              echo "::error::$tag is not an annotated tag"; failures=$((failures+1)); continue
+            fi
+            tagger=$(git for-each-ref --format='%(taggername)' "refs/tags/$tag")
+            case ",$trusted," in
+              *",$tagger,"*) ;;
+              *) echo "::error::$tag was tagged by $tagger, outside $trusted"; failures=$((failures+1)); continue ;;
+            esac
+            revision=$(git rev-parse "$tag^{commit}")
+            if ! git merge-base --is-ancestor "$revision" refs/remotes/origin/main; then
+              echo "::error::$tag resolves to $revision, which is not on main"; failures=$((failures+1)); continue
+            fi
+            version=$(git show "$revision:SOURCE_VERSION")
+            manifest=$(git show "$revision:channels/${name}.json" 2>/dev/null) || {
+              echo "::error::$tag has no channels/${name}.json"; failures=$((failures+1)); continue; }
+            recorded=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+            if [ "$recorded" != "$version" ]; then
+              echo "::error::$tag names $recorded but the tree carries $version"; failures=$((failures+1)); continue
+            fi
+            echo "$tag -> $revision ($version), tagged by $tagger"
+          done
+          if [ "$failures" != "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Channel tag verification failed" \
+              --body "Run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} rejected ${failures} channel tag(s). Consumers will refuse the same tags on their next run. See channels/README.md." \
+              || true
+            exit 1
+          fi
