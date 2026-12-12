@@ -1,0 +1,7 @@
+{
+  "channel": "prototype",
+  "version": "0.1.18",
+  "released_at": "2026-12-12T03:30:00Z",
+  "promote_run": "manual: prototype branch of the stable entry point, no promotion run",
+  "notes": "Prototype channel for the stable entry point. Points at the entry-point branch, not at main, so a consumer of this channel must use allowed_revisions and require_main_ancestry=false."
+}
