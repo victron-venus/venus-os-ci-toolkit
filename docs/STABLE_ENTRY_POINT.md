@@ -101,9 +101,11 @@ and about exactly the code where a slow, reviewed adoption is the right speed.
    revision.** On `pull_request` the policy is read from the base commit, not from the pull
    request's merge commit. The bootstrap exception — the event tree's policy when the base
    has none at all — is recorded in the run summary as `Policy source`.
-6. **Only a reviewed release moves a tag.** `channel-promote.yml`, behind the
-   `channel-release` environment, with a token whose account is the only bypass actor on the
+6. **Only the promotion workflow moves a tag.** `channel-promote.yml`, behind the
+   `channel-release` environment, with a token whose account can bypass the
    `refs/tags/channel/*` ruleset. It refuses to run at all when either control is missing.
+   No reviewer approves a promotion: the gates are its checks, the manifest at the promoted
+   commit, and `main` ancestry.
 7. **Nothing executes unreviewed code.** Every accepted revision is a commit on `main` that
    passed the toolkit's required checks, or — for a frozen consumer — a commit the consumer
    named explicitly in a reviewed file.
@@ -138,10 +140,11 @@ The revision that was accepted is printed, written to the job summary, and emitt
 `revision` job output. Every later job uses that output, not the tag.
 
 **Who may move the channel.** `.github/workflows/channel-promote.yml` is `workflow_dispatch`
-only, runs behind the `channel-release` environment (required reviewer), and needs
-`RELEASE_TOKEN`, whose account is the only bypass actor on the tag ruleset. It refuses to
-run when that ruleset or that environment does not exist, so it cannot create a channel it
-cannot protect. It also refuses a commit that is not on `main`, whose check runs are not all
+only, runs behind the `channel-release` environment, and needs `RELEASE_TOKEN`, whose account
+must be able to bypass the tag ruleset. The environment holds no required reviewer, so a
+promotion needs no approval: the workflow refuses to run when that ruleset or that
+environment does not exist, so it cannot create a channel it cannot protect. It also refuses
+a commit that is not on `main`, whose check runs are not all
 successful and completed, whose commit statuses are not clean, whose `SOURCE_VERSION` carries
 a preview suffix when promoting `stable`, or whose `channels/<channel>.json` does not name
 that version. Two dispatches for one channel are serialised by `concurrency`.
@@ -206,7 +209,7 @@ ancestry one.
 
 ## 5. Release and channel procedure
 
-1. Merge the toolkit change to `main`; the required checks must be green at that commit.
+1. Merge the toolkit change to `main`; its checks must be green at that commit.
 2. Add or update `channels/<channel>.json` in a reviewed PR:
    `{"channel": …, "version": "<SOURCE_VERSION>", "released_at": …, "promote_run": …, "notes": …}`.
 3. Run **Channel promote** with the channel and the full SHA. It first refuses to run without
@@ -363,11 +366,15 @@ What exists in this change, and what has to be applied before `channel/stable` i
 | Control | State in this repository |
 | --- | --- |
 | `entry.yml`, `channel-promote.yml`, `channel-guard.yml` | **On `main`** since `be947e2` (#661). The guard's six-hourly schedule and the promotion workflow run from there. |
-| `refs/tags/channel/*` ruleset | **Configured, not applied.** `4alvit/terraform-github-victron#146` is merged (`1e21e6a`) and no workflow in that repository applies Terraform, so the ruleset exists only in configuration: `gh api repos/victron-venus/venus-os-ci-toolkit/rulesets` still lists three rulesets and none covers `channel/*`. Until `terraform apply` runs, any write-level actor can move a channel tag, and the tagger check is the only thing in the way — and it is advisory. |
-| `channel-release` environment with required reviewers | **Configured, not applied.** Same change; `gh api repos/victron-venus/venus-os-ci-toolkit/environments` still lists only `release`. `channel-promote.yml` refuses to run without it. |
+| `refs/tags/channel/*` ruleset | **Applied out of band.** Ruleset `29378002` is active on the repository and refuses create, update, delete and non-fast-forward past the `OrganizationAdmin` bypass. `4alvit/terraform-github-victron#146` carries the same object as configuration, but HCP Terraform is suspended, so that configuration has never been planned or applied: the live object was created through the API and the Terraform file is its record, not its author. |
+| `channel-release` environment | **Applied out of band.** Same creation: no required reviewer, `can_admins_bypass` false, one deployment branch policy for `main`. `channel-promote.yml` refuses to run without it. |
+| `RELEASE_TOKEN` repository secret | **Missing.** Every gate in the promotion workflow reads the API through that token and the tag push needs it, so no promotion can run until it exists. Its account must be an organization admin to clear the ruleset bypass. |
 | `CHANNEL_TRUSTED_TAGGERS` / `CHANNEL_ANCESTRY_EXEMPT` repository variables | Optional; the workflows default to `alvit` and `prototype`. |
 
-Until both rows say "applied", treat every channel as movable by anyone with write access:
-the verifier still bounds *what* may run (main ancestry, manifest, allow-list), but not
-*who* may move it. A consumer that must not take an unexpected revision uses
+With the ruleset applied, a channel is no longer movable by every write-level actor: a
+promotion is what is left, and it is decided by the checks and the manifest at the promoted
+commit rather than by an approval. Two limits remain, and both are structural rather than
+pending work: any collaborator who may dispatch a workflow can promote a commit that passes
+those checks, and an organization admin can move a tag directly, because that role is the
+ruleset's bypass. A consumer that must not take an unexpected revision uses
 `allowed_revisions`.
