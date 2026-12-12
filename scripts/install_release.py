@@ -34,7 +34,6 @@ import release_gh_workflow  # pylint: disable=wrong-import-position
 import release_closed_workflow  # pylint: disable=wrong-import-position
 import release_receipt_migration  # pylint: disable=wrong-import-position
 import release_inventory_migration  # pylint: disable=wrong-import-position
-import release_distribution_migration  # pylint: disable=wrong-import-position
 import release_attempt_workflow  # pylint: disable=wrong-import-position
 import release_attempt_migration  # pylint: disable=wrong-import-position
 import release_push_scope  # pylint: disable=wrong-import-position
@@ -2730,11 +2729,6 @@ def render_release_inventory(directory: Path) -> dict[str, str]:
     return release_inventory_migration.render(directory)
 
 
-def render_release_distribution(directory: Path) -> dict[str, str]:
-    """Adopt known compact-manifest scripts/tests/docs without changing workflows."""
-    return release_distribution_migration.render(directory)
-
-
 def toolkit_revision() -> str | None:
     """Return this toolkit checkout's commit, or None when it is not proven."""
     if not (ROOT / "source-files.json").is_file():
@@ -2750,6 +2744,27 @@ def toolkit_revision() -> str | None:
     return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
 
 
+def recorded_revision(directory: Path) -> str | None:
+    """Return the toolkit revision the policy records for its vendored files."""
+    path = directory / POLICY_FILE
+    if not path.is_file():
+        return None
+    policy = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(policy, dict):
+        raise ValueError("Vendored check requires a policy object")
+    versioning = policy.get("versioning")
+    if versioning is None:
+        return None
+    if not isinstance(versioning, dict):
+        raise ValueError("versioning must be an object")
+    revision = versioning.get("toolkit_revision")
+    if revision is None:
+        return None
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("versioning.toolkit_revision must be a full 40-character commit SHA")
+    return revision
+
+
 def require_recorded_revision(directory: Path) -> None:
     """Refuse to compare vendored files with an unrelated toolkit revision.
 
@@ -2758,7 +2773,7 @@ def require_recorded_revision(directory: Path) -> None:
     older than the recorded one would show unrelated sources. Only a consumer
     that records no revision keeps the previous comparison.
     """
-    recorded = release_distribution_migration.recorded_revision(directory)
+    recorded = recorded_revision(directory)
     if recorded is None:
         return
     running = toolkit_revision()
@@ -2778,19 +2793,12 @@ def require_recorded_revision(directory: Path) -> None:
 def check_vendored(directory: Path) -> dict[str, str]:
     """Render the files this consumer declares, for a read-only drift check.
 
-    The reviewed compact consumer keeps its partial bundle and is compared through
-    the compact migration. Every other consumer is compared with its own full
-    render, so the check does not need a per-repository allow list. The mode only
-    reads: drift is reported and nothing is written. A consumer that records a
-    toolkit revision is compared only from that revision.
+    Every consumer is compared with its own full render, so the check does not
+    need a per-repository allow list. The mode only reads: drift is reported and
+    nothing is written. A consumer that records a toolkit revision is compared
+    only from that revision.
     """
-    specification = release_distribution_migration.load_specification()
     require_recorded_revision(directory)
-    if release_distribution_migration.compact_consumer(directory, specification):
-        # Select the renderer by the declared identity. A policy that passes the
-        # identity check but fails its own validation must report that error, not
-        # fall through to the full render as if the bundle were not reviewed.
-        return release_distribution_migration.render(directory)
     return render(directory)
 
 
@@ -3506,10 +3514,6 @@ def argument_parser() -> argparse.ArgumentParser:
         help="enforce declared package receipt inventory without replacing other release tooling",
     )
     modes.add_argument(
-        "--release-distribution-only", action="store_const", dest="renderer", const=render_release_distribution,
-        help="migrate reviewed compact stable scripts/tests/docs; preserve workflows and policy",
-    )
-    modes.add_argument(
         "--vendored-check", action="store_const", dest="renderer", const=check_vendored,
         help="compare a consumer with its pin through the renderer its policy selects; read-only",
     )
@@ -3545,10 +3549,6 @@ def main():
         if args.renderer is check_vendored and not args.check:
             raise ValueError("The vendored check is read-only; add --check")
         files = args.renderer(args.directory)
-        if args.renderer is render_release_distribution and not args.check:
-            release_distribution_migration.apply(args.directory, files)
-            print(f"Rendered {len(files)} files in {args.directory}")
-            return 0
         drift = compare_or_write(args.directory, files, args.check)
         if drift:
             raise ValueError("Generated files drifted: " + ", ".join(drift))
