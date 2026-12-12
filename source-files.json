@@ -645,6 +645,7 @@
   "tests/test_secret_oci_sdk.py",
   "tests/test_secret_recovery.py",
   "tests/test_setup_python_action.py",
+  "tests/test_sonar_exclusions.py",
   "tests/test_tflint_installation.py",
   "tests/test_tls_profile.py",
   "tests/test_toolchain_diagnostics.py",
