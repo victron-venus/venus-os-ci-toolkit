@@ -108,6 +108,24 @@ single printable scalar strings, and every input name must be declared by that
 workflow's `workflow_call.inputs`; an undeclared name fails the render rather than
 being dropped silently by GitHub. Omit the field to keep callers input-free.
 
+### Declared validator secrets
+
+A validator that calls a third-party service needs its token passed through the
+generated caller. Name the secrets in `.release-policy.json` and declare the same
+names in the validator's own `workflow_call` block:
+
+```json
+"validation_secrets": {"ci.yml": ["SONAR_TOKEN"]}
+```
+
+Keys must be filenames already listed in `validation_workflows`; values must be
+unique uppercase secret names that do not start with `GITHUB_`. The generator adds
+`secrets:` only to those Quality gate caller jobs and forwards the same names from
+the Release pipeline's `checks` job, because that job is the only path into
+Quality gate. An undeclared name fails the render. Omit the field to forward
+nothing. A called workflow can never leave the secret unset silently: the mapping
+is written per declared name only.
+
 ### Central Codecov publication
 
 Use the [coverage policy](COVERAGE.md) to connect an existing report to the shared
