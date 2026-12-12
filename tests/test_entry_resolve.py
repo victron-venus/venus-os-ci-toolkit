@@ -8,6 +8,7 @@ exit code as well as its message, because the codes are the failure-mode table.
 from __future__ import annotations
 
 import json
+import os
 import subprocess  # nosec B404: fixed argv, no shell, throwaway fixture repositories
 import sys
 import tempfile
@@ -76,12 +77,13 @@ class Fixture:
         (self.consumer / ".release-policy.json").write_text(json.dumps(document))
         return document
 
-    def run(self, *arguments: str) -> tuple[int, str]:
+    def run(self, *arguments: str, environment: dict | None = None) -> tuple[int, str]:
         completed = subprocess.run(  # nosec B603,B607: fixed argv, no shell, fixture paths
             [sys.executable, str(ENTRY), "--consumer", str(self.consumer), "--toolkit", str(self.toolkit), *arguments],
             text=True,
             capture_output=True,
             check=False,
+            env={**os.environ, **(environment or {})},
         )
         return completed.returncode, completed.stdout + completed.stderr
 
@@ -110,9 +112,8 @@ class Accepts(unittest.TestCase):
         self.fixture.policy()
         output_file = Path(self.temporary.name) / "out"
         summary_file = Path(self.temporary.name) / "summary"
-        code, output = self.fixture.run(
-            "--github-output", str(output_file), "--summary", str(summary_file), "--json"
-        )
+        environment = {"GITHUB_OUTPUT": str(output_file), "GITHUB_STEP_SUMMARY": str(summary_file)}
+        code, output = self.fixture.run("--json", environment=environment)
         self.assertEqual(code, 0, output)
         self.assertIn(f"revision={self.fixture.revision}", output_file.read_text())
         self.assertIn("Payload revision", summary_file.read_text())
