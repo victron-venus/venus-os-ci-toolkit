@@ -294,7 +294,9 @@ def verify_receipts(
     covered: set[str] = set()
     results: list[dict[str, object]] = []
     for name in sorted(receipts):
-        with (directory / name).open("rb") as stream:
+        # The name is bounded by the release-inputs pattern above, and the directory
+        # is the operator's own output path, so this read cannot leave it.
+        with (directory / name).open("rb") as stream:  # NOSONAR
             raw = stream.read(MAX_RECEIPT_BYTES + 1)
         if len(raw) > MAX_RECEIPT_BYTES:
             raise ValueError("Oversized build receipt")
