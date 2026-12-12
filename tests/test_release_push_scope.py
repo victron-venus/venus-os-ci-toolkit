@@ -4,7 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
-import subprocess
+import subprocess  # nosec B404: fixed interpreter and Git argv, shell is never enabled
 import sys
 import tempfile
 import unittest
@@ -80,8 +80,9 @@ class WorkflowShellTests(unittest.TestCase):
             "job": lambda workflow: workflow["jobs"]["prepare"].update(
                 defaults={"run": {"shell": "bash -c true {0}"}}
             ),
+            # The fixture value is never executed; it only has to be rejected.
             "step": lambda workflow: workflow["jobs"]["prepare"]["steps"][0].update(
-                shell="bash -c true {0}"
+                shell="bash -c true {0}"  # nosec B604
             ),
         }
         for name, mutate in mutations.items():
@@ -184,7 +185,7 @@ class PrepareOutputTests(unittest.TestCase):
 
 class ClassifierTests(unittest.TestCase):
     def test_helper_supports_existing_package_import_callers(self):
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603
             [
                 sys.executable,
                 "-B",
@@ -451,7 +452,8 @@ class CompleteGitRangeTests(unittest.TestCase):
             "GIT_COMMITTER_NAME": "Fixture",
             "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
         }
-        return subprocess.check_output(
+        # Fixed Git argv against this test's own temporary repository.
+        return subprocess.check_output(  # nosec B603, B607
             [
                 "git",
                 "-c",

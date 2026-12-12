@@ -37,6 +37,81 @@ class GeneratorTest(unittest.TestCase):
             "validation_workflows": ["ci.yml", "codeql.yml"],
         }
 
+    def consumer(self, raw):
+        """Write a minimal consumer whose validator declares workflow_call inputs."""
+        root = Path(raw)
+        workflows = root / ".github/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            "on:\n  workflow_call:\n    inputs:\n      run-heavy-tests:\n"
+            "        type: boolean\n        default: true\njobs: {}\n"
+        )
+        (workflows / "codeql.yml").write_text("on: {workflow_call: {}}\njobs: {}\n")
+        (workflows / "release-build.yml").write_text("on: {workflow_call: {}}\njobs: {}\n")
+        return root
+
+    def test_declared_validator_inputs_survive_every_render(self):
+        """A caller input the renderer owns has to come from policy, not a hand edit."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary)
+            policy = dict(
+                self.policy,
+                validation_inputs={
+                    "ci.yml": {
+                        "run-heavy-tests": "${{ needs.scope.outputs.run == 'true' }}"
+                    }
+                },
+            )
+            (root / installer.POLICY_FILE).write_text(json.dumps(policy))
+            quality = installer.yaml.load(
+                installer.render(root)[".github/workflows/quality-gate.yml"],
+                Loader=installer.WorkflowLoader,
+            )
+            self.assertEqual(
+                quality["jobs"]["check-0"]["with"],
+                {"run-heavy-tests": "${{ needs.scope.outputs.run == 'true' }}"},
+            )
+            self.assertNotIn("with", quality["jobs"]["check-1"])
+            self.assertEqual(
+                quality["jobs"]["check-0"]["permissions"],
+                {"contents": "read", "actions": "write"},
+            )
+            previous = json.dumps(policy)
+            self.assertEqual(
+                installer.render(root)[".github/workflows/quality-gate.yml"],
+                installer.render(root)[".github/workflows/quality-gate.yml"],
+            )
+            self.assertEqual(json.dumps(policy), previous)
+
+    def test_undeclared_validator_input_is_rejected(self):
+        """An input the callee does not declare is dropped silently by GitHub."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary)
+            policy = dict(
+                self.policy,
+                validation_inputs={"ci.yml": {"run-heavy": "${{ needs.scope.outputs.run }}"}},
+            )
+            (root / installer.POLICY_FILE).write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, "undeclared workflow_call inputs"):
+                installer.render(root)
+
+    def test_validator_inputs_must_name_a_configured_validator(self):
+        """A typo in the key would otherwise render nothing and quietly pass."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary)
+            for invalid in (
+                {"missing.yml": {"run-heavy-tests": "true"}},
+                {"ci.yml": {}},
+                {"ci.yml": {"run-heavy-tests": ""}},
+                {"ci.yml": {"run-heavy-tests": ["true"]}},
+                [],
+            ):
+                with self.subTest(invalid=invalid):
+                    policy = dict(self.policy, validation_inputs=invalid)
+                    (root / installer.POLICY_FILE).write_text(json.dumps(policy))
+                    with self.assertRaises(ValueError):
+                        installer.render(root)
+
     def test_release_triggers_share_a_non_cancelling_queue(self):
         """A scheduled release must not replace a waiting manual release."""
         for promotion in (None, "final-build", "promote-bytes"):
