@@ -9,10 +9,11 @@
 ### Changed
 
 - toolkit: remove the retired compact distribution delta, its migration, layer builder, pin preflight and the ottplay-foss fixture. The delta governed only open-ott-play/ottplay-foss and was already disabled there, so no consumer or test used it. `--release-distribution-only` and the compact branch of `--vendored-check` are gone; every consumer is rendered and checked with the full renderer, and no consumer change is needed.
+- renderer: exclude the vendored toolkit paths from a consumer's duplication analysis. SonarCloud automatic analysis reads a consumer's own `.sonarcloud.properties`, so a re-pin lands the same toolkit bytes next to the code they mirror and the gate reports them as duplicated new code: victron-venus/dbus-pump#190 was green on every repository check and failed the SonarCloud quality gate at 6.9% duplication on new code against a 3% ceiling. The renderer now merges one `sonar.cpd.exclusions` line naming exactly the Python files it generates — the vendored `scripts/*.py` and both exported test suites — into the consumer's Sonar configuration (`.sonarcloud.properties`, or `sonar-project.properties` when that is the file the repository uses), keeps every existing entry and property, and writes nothing into a repository that has no Sonar configuration. A consumer's own scripts stay analyzed.
 
 ### Upgrade
 
-Consumers take this fix by re-rendering: move `versioning.toolkit_revision`, any `runner_ladder.toolkit_ref` and every direct toolkit `@<sha>` caller to this commit, then run `scripts/install_release.py`. A repository that signs candidates gains the `id-token: write` grant its signing adapter already declared, so its release pipeline starts again; nothing else needs a declaration. Publishing this source release does not update consumer pins.
+Consumers take this fix by re-rendering: move `versioning.toolkit_revision`, any `runner_ladder.toolkit_ref` and every direct toolkit `@<sha>` caller to this commit, then run `scripts/install_release.py`. A repository that signs candidates gains the `id-token: write` grant its signing adapter already declared, so its release pipeline starts again; nothing else needs a declaration. A consumer with a Sonar configuration gains the duplication exclusion in the same re-render, merged into the file it already uses; a consumer without one is unchanged. Publishing this source release does not update consumer pins.
 
 ### Security
 

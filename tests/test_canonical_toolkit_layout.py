@@ -7,6 +7,7 @@ drift.
 """
 
 import json
+import stat
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,18 @@ class CanonicalToolkitLayoutTests(unittest.TestCase):
         self.assertIn("discover -s tests ", contracts["steps"][-1]["run"])
         self.assertNotIn(".github/release-tests", json.dumps(contracts))
         self.assertNotIn(".github/requirements-generator-consumer.txt", json.dumps(contracts))
+
+    def test_rendering_marks_a_consumer_script_and_keeps_the_toolkit_modes(self):
+        toolkit_dir = self.checkout(toolkit_policy())
+        consumer_dir = self.checkout(toolkit_policy(repository="owner/consumer"))
+        for directory in (toolkit_dir, consumer_dir):
+            install_release.compare_or_write(
+                directory, {"scripts/example.py": "VALUE = 1\n"}, False
+            )
+        toolkit_mode = stat.S_IMODE((toolkit_dir / "scripts/example.py").stat().st_mode)
+        consumer_mode = stat.S_IMODE((consumer_dir / "scripts/example.py").stat().st_mode)
+        self.assertEqual(toolkit_mode, 0o644)
+        self.assertEqual(consumer_mode, 0o755)
 
     def test_foreign_toolkit_checkout_copies_sources_without_the_vendored_marker(self):
         directory = self.checkout(toolkit_policy())
