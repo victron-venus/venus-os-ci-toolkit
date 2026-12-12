@@ -881,18 +881,13 @@ jobs:
 
           def jobs_in_run():
               # This run holds a ladder per matrix leg and per validation entry,
-              # so its tiers do not all fit on the first page. Stop at the page
-              # that completes this ladder's four tiers.
+              # so its tiers do not all fit on the first page. Read every page:
+              # the close decides on the whole run, not only on this ladder.
               listed, page = [], run_api + "/jobs?per_page=100"
-              for _ in range(20):
+              for _ in range(30):
                   with request(page) as response:
                       listed.extend(json.load(response)["jobs"])
                       link = response.headers.get("Link", "")
-                  prefix = caller_prefix(listed)
-                  if prefix is not None and all(
-                          any(job["name"] == (prefix + " / " + name if prefix else name)
-                              for job in listed) for name in TIERS):
-                      break
                   page = next((part.split(";")[0].strip()[1:-1]
                                for part in link.split(",")
                                if 'rel="next"' in part), "")
@@ -941,6 +936,27 @@ jobs:
                   stuck.append((name, status, job.get("id")))
               return stuck
 
+          def left_open_by_others(stuck):
+              # Nothing but this ladder's starved tiers may be unfinished: the
+              # close ends the run, and the run also holds every matrix leg and
+              # the caller's other validation entries.
+              marker = os.environ.get("JOB_CHECK_RUN_ID", "").strip()
+              jobs = jobs_in_run()
+              prefix = caller_prefix(jobs)
+              starved = {(prefix + " / " + name) if prefix else name
+                         for name, _status, _id in stuck}
+              leftover = []
+              for job in jobs:
+                  if marker.isdigit() and str(job.get("check_run_url") or "").endswith(
+                          "/" + marker):
+                      continue
+                  if job.get("status") == "completed":
+                      continue
+                  if job.get("name") in starved:
+                      continue
+                  leftover.append(job)
+              return leftover
+
           # Give a tier that is already finishing a moment to land on its own.
           deadline = time.time() + float(os.environ.get("SETTLE_SECONDS", "60"))
           while True:
@@ -955,19 +971,45 @@ jobs:
           print("::warning title=Tier left without a runner::%s still %s after the verdict"
                 % (", ".join(name for name, _status, _id in stuck),
                    ", ".join(status for _name, status, _id in stuck)))
-          # Cancel the queued tiers only. This run also holds the caller's other
-          # validation entries and matrix legs; cancelling the run would kill
-          # them and turn a published success verdict into a cancelled gate.
-          for name, status, job_id in stuck:
-              if status not in ("queued", "waiting") or not job_id:
-                  print("Leaving %s alone: it is %s and cannot be cancelled as a queued tier."
-                        % (name, status))
-                  continue
-              try:
-                  with request(repo_api + "/actions/jobs/%s/force-cancel" % job_id,
-                               method="POST"):
-                      pass
-                  print("Cancelled the queued tier %s." % name)
-              except urllib.error.HTTPError as error:
-                  print("cancel of %s failed: %s" % (name, error.code))
+          # GitHub exposes no job-level cancel - POST /actions/jobs/{id}/force-cancel
+          # is a 404 on a queued job - so the run is the only lever, and it is all
+          # or nothing. A job no runner can reach otherwise holds this run, its
+          # concurrency group and its PR checks open forever, which is the hang
+          # this closer exists for. Pull the lever only when it costs nothing:
+          # every unfinished job left in the run must be one of these starved
+          # tiers, and none of them may be in progress or waiting. Otherwise a
+          # matrix leg or another validation entry would lose the verdict it is
+          # still computing.
+          leftover = left_open_by_others(stuck)
+          if leftover:
+              print("::warning title=Run left open::it also holds %d unfinished job(s) this "
+                    "ladder did not starve: %s. Refusing to close work it did not observe."
+                    % (len(leftover),
+                       ", ".join("%s (%s)" % (job.get("name"), job.get("status"))
+                                 for job in leftover)))
+              raise SystemExit(0)
+          busy = [name for name, status, _id in stuck if status not in ("queued", "missing")]
+          if busy:
+              print("::warning title=Run left open::%s is neither queued nor finished, so the "
+                    "close would interrupt it." % ", ".join(busy))
+              raise SystemExit(0)
+          print("::notice title=Closing the run::every other job of this run finished and %s "
+                "found no runner, so the run is cancelled to end it."
+                % ", ".join(name for name, _status, _id in stuck))
+          try:
+              with request(run_api + "/force-cancel", method="POST"):
+                  pass
+          except urllib.error.HTTPError as error:
+              print("::warning title=Cannot close the run::force-cancel returned %s."
+                    % error.code)
+              raise SystemExit(0)
+          # This step runs inside the run it just cancelled, so the confirmation is
+          # best effort: the close lands either way.
+          for _ in range(6):
+              time.sleep(5)
+              with request(run_api) as response:
+                  state = json.load(response).get("status")
+              if state == "completed":
+                  print("The run is closed.")
+                  break
           PY_CLOSER

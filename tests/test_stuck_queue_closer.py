@@ -56,6 +56,7 @@ class StubAPI:
         self.run_status = run_status
         self.closed = []
         self.run_cancels = []
+        self.job_cancels = []
         self.lock = threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -100,19 +101,19 @@ class StubAPI:
             def do_POST(self):
                 path = self.path.split("?")[0]
                 with stub.lock:
-                    if path.startswith(
-                        "/repos/%s/actions/jobs/" % REPO
-                    ) and path.endswith("/force-cancel"):
-                        job_id = path.split("/")[-2]
-                        stub.closed.append(job_id)
+                    if path == "/repos/%s/actions/runs/%s/force-cancel" % (REPO, RUN_ID):
+                        stub.run_cancels.append(path)
+                        stub.run_status = "completed"
                         for entry in stub.jobs:
-                            if str(entry["id"]) == job_id:
+                            if entry["status"] != "completed":
                                 entry["status"] = "completed"
                         self._send({}, 202)
                         return
-                    if path.endswith("/cancel"):
-                        stub.run_cancels.append(path)
-                        self._send({}, 202)
+                    if path.startswith("/repos/%s/actions/jobs/" % REPO):
+                        # GitHub has no job-level cancel: this is the 404 that
+                        # made the old closer report a close that never happened.
+                        stub.job_cancels.append(path)
+                        self._send({"message": "Not Found"}, 404)
                         return
                 self._send({"message": "Not Found"}, 404)
 
@@ -160,7 +161,10 @@ class StuckQueueCloserTests(unittest.TestCase):
             )
             return completed, output.read_text()
 
-    def test_a_starved_watched_job_is_closed_and_the_run_is_left_alone(self):
+    def test_a_starved_watched_job_closes_the_run_and_nothing_else_is_left(self):
+        # GitHub has no job-level cancel - `/actions/jobs/{id}/force-cancel` is a
+        # 404 - so a job no runner can reach is only endable with the run. It is
+        # safe here because this job is the only one left and it is the watched one.
         jobs = [
             job(OWN_NAME, job_id=int(OWN_ID), status="in_progress"),
             job("CI", job_id=11),
@@ -168,10 +172,27 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs) as stub:
             completed, output = self.run_closer(stub)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, ["11"])
-        self.assertEqual(stub.run_cancels, [], "the closer must never cancel the run")
+        self.assertEqual(
+            stub.run_cancels, ["/repos/%s/actions/runs/%s/force-cancel" % (REPO, RUN_ID)]
+        )
+        self.assertEqual(stub.job_cancels, [], "no job-level cancel exists to call")
         self.assertIn("verdict=closed", output)
         self.assertIn('closed=["CI"]', output)
+
+    def test_an_unwatched_queued_job_keeps_the_run_open(self):
+        # Closing the run is all or nothing, so a queued job the caller did not
+        # name must stop the closer: it would otherwise end that job too.
+        jobs = [
+            job(OWN_NAME, job_id=int(OWN_ID), status="in_progress"),
+            job("CI", job_id=17),
+            job("deploy", job_id=18),
+        ]
+        with StubAPI(jobs) as stub:
+            completed, output = self.run_closer(stub)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(stub.run_cancels, [])
+        self.assertIn("Cannot close the queue safely", completed.stdout)
+        self.assertIn("verdict=clear", output)
 
     def test_a_queued_job_outside_the_watch_set_is_left_queued(self):
         # A release or approval job may legitimately wait; only a declared name
@@ -183,7 +204,7 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs) as stub:
             completed, output = self.run_closer(stub)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, [])
+        self.assertEqual(stub.run_cancels, [])
         self.assertIn("verdict=idle", output)
 
     def test_a_job_released_by_a_running_dependency_is_not_closed(self):
@@ -197,7 +218,7 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs) as stub:
             completed, _output = self.run_closer(stub)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, [])
+        self.assertEqual(stub.run_cancels, [])
         self.assertIn("Queue closer out of time", completed.stdout)
 
     def test_a_dry_run_reports_the_job_without_closing_it(self):
@@ -208,7 +229,7 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs) as stub:
             completed, output = self.run_closer(stub, DRY_RUN="true")
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, [])
+        self.assertEqual(stub.run_cancels, [])
         self.assertEqual(stub.jobs[1]["status"], "queued")
         self.assertIn('closed=["CI"]', output)
 
@@ -220,7 +241,7 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs) as stub:
             completed, output = self.run_closer(stub)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, [])
+        self.assertEqual(stub.run_cancels, [])
         self.assertIn("verdict=idle", output)
 
     def test_a_finished_run_closes_nothing(self):
@@ -228,7 +249,7 @@ class StuckQueueCloserTests(unittest.TestCase):
         with StubAPI(jobs, run_status="completed") as stub:
             completed, output = self.run_closer(stub)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(stub.closed, [])
+        self.assertEqual(stub.run_cancels, [])
         self.assertIn("verdict=idle", output)
 
 
@@ -275,11 +296,17 @@ class CloserWorkflowContractTests(unittest.TestCase):
             self.workflow["permissions"], {"contents": "read", "actions": "write"}
         )
 
-    def test_it_cancels_jobs_never_runs(self):
-        # force-cancel is the only mutating call the script may make.
-        self.assertIn("/force-cancel", self.text)
+    def test_it_closes_the_run_and_makes_no_other_mutating_call(self):
+        # GitHub exposes no job-level cancel, so run-level force-cancel is the
+        # only mutating call this workflow may make, and it stays one call.
+        self.assertIn('RUN_API + "/force-cancel"', self.text)
+        self.assertNotIn("/actions/jobs/%s/force-cancel", self.text)
         self.assertNotIn("/runs/%s/cancel", self.text)
         self.assertEqual(self.text.count('method="POST"'), 1)
+
+    def test_it_never_closes_work_the_caller_did_not_name(self):
+        self.assertIn("collateral", self.text)
+        self.assertIn("watch-jobs does not name", self.text)
 
 
 if __name__ == "__main__":

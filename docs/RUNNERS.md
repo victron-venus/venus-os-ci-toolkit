@@ -147,19 +147,26 @@ jobs:
 ```
 
 `stuck-queue-closer.yml` runs on the pool the ladder's own gate uses - the
-configured `run.cloud` tier when the repository has one, otherwise the hosted
-runner - because a closer that shared the starved pool could not report the
-starvation it exists for. It closes a queued job only when all four hold: nothing else in the run is running or
-waiting, the run is older than `grace-minutes` (default 30, above a loaded hosted queue), the stalled state
-has lasted `settle-seconds` (default 120) so a job just released by its
-dependency still gets its runner, and the job name matches `watch-jobs`. The
-default `watch-jobs` is `^$`, which matches nothing: a caller that omits it
-changes no run. The closer calls `force-cancel` on those jobs and never on the
-run, because one run also holds the caller's other validation entries and
-cancelling it would turn their results into a cancelled aggregate. `dry-run:
-true` reports the same set without closing anything, so a pattern can be
-reviewed first; an unreadable run only warns, so a brief API outage cannot block
-a merge.
+configured `run.cloud` tier when the repository has one, the private pool on a
+private repository, otherwise the hosted runner - because a closer that shared
+the starved pool could not report the starvation it exists for.
+
+GitHub exposes no job-level cancel: `POST /actions/jobs/{id}/force-cancel`
+answers 404, and the only lever on a job that holds no runner is
+`POST /actions/runs/{id}/force-cancel`. The closer therefore ends the run, and
+only when closing it costs nothing. All four must hold: nothing else in the run
+is running or waiting, the run is older than `grace-minutes` (default 30, above a
+loaded hosted queue), the stalled state has lasted `settle-seconds` (default 120)
+so a job just released by its dependency still gets its runner, and every job
+still queued is one whose name matches `watch-jobs`. The last condition is what
+keeps other work safe: because the close is all or nothing, a queued job the
+caller did not name stops the closer and is reported instead of being cancelled
+along with the rest. Widen the pattern to cover it, or leave the run alone.
+
+The default `watch-jobs` is `^$`, which matches nothing: a caller that omits it
+changes no run. `dry-run: true` reports the same set without closing anything, so
+a pattern can be reviewed first; an unreadable run only warns, so a brief API
+outage cannot block a merge.
 
 Naming the jobs is deliberate. A repository-scoped token cannot enumerate
 organization runners, so "no runner matches these labels" is not knowable from
