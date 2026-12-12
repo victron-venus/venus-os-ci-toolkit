@@ -1405,13 +1405,40 @@ PY
             },
         },
         "permissions": {"contents": "read"},
-        "concurrency": {
-            "group": "release-${{ github.repository }}",
-            "cancel-in-progress": False,
-            "queue": "max",
-        },
+        "concurrency": pipeline_concurrency(policy),
         "jobs": jobs,
     }
+
+
+def release_concurrency(policy):
+    """Return the declared release-pipeline queue, defaulting to GitHub's maximum."""
+    config = policy.get("release_concurrency", {"queue": "max"})
+    if (
+        not isinstance(config, dict)
+        or set(config) != {"queue"}
+        or config["queue"] not in {"max", "single"}
+    ):
+        raise ValueError(
+            "release_concurrency.queue must be max or single"
+        )
+    return config["queue"]
+
+
+def pipeline_concurrency(policy):
+    """Keep publication runs uncancelled; opt into the queue only where declared.
+
+    GitHub accepts `queue: max` (up to 100 pending runs instead of one), but
+    actionlint reads it as an unknown key. A consumer whose own linter rejects it
+    declares `single` and gets the reviewed `cancel-in-progress: false` block
+    alone, instead of rendered syntax in a workflow its lint step must parse.
+    """
+    concurrency = {
+        "group": "release-${{ github.repository }}",
+        "cancel-in-progress": False,
+    }
+    if release_concurrency(policy) == "max":
+        concurrency["queue"] = "max"
+    return concurrency
 
 
 def build_secrets(policy):
@@ -1679,6 +1706,7 @@ def validate_policy_sources(directory: Path, policy: dict) -> None:
     scope_policy(policy)
     consumer_checks_policy(policy)
     runner_ladder_policy(policy)
+    release_concurrency(policy)
 
 
 def validate_execution_policy(directory: Path, policy: dict, mode: object) -> None:
@@ -2774,6 +2802,17 @@ validators already all succeeded retains that valid result. Superseded runs can
 therefore retain a short queued aggregate; do not trade this protection for
 faster queue cleanup. Keep the separate release publication and signing guards
 unchanged: cancellation must still stop those operations.
+
+The release pipeline never cancels a running publication (`cancel-in-progress:
+false`) and, unless the policy says otherwise, also opts into GitHub's
+`queue: max`, which keeps up to 100 pending publication runs instead of the
+single pending run GitHub queues by default. A consumer whose own workflow linter
+cannot parse that key declares `"release_concurrency": {{"queue": "single"}}` in
+`.release-policy.json`; the renderer then writes the reviewed
+`cancel-in-progress: false` block without the key rather than syntax that linter
+rejects. Restore `max` once that lint step runs `scripts/actionlint_compat.py`,
+which validates the field and blanks only it in the lint copy (actionlint 1.7.12
+reports it as an unexpected key, rhysd/actionlint#654).
 
 The optional `change_scope` policy provides exact `documentation_paths`, exact
 `required_paths` for documentation used as a build input, and

@@ -481,6 +481,8 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           HOSTED_NAME: Runner ladder (github-hosted)
+          GATE_NAME: ${{ inputs.gate-name }}
+          JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
           WAIT_MINUTES: ${{ inputs.hosted-priority-minutes }}
           QUEUE_GRACE_MINUTES: '10'
           POLL_SECONDS: '20'
@@ -489,6 +491,7 @@ jobs:
           import json, os, time, urllib.request
 
           hosted_name = os.environ["HOSTED_NAME"]
+          own_name = "Runner ladder (self-hosted)"
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
           url = "%s/repos/%s/actions/runs/%s/jobs?per_page=100" % (
               api, os.environ["REPO"], os.environ["RUN_ID"])
@@ -505,19 +508,55 @@ jobs:
                       handle.write("%s=%s\n" % (name, value))
               print("deferred=%s" % value)
 
-          def hosted_job():
-              request = urllib.request.Request(url, headers=headers)
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  jobs = json.load(response)["jobs"]
-              # A nested call prefixes the published name with the caller
-              # chain, so the tier name is a suffix rather than the whole name.
-              return next((job for job in jobs
-                           if job["name"].endswith(hosted_name)), None)
+          def jobs_in_run():
+              # A matrix calls this ladder once per leg, so the hosted job of
+              # another leg can sit beyond the first 100 jobs of the run.
+              listed, page = [], url
+              for _ in range(20):
+                  request = urllib.request.Request(page, headers=headers)
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      listed.extend(json.load(response)["jobs"])
+                      link = response.headers.get("Link", "")
+                  page = next((part.split(";")[0].strip()[1:-1]
+                               for part in link.split(",")
+                               if 'rel="next"' in part), "")
+                  if not page:
+                      break
+              return listed
+
+          def hosted_job(jobs):
+              # A nested call prefixes the published name with the caller chain,
+              # and every ladder in the run is called that way. Only this tier's
+              # own caller chain names this ladder's hosted tier; a suffix match
+              # would wait on a sibling ladder's hosted attempt instead.
+              marker = os.environ.get("JOB_CHECK_RUN_ID", "").strip()
+              own = [job for job in jobs if marker.isdigit()
+                     and str(job.get("check_run_url") or "").endswith("/" + marker)]
+              name = (own[0].get("name") or "") if len(own) == 1 else ""
+              suffix = " / " + own_name
+              if name == own_name:
+                  return next((job for job in jobs
+                               if job["name"] == hosted_name), None)
+              if name.endswith(suffix):
+                  prefix = name[:-len(suffix)]
+                  return next((job for job in jobs
+                               if job["name"] == prefix + " / " + hosted_name), None)
+              matches = [job for job in jobs if job["name"].endswith(hosted_name)]
+              if len(matches) > 1:
+                  # Never wait on, or take over from, another ladder's attempt.
+                  print("::warning title=Cannot bind this ladder's hosted tier::"
+                        "%d hosted jobs in this run match and this tier's own job "
+                        "is unknown; running the suite here" % len(matches))
+                  return "unbound"
+              return matches[0] if matches else None
 
           deadline = time.time() + wait_limit
           queued_since = None
           while True:
-              job = hosted_job()
+              job = hosted_job(jobs_in_run())
+              if job == "unbound":
+                  emit("deferred", "false")
+                  break
               status = (job or {}).get("status") or "pending"
               conclusion = (job or {}).get("conclusion")
               # A queued job already carries started_at, so only the job status
@@ -644,6 +683,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           GATE_NAME: ${{ inputs.gate-name }}
+          JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
           HARD_LIMIT_MINUTES: '150'
           # Nothing has passed and nothing is running, so every remaining tier is
           # still waiting for a runner. That is not a failure on its own: the
@@ -668,6 +708,7 @@ jobs:
               ("blacksmith", "Runner ladder (blacksmith)"),
               ("self-hosted", "Runner ladder (self-hosted)"),
           ]
+          OWN_JOB = gate_name
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
           url = "%s/repos/%s/actions/runs/%s/jobs?per_page=100" % (
@@ -678,15 +719,60 @@ jobs:
           hard_limit = 60 * float(os.environ.get("HARD_LIMIT_MINUTES", "150"))
           queue_grace = 60 * float(os.environ.get("QUEUE_GRACE_MINUTES", "60"))
 
+          def jobs_in_run():
+              # One page holds 100 jobs, and a matrix calls this ladder once per
+              # leg, so a large run lists the tiers beyond the first page.
+              listed, page = [], url
+              for _ in range(20):
+                  request = urllib.request.Request(page, headers=headers)
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      listed.extend(json.load(response)["jobs"])
+                      link = response.headers.get("Link", "")
+                  page = next((part.split(";")[0].strip()[1:-1]
+                               for part in link.split(",")
+                               if 'rel="next"' in part), "")
+                  if not page:
+                      break
+              return listed
+
+          def caller_prefix(jobs):
+              # Every job of one run shares a job list: the Repository validation
+              # gate, a compile leg's gate and its siblings are all named
+              # "<caller chain> / <job name>". Matching a tier by suffix alone
+              # therefore binds to whichever ladder the API lists first, and one
+              # ladder's failure then reds every sibling gate. This gate's own job
+              # carries the exact caller chain to prefix its tiers with.
+              marker = os.environ.get("JOB_CHECK_RUN_ID", "").strip()
+              own = [job for job in jobs if marker.isdigit()
+                     and str(job.get("check_run_url") or "").endswith("/" + marker)]
+              if len(own) != 1:
+                  return None
+              name = own[0].get("name") or ""
+              if name == OWN_JOB:
+                  return ""
+              suffix = " / " + OWN_JOB
+              return name[:-len(suffix)] if name.endswith(suffix) else None
+
+          def tier_job(jobs, name, prefix):
+              if prefix is None:
+                  # Without this gate's own job the chain is unknown; accept only
+                  # an unambiguous name instead of guessing at a sibling's tier.
+                  matches = [job for job in jobs if job["name"].endswith(name)]
+                  if len(matches) > 1:
+                      raise SystemExit(
+                          "::error title=Cannot bind the ladder tiers::%d jobs in this "
+                          "run match %r and this gate's own job is unknown"
+                          % (len(matches), name))
+                  return matches[0] if matches else {}
+              return next((job for job in jobs
+                           if job["name"] == prefix + " / " + name), {})
+
           def snapshot():
-              request = urllib.request.Request(url, headers=headers)
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  jobs = json.load(response)["jobs"]
+              jobs = jobs_in_run()
+              prefix = caller_prefix(jobs)
               rows = []
               for key, name in TIERS:
-                  # Suffix match: a nested call prefixes the caller chain.
-                  job = next((candidate for candidate in jobs
-                              if candidate["name"].endswith(name)), {})
+                  job = tier_job(jobs, name, prefix)
                   rows.append((key, job.get("status") or "missing", job.get("conclusion")))
               return rows
 
@@ -746,6 +832,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           GATE_NAME: ${{ inputs.gate-name }}
+          JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
           SETTLE_SECONDS: '60'
           POLL_SECONDS: '10'
         run: |
@@ -758,6 +845,7 @@ jobs:
               "Runner ladder (blacksmith)",
               "Runner ladder (self-hosted)",
           ]
+          OWN_JOB = "Runner ladder (run closer)"
           verdict = os.environ.get("GATE") or "unknown"
           print("gate result=%s" % verdict)
           if verdict not in ("success", "failure"):
@@ -775,12 +863,53 @@ jobs:
               call = urllib.request.Request(url, method=method, headers=headers)
               return urllib.request.urlopen(call, timeout=30)
 
+          def jobs_in_run():
+              # This run holds a ladder per matrix leg and per validation entry,
+              # so its tiers do not all fit on the first page.
+              listed, page = [], run_api + "/jobs?per_page=100"
+              for _ in range(20):
+                  with request(page) as response:
+                      listed.extend(json.load(response)["jobs"])
+                      link = response.headers.get("Link", "")
+                  page = next((part.split(";")[0].strip()[1:-1]
+                               for part in link.split(",")
+                               if 'rel="next"' in part), "")
+                  if not page:
+                      break
+              return listed
+
+          def caller_prefix(jobs):
+              # Every ladder in the run names its jobs "<caller chain> / <job>",
+              # so a suffix match binds to a sibling ladder's tier. Only the chain
+              # prefixed onto this closer's own job names this ladder's tiers.
+              marker = os.environ.get("JOB_CHECK_RUN_ID", "").strip()
+              own = [job for job in jobs if marker.isdigit()
+                     and str(job.get("check_run_url") or "").endswith("/" + marker)]
+              if len(own) != 1:
+                  return None
+              name = own[0].get("name") or ""
+              if name == OWN_JOB:
+                  return ""
+              suffix = " / " + OWN_JOB
+              return name[:-len(suffix)] if name.endswith(suffix) else None
+
           def unfinished():
-              with request(run_api + "/jobs?per_page=100") as response:
-                  jobs = json.load(response)["jobs"]
-              found = {name: next((job for job in jobs
-                                   if job["name"].endswith(name)), {})
-                       for name in TIERS}
+              jobs = jobs_in_run()
+              prefix = caller_prefix(jobs)
+
+              def tier(name):
+                  if prefix is None:
+                      matches = [job for job in jobs if job["name"].endswith(name)]
+                      if len(matches) > 1:
+                          raise SystemExit(
+                              "::error title=Cannot bind the ladder tiers::%d jobs in "
+                              "this run match %r and this closer's own job is unknown"
+                              % (len(matches), name))
+                      return matches[0] if matches else {}
+                  return next((job for job in jobs
+                               if job["name"] == prefix + " / " + name), {})
+
+              found = {name: tier(name) for name in TIERS}
               return [(name, (found.get(name) or {}).get("status") or "missing")
                       for name in TIERS
                       if (found.get(name) or {}).get("status") != "completed"]
