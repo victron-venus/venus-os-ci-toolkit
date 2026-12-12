@@ -65,11 +65,6 @@ class EntryWorkflow(unittest.TestCase):
                 continue
             self.assertRegex(reference, r"@[0-9a-f]{40}$", reference)
 
-    def test_the_only_unpinned_reference_is_a_relative_nested_call(self) -> None:
-        relative = [call["uses"] for call in self.calls if call["uses"].startswith("./")]
-        self.assertEqual(sorted(relative), ["./.github/workflows/auto-approve-reusable.yml",
-                                            "./.github/workflows/auto-merge.yml"])
-
     def test_no_step_interpolates_an_input_into_a_shell_line(self) -> None:
         for step in self.steps:
             script = step.get("run")
@@ -90,35 +85,27 @@ class EntryWorkflow(unittest.TestCase):
         self.assertEqual(
             inputs["toolkit-repository"]["default"], "victron-venus/venus-os-ci-toolkit"
         )
+        self.assertLessEqual(len(inputs), 10)
 
-    def test_secrets_are_declared_before_they_are_forwarded(self) -> None:
-        declared = self.workflow[True]["workflow_call"]["secrets"]
-        self.assertEqual(set(declared), {"BOT_PAT", "APPROVAL_PAT"})
-        calls = [entry for entry in self.every if "uses" in entry]
-        forwarded = {name for entry in calls for name in (entry.get("secrets") or {})}
-        self.assertEqual(forwarded, {"BOT_PAT", "APPROVAL_PAT"})
-        for entry in calls:
-            for name, value in (entry.get("secrets") or {}).items():
-                self.assertIn(f"secrets.{name}", value)
+    def test_it_declares_no_secrets(self) -> None:
+        self.assertNotIn("secrets", self.workflow[True]["workflow_call"])
 
-    def test_the_nested_calls_receive_every_declared_input(self) -> None:
-        merge = next(step for step in self.calls if step["uses"].endswith("auto-merge.yml"))
-        implementation = document(ROOT / ".github" / "workflows" / "auto-merge.yml")
-        declared = set(implementation[True]["workflow_call"]["inputs"])
-        self.assertEqual(set(merge["with"]), declared)
+    def test_it_grants_no_write_permission(self) -> None:
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        for name, job in self.workflow["jobs"].items():
+            granted = job.get("permissions", {})
+            for permission, level in granted.items():
+                self.assertIn(level, ("read", "none"), f"{name} grants {permission}: {level}")
+
+    def test_it_does_not_nest_another_workflow(self) -> None:
+        nested = [call["uses"] for call in self.calls if call["uses"].startswith("./")]
+        self.assertEqual(nested, [])
 
     def test_each_task_is_gated_by_its_own_job(self) -> None:
         jobs = self.workflow["jobs"]
-        self.assertEqual(set(jobs), {"resolve", "contracts", "approve", "merge"})
+        self.assertEqual(set(jobs), {"resolve", "contracts"})
         self.assertEqual(jobs["contracts"]["if"], "inputs.task == 'contracts'")
-        self.assertEqual(jobs["approve"]["if"], "inputs.task == 'approve'")
-        self.assertEqual(jobs["merge"]["if"], "inputs.task == 'merge'")
         self.assertEqual(jobs["contracts"]["needs"], "resolve")
-
-    def test_the_automation_jobs_do_not_depend_on_the_channel(self) -> None:
-        jobs = self.workflow["jobs"]
-        for name in ("approve", "merge"):
-            self.assertNotIn("needs", jobs[name], name)
         self.assertEqual(
             jobs["resolve"]["if"], "inputs.task == 'verify' || inputs.task == 'contracts'"
         )
