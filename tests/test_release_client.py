@@ -47,7 +47,10 @@ class GeneratorTest(unittest.TestCase):
             "        type: boolean\n        default: true\njobs: {}\n"
         )
         (workflows / "codeql.yml").write_text("on: {workflow_call: {}}\njobs: {}\n")
-        (workflows / "release-build.yml").write_text("on: {workflow_call: {}}\njobs: {}\n")
+        (workflows / "release-build.yml").write_text(
+            "on:\n  workflow_call:\n    inputs:\n      release_plan_artifact:\n"
+            "        type: string\n        required: true\njobs: {}\n"
+        )
         return root
 
     def test_declared_validator_inputs_survive_every_render(self):
@@ -84,6 +87,44 @@ class GeneratorTest(unittest.TestCase):
                 rendered[".github/workflows/quality-gate.yml"],
             )
             self.assertEqual((root / installer.POLICY_FILE).read_text(), policy_source)
+
+    def test_unversioned_policy_does_not_ship_the_versioned_suite(self):
+        """A consumer must never import a module the renderer did not write."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary)
+            (root / installer.POLICY_FILE).write_text(json.dumps(self.policy))
+            files = installer.render(root)
+            self.assertNotIn(".github/release-tests/test_versioned_release.py", files)
+            self.assertIn(".github/release-tests/test_release_control.py", files)
+            for name, source in files.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(source)
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover",
+                 "-s", ".github/release-tests", "-p", "test_release_control.py"],
+                cwd=root, capture_output=True, text=True, check=False, timeout=600,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+            self.assertIn("skipped", result.stderr)
+            (root / ".release-policy.json").write_text(
+                json.dumps(
+                    dict(
+                        self.policy,
+                        versioning={
+                            "schema": 1,
+                            "promotion": "promote-bytes",
+                            "files": [{"path": "VERSION", "format": "text"}],
+                        },
+                    )
+                )
+            )
+            versioned = installer.render(root)
+            self.assertIn(".github/release-tests/test_versioned_release.py", versioned)
+            self.assertIn(
+                "this policy renders no versioned release suite",
+                versioned[".github/release-tests/test_release_control.py"],
+            )
 
     def test_undeclared_validator_input_is_rejected(self):
         """An input the callee does not declare is dropped silently by GitHub."""
