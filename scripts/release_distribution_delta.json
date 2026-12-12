@@ -2095,6 +2095,107 @@
               "after": "                    \"api\", \"--hostname\", rc.GITHUB_HOSTNAME, \"--include\", \"--method\", \"GET\",\n                    \"--allow-escape-sequences\",\n"
             }
           ]
+        },
+        {
+          "before_sha256": "d9629ba83537cac9e7812f3abe4b05ce83bdd1017da2a31e28c7dea0b6dad6be",
+          "after_sha256": "ae734a1b4dd665878bb24679730739a20316d53a40dce9ca7bd40b37708cd1b2",
+          "canonical_source_before_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f",
+          "canonical_source_sha256": "04c91393e6e532d91e5115feced039baa67341a9c3687e48185975ac56a47a64",
+          "hunks": [
+            {
+              "before": "                self.assertTrue(previous[0]() is None, \"failed stdout is still retained\")\n",
+              "after": "                self.assertIsNone(previous[0](), \"failed stdout is still retained\")\n"
+            },
+            {
+              "before": "        with patch.object(rc, \"run_process\", return_value=first):\n            with self.assertRaisesRegex(rc.GitHubError, \"before the advertised terminal page\"):\n                rc.GitHub(REPO).pages(\"releases\")\n",
+              "after": "        github = rc.GitHub(REPO)\n        with patch.object(rc, \"run_process\", return_value=first):\n            with self.assertRaisesRegex(rc.GitHubError, \"before the advertised terminal page\"):\n                github.pages(\"releases\")\n"
+            },
+            {
+              "before": "        first = http_response(stdout=b'[{\"id\":1}]').stdout\n        second = http_response(stdout=b'[{\"id\":2}]').stdout\n        with patch.object(rc, \"run_process\", return_value=subprocess.CompletedProcess(\n            [], 0, first + b\"\\n\" + second, b\"\",\n",
+              "after": "        first = http_response(stdout=b'[{\"id\":1}]').stdout\n        second = http_response(stdout=b'[{\"id\":2}]').stdout\n        github = rc.GitHub(REPO)\n        with patch.object(rc, \"run_process\", return_value=subprocess.CompletedProcess(\n            [], 0, first + b\"\\n\" + second, b\"\",\n"
+            },
+            {
+              "before": "            with self.assertRaisesRegex(rc.GitHubError, \"unadvertised response page\"):\n                rc.GitHub(REPO).pages(\"releases\")\n\n",
+              "after": "            with self.assertRaisesRegex(rc.GitHubError, \"unadvertised response page\"):\n                github.pages(\"releases\")\n\n"
+            },
+            {
+              "before": "                    {\"size\": 100, \"sha256\": \"0\" * 64}, rc.DownloadBudget(100),\n                )\n                with (\n                    patch.object(rc.subprocess, \"Popen\", side_effect=recording_popen),\n",
+              "after": "                    {\"size\": 100, \"sha256\": \"0\" * 64}, rc.DownloadBudget(100),\n                )\n                deadline = rc.time.monotonic() + 0.1\n                with (\n                    patch.object(rc.subprocess, \"Popen\", side_effect=recording_popen),\n"
+            },
+            {
+              "before": "                    rc._stream_asset(command, writer, deadline=rc.time.monotonic() + 0.1)\n",
+              "after": "                    rc._stream_asset(command, writer, deadline=deadline)\n"
+            },
+            {
+              "before": "        )\n        denied = PermissionError(\"test permission denial\")\n        with (\n            patch.object(rc, \"_require_nonreaping_wait_support\"),\n",
+              "after": "        )\n        denied = PermissionError(\"test permission denial\")\n        output = Output()\n        deadline = rc.time.monotonic() + 1\n        with (\n            patch.object(rc, \"_require_nonreaping_wait_support\"),\n"
+            },
+            {
+              "before": "            rc._stream_asset([\"gh\"], Output(), deadline=rc.time.monotonic() + 1)\n",
+              "after": "            rc._stream_asset([\"gh\"], output, deadline=deadline)\n"
+            },
+            {
+              "before": "        termination_error = OSError(\"group signaling failed\")\n        with (\n",
+              "after": "        termination_error = OSError(\"group signaling failed\")\n        deadline = rc.time.monotonic() + 1\n        output = self._Output()\n        with (\n"
+            },
+            {
+              "before": "            self.assertRaisesRegex(OSError, \"group signaling failed\"),\n        ):\n            rc._stream_asset([\"/usr/bin/gh\"], self._Output(), deadline=rc.time.monotonic() + 1)\n\n        close_fd.assert_called_once_with(1234)\n",
+              "after": "            self.assertRaisesRegex(OSError, \"group signaling failed\"),\n        ):\n            rc._stream_asset([\"/usr/bin/gh\"], output, deadline=deadline)\n\n        close_fd.assert_called_once_with(1234)\n"
+            },
+            {
+              "before": "            rc._accept_asset_status(frame, bytearray(), None, launch)\n\n        with (\n            patch.object(rc, \"_require_nonreaping_wait_support\"),\n",
+              "after": "            rc._accept_asset_status(frame, bytearray(), None, launch)\n\n        output = self._Output()\n        deadline = rc.time.monotonic() + 1\n        with (\n            patch.object(rc, \"_require_nonreaping_wait_support\"),\n"
+            },
+            {
+              "before": "            self.assertRaisesRegex(rc.GitHubError, \"termination failed; descendants may still be running\") as raised,\n        ):\n            rc._stream_asset([\"/usr/bin/gh\"], self._Output(), deadline=rc.time.monotonic() + 1)\n\n        signal_group.assert_called_once_with(process)\n",
+              "after": "            self.assertRaisesRegex(rc.GitHubError, \"termination failed; descendants may still be running\") as raised,\n        ):\n            rc._stream_asset([\"/usr/bin/gh\"], output, deadline=deadline)\n\n        signal_group.assert_called_once_with(process)\n"
+            },
+            {
+              "before": "        with patch.object(rc, \"run_process\", return_value=self.response(jobs)):\n            with self.assertRaisesRegex(rc.ReleaseError, \"successful, completed Release gate\"):\n                rc.validate_run(rc.GitHub(REPO), run(), {\"default_branch\": \"main\"}, SHA, 1, completed=True)\n",
+              "after": "        github = rc.GitHub(REPO)\n        run_payload = run()\n        with patch.object(rc, \"run_process\", return_value=self.response(jobs)):\n            with self.assertRaisesRegex(rc.ReleaseError, \"successful, completed Release gate\"):\n                rc.validate_run(github, run_payload, {\"default_branch\": \"main\"}, SHA, 1, completed=True)\n"
+            },
+            {
+              "before": "            with self.subTest(recover=recover), patch.object(rc, \"run_process\", side_effect=responses) as command, patch.object(rc.time, \"sleep\"):\n                if recover:\n                    self.assertEqual(rc.GitHub(REPO).pages(\"actions/runs/17/attempts/1/jobs\", \"jobs\"), self.jobs())\n                else:\n                    with self.assertRaises(rc.GitHubError):\n                        rc.GitHub(REPO).pages(\"actions/runs/17/attempts/1/jobs\", \"jobs\")\n",
+              "after": "            github = rc.GitHub(REPO)\n            with self.subTest(recover=recover), patch.object(rc, \"run_process\", side_effect=responses) as command, patch.object(rc.time, \"sleep\"):\n                if recover:\n                    self.assertEqual(github.pages(\"actions/runs/17/attempts/1/jobs\", \"jobs\"), self.jobs())\n                else:\n                    with self.assertRaises(rc.GitHubError):\n                        github.pages(\"actions/runs/17/attempts/1/jobs\", \"jobs\")\n"
+            },
+            {
+              "before": "        \"\"\"Publisher cancellation after order reads is checked before ledger CAS.\"\"\"\n        from test_versioned_release import LedgerGitHub, policy as version_policy, state\n",
+              "after": "        \"\"\"Publisher cancellation after order reads is checked before ledger CAS.\"\"\"\n        # The versioned suite ships only for a policy that renders versioning.\n        if not (Path(__file__).resolve().parent / \"test_versioned_release.py\").is_file():\n            self.skipTest(\"this policy renders no versioned release suite\")\n        from test_versioned_release import LedgerGitHub, policy as version_policy, state\n"
+            },
+            {
+              "before": "                    with self.assertRaisesRegex(rc.GitHubError, \"asset download exceeded\"):\n                        rc.GitHub(REPO).download_asset(\"releases/assets/42\", writer)\n",
+              "after": "                    github = rc.GitHub(REPO)\n                    with self.assertRaisesRegex(rc.GitHubError, \"asset download exceeded\"):\n                        github.download_asset(\"releases/assets/42\", writer)\n"
+            },
+            {
+              "before": "            asset.write_bytes(b\"package\")\n            for release_id in (0, -1, True, \"01\", \"42/assets?other=1\", None):\n",
+              "after": "            asset.write_bytes(b\"package\")\n            github = rc.GitHub(REPO)\n            for release_id in (0, -1, True, \"01\", \"42/assets?other=1\", None):\n"
+            },
+            {
+              "before": "                        rc.GitHub(REPO).upload(RC_TAG, asset, release_id=release_id)\n",
+              "after": "                        github.upload(RC_TAG, asset, release_id=release_id)\n"
+            },
+            {
+              "before": "\n            gh = rc.GitHub(REPO)\n            with (\n                patch.object(rc, \"download_asset\", side_effect=mutate_during_download),\n",
+              "after": "\n            gh = rc.GitHub(REPO)\n            budget = rc.DownloadBudget(21)\n            with (\n                patch.object(rc, \"download_asset\", side_effect=mutate_during_download),\n"
+            },
+            {
+              "before": "                        gh, item, asset, budget=rc.DownloadBudget(21), expected=expected,\n",
+              "after": "                        gh, item, asset, budget=budget, expected=expected,\n"
+            },
+            {
+              "before": "                with self.assertRaises(rc.ReleaseError):\n                    rc.validate_run(self.gh, run(), self.gh.info, SHA, 1, completed=True)\n",
+              "after": "                current = run()\n                with self.assertRaises(rc.ReleaseError):\n                    rc.validate_run(self.gh, current, self.gh.info, SHA, 1, completed=True)\n"
+            },
+            {
+              "before": "        }\n        with patch.object(self.gh, \"api\", return_value=terminal), \\\n",
+              "after": "        }\n        proof = rc.ExecutionJobProof(700, 800, 900, \"runner-example\")\n        with patch.object(self.gh, \"api\", return_value=terminal), \\\n"
+            },
+            {
+              "before": "                self.gh, 99, SHA, 2,\n                publisher_proof=rc.ExecutionJobProof(700, 800, 900, \"runner-example\"),\n                publisher_run=current,\n",
+              "after": "                self.gh, 99, SHA, 2,\n                publisher_proof=proof,\n                publisher_run=current,\n"
+            }
+          ],
+          "canonical_fragments": []
         }
       ],
       "test_only_successor_layers": [
@@ -2330,6 +2431,84 @@
             }
           ],
           "canonical_source_sha256": "e12112ab35d129f7be3e88fd487f2307f4926c7d96da7b966fe898516a77803f"
+        },
+        {
+          "base_sha256": "ae734a1b4dd665878bb24679730739a20316d53a40dce9ca7bd40b37708cd1b2",
+          "layers": [
+            {
+              "before_sha256": "ae734a1b4dd665878bb24679730739a20316d53a40dce9ca7bd40b37708cd1b2",
+              "after_sha256": "0cd4e4a5d528be2a3cdc4dc37cf23398fdd3708cbf9658e949c539d3e4b4662f",
+              "canonical_source_sha256": "04c91393e6e532d91e5115feced039baa67341a9c3687e48185975ac56a47a64",
+              "hunks": [
+                {
+                  "before": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n",
+                  "after": "class PublishBoundaryOrderingTests(unittest.TestCase):\n    def _publish_package(self, client, *, confirm_publish=None, confirm_final_publish=None):\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n    def test_final_exact_publisher_read_after_tag_blocks_patch_if_terminal(self):\n"
+                },
+                {
+                  "before": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"status\": self.publisher_status, \"conclusion\": conclusion}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            def confirm_publish():\n                events.append((\"full-publisher-validation\", \"GET\"))\n                client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n            def confirm_final_publish():\n                events.append((\"confirm-publisher-attempt\", \"GET\"))\n                current = client.api(\"actions/runs/99/attempts/1\")\n                rc.require_active_attempt(current, current)\n\n            client = Client()\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_publish=confirm_publish,\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        def confirm_publish():\n            events.append((\"full-publisher-validation\", \"GET\"))\n            client.pages(\"actions/runs/99/attempts/1/jobs\")\n\n        def confirm_final_publish():\n            events.append((\"confirm-publisher-attempt\", \"GET\"))\n            current = client.api(\"actions/runs/99/attempts/1\")\n            rc.require_active_attempt(current, current)\n\n        client = Client()\n        with self.assertRaisesRegex(rc.ReleaseError, \"Execution attempt is not active\"):\n            self._publish_package(\n                client, confirm_publish=confirm_publish,\n                confirm_final_publish=confirm_final_publish,\n            )\n\n"
+                },
+                {
+                  "before": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                if path == \"releases/20\" and method == \"PATCH\":\n                    return {\"id\": 20, \"tag_name\": \"v1.2.3\", \"draft\": False,\n                            \"prerelease\": True,\n                            \"html_url\": \"https://example.invalid/release\"}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n",
+                  "after": "                            \"object\": {\"type\": \"commit\", \"sha\": self.tag_sha}}\n                raise AssertionError(f\"Unexpected API call {method} {path}\")\n"
+                },
+                {
+                  "before": "\n        with tempfile.TemporaryDirectory() as temporary:\n            directory = Path(temporary)\n            (directory / \"package.bin\").write_bytes(b\"package\")\n\n            client = Client()\n\n            def confirm_final_publish():\n                events.append((\"final-source-ref-read\", \"GET\"))\n                # Simulate the tag moving during the final attempt/branch/source\n                # observations, after the first check in the bounded window.\n                self.assertEqual(client.tag_reads, 1)\n                client.tag_sha = \"b\" * 40\n\n            with (\n                patch.object(rc, \"verify_required_signatures\"),\n                patch.object(rc, \"reject_restricted_assets\"),\n                patch.object(rc, \"ensure_absent\"),\n                patch.object(rc, \"check_workflow_publication\"),\n                patch.object(rc, \"verify_uploaded_asset\"),\n                self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"),\n            ):\n                rc._publish_prepared(\n                    client, \"v1.2.3\", SHA, directory, True, \"notes\",\n                    confirm_final_publish=confirm_final_publish,\n                )\n\n",
+                  "after": "\n        client = Client()\n\n        def confirm_final_publish():\n            events.append((\"final-source-ref-read\", \"GET\"))\n            # Simulate the tag moving during the final attempt/branch/source\n            # observations, after the first check in the bounded window.\n            self.assertEqual(client.tag_reads, 1)\n            client.tag_sha = \"b\" * 40\n\n        with self.assertRaisesRegex(rc.ReleaseError, \"Tag moved before publication\"):\n            self._publish_package(client, confirm_final_publish=confirm_final_publish)\n\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "0cd4e4a5d528be2a3cdc4dc37cf23398fdd3708cbf9658e949c539d3e4b4662f",
+              "after_sha256": "3ed1051094eee6dc7fe5b9971bfff057a48f89ca2e1253bb01f46e4fa7e9de17",
+              "canonical_source_sha256": "04c91393e6e532d91e5115feced039baa67341a9c3687e48185975ac56a47a64",
+              "hunks": [
+                {
+                  "before": "\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n",
+                  "after": "\n    def recorded_job(self, **changes):\n        \"\"\"The attempt-1 record Actions copies unchanged into the next attempt.\"\"\"\n        recorded = {'name': 'checks / CI gate', 'head_sha': SHA, 'run_attempt': 1,\n                    'status': 'completed', 'conclusion': 'success',\n                    'started_at': '2026-11-03T01:01:00Z',\n                    'completed_at': '2026-11-03T01:05:00Z',\n                    'steps': [{'name': 'Check', 'status': 'completed', 'conclusion': 'success',\n                               'started_at': '2026-11-03T01:02:00Z',\n                               'completed_at': '2026-11-03T01:04:00Z'}]}\n        recorded.update(changes)\n        return recorded\n\n    def test_failed_only_rerun_accepts_the_execution_it_reports_unchanged(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n        self.gh.pages.assert_called_once_with('actions/runs/123/attempts/1/jobs', 'jobs')\n\n    def test_copied_success_accepts_a_record_without_attempt_number(self):\n        recorded = self.recorded_job()\n        del recorded['run_attempt']\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_keeps_its_own_setup_timestamp_skew(self):\n        recorded = self.recorded_job(steps=[\n            {'name': 'Set up job', 'number': 1, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:00:59Z', 'completed_at': '2026-11-03T01:01:00Z'},\n            {'name': 'Check', 'number': 2, 'status': 'completed', 'conclusion': 'success',\n             'started_at': '2026-11-03T01:02:00Z', 'completed_at': '2026-11-03T01:04:00Z'}])\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        self.gh.pages.return_value = [recorded]\n        self.check()\n\n    def test_copied_success_must_match_its_recorded_steps_exactly(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=[{**recorded['steps'][0], 'name': 'Run checks'}])\n        self.gh.pages.return_value = [recorded]\n        with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n            self.check()\n\n    def test_unrecorded_earlier_success_and_foreign_attempts_are_not_accepted(self):\n        recorded = self.recorded_job()\n        self.job.update(started_at=recorded['started_at'], completed_at=recorded['completed_at'],\n                        steps=deepcopy(recorded['steps']))\n        for reported in ([], [self.recorded_job(run_attempt=2)],\n                         [self.recorded_job(head_sha='b' * 40)],\n                         [self.recorded_job(conclusion='failure')], 'not a list'):\n            with self.subTest(reported=reported):\n                self.gh.pages.return_value = reported\n                with self.assertRaisesRegex(rc.ReleaseError, 'predates'):\n                    self.check()\n\n    def test_old_steps_cannot_hide_under_new_job_timestamps(self):\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "3ed1051094eee6dc7fe5b9971bfff057a48f89ca2e1253bb01f46e4fa7e9de17",
+              "after_sha256": "adf3f398e5089dc01b36804029ee2cf1976c7786f96df8bfd25a75d8e73892c8",
+              "canonical_source_sha256": "04c91393e6e532d91e5115feced039baa67341a9c3687e48185975ac56a47a64",
+              "hunks": [
+                {
+                  "before": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n",
+                  "after": "sys.path.insert(0, str(ROOT / \"scripts\"))\nasync_process_module = importlib.import_module(\"async_process\")\n\n\ndef release_runner_supported() -> bool:\n    \"\"\"Whether the supervised release runner may start on this host.\"\"\"\n    try:\n        async_process_module._require_supported_runtime()\n    except NotImplementedError:\n        return False\n    return True\n\n\nRELEASE_PROCESS_RUNNER = unittest.skipUnless(\n    release_runner_supported(),\n    \"release process runner requires Linux Python 3.12+ or macOS Python 3.13+ with waitid(WNOWAIT)\",\n)\nSPEC = importlib.util.spec_from_file_location(\"release_control\", ROOT / \"scripts/release_control.py\")\nrc = importlib.util.module_from_spec(SPEC)\n"
+                },
+                {
+                  "before": "\n\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n",
+                  "after": "\n\n@RELEASE_PROCESS_RUNNER\nclass AssetStreamCleanupTests(unittest.TestCase):\n    \"\"\"Ensure a timed-out streaming helper cannot leave pipe-holding descendants.\"\"\"\n"
+                },
+                {
+                  "before": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n",
+                  "after": "        self.assertEqual(command.call_count, len(paths) + 2)\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_resolves_and_runs_real_gh_from_path(self):\n"
+                },
+                {
+                  "before": "            )\n\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n",
+                  "after": "            )\n\n    @RELEASE_PROCESS_RUNNER\n    @unittest.skipUnless(os.name == \"posix\", \"the supervised asset downloader requires POSIX\")\n    def test_download_asset_real_gh_timeout_is_not_retried(self):\n"
+                }
+              ]
+            },
+            {
+              "before_sha256": "adf3f398e5089dc01b36804029ee2cf1976c7786f96df8bfd25a75d8e73892c8",
+              "after_sha256": "0b9f4c5c594920d7033886e85d6fff67e978b0c612097e9ffe5e5064b9bb1fdd",
+              "canonical_source_sha256": "04c91393e6e532d91e5115feced039baa67341a9c3687e48185975ac56a47a64",
+              "hunks": [
+                {
+                  "before": "    def test_reviewers_are_required(self):\n        \"\"\"Reviewers are required.\"\"\"\n        for environment in (\n            {\"name\": \"release\", \"protection_rules\": []},\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"wait_timer\", \"wait_timer\": 1}],\n            },\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"required_reviewers\", \"reviewers\": []}],\n            },\n        ):\n            with self.subTest(environment=environment):\n                self.gh.environment = environment\n                self.reject_promotion()\n\n",
+                  "after": "    def test_release_environment_is_required(self):\n        \"\"\"A publication still has to run inside the repository's environment.\"\"\"\n        for environment in (\n            {\"name\": \"production\"},\n            {\"name\": \"\", \"protection_rules\": []},\n        ):\n            with self.subTest(environment=environment):\n                self.gh.environment = environment\n                self.reject_promotion()\n\n    def test_environment_without_reviewers_publishes_unattended(self):\n        \"\"\"An environment without reviewers must not block an unattended stable.\"\"\"\n        for environment in (\n            {\"name\": \"release\", \"protection_rules\": []},\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"wait_timer\", \"wait_timer\": 1}],\n            },\n            {\n                \"name\": \"release\",\n                \"protection_rules\": [{\"type\": \"required_reviewers\", \"reviewers\": []}],\n            },\n        ):\n            with self.subTest(environment=environment):\n                self.setUp()\n                self.gh.environment = environment\n                result = rc.promote(self.args)\n                self.assertEqual(result[\"tag\"], \"v1.2.3\")\n                self.assertIn(\n                    (\"git/refs\", \"POST\", {\"ref\": \"refs/tags/v1.2.3\", \"sha\": SHA}),\n                    self.gh.writes,\n                )\n\n"
+                }
+              ],
+              "canonical_source_before_sha256": "ede2acf99e6b8b084c47e7eb27c66f1edc0dac73afc9485173854fee5cd92272"
+            }
+          ]
         }
       ],
       "previous_after_sha256": "6849e12cd04f1e54a6fc8b8bea7695636cf0d7e3999540dca794943e93b1a34b"
@@ -2900,6 +3079,59 @@
               "after": "Approve the pending `release` environment in GitHub Actions when the environment\nstill asks for reviewers; an environment without that rule starts the publisher\nimmediately. The publisher verifies the RC's successful run/attempt, default\nbranch ancestry, Release gate, immutable evidence and every payload checksum.\nStable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or\nforce-tag option exists. Expired/missing evidence requires a new RC. A partial\nupload remains an unpublished draft; inspect it before any manual recovery."
             }
           ]
+        },
+        {
+          "before_sha256": "7643cfbde994a1557f46ad25f7ebb7b1654d7a7373ecc0f1f7c35298a1ec858e",
+          "after_sha256": "edb2a0d8bcf7066023db110dda2a08e1fe97391dd349768a95da0d5eacd9f096",
+          "canonical_source_before_sha256": "65e10335ac18d6b3ca8e56789e0633a8baf3c9f3545e7dfd0ac963986a401597",
+          "canonical_source_sha256": "edb2a0d8bcf7066023db110dda2a08e1fe97391dd349768a95da0d5eacd9f096",
+          "hunks": [
+            {
+              "before": "# CI and release operations \u2014 open-ott-play/ottplay-foss\n",
+              "after": "# CI and release operations \u2014 victron-venus/venus-os-ci-toolkit\n"
+            },
+            {
+              "before": "Documentation-only skipping applies to PR and merge-queue validation. Main-branch\npushes, manual dispatch, scheduled runs and release qualification retain the full\nrelease path, even with `change_scope` enabled. This preserves security and contract\nchecks and avoids leaving an in-flight release without a replacement when the\ndefault branch advances. The configured nightly policy is unchanged.\n",
+              "after": "Documentation-only PRs may skip expensive validation after explicit opt-in.\nMain-branch release pushes, manual dispatch and scheduled runs keep full\npreparation and qualification. A newer automatic run supersedes unfinished\ncandidates, so it must remain eligible to replace them and run the required\nsecurity checks. Release-note files parsed by contracts remain required inputs.\nThe configured nightly policy is unchanged.\n\n## Live release execution\n\nRelease steps pass the official `job.check_run_id` context as\n`RELEASE_EXECUTION_CHECK_RUN_ID`. If aggregate run metadata is delayed, the\npublisher first checks the exact attempt, then may match this identifier to the\nunique attempt job's exact GitHub `check_run_url`. The job must still be executing\non the current runner with a current-attempt executing step. Display names and\nmatrix labels do not identify the job. The shared five-minute deadline and all\nprerequisite gates remain required; terminal or conflicting metadata fails.\nOlder workflows and hosts without this context keep the strict aggregate-status\npath. Adopt both the reviewed generated workflow and publisher together.\nAmbiguous-create confirmation uses a fresh bounded job read, never a saved status.\nCompleted historical RCs still require successful terminal validation.\n"
+            },
+            {
+              "before": "- `.github/workflows/native-parity.yml`\n- `.github/workflows/codeql.yml`\n- `.github/workflows/dependency-review.yml`\n- `.github/workflows/container-validation.yml`\n\nThe validation paths have different coverage:\n\n- PRs and merge queues run the five workflows above after `scope` and\n  `workflow-contracts`. Nightlies, RCs and final builds select the same default\n  set through `release-quality-gate.yml`.\n- Beta releases select `beta-checks.yml` instead of those five workflows. After\n  `scope` and `workflow-contracts`, its existing job runs `npm ci`, the declared\n  test inventory check, lint, typecheck and `test:unified`, in that order. The\n  inventory check fails before the remaining steps if test declarations are\n  incomplete; it does not execute the declared tests or replace full CI.\n- Both gates also require release tooling contracts after `scope`, including\n  the Python contracts, download retry regression and committed version check.\n  The release build depends on successful preparation and the validation gate,\n  so an inventory failure prevents platform builds without adding another job.\n\nBeta lint, typecheck and `test:unified` overlap with full CI (`npm test` includes\n`test:unified` through `test:port`). They do not cover the full frontend, Python,\nRust, native, remote integration or browser suites. In particular, a beta built\nfrom a parent commit cannot validate changes to `ci.yml` in a later PR; matching\ncommand names are not evidence for another source or workflow revision.\n\nRelease packaging applies the frozen version plan before compilation and checks\nthe resulting versioned artifacts. Release browser checks consume that build's\nartifact ID and channel, with extended coverage for RC/stable; CI browser checks\nconsume the CI artifact. These artifact checks remain required even when source\nchecks overlap. A beta cannot be promoted to stable; it needs a fully validated RC.\n",
+              "after": "- `.github/workflows/security-required.yml`\n- `.github/workflows/contract-tests.yml`\n\nThis repository's generated release pipeline omits `concurrency.queue`. It still\nnever cancels a running publication (`cancel-in-progress: false`), but it keeps the\nsingle pending run GitHub queues by default instead of the 100 that `queue: max`\nallows, because this repository's own workflow linter reports the key as an\nunexpected `concurrency` entry (actionlint 1.7.12, rhysd/actionlint#654). The\ndeclaration is `\"release_concurrency\": {\"queue\": \"single\"}` in\n`.release-policy.json`. Restore `max` once that lint step runs\n`scripts/actionlint_compat.py`, which validates the field and blanks only it in\nthe lint copy.\n"
+            },
+            {
+              "before": "\nThe standalone macOS ARM64 server has a separate\n[build, acceptance and preparation path](macos-server-release.md). Its executable\nis not replaced by updating the web archive or the Tauri application.\n",
+              "after": ""
+            },
+            {
+              "before": "Before publication starts, use **Re-run all jobs** only if the allocator and\nrelease policy permit reuse of that reservation. Recreate every required input\nin the same attempt; older packages must not fill missing current builds. After\npublication starts, or its result is partial or uncertain, inspect existing tags,\nreleases and assets before a policy-authorized new run. Never reset the ledger or\n",
+              "after": "**Re-run failed jobs** can retain successful checks and packages from an older\nattempt, so it is insufficient when publication requires fresh inputs from the\ncurrent attempt. Before publication starts, read back the release ledger and\nexisting tags and releases. If the reservation is still eligible, its build\nnumber is above the publication floor, and the candidate tag is absent, use\n**Re-run all jobs** on the same run only when the allocator and release policy\npermit it. Recreate every required input in the same attempt; older packages\nmust not fill missing current builds.\n\nOnce the publication floor has consumed the build number, use a policy-authorized\nnew workflow run and reservation. If publication started or its external result\nis partial or uncertain, inspect existing tags, releases and assets first; an\nimmutable tag may also require a new base version. Never reset the ledger or\n"
+            },
+            {
+              "before": "their existing checks. A race after the final check can still fail publication;\ninspect the error and dispatch a fresh run at current HEAD, never reset the ledger.\n",
+              "after": "their existing checks. Automatic publication validates the captured default-branch\nsource before consuming the reservation, then checks the default branch and source\nagain after uploads, immediately before publishing the draft. A detected late\nchange leaves the draft unpublished and the consumed reservation intact. The last\ncheck and GitHub PATCH are not atomic; inspect any error and dispatch a fresh run\nat current HEAD, never reset the ledger.\n"
+            },
+            {
+              "before": "Assets are uploaded to the draft's known release ID, using one bounded request\nper file. Publication does not repeat a tag lookup for each upload: a draft may\nnot appear in the published-release-by-tag API. Each response must confirm a\ncreated asset with the expected name and size; the final verification still\ndownloads and checks every payload before making the release public. A timeout,\nincomplete response or upload conflict stops publication without retrying or\noverwriting the asset. Preserve the draft and its evidence for inspection;\ndo not reset the version allocation ledger to reuse the failed build number.\n",
+              "after": "Assets are uploaded to the draft's known release ID. Publication does not\nrepeat a tag lookup for each upload: a draft may not appear in the\npublished-release-by-tag API. After a non-201 response, timeout or malformed\nresponse, the publisher reads the complete asset inventory for that exact release\nID. An exact name, size and digest match confirms the upload; if the API omits its\ndigest, the publisher downloads and hashes that exact asset. The final verification\nstill downloads and checks every payload before making the release public.\n\nOnly an explicit HTTP 500, 502, 503 or 504 followed by a successful complete\ninventory showing the exact asset name absent allows one retry. A timeout, lost\nor malformed HTTP response, or any other status never authorizes a retry, but an\nexact matching inventory may still confirm that upload. Conflicting assets,\nmalformed or unavailable inventory, or an asset still absent after the permitted\nretry stop publication. No retry overwrites or deletes an asset. The bounded\nerror records the attempt, HTTP outcome when available, and reconciliation state\nwithout response bodies or credentials. Preserve the draft and its evidence for\ninspection; do not reset the version allocation ledger to reuse the failed build\nnumber.\n"
+            },
+            {
+              "before": "match its expected size and SHA-256. Authentication failures, transfer timeouts,\nand cancellations are not retried, and publication writes are never replayed.\n",
+              "after": "match its expected size and SHA-256. Authentication failures, download timeouts\nand cancellations are not retried. Publication writes other than the bounded\nupload exception above are never replayed.\n"
+            },
+            {
+              "before": "\nIf publication partially fails, inspect the existing immutable version tags before\n",
+              "after": "\nEach mapped destination needs a usable login before the payload verification\ndownloads anything; otherwise the run stops with\n`No registry credentials for <host>; run docker login for that registry and retry`.\n`docker login` is enough: `credsStore` and `credHelpers` entries are resolved\nthrough the matching `docker-credential-*` helper, including the\n`https://index.docker.io/v1/` key Docker uses for Docker Hub, and a helper that\nreports an OAuth refresh token as the `<token>` username keeps its identity-token\nsemantics. A `skopeo login` found in skopeo's own auth files is accepted without\na docker login. Setting `REGISTRY_AUTH_FILE` is the operator override: the tool\nthen contributes no credentials of its own. The generated credential file is\ncreated with `0600` permissions and passed only to the skopeo commands, so the\nshell's `DOCKER_CONFIG` is left untouched.\n\nIf publication partially fails, inspect the existing immutable version tags before\n"
+            },
+            {
+              "before": "- Retains web/server, desktop, iOS and Full Capacitor Android APK targets. The independent Kotlin Android app and Play Store publication belong to open-ott-play/ottplay-android.\n- Classic emitted bundle smoke and ES5 checks are required, in addition to TypeScript checks.\n- Physical TV/STB firmware, decoders, live IPTV streams and DRM are separate acceptance checks.\n- OCI container archives are promoted without rebuild; deployment remains explicit.\n- Tauri bundle metadata keeps the base SemVer because MSI rejects beta and RC labels. Under promote-bytes, RC and stable package/Cargo version fields use the final base version from the version plan; the full candidate tag, source and run identity remain in manifests and receipts.\n- Production automatic updating is not configured: updater public key is a placeholder and latest.json is not generated. Manual installers are supported; unsigned iOS packages need operator signing/sideloading.\n- Full Capacitor APKs are signed with the established update certificate and preserve the play.ott.foss application ID and localhost settings origin. Android installation may require on-device permission/confirmation.\n- The separate Capacitor 6 API 22 APK supports Android 5.1/6 devices with WebView 60+. It shares the Full application ID, profile origin and signing certificate; modern devices keep Capacitor 8. Both APKs are built for beta/RC and promoted unchanged to stable.\n- LG webOS delivery includes one unprivileged hosted web-app IPK for Developer Mode and an existing Homebrew Channel. The launcher loads the canonical HTTPS player and requires network access; it is not an LG Content Store package. Numeric installer versions use 1.0.<frozen build number>; RC-to-stable promotion preserves the package and feed bytes.\n- Samsung Tizen TV delivery bundles the shared web player in an unsigned WGT. Installation requires an existing Samsung author/distributor profile accepted by the target TV; certificates stay on the operator computer. Family Hub is a separate, unqualified installation target. Frozen build numbers are projected into bounded numeric widget versions; RC-to-stable promotion preserves package bytes.\n",
+              "after": "- Tooling contracts cover candidate/promotion rejection cases. Retired legacy publisher/dispatcher entry points now fail with a migration message; consumers pinned to older toolkit SHAs must migrate explicitly.\n- ci.yml already runs CodeQL; security-required.yml adds strict full-source Trivy without duplicate language analysis.\n- Source candidates carry an explicit inventory of toolkit source and are accepted by installing locked dependencies and running contracts against the extracted archive.\n- The source distribution version is independent of immutable workflow references. Publishing a candidate does not update consumers or establish device or deployment acceptance.\n"
+            },
+            {
+              "before": "\n## Maintaining documentation scope safely\n\nThe CI Toolkit correction is recorded at\n[`56863cf0beed5ab97c4f27d7adb5aedb83c758d5`](https://github.com/victron-venus/venus-os-ci-toolkit/commit/56863cf0beed5ab97c4f27d7adb5aedb83c758d5).\nThis project has a channel-specific `release-quality-gate.yml` wrapper, so the\ngeneric `--change-scope-only` migration deliberately rejects its graph. Maintain\nthis adapter explicitly: preserve the prepared release channel and keep\n`FORCE_FULL: 'true'` in both the outer release pipeline and the inner release\nvalidation classifier. Do not reinstall the entire release engine to update\nonly documentation routing.\n\nRun the durable contract after reviewing scope changes:\n\n```sh\npython3 -m unittest discover -s .github/workflow-tests -p test_release_scope.py\n```\n\nThe existing `toolkit_revision` fields record historical release-engine\nprovenance. The always-run contract rejects an older generator's documentation\nskip; ordinary-documentation skipping applies only to PR and merge-group CI.\n\n### Documentation validation\n\nDocumentation-only pull requests still run the existing README, translation,\nmanual navigation, source-digest and local-link checks in the CI configuration\ncontracts job. The job calls `tests/test_readme_docs.cjs` unchanged and installs\nonly TypeScript, using the exact version, registry URL and integrity hash from\n`package-lock.json`. It does not install the frontend or native build toolchains.\nMissing documents and stale translated manuals fail this gate. Full source and\nrelease validation remain unchanged.\n",
+              "after": ""
+            }
+          ],
+          "canonical_fragments": []
         }
       ]
     },
@@ -3148,6 +3380,18 @@
               "after": "    if leader_exited or _process_has_exited(process):\n        return\n    try:\n        process.kill()\n    except OSError:\n"
             }
           ]
+        },
+        {
+          "before_sha256": "eed6643578688c6595e17abe96a34c35814f569de3c9e76f1b0a001c03b8065b",
+          "after_sha256": "38add2beeba6d2261546c107e8f24c6f7644874ecdebc94db4547088b1462b31",
+          "canonical_source_before_sha256": "39fe00ec1c31a9f37bde5337ebfaeded5cf5abe6faf977bd92defced8ee637ce",
+          "canonical_source_sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c",
+          "source_hunks": [
+            {
+              "before": "    try:\n        listing = subprocess.run(\n            [\"ps\", \"-o\", \"pid=,stat=\", \"-g\", str(pgid)],\n",
+              "after": "    try:\n        # Fixed local argv; the only variable is this runner's own group ID.\n        listing = subprocess.run(  # nosec B603, B607\n            [\"ps\", \"-o\", \"pid=,stat=\", \"-g\", str(pgid)],\n"
+            }
+          ]
         }
       ]
     },
@@ -3362,6 +3606,18 @@
               "after": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    # The build and release gate read the job output, not the step output; a\n    # prepare job that drops it would reserve a plan the downstream jobs skip.\n    outputs = prepare.get(\"outputs\")\n    if not isinstance(outputs, dict) or outputs.get(\"build\") != (\n        \"${{ steps.metadata.outputs.build }}\"\n    ):\n        raise ValueError(\n            \"Automatic push admission must publish the build job output\"\n        )\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n"
             }
           ]
+        },
+        {
+          "before_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
+          "after_sha256": "8272323147fff5bf46f623ba0ca47beae784c4d1e9276031a35fb92aaf3f8082",
+          "canonical_source_before_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+          "canonical_source_sha256": "d98969c53f9de43cb2be04607f5e2becb900cc3f7fa18d1db7e0c25c1804fcfc",
+          "source_hunks": [
+            {
+              "before": "import os\nimport subprocess\nfrom pathlib import Path\n",
+              "after": "import os\nimport subprocess  # nosec B404: fixed read-only Git argv, shell is never enabled\nfrom pathlib import Path\n"
+            }
+          ]
         }
       ],
       "previous_after_sha256": "82398ad56630b5b37b48b6210b8e9c8fa840c03de70ce6e83bcae8057f58a496"
@@ -3387,6 +3643,18 @@
             {
               "before": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n",
               "after": "    if len(classifiers) != 1 or len(receipts) != 1 or len(metadata) != 1:\n        raise ValueError(\"Missing or duplicate automatic push admission\")\n    reject_shell_override(workflow, [scope, prepare])\n    # The build and release gate read the job output, not the step output; a\n    # prepare job that drops it would reserve a plan the downstream jobs skip.\n    outputs = prepare.get(\"outputs\")\n    if not isinstance(outputs, dict) or outputs.get(\"build\") != (\n        \"${{ steps.metadata.outputs.build }}\"\n    ):\n        raise ValueError(\n            \"Automatic push admission must publish the build job output\"\n        )\n    expected = receipt_step(receipts[0].get(\"uses\", \"\"))\n    # Workflow contracts use BaseLoader; normalize its scalar representation.\n    expected[\"with\"][\"include-hidden-files\"] = \"true\"\n"
+            }
+          ]
+        },
+        {
+          "before_sha256": "905ec561eeb4ca32f5244bea641d6c0b50027bd48f10670256bac1675e522bcd",
+          "after_sha256": "8272323147fff5bf46f623ba0ca47beae784c4d1e9276031a35fb92aaf3f8082",
+          "canonical_source_before_sha256": "17542974a3f4308267dc541f62fa1e17f0d1226a4e75369d756c114d49c33bda",
+          "canonical_source_sha256": "d98969c53f9de43cb2be04607f5e2becb900cc3f7fa18d1db7e0c25c1804fcfc",
+          "source_hunks": [
+            {
+              "before": "import os\nimport subprocess\nfrom pathlib import Path\n",
+              "after": "import os\nimport subprocess  # nosec B404: fixed read-only Git argv, shell is never enabled\nfrom pathlib import Path\n"
             }
           ]
         }

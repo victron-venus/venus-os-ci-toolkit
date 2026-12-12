@@ -55,11 +55,14 @@ class FuzzPreflightTests(unittest.TestCase):
     def test_targeted_migration_preserves_custom_workflow_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for name in (".github/fuzz.json", ".release-policy.json", ".github/requirements-fuzz.txt",
+            for name in (".github/fuzz.json", ".github/requirements-fuzz.txt",
                          ".github/workflows/quality-gate.yml", ".github/workflows/release-pipeline.yml"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text((ROOT / name).read_text())
+            policy = json.loads((ROOT / ".release-policy.json").read_text())
+            policy["repository"] = "owner/consumer"
+            (root / ".release-policy.json").write_text(json.dumps(policy))
             source = root / ".github/workflows/release-pipeline.yml"
             source.write_text(source.read_text() + "# retain this reviewed consumer comment\n")
             first = installer.render_fuzz(root)

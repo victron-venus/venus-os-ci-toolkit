@@ -756,8 +756,9 @@ jobs:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             shutil.copytree(installer.ROOT / ".github/workflows", root / ".github/workflows")
-            shutil.copyfile(installer.ROOT / ".release-policy.json", root / ".release-policy.json")
-            # The canonical toolkit is itself a fuzz-enabled release consumer.
+            policy = json.loads((installer.ROOT / ".release-policy.json").read_bytes())
+            policy["repository"] = "owner/consumer"
+            (root / ".release-policy.json").write_text(json.dumps(policy), encoding="utf-8")
             shutil.copyfile(installer.ROOT / ".github/fuzz.json", root / ".github/fuzz.json")
             files = installer.render(root)
             for name in ("test_release_control.py", "test_github_missing_status.py",
