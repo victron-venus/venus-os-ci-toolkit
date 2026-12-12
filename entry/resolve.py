@@ -121,7 +121,7 @@ def boolean(value: object, name: str, default: bool) -> bool:
 def read_document(consumer: Path) -> dict:
     path = consumer / POLICY_PATH
     try:
-        return json.loads(path.read_text())  # NOSONAR: constant name joined to a resolved checkout
+        return json.loads(path.read_text())  # NOSONAR: constant policy name under a resolved checkout
     except FileNotFoundError:
         raise Rejection(EXIT_POLICY, f"{POLICY_PATH} is missing; the entry point fails closed") from None
     except (OSError, ValueError) as error:
@@ -175,9 +175,9 @@ def load_policy(consumer: Path, toolkit_repository: str) -> Policy:
 def git(toolkit: Path, *arguments: str) -> str:
     command = ["git", "-C", str(toolkit), *arguments]
     try:
-        completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell, no caller command
+        completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell  # NOSONAR
             command, text=True, capture_output=True, check=False
-        )  # NOSONAR: fixed argv list, shell disabled, arguments are internal literals
+        )
     except OSError as error:
         raise Rejection(EXIT_GIT, f"cannot run git: {error}") from None
     if completed.returncode != 0:
@@ -188,9 +188,9 @@ def git(toolkit: Path, *arguments: str) -> str:
 
 def optional_git(toolkit: Path, *arguments: str) -> str:
     command = ["git", "-C", str(toolkit), *arguments]
-    completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell, no caller command
+    completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell  # NOSONAR
         command, text=True, capture_output=True, check=False
-    )  # NOSONAR: fixed argv list, shell disabled, arguments are internal literals
+    )
     return completed.stdout.strip() if completed.returncode == 0 else ""
 
 
@@ -229,9 +229,9 @@ def require_on_main(toolkit: Path, policy: Policy, revision: str) -> None:
     if not policy.require_main_ancestry:
         return
     command = ["git", "-C", str(toolkit), "merge-base", "--is-ancestor", revision, MAIN_REF]
-    completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell, no caller command
+    completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell  # NOSONAR
         command, text=True, capture_output=True, check=False
-    )  # NOSONAR: fixed argv list, shell disabled, revision is a verified 40-character SHA
+    )
     if completed.returncode == 1:
         raise Rejection(
             EXIT_ANCESTRY,
@@ -339,7 +339,7 @@ def write_output(path: Path, resolution: Resolution) -> None:
         "channel": resolution.channel,
         "version": resolution.version,
     }
-    with path.open("a", encoding="utf-8") as output:  # NOSONAR: the workflow passes $GITHUB_OUTPUT
+    with path.open("a", encoding="utf-8") as output:  # NOSONAR: $GITHUB_OUTPUT from the workflow
         for key, value in values.items():
             output.write(f"{key}={value}\n")
 
@@ -370,9 +370,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"entry: exit {rejection.code}", file=sys.stderr)
         return rejection.code
     if arguments.github_output:
-        write_output(Path(arguments.github_output), resolution)
+        write_output(Path(arguments.github_output), resolution)  # NOSONAR: $GITHUB_OUTPUT
     if arguments.summary:
-        with Path(arguments.summary).open("a", encoding="utf-8") as output:
+        with Path(arguments.summary).open("a", encoding="utf-8") as output:  # NOSONAR: $GITHUB_STEP_SUMMARY
             output.write(summary(resolution, callers))
     if arguments.json:
         print(json.dumps(resolution.payload(), indent=2))
