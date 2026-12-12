@@ -6,6 +6,14 @@
 
 - release: grant a rendered caller every scope its callee declares. A called workflow can never widen what its caller grants, and GitHub refuses to start a pipeline whose caller omits a scope the callee declares: the run ends as `startup_failure` with no jobs and no log, so nothing reports why. The rendered `release-pipeline.yml` granted `build` only `contents: read` (plus `actions: read`) while a signing `release-build.yml` declares `id-token: write` for keyless signing, so every release pipeline of a repository that signs candidates stopped starting after a re-render. The renderer now widens each local call's job permissions to the union of the called workflow's declared scopes and refuses to write a caller that still cannot grant one; nothing is ever narrowed.
 
+### Upgrade
+
+Consumers take this fix by re-rendering: move `versioning.toolkit_revision`, any `runner_ladder.toolkit_ref` and every direct toolkit `@<sha>` caller to this commit, then run `scripts/install_release.py`. A repository that signs candidates gains the `id-token: write` grant its signing adapter already declared, so its release pipeline starts again; nothing else needs a declaration. Publishing this source release does not update consumer pins.
+
+### Security
+
+A rendered caller grants only what its called workflows declare: the renderer computes each local call's permissions from the callee's own `workflow_call` block, adds nothing beyond that union, and fails the render instead of writing a caller that cannot grant a scope. The fix restores the grants a real signing pipeline requires; it never widens a job past what the callee already declares, and GitHub still rejects a run whose caller omits one.
+
 ## [0.1.19] - 2026-12-11
 
 ### Fixed
