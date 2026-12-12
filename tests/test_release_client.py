@@ -88,6 +88,18 @@ class GeneratorTest(unittest.TestCase):
             )
             self.assertEqual((root / installer.POLICY_FILE).read_text(), policy_source)
 
+    def test_vendored_marker_is_written_once_per_file(self):
+        """A re-rendered source must not accumulate marker blocks."""
+        source = '#!/usr/bin/env python3\n"""Doc."""\n'
+        once = installer.consumer_python(source)
+        self.assertEqual(once.count("Vendored release toolkit"), 1)
+        self.assertEqual(installer.consumer_python(once), once)
+        self.assertEqual(installer.consumer_python(once * 1).count("# fmt: off"), 1)
+        plain = '"""Doc."""\n'
+        self.assertTrue(
+            installer.consumer_python(plain).startswith("# Vendored release toolkit")
+        )
+
     def test_unversioned_policy_does_not_ship_the_versioned_suite(self):
         """A consumer must never import a module the renderer did not write."""
         with tempfile.TemporaryDirectory() as temporary:
