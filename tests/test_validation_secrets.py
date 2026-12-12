@@ -65,6 +65,14 @@ class ValidationSecretsTests(unittest.TestCase):
         )
         self.assertNotIn("secrets", workflow["permissions"])
 
+    def test_gate_declares_the_forwarded_secret(self):
+        """A caller's secret is dropped unless the gate itself declares it."""
+        workflow = installer.quality(self.policy, self.root)
+        self.assertEqual(
+            workflow["on"]["workflow_call"]["secrets"],
+            {"SONAR_TOKEN": {"required": False}},
+        )
+
     def test_release_forwards_the_union_to_the_gate(self):
         """The release caller is the only path into the gate and keeps the token."""
         self.write("quality-gate.yml", installer.quality(self.policy, self.root))
