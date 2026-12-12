@@ -22,6 +22,18 @@ run.cloud pool, Blacksmith, and only then a private pool. Hosted is the default:
 leave `CI_RUNNER_MODE` empty or `github` unless a job genuinely needs the private
 image or the private network.
 
+A private repository never falls back to hosted compute. The hosted default only
+applies to a public repository; for a private one every event outside the trusted
+boundary - a fork pull request, a merge-queue entry, a dispatch of a topic branch
+- refuses the job with an empty selection instead of starting `ubuntu-latest`.
+Two things follow. An exhausted or unpaid hosted budget can no longer break a
+private repository, which today fails such a job before any step runs and so
+publishes no log and no verdict. And an unreviewed fork head can never reach a
+private runner either: the refusal is not a redirect to the private pool, because
+that pool sits on the private network and holds the private toolchain. A private
+repository that needs those events must run them from the trusted ones (a
+same-repository pull request, a default-branch push, schedule or dispatch).
+
 `CI_RUNNER_MODE=self-hosted` is a break-glass switch. It sends every profile in
 that repository to its configured labels, including the approval and merge jobs
 that run fine on hosted, so a repository in that mode without a documented
@@ -41,8 +53,14 @@ Where the reusable [runner ladder](../.github/workflows/runner-ladder.yml) is
 adopted, it tries the run.cloud tier where `CI_RUNNER_CLOUD_LABELS` is set, then
 GitHub-hosted, then Blacksmith, then the private pool. The ladder puts run.cloud
 first only because its gate needs a provider that starts even when hosted minutes
-are refused; with no cloud label configured the hosted tier is first. Blacksmith
-offers organization runners only, so personal-account repositories skip it.
+are refused; with no cloud label configured the hosted tier is first, and a
+private repository skips it altogether. Blacksmith offers organization runners
+only, so personal-account repositories skip it.
+
+The gate and the closer never take the hosted fallback on a private repository
+either: they reuse the run.cloud pool when one is configured and the private pool
+otherwise. Both exist to report a verdict, so a provider that can refuse them at
+startup would leave the run unexplained.
 
 A host-local private pool is a single worker by design: `maxRunners` is per
 scale set, so every repository sharing that node serializes behind whichever job

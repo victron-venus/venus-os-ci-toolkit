@@ -259,11 +259,13 @@ jobs:
   ladder-github-hosted:
     name: Runner ladder (github-hosted)
     needs: [ladder-runcloud]
-    # Nothing depends on a queued job, so a refusal at startup (an exhausted
-    # included-minutes quota, for example) leaves this tier queued and harmless:
-    # job-level continue-on-error keeps the refusal from failing the run, and
-    # the gate plus its closer decide the run from the API instead of `needs`.
-    if: ${{ !cancelled() && needs.ladder-runcloud.outputs.result != 'success' }}
+    # Nothing depends on a queued job, so a refusal at startup leaves this tier
+    # queued and harmless: job-level continue-on-error keeps the refusal from
+    # failing the run, and the gate plus its closer decide the run from the API
+    # instead of `needs`. A private repository is skipped outright: it never
+    # spends paid hosted minutes, and an exhausted budget refuses the job before
+    # any step runs, so it would publish neither a log nor a verdict.
+    if: ${{ !cancelled() && needs.ladder-runcloud.outputs.result != 'success' && github.event.repository.private != true }}
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -678,7 +680,7 @@ jobs:
     name: ${{ inputs.gate-name }}
     needs: [ladder-runcloud]
     if: ${{ !cancelled() }}
-    runs-on: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' && fromJSON(vars.CI_RUNNER_CLOUD_LABELS) || 'ubuntu-24.04' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-24.04"]')) }}
     timeout-minutes: 160
     permissions:
       actions: read
@@ -833,7 +835,7 @@ jobs:
     name: Runner ladder (run closer)
     needs: [ladder-gate]
     if: always()
-    runs-on: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' && fromJSON(vars.CI_RUNNER_CLOUD_LABELS) || 'ubuntu-24.04' }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-24.04"]')) }}
     timeout-minutes: 10
     permissions:
       actions: write

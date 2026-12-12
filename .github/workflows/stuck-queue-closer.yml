@@ -92,11 +92,11 @@ jobs:
   closer:
     name: Stuck queue closer
     # The closer must start even when every other job is starved, so it cannot
-    # share the pool it is meant to police. Reuse the pool the ladder's own gate
-    # runs on - the configured run.cloud tier when a repository has one - and
-    # fall back to the hosted runner last, because an exhausted hosted quota
-    # refuses a job at startup and would leave the closer unstarted too.
-    runs-on: ${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || '["ubuntu-latest"]') }}
+    # share the pool it is meant to police. It reuses the pool the ladder's own
+    # gate runs on: the configured run.cloud tier when a repository has one, and
+    # the private pool for a private repository, which never spends paid hosted
+    # minutes. `CI_CLOSER_LABELS` moves it to a pool of its own.
+    runs-on: ${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-latest"]')) }}
     # The step stops itself before this ceiling so it can explain what it saw.
     timeout-minutes: 150
     outputs:

@@ -248,13 +248,23 @@ class CloserWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("needs", closer)
 
     def test_it_runs_on_the_one_pool_it_cannot_be_policing(self):
-        # A closer queued on the starved pool could never report the starvation
-        # it exists for, so its runner must not come from CI_RUNNER_MODE.
+        # Preference order: an explicit closer pool, then the pool the ladder's
+        # own gate uses, and only then the private pool a private repository has
+        # no way around. The starved selection itself never decides where the
+        # closer runs.
         runs_on = self.workflow["jobs"]["closer"]["runs-on"]
-        self.assertIn("ubuntu-latest", runs_on)
-        self.assertIn("CI_RUNNER_CLOUD_LABELS", runs_on)
-        self.assertNotIn("CI_RUNNER_LABELS", runs_on)
+        self.assertLess(
+            runs_on.index("CI_CLOSER_LABELS"), runs_on.index("CI_RUNNER_CLOUD_LABELS")
+        )
         self.assertNotIn("CI_RUNNER_MODE", runs_on)
+        self.assertGreater(
+            runs_on.index('"ubuntu-latest"'), runs_on.index("CI_RUNNER_CLOUD_LABELS")
+        )
+
+    def test_a_private_repository_never_runs_the_closer_on_hosted(self):
+        runs_on = self.workflow["jobs"]["closer"]["runs-on"]
+        self.assertIn("github.event.repository.private", runs_on)
+        self.assertIn("private-runner-not-configured", runs_on)
 
     def test_the_grace_covers_a_loaded_hosted_queue(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]

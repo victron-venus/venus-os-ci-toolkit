@@ -79,6 +79,18 @@ class RunnerLadderTests(unittest.TestCase):
             runner = self.workflow["jobs"][job]["runs-on"]
             self.assertIn("CI_RUNNER_CLOUD_LABELS", runner, job)
             self.assertIn("ubuntu-24.04", runner, job)
+            # The hosted image stays the public fallback only: a private
+            # repository falls back to its own pool, never to billed minutes.
+            self.assertIn("github.event.repository.private", runner, job)
+            self.assertIn("private-runner-not-configured", runner, job)
+
+    def test_a_private_repository_never_starts_the_hosted_tier(self):
+        # An exhausted hosted budget refuses the job before any step runs, so
+        # the tier would publish neither a log nor a verdict and the chain would
+        # wait on it. A private repository therefore must not attempt it.
+        hosted = self.workflow["jobs"]["ladder-github-hosted"]
+        self.assertIn("github.event.repository.private != true", hosted["if"])
+        self.assertEqual(hosted["runs-on"], "ubuntu-24.04")
 
     def test_closer_cancels_only_the_tiers_left_without_a_runner(self):
         # One run also holds the caller's other validation entries and matrix
