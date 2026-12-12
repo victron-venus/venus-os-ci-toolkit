@@ -79,17 +79,75 @@ class RunnerLadderTests(unittest.TestCase):
             runner = self.workflow["jobs"][job]["runs-on"]
             self.assertIn("CI_RUNNER_CLOUD_LABELS", runner, job)
             self.assertIn("ubuntu-24.04", runner, job)
+            # The hosted image stays the public fallback only: a private
+            # repository falls back to its own pool, never to billed minutes.
+            self.assertIn("github.event.repository.private", runner, job)
+            self.assertIn("private-runner-not-configured", runner, job)
 
-    def test_closer_cancels_only_the_tiers_left_without_a_runner(self):
-        # One run also holds the caller's other validation entries and matrix
-        # legs. Cancelling the run would kill them and turn a published success
-        # verdict into a cancelled aggregate gate, so the closer must cancel the
-        # queued tier jobs themselves and never the run.
+    def test_a_private_repository_never_starts_the_hosted_tier(self):
+        # An exhausted hosted budget refuses the job before any step runs, so
+        # the tier would publish neither a log nor a verdict and the chain would
+        # wait on it. A private repository therefore must not attempt it.
+        hosted = self.workflow["jobs"]["ladder-github-hosted"]
+        self.assertIn("github.event.repository.private != true", hosted["if"])
+        self.assertEqual(hosted["runs-on"], "ubuntu-24.04")
+
+    def test_closer_ends_the_run_only_when_nothing_else_is_left(self):
+        # GitHub exposes no job-level cancel: `/actions/jobs/{id}/force-cancel`
+        # is a 404 on a queued job, so a tier no runner can reach is only endable
+        # with the run. The run also holds every matrix leg and the caller's other
+        # validation entries, so the closer pulls that lever only after proving
+        # nothing else in the run is unfinished.
         steps = self.workflow["jobs"]["ladder-run-closer"]["steps"]
         script = "\n".join(step.get("run", "") for step in steps)
-        self.assertIn("/actions/jobs/%s/force-cancel", script)
+        self.assertIn('run_api + "/force-cancel"', script)
+        self.assertNotIn("/actions/jobs/%s/force-cancel", script)
         self.assertNotIn('"/cancel"', script)
-        self.assertIn('status not in ("queued", "waiting")', script)
+        self.assertIn("left_open_by_others", script)
+
+    @staticmethod
+    def _starved_payload(extra=()):
+        """This ladder published a verdict and left one tier without a runner."""
+        return {"jobs": [
+            # The closer's own job binds the caller chain onto the tier names.
+            {"name": "CI / Runner ladder (run closer)", "status": "in_progress",
+             "conclusion": None, "steps": [],
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            {"name": "CI / CI", "status": "completed", "conclusion": "failure",
+             "steps": []},
+            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
+             "conclusion": "failure", "steps": []},
+            {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (self-hosted)", "status": "queued",
+             "conclusion": None, "steps": []},
+            *extra,
+        ]}
+
+    def test_closer_ends_a_run_left_with_only_the_starved_tier(self):
+        result = self._run_embedded_script(
+            "ladder-run-closer", "PY_CLOSER", self._starved_payload(),
+            extra_env={"GATE": "failure"})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.posts, ["https://api.github.com/repos/o/r/actions/runs/1/force-cancel"])
+        self.assertIn("Closing the run", result.stdout)
+        self.assertIn("The run is closed.", result.stdout)
+
+    def test_closer_refuses_to_end_a_run_that_still_holds_other_work(self):
+        # A matrix leg or another validation entry is still computing its own
+        # verdict; ending the run would turn that verdict into a cancellation.
+        result = self._run_embedded_script(
+            "ladder-run-closer", "PY_CLOSER",
+            self._starved_payload([
+                {"name": "CI / Docs", "status": "in_progress", "conclusion": None,
+                 "steps": []},
+            ]),
+            extra_env={"GATE": "failure"})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.posts, [])
+        self.assertIn("Run left open", result.stdout)
 
     def test_self_hosted_tier_needs_an_explicit_pool_and_a_declared_mode(self):
         job = self.workflow["jobs"]["ladder-self-hosted"]
@@ -157,8 +215,19 @@ class RunnerLadderTests(unittest.TestCase):
             "    def read(self, *a): return self._d\n"
             "    def __enter__(self): return self\n"
             "    def __exit__(self, *a): return False\n"
-            "mod.Request = lambda *a, **k: None\n"
-            "mod.urlopen = lambda *a, **k: R(json.dumps(payload).encode())\n"
+            "posts = []\n"
+            "def _request(url, **k):\n"
+            "    if k.get('method') == 'POST': posts.append(url)\n"
+            "    call = types.SimpleNamespace(full_url=url)\n"
+            "    return call\n"
+            "mod.Request = _request\n"
+            "def _open(call, *a, **k):\n"
+            "    url = getattr(call, 'full_url', call)\n"
+            "    if isinstance(url, str) and url.endswith('/actions/runs/1'):\n"
+            "        state = 'completed' if posts else 'in_progress'\n"
+            "        return R(json.dumps({'status': state}).encode())\n"
+            "    return R(json.dumps(payload).encode())\n"
+            "mod.urlopen = _open\n"
             "err = types.ModuleType('urllib.error')\n"
             "class HTTPError(Exception):\n"
             "    code = 500\n"
@@ -167,17 +236,24 @@ class RunnerLadderTests(unittest.TestCase):
             "urllib.error = err; urllib.__path__ = []\n"
             "sys.modules['urllib'] = urllib; sys.modules['urllib.request'] = mod\n"
             "sys.modules['urllib.error'] = err\n"
-            "exec(compile(open(sys.argv[2]).read(), '<script>', 'exec'))\n"
+            "try:\n"
+            "    exec(compile(open(sys.argv[2]).read(), '<script>', 'exec'))\n"
+            "finally:\n"
+            "    print('POSTS=' + json.dumps(posts))\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             files = pathlib.Path(directory)
             (files / "payload.json").write_text(_json.dumps(payload))
             (files / "body.py").write_text(textwrap.dedent(body))
             (files / "driver.py").write_text(driver)
-            return subprocess.run(
+            completed = subprocess.run(
                 [sys.executable, str(files / "driver.py"),
                  str(files / "payload.json"), str(files / "body.py")],
                 env=environment, capture_output=True, text=True, timeout=60)
+        markers = [line[len("POSTS="):] for line in completed.stdout.splitlines()
+                   if line.startswith("POSTS=")]
+        completed.posts = _json.loads(markers[-1]) if markers else []
+        return completed
 
     @staticmethod
     def _nested_payload():

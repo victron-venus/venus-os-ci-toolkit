@@ -13,6 +13,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from runner_selection import runner_labels  # noqa: E402 - Import the generator under test.
+
 WORKFLOW = yaml.load(
     (ROOT / ".github/workflows/python-ci.yml").read_text(), Loader=yaml.BaseLoader
 )
@@ -325,7 +328,10 @@ class PythonSystemDependencyTests(unittest.TestCase):
 
     def test_hosted_image_matches_noble_guard_without_changing_self_hosted_routing(self):
         """Pin the hosted fallback while retaining trusted self-hosted routing."""
-        expected = '${{ fromJSON((vars.CI_RUNNER_MODE == \'self-hosted\' || vars.CI_RUNNER_MODE == \'k3s\') && ((github.event_name == \'pull_request\' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON(\'["push","schedule","workflow_dispatch"]\'), github.event_name) && github.ref == format(\'refs/heads/{0}\', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || \'[]\') || \'["ubuntu-24.04"]\') }}'
+        # Derived, not copied: the routing expression carries the event boundary,
+        # the private-repository refusal and the hosted fallback, and this test
+        # owns one thing only - the pinned hosted image.
+        expected = runner_labels("ci").replace('["ubuntu-latest"]', '["ubuntu-24.04"]')
         self.assertEqual(JOB["runs-on"], expected)
         self.assertIn('test "$ID:$VERSION_CODENAME" = \'ubuntu:noble\'', STEP["run"])
         self.assertIn('test "$(dpkg --print-architecture)" = \'amd64\'', STEP["run"])

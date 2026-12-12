@@ -44,6 +44,21 @@ ACTIVE_WORKFLOWS = {
 }
 
 
+def private_refusal():
+    """Never fall back to paid hosted compute for a private repository.
+
+    A private repository that fell outside the trusted event boundary used to
+    land on `ubuntu-latest`: a fork pull request, a merge-queue entry, a
+    dispatch of a topic branch and every event the selector does not name. That
+    spends billed minutes on a private project, and when the account budget is
+    exhausted the job is refused before any step runs, so it publishes neither a
+    log nor a verdict. Refusing instead - the empty selection the budget boundary
+    already uses - fails loudly at startup and cannot put an unreviewed fork head
+    on the private network either, which a redirect to the private pool would.
+    """
+    return "(github.event.repository.private == true && '[]')"
+
+
 def _budget_boundary(profile, trusted, fallback):
     """Add the private-dispatch boundary and the strict empty-selection fallback."""
     if profile != "ci":
@@ -115,12 +130,16 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
         trusted, fallback = _budget_boundary(profile, trusted, fallback)
     managed = (
         "(vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && "
-        f"{trusted} && (vars.{variable} || '[]') || {fallback}"
+        f"{trusted} && (vars.{variable} || '[]')"
     )
     if browser_matrix:
+        # A matrix row names a concrete runner image, so it keeps that image
+        # rather than the private pool: the row is already an explicit choice.
         managed = _browser_matrix_selection(
-            managed, fallback, profile, explicit_input, hosted_budget
+            managed + " || " + fallback, fallback, profile, explicit_input, hosted_budget
         )
+    else:
+        managed = managed + " || " + private_refusal() + " || " + fallback
     if explicit_input is not None:
         managed = _explicit_input_selection(
             managed, trusted, explicit_input, scalar, hosted_budget
