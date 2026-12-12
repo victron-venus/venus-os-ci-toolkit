@@ -363,8 +363,8 @@ What exists in this change, and what has to be applied before `channel/stable` i
 | Control | State in this repository |
 | --- | --- |
 | `entry.yml`, `channel-promote.yml`, `channel-guard.yml` | In this pull request. They do not run on `main` until it merges. |
-| `refs/tags/channel/*` ruleset | **Not deployed.** It belongs to `terraform-github-victron`; the change is in a separate pull request there. Until it is applied, any write-level actor can move a channel tag, and the tagger check is the only thing in the way — and it is advisory. |
-| `channel-release` environment with required reviewers | **Not deployed.** Same pull request. `channel-promote.yml` refuses to run without it. |
+| `refs/tags/channel/*` ruleset | **Configured, not applied.** `4alvit/terraform-github-victron#146` is merged (`1e21e6a`) and no workflow in that repository applies Terraform, so the ruleset exists only in configuration: `gh api repos/victron-venus/venus-os-ci-toolkit/rulesets` still lists three rulesets and none covers `channel/*`. Until `terraform apply` runs, any write-level actor can move a channel tag, and the tagger check is the only thing in the way — and it is advisory. |
+| `channel-release` environment with required reviewers | **Configured, not applied.** Same change; `gh api .../environments` still lists only `release`. `channel-promote.yml` refuses to run without it. |
 | `CHANNEL_TRUSTED_TAGGERS` / `CHANNEL_ANCESTRY_EXEMPT` repository variables | Optional; the workflows default to `alvit` and `prototype`. |
 
 Until both rows say "applied", treat every channel as movable by anyone with write access:
