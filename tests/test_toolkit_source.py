@@ -48,8 +48,6 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
             "tests/test_release_push_prepare.py",
             "tests/test_release_push_scope.py",
             "docs/automatic-release-test-paths.md",
-            "tests/fixtures/release_distribution/ottplay-foss-7677cfb.json",
-            "tests/fixtures/release_distribution/ottplay-foss-7677cfb.tar.gz",
         }
         self.assertFalse(required - set(declared), "Acceptance inputs missing from source archive")
         with tempfile.TemporaryDirectory() as temporary:
