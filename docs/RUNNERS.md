@@ -106,6 +106,51 @@ provider can start it, so a repository with several independent CI entry points
 keeps its own routing. Long-lived publication credentials stay out of the suite;
 the ladder forwards only the suite command and the toolchains it installs.
 
+The ladder covers the jobs it runs. A repository whose CI has several
+independent entry points keeps its own routing, and such a job can still be
+starved: a job that never gets a runner stays `queued` indefinitely, because
+`timeout-minutes` does not apply before a runner assigns the job, and every job
+that `needs` it then waits forever. One starved job holds its PR checks, its
+concurrency group and its release queue with it. No shared file can reroute that
+job — a reusable workflow cannot override a caller's `runs-on` — so the toolkit
+ships a closer that ends the run instead of hanging it:
+
+```yaml
+jobs:
+  suite:
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/runner-ladder.yml@<revision>
+  queued-closer:
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/stuck-queue-closer.yml@<revision>
+    permissions:
+      contents: read
+      actions: write
+    with:
+      watch-jobs: '^(CI|fixtures|native-core .*)$'
+```
+
+`stuck-queue-closer.yml` runs on the pool the ladder's own gate uses - the
+configured `run.cloud` tier when the repository has one, otherwise the hosted
+runner - because a closer that shared the starved pool could not report the
+starvation it exists for. It closes a queued job only when all four hold: nothing else in the run is running or
+waiting, the run is older than `grace-minutes` (default 30, above a loaded hosted queue), the stalled state
+has lasted `settle-seconds` (default 120) so a job just released by its
+dependency still gets its runner, and the job name matches `watch-jobs`. The
+default `watch-jobs` is `^$`, which matches nothing: a caller that omits it
+changes no run. The closer calls `force-cancel` on those jobs and never on the
+run, because one run also holds the caller's other validation entries and
+cancelling it would turn their results into a cancelled aggregate. `dry-run:
+true` reports the same set without closing anything, so a pattern can be
+reviewed first; an unreadable run only warns, so a brief API outage cannot block
+a merge.
+
+Naming the jobs is deliberate. A repository-scoped token cannot enumerate
+organization runners, so "no runner matches these labels" is not knowable from
+inside the run, and an approval wait or a concurrency-bound release job must stay
+untouchable. The closer therefore acts only on the names a caller declares. The
+closed job reports as cancelled and the caller's own gate reports the failure,
+which is the honest outcome: the check is red with a named reason rather than
+pending forever.
+
 `runner-labels` is declared as a `string` that carries the JSON array in text
 form. Pass a literal such as `runner-labels: '["runcloud-standard-4"]'`, or a
 expression that produces one string, for example
