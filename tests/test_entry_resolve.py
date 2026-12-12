@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "entry"))
 import resolve  # noqa: E402
 
 REPOSITORY = "victron-venus/venus-os-ci-toolkit"
+TAGGER = "Entry Fixture"
 
 
 def git(directory: Path, *arguments: str) -> str:
@@ -45,11 +46,13 @@ class Fixture:
         self.toolkit.mkdir()
         self.consumer.mkdir()
         git(self.toolkit, "init", "--quiet", "--initial-branch", "main")
+        git(self.toolkit, "config", "user.name", TAGGER)
+        git(self.toolkit, "config", "user.email", "entry-fixture@example.invalid")
         git(self.toolkit, "remote", "add", "origin", f"git@github.com:{REPOSITORY}.git")
         self.write_toolkit()
         self.revision = self.commit("payload")
         git(self.toolkit, "update-ref", "refs/remotes/origin/main", "HEAD")
-        self.tagger = git(self.toolkit, "config", "user.name") or "alvit"
+        self.tagger = TAGGER
         (self.consumer / ".github" / "workflows").mkdir(parents=True)
         self.caller(self.revision)
 
