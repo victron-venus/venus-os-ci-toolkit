@@ -2251,11 +2251,92 @@ def release_test_files(files: dict[str, str], policy: dict) -> None:
         "release_validation")
 
 
+def widen_local_call_permissions(directory: Path, workflow: dict) -> None:
+    """Grant every local call the scopes its callee's own jobs declare.
+
+    A callable workflow can never widen what its caller grants, and GitHub
+    refuses to start a pipeline whose caller omits a scope a callee declares:
+    the run ends as `startup_failure` with no jobs, so nothing reports why.
+    The rendered caller is therefore widened to the union of the called
+    workflow's declared scopes, which keeps a signing or security callee
+    reachable. Nothing is ever narrowed, and a scope the caller already
+    grants at a higher level is left alone.
+    """
+    levels = {"none": 0, "read": 1, "write": 2}
+    defaults = workflow.get("permissions")
+
+    def declared(callee: dict) -> dict[str, str]:
+        needed: dict[str, str] = {}
+
+        def record(declaration) -> None:
+            if not isinstance(declaration, dict):
+                return
+            for scope, level in declaration.items():
+                if levels.get(level, 0) > levels.get(needed.get(scope, "none"), 0):
+                    needed[scope] = level
+
+        record(callee.get("permissions"))
+        for called_job in (callee.get("jobs") or {}).values():
+            record(called_job.get("permissions"))
+        return needed
+
+    for name, job in (workflow.get("jobs") or {}).items():
+        reference = job.get("uses", "")
+        if not reference.startswith("./"):
+            continue
+        path = directory / reference
+        if not path.is_file():
+            continue
+        needed = declared(yaml.safe_load(path.read_text()))
+        if not needed:
+            continue
+        current = job.get("permissions")
+        if not isinstance(current, dict):
+            current = dict(defaults) if isinstance(defaults, dict) else {}
+        for scope, level in needed.items():
+            if levels.get(level, 0) > levels.get(current.get(scope, "none"), 0):
+                current[scope] = level
+        job["permissions"] = current
+
+
+def require_callee_permissions(directory: Path, workflow: dict, filename: str) -> None:
+    """Reject a rendered caller that cannot grant what a callee declares."""
+    levels = {"none": 0, "read": 1, "write": 2}
+    defaults = workflow.get("permissions")
+    for name, job in (workflow.get("jobs") or {}).items():
+        reference = job.get("uses", "")
+        if not reference.startswith("./"):
+            continue
+        path = directory / reference
+        if not path.is_file():
+            continue
+        callee = yaml.safe_load(path.read_text())
+        granted = job.get("permissions")
+        if not isinstance(granted, dict):
+            granted = defaults if isinstance(defaults, dict) else {}
+        declarations = [callee.get("permissions"), *(
+            called.get("permissions") for called in (callee.get("jobs") or {}).values()
+        )]
+        for declaration in declarations:
+            if not isinstance(declaration, dict):
+                continue
+            for scope, level in declaration.items():
+                if levels.get(level, 0) > levels.get(granted.get(scope, "none"), 0):
+                    raise ValueError(
+                        filename + ": job " + name + " calls " + reference +
+                        " which declares " + scope + ": " + level +
+                        " that the caller does not grant"
+                    )
+
+
 def release_files(directory: Path, policy: dict) -> dict[str, str]:
     """Assemble release tooling only when a real project packaging adapter exists."""
     if not (directory / RELEASE_BUILD_PATH).is_file():
         raise ValueError("A real release-build.yml adapter is required")
-    files = {".github/workflows/release-pipeline.yml": dump(release(policy))}
+    pipeline = release(policy)
+    widen_local_call_permissions(directory, pipeline)
+    require_callee_permissions(directory, pipeline, "release-pipeline.yml")
+    files = {".github/workflows/release-pipeline.yml": dump(pipeline)}
     if scope_policy(policy)["automatic_release_test_paths"]:
         files.update(automatic_release_files())
     if policy.get("versioning"):
