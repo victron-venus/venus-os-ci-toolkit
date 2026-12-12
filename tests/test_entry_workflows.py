@@ -136,6 +136,17 @@ class EntryWorkflow(unittest.TestCase):
         self.assertEqual(assertion["env"]["VERIFIED"], "${{ needs.resolve.outputs.revision }}")
         self.assertIn("rev-parse HEAD", assertion["run"])
 
+    def test_every_declared_default_matches_its_declared_type(self) -> None:
+        inputs = self.workflow[True]["workflow_call"]["inputs"]
+        for name, spec in inputs.items():
+            if "default" not in spec:
+                continue
+            self.assertIsNotNone(spec["default"], f"{name} default is null")
+            if spec["type"] == "string":
+                self.assertIsInstance(spec["default"], str, f"{name} default is {spec['default']!r}")
+            if spec["type"] == "boolean":
+                self.assertIsInstance(spec["default"], bool, f"{name} default is {spec['default']!r}")
+
     def test_the_policy_is_read_from_the_trusted_revision(self) -> None:
         resolve = self.workflow["jobs"]["resolve"]
         policy = next(step for step in resolve["steps"] if step.get("name") == "Check out the policy from the trusted revision")
@@ -173,6 +184,11 @@ class CompositeAction(unittest.TestCase):
             script = step.get("run")
             if script is not None:
                 self.assertIsNone(INTERPOLATION.search(script), step.get("name", script[:60]))
+
+    def test_every_input_default_is_a_string(self) -> None:
+        for name, spec in self.action["inputs"].items():
+            if "default" in spec:
+                self.assertIsInstance(spec["default"], str, f"{name} default is {spec['default']!r}")
 
     def test_it_runs_the_same_verifier_and_checkers_as_the_workflow(self) -> None:
         joined = "\n".join(step.get("run", "") for step in self.steps)
