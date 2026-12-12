@@ -1228,6 +1228,27 @@ class VendoredCheckTests(unittest.TestCase):
         compact.assert_called_once()
         full.assert_not_called()
 
+    def test_retired_compact_delta_uses_the_full_render(self):
+        """A retired delta must not gate a consumer that now carries every file."""
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            installer.release_distribution_migration, "load_specification",
+            return_value={"repository": "owner/reviewed", "compact": False},
+        ), patch.object(
+            installer.release_distribution_migration, "render"
+        ) as compact, patch.object(
+            installer, "render", return_value={"scripts/release_control.py": "full"}
+        ) as full, patch.object(installer, "toolkit_revision", return_value="1" * 40):
+            self.write_policy(Path(temporary), {
+                "repository": "owner/reviewed",
+                "versioning": {"schema": 1, "toolkit_revision": "1" * 40},
+            })
+            self.assertEqual(
+                installer.check_vendored(Path(temporary)),
+                {"scripts/release_control.py": "full"},
+            )
+        compact.assert_not_called()
+        full.assert_called_once()
+
     def test_other_consumer_is_compared_with_its_full_render(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(
             installer.release_distribution_migration, "load_specification",
