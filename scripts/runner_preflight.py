@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# Vendored release toolkit; change the toolkit source, then render again.
-# ruff: noqa
-# mypy: ignore-errors
-# pylint: skip-file
-# fmt: off
 """Reject a final build on the wrong runner before installing/building packages.
 
 This additive guard is not release acceptance or a replacement for the exact
