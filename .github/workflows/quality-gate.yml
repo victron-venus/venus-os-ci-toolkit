@@ -89,10 +89,21 @@ jobs:
           cache-dependency-path: |-
             .github/requirements-fuzz.txt
             .github/requirements-workflow-contracts.txt
+      - name: Fail before any reviewed Trivy disposition expires
+        run: python3 scripts/check_trivy_ignore_expiry.py
       - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
       - run: python3 scripts/workflow_contracts.py
       - run: python3 scripts/workflow_contracts.py --workflow-layout
-      - run: python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
+      - name: Validate the required source package inventory
+        run: |
+          python3 - <<'PY_INVENTORY'
+          from pathlib import Path
+          from scripts.toolkit_source import inventory
+          inventory(Path.cwd())
+          PY_INVENTORY
+      - run: python3 -m unittest discover -s tests -p 'test_workflow_yaml_contracts.py'
+      - name: Verify the documented scope regeneration procedure
+        run: python3 -m unittest discover -s tests -p 'test_change_scope_runbook.py' -v
       - name: Replay relevant Python fuzz seeds and verify instrumentation
         id: fuzz_preflight
         if: ${{ github.event.repository.private == false && needs.scope.outputs.run == 'true' }}
@@ -122,8 +133,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
-      - run: python3 -m unittest discover -s .github/release-tests -p 'test_*.py' -v
+      - name: Install uv for locked dependency contracts
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.4
+      - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-generator.txt -r tools/secret_control/requirements-github-lock.txt'
+      - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Check every committed version field
         run: python3 scripts/version_plan.py check-base
     needs:
