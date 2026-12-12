@@ -1189,20 +1189,28 @@ def quality(policy, directory=None):
         for job in jobs.values():
             existing = job.get("if", "${{ success() }}")[3:-3].strip()
             job["if"] = "${{ (" + existing + ") && (" + condition + ") }}"
+    callable_trigger = {}
+    forwarded_names = sorted(
+        {name for mapping in secrets.values() for name in mapping}
+    )
+    if forwarded_names:
+        # A callee must declare every secret its callers pass or GitHub drops it.
+        callable_trigger["secrets"] = {
+            name: {"required": False} for name in forwarded_names
+        }
+    callable_trigger["inputs"] = {
+        "force-full": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Require real validation for a release or explicit qualification"
+            ),
+        }
+    }
     triggers = {
         "pull_request": {},
         "merge_group": {},
-        "workflow_call": {
-            "inputs": {
-                "force-full": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": (
-                        "Require real validation for a release or explicit qualification"
-                    ),
-                }
-            }
-        },
+        "workflow_call": callable_trigger,
     }
     if policy.get("mode") == "validation-only":
         triggers.update(
