@@ -519,6 +519,7 @@
   "tests/test_change_scope.py",
   "tests/test_change_scope_migration.py",
   "tests/test_change_scope_runbook.py",
+  "tests/test_channel_promote_gates.py",
   "tests/test_channel_validation.py",
   "tests/test_check_docs.py",
   "tests/test_check_test_environment.py",
