@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Vendored release toolkit; change the toolkit source, then render again.
+# ruff: noqa
+# mypy: ignore-errors
+# pylint: skip-file
+# fmt: off
 """Skip heavy CI only for a complete Git diff of ordinary documentation files.
 
 The event payload supplies immutable revisions, never a (possibly truncated)
