@@ -59,7 +59,7 @@
     ]
   },
   "fuzzing": {
-    "toolkit_ref": "3807731e436820adb0ea705d3e5d741012d60046"
+    "toolkit_ref": "680026efc3cdc7368c03892479f60c3afdca9ac8"
   },
   "container_assets": {
     "oci-builder-linux-amd64.oci.tar": "ghcr.io/victron-venus/oci-builder-amd64",
