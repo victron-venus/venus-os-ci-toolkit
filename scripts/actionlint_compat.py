@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Vendored release toolkit; change the toolkit source, then render again.
+# ruff: noqa
+# mypy: ignore-errors
+# pylint: skip-file
+# fmt: off
 """Validate GitHub concurrency queues before linting with older actionlint.
 
 Only a validated queue field is blanked in the in-memory lint copy. Original

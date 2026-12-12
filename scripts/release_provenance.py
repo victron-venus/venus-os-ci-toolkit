@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Vendored release toolkit; change the toolkit source, then render again.
+# ruff: noqa
+# mypy: ignore-errors
+# pylint: skip-file
+# fmt: off
 """Preserve and verify detached BuildKit evidence for repeatable runnable OCI archives."""
 
 from __future__ import annotations

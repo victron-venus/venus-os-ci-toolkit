@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Vendored release toolkit; change the toolkit source, then render again.
+# ruff: noqa
+# mypy: ignore-errors
+# pylint: skip-file
+# fmt: off
 """Local entry point for the same checks, packages and release requests as CI.
 
 This client never creates tags or publishes assets. Publication stays in the
