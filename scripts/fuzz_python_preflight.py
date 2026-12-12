@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Vendored release toolkit; change the toolkit source, then render again.
+# ruff: noqa
+# mypy: ignore-errors
+# pylint: skip-file
+# fmt: off
 """Replay an Atheris harness after proving declared production instrumentation.
 
 This helper runs with the consumer's hash-locked interpreter. It never imports
