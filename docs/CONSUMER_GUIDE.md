@@ -538,8 +538,8 @@ consumer revision with its actual GitHub Actions checks before adoption.
 
 ### Vendored release files
 
-The pin also fixes the release-distribution files that
-`install_release.py --release-distribution-only` writes. Copy the canonical
+The pin also fixes the release-distribution files that the full renderer
+writes. Copy the canonical
 [`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into the
 consumer's `.github/workflows/` and call it from a declared consumer workflow. The example is `workflow_call` only,
 so GitHub does not run it on its own:
@@ -563,7 +563,6 @@ revision's drift.
 
 The pinned revision must contain `install_release.py --vendored-check`. An older
 pin fails the job with an unknown option, so adopt the workflow together with a
-pin update. The mode is read-only: it compares the reviewed compact consumer
-through its compact migration and every other consumer with its own full render,
-and it never writes a file. Run the check locally against the candidate pin
+pin update. The mode is read-only: it compares every consumer with its own full
+render and never writes a file. Run the check locally against the candidate pin
 before you add the caller.
