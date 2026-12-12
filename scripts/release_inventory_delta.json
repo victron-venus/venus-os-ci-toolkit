@@ -41,13 +41,17 @@
         {
           "before": "    if os.environ.get(\"GITHUB_ACTIONS\") != \"true\":\n        return None\n    values = [os.environ.get(name, \"\") for name in (\"GITHUB_RUN_ID\", \"GITHUB_RUN_ATTEMPT\")]\n    if any(not re.fullmatch(r\"[1-9][0-9]*\", value) for value in values):\n        raise ValueError(\"Missing or invalid Actions package producer identity\")\n    return producer_identity(\n        os.environ.get(\"GITHUB_REPOSITORY\", \"\"), int(values[0]), int(values[1]), source_sha\n",
           "after": "    if os.environ.get(\"GITHUB_ACTIONS\") != \"true\":\n        return None\n    values = [os.environ.get(name, \"\") for name in (\"GITHUB_RUN_ID\", \"GITHUB_RUN_ATTEMPT\")]\n    if any(not re.fullmatch(r\"[1-9]\\d*\", value, re.ASCII) for value in values):\n        raise ValueError(\"Missing or invalid Actions package producer identity\")\n    return producer_identity(\n        os.environ.get(\"GITHUB_REPOSITORY\", \"\"), int(values[0]), int(values[1]), source_sha\n"
+        },
+        {
+          "before": "        with (directory / name).open(\"rb\") as stream:\n",
+          "after": "        with (directory / name).open(\"rb\") as stream:  # NOSONAR(S8707) staged directory; the receipt name is allow-listed here.\n"
         }
       ],
       "original_to_current": {
-        "4f273af2376ffe0de1ec1b064365badbbebf5b2718233817d12ead988d941e81": "3385baa3ae3c3445edc5b1456fce1591aaf0c4b893a09d30fde1ce43a429de83"
+        "4f273af2376ffe0de1ec1b064365badbbebf5b2718233817d12ead988d941e81": "05c9279ed381292fac1c78250912986398b6e5fb5a714bc54df159ddf7a15bb5"
       },
       "current": [
-        "3385baa3ae3c3445edc5b1456fce1591aaf0c4b893a09d30fde1ce43a429de83"
+        "05c9279ed381292fac1c78250912986398b6e5fb5a714bc54df159ddf7a15bb5"
       ]
     },
     "scripts/release_versioned.py": {

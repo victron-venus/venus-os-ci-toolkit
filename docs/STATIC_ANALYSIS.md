@@ -34,3 +34,33 @@ python3 -m unittest discover -s tests -p test_prepare_version.py
 
 This assessment is limited to the reported version-to-document-content flow; it
 does not exempt other release-policy inputs or external tools from review.
+
+## Vendored release scripts: `pythonsecurity:S8707`
+
+Consumer repositories report two path-traversal flows after they vendor the
+release scripts: `scripts/version_receipt.py` in `dbus-emporia-vue` and
+`scripts/release_control.py` in `integration-tests`. Both flows start at CLI
+arguments, and the engine does not model the guards that already confine them:
+
+1. `version_receipt.verify_receipts` opens `directory / name` for each build
+   receipt. `directory` is the staging directory of the reviewed run, and `name`
+   must fully match `release-inputs-[A-Za-z0-9._-]+\.json` and must already name
+   a staged payload. Any other name is dropped before the open.
+2. `release_control.open_reviewed` calls `reviewed_path`, which refuses parent
+   traversal, any `.git` component, symbolic links, hard links and every resolved
+   path outside the trusted checkout, temporary and `RUNNER_TEMP` roots. The
+   descriptor is then opened with `O_NOFOLLOW`, so the reviewed inode is the one
+   that is read.
+
+Both findings are false positives for these flows. The two sinks carry a
+rule-scoped `# NOSONAR(S8707)` comment with the reason. No guard was removed or
+relaxed.
+
+The covering tests are `tests/test_release_path_guards.py` (traversal, symlinks,
+directories and outside files) and `tests/test_version_receipt.py` (receipt
+coverage and identity). Run them with:
+
+```sh
+python3 -m unittest discover -s tests -p test_release_path_guards.py
+python3 -m unittest discover -s tests -p test_version_receipt.py
+```
