@@ -30,13 +30,48 @@ So:
 | Thing | Pinned by | Moves with a toolkit release? |
 | --- | --- | --- |
 | `entry.yml` job graph (jobs, triggers, permissions, declared secrets) | consumer, one SHA | **No** — GitHub cannot resolve it dynamically |
-| `entry/*.py`, `scripts/*`, contract rules, actionlint version | channel tag, verified per run | **Yes** |
+| `entry/resolve.py`, `entry/contracts.py`, `entry/install-actionlint.sh`, `scripts/*`, contract rules, actionlint version | channel tag, verified per run | **Yes** |
 | Vendored `workflow_contracts.py` / `actionlint_compat.py` copies | deleted | **Yes**, by the composite action |
+| `approve` and `merge` — the implementations that approve and land code | entry's commit SHA, resolved by GitHub | **No, deliberately** |
 
 The job graph is designed to be a superset of the consumers it serves (`verify`,
 `contracts`, `approve`, `merge`), so it does not need to grow for the changes that
 caused the waves. A genuinely new job shape is a new entry-point version adopted
 deliberately, not a wave.
+
+### The split is deliberate: payload-mobile for validation, pinned for automation
+
+`entry.yml`'s `approve` and `merge` jobs do not execute code from the channel. They call
+`auto-approve-reusable.yml` and `auto-merge.yml` with a relative `uses:`, which GitHub
+resolves to the entry's own commit — the same SHA the consumer pinned. The channel decides
+what *validation and build* code runs; it never decides what approves or lands a pull
+request.
+
+That is a decision, not an unfinished migration. Those two workflows hold the consumer's
+`BOT_PAT` and can approve a head and merge it. Making them fluid would put the most
+dangerous code in the repository behind the one mechanism whose failure is hardest to see —
+a tag that moved — in exchange for saving a re-pin on changes that are rare and that a
+reviewer should look at anyway.
+
+What a compromised channel can reach, and what it cannot:
+
+| A channel moved by someone who is not the release identity | Reaches |
+| --- | --- |
+| `entry/resolve.py`, `entry/contracts.py`, `scripts/*` | **Yes, if accepted** — it can make validation lie or fail, which is denial of service or a false green on checks |
+| `auto-approve-reusable.yml`, `auto-merge.yml` | **No** — resolved from the pinned SHA, not from the channel |
+| The consumer's `BOT_PAT` | **No** — the token is forwarded to the pinned automation, not to channel code |
+| A merge decision | **No** — the merge implementation reads the required checks from GitHub and the approval from a reviewer identity, not from the entry's validation |
+| A new pin, a new job, a new secret | **No** — those are job-graph changes and need a reviewed consumer commit |
+
+The verifier still runs first and both automation jobs `needs: resolve`, so a tag the
+allow-list refuses stops the whole run before the automation is scheduled. A channel
+compromise that `resolve` *accepts* (a tag moved by a trusted tagger onto a main commit) is
+the residual case, and it is bounded by the table above: it can degrade or falsify
+validation, and it cannot approve, merge or touch a token.
+
+The cost is honest: a change to the automation programs still needs a re-pin across the
+repositories that call them. That wave is small (a handful of repositories, not 26), rare,
+and about exactly the code where a slow, reviewed adoption is the right speed.
 
 ## 2. Invariants
 
@@ -272,6 +307,9 @@ Using `open-ott-play/ottplay-lg` as the worked example:
 
 * It does not make the entry's **job graph** mutable. That is a GitHub limitation, not a
   design choice; the graph is deliberately generic so it does not need to change.
+* It does not make `approve` and `merge` payload-mobile. That is a decision: the automation
+  that approves and lands code stays on the pinned SHA, so a channel move cannot reach it
+  (§1, "The split is deliberate").
 * It does not migrate the other 25 repositories. Their pins stay where they are until
   each one takes this change.
 * It does not remove `versioning.toolkit_revision`. Release payload files still compare
