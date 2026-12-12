@@ -61,6 +61,7 @@ jobs:
           version=$(git show "$REVISION:SOURCE_VERSION")
           case "$CHANNEL:$version" in
             stable:*-*) echo "stable cannot take preview version $version" >&2; exit 1 ;;
+            *) ;;
           esac
           manifest=$(git show "$REVISION:channels/${CHANNEL}.json") || {
             echo "channels/${CHANNEL}.json is missing at $REVISION; commit it first" >&2; exit 1; }

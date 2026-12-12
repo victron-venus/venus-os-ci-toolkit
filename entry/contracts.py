@@ -18,9 +18,9 @@ MODES = ("layout", "actionlint", "all")
 
 
 def run(command: list[str], consumer: Path) -> int:
-    completed = subprocess.run(  # nosec B603,B607: fixed argv, no shell, no caller command
+    completed = subprocess.run(  # nosec B603,B607 -- fixed argv, no shell, no caller command
         command, cwd=consumer, text=True, check=False
-    )
+    )  # NOSONAR: argv is built from the interpreter and fixed toolkit script paths
     return completed.returncode
 
 
