@@ -638,6 +638,60 @@ def requires_security_events(directory, filename, chain=()):
     return requires_write
 
 
+def validator_inputs(policy):
+    """Declared workflow-call inputs for configured validators, by filename.
+
+    The renderer owns every byte of quality-gate.yml, so a caller input that
+    exists only as a hand edit is lost on the next render. A consumer declares
+    the inputs here and the generated caller keeps them.
+    """
+    declared = policy.get("validation_inputs", {})
+    if not isinstance(declared, dict):
+        raise ValueError("validation_inputs must map validator filenames to inputs")
+    validators = policy.get("validation_workflows", [])
+    if not isinstance(validators, list) or any(
+        not isinstance(name, str) for name in validators
+    ):
+        raise ValueError("validation_workflows must be a list of filenames")
+    for filename, inputs in declared.items():
+        if filename not in validators:
+            raise ValueError("validation_inputs must name a configured validator")
+        if not isinstance(inputs, dict) or not inputs:
+            raise ValueError(
+                f"validation_inputs.{filename} must be a nonempty mapping"
+            )
+        for name, value in inputs.items():
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+                or not isinstance(value, str)
+                or not value
+                or not value.isprintable()
+            ):
+                raise ValueError(
+                    f"validation_inputs.{filename} must hold printable scalar values"
+                )
+    return declared
+
+
+def declared_workflow_inputs(directory, filename):
+    """Read the input names a configured validator actually declares."""
+    path = directory / WORKFLOWS / filename
+    if not path.is_file():
+        raise ValueError(f"validation_inputs names an absent validator: {filename}")
+    # BaseLoader constructs only strings and containers from consumer YAML.
+    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # nosec B506
+    triggers = workflow.get("on")
+    if not isinstance(triggers, dict) or not isinstance(
+        triggers.get("workflow_call"), dict
+    ):
+        raise ValueError(f"validation_inputs requires workflow_call: {filename}")
+    inputs = triggers["workflow_call"].get("inputs") or {}
+    if not isinstance(inputs, dict):
+        raise ValueError(f"{filename}: workflow_call inputs must be a mapping")
+    return set(inputs)
+
+
 def validation_job(policy, directory, filename, oidc):
     """Build one callable validator with its explicitly required permissions."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+\.ya?ml", filename) or filename in {
@@ -656,7 +710,20 @@ def validation_job(policy, directory, filename, oidc):
         directory is None or requires_security_events(directory, filename)
     ):
         permissions["security-events"] = "write"
-    return {"uses": LOCAL_WORKFLOW_PREFIX + filename, "permissions": permissions}
+    job = {"uses": LOCAL_WORKFLOW_PREFIX + filename}
+    inputs = validator_inputs(policy).get(filename)
+    if inputs:
+        if directory is not None:
+            undeclared = set(inputs) - declared_workflow_inputs(directory, filename)
+            if undeclared:
+                # An input the callee does not declare is silently dropped by
+                # GitHub, which would quietly widen what the gate runs.
+                raise ValueError(
+                    f"{filename}: undeclared workflow_call inputs: {sorted(undeclared)}"
+                )
+        job["with"] = dict(inputs)
+    job["permissions"] = permissions
+    return job
 
 
 def workflow_contract_job(directory, policy=None):

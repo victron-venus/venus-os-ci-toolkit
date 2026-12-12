@@ -6,7 +6,7 @@ import argparse
 import os
 import platform
 from pathlib import Path
-import subprocess
+import subprocess  # nosec B404: fixed Go and Git argv, shell is never enabled
 import sys
 
 SOURCE = "11926fa5bbbbde47e88fc006b625a17769b743b2"
@@ -31,7 +31,10 @@ def build_environment() -> dict[str, str]:
 
 
 def run(args: list[str], source: Path, env: dict[str, str]) -> str:
-    return subprocess.check_output(args, cwd=source, env=env, text=True).strip()
+    # Callers pass the fixed reviewed argv below; shell is never enabled.
+    return subprocess.check_output(  # nosec B603
+        args, cwd=source, env=env, text=True
+    ).strip()
 
 
 def build(source: Path, output: Path) -> None:
@@ -51,13 +54,18 @@ def build(source: Path, output: Path) -> None:
     try:
         for name in original:
             (source / name).write_bytes(locked[name])
-        subprocess.run(["go", "mod", "download"], cwd=source, env=env, check=True)
-        subprocess.run(["go", "mod", "verify"], cwd=source, env=env, check=True)
+        subprocess.run(  # nosec B603, B607
+            ["go", "mod", "download"], cwd=source, env=env, check=True
+        )
+        subprocess.run(  # nosec B603, B607
+            ["go", "mod", "verify"], cwd=source, env=env, check=True
+        )
         if any((source / name).read_bytes() != data for name, data in locked.items()):
             raise ValueError("Module download changed the reviewed lock files")
         output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-o", str(output),
-                        "./cmd/cosign"], cwd=source, env=env, check=True)
+        subprocess.run(  # nosec B603, B607
+                        ["go", "build", "-mod=readonly", "-trimpath", "-o", str(output),
+                         "./cmd/cosign"], cwd=source, env=env, check=True)
         metadata = run(["go", "version", "-m", str(output)], source, env)
         if metadata.splitlines()[0] != f"{output}: {GO_VERSION}":
             raise ValueError("Built signer reports an unexpected Go toolchain")
@@ -65,7 +73,9 @@ def build(source: Path, output: Path) -> None:
             if f"\tbuild\t{name}={env[name]}" not in metadata.splitlines():
                 raise ValueError(f"Built signer reports unexpected {name}")
         print(metadata)
-        subprocess.run([str(output), "version"], env=env, check=True)
+        subprocess.run(  # nosec B603
+            [str(output), "version"], env=env, check=True
+        )
     finally:
         for name, data in original.items():
             (source / name).write_bytes(data)

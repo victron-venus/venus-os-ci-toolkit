@@ -90,6 +90,24 @@ permission hop. Omitting this field, or using an empty list, preserves existing
 permissions. This capability does not change an uploader's authentication or
 required/optional policy; configure the repository-owned adapter explicitly.
 
+### Declared validator inputs
+
+Quality gate owns every byte of its caller jobs, so an input that exists only as
+a hand edit to `quality-gate.yml` is lost on the next render. Name the inputs a
+validator declares in its own `workflow_call` block in `.release-policy.json` and
+the generator writes them into that caller:
+
+```json
+"validation_inputs": {
+  "ci.yml": {"run-heavy-tests": "${{ needs.scope.outputs.run == 'true' }}"}
+}
+```
+
+Keys must be filenames already listed in `validation_workflows`, values must be
+single printable scalar strings, and every input name must be declared by that
+workflow's `workflow_call.inputs`; an undeclared name fails the render rather than
+being dropped silently by GitHub. Omit the field to keep callers input-free.
+
 ### Central Codecov publication
 
 Use the [coverage policy](COVERAGE.md) to connect an existing report to the shared
