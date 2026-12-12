@@ -1,0 +1,8 @@
+{
+  "channel": "stable",
+  "version": "0.1.20",
+  "released_at": "2026-12-12T19:29:02Z",
+  "promote_run": "pending: first stable promotion of the entry point",
+  "notes": "First stable channel for the stable entry point; main carries entry.yml and 0.1.20."
+}
+
