@@ -45,7 +45,8 @@ deliberately, not a wave.
 `auto-approve-reusable.yml` and `auto-merge.yml` with a relative `uses:`, which GitHub
 resolves to the entry's own commit — the same SHA the consumer pinned. The channel decides
 what *validation and build* code runs; it never decides what approves or lands a pull
-request.
+request. They also do not `need` the `resolve` job, so a broken channel cannot stop the
+automation that keeps pull requests moving.
 
 That is a decision, not an unfinished migration. Those two workflows hold the consumer's
 `BOT_PAT` and can approve a head and merge it. Making them fluid would put the most
@@ -57,17 +58,16 @@ What a compromised channel can reach, and what it cannot:
 
 | A channel moved by someone who is not the release identity | Reaches |
 | --- | --- |
-| `entry/resolve.py`, `entry/contracts.py`, `scripts/*` | **Yes, if accepted** — it can make validation lie or fail, which is denial of service or a false green on checks |
+| `entry/*.py`, `scripts/*`, contract rules | **Yes, if accepted.** That code runs inside the consumer's job: it can read the workspace, write `$GITHUB_ENV` and `$GITHUB_PATH` for later steps, alter artifacts, make validation pass or fail, and use that job's `GITHUB_TOKEN` and any secret the job exports. It is arbitrary code in the calling job, bounded by that job's permissions. |
 | `auto-approve-reusable.yml`, `auto-merge.yml` | **No** — resolved from the pinned SHA, not from the channel |
 | The consumer's `BOT_PAT` | **No** — the token is forwarded to the pinned automation, not to channel code |
 | A merge decision | **No** — the merge implementation reads the required checks from GitHub and the approval from a reviewer identity, not from the entry's validation |
 | A new pin, a new job, a new secret | **No** — those are job-graph changes and need a reviewed consumer commit |
 
-The verifier still runs first and both automation jobs `needs: resolve`, so a tag the
-allow-list refuses stops the whole run before the automation is scheduled. A channel
-compromise that `resolve` *accepts* (a tag moved by a trusted tagger onto a main commit) is
-the residual case, and it is bounded by the table above: it can degrade or falsify
-validation, and it cannot approve, merge or touch a token.
+The verifier still runs first and the `contracts` job `needs: resolve`, so a tag the
+allow-list refuses stops the payload job before it is scheduled. Because the payload runs
+inside a job, give it the narrowest job you can: `contents: read`, no secrets, and the
+action as the last step, or in its own job.
 
 The cost is honest: a change to the automation programs still needs a re-pin across the
 repositories that call them. That wave is small (a handful of repositories, not 26), rare,
@@ -75,26 +75,33 @@ and about exactly the code where a slow, reviewed adoption is the right speed.
 
 ## 2. Invariants
 
-1. **One pointer.** A consumer's workflows reference `entry.yml` (or
-   `actions/toolkit-entry`) at exactly one revision, and that revision equals
-   `toolkit.entry_revision` in `.release-policy.json`. `entry/resolve.py` fails the run
-   when a caller names another revision, so a hand-edited pin cannot skip review.
-2. **Fail closed.** No policy, no `toolkit` block, an unknown key, a missing channel
-   tag, an unannotated tag, an untrusted tagger, a commit outside `main`, or a revision
-   outside the allow-list all end the run. There is no fallback to the pinned copy and
-   no warning-only path.
-3. **The tag is the only authority for the payload.** The channel tag object is read,
-   not just the commit it points to; the commit it peels to must equal the checked-out
-   `HEAD`, be reachable from `main`, and agree with `channels/<channel>.json` and
-   `SOURCE_VERSION` in its own tree.
-4. **Only a reviewed release moves a tag.** `.github/workflows/channel-promote.yml`,
-   behind the `channel-release` environment, with a token whose account is the only
-   bypass actor on the `refs/tags/channel/*` ruleset.
-5. **The consumer's trust decision lives in the consumer's repository.** The allow-list
-   is reviewed like code and read from the consumer's checkout, never from the toolkit.
-6. **Nothing executes unreviewed code.** Every accepted revision is a commit on `main`
-   that passed the toolkit's required checks, or — for a frozen consumer — a commit the
-   consumer named explicitly in a reviewed file.
+1. **One pointer.** Every workflow in a consumer that references the toolkit's entry point
+   or its composite action names exactly `toolkit.entry_revision`. The verifier parses the
+   consumer's workflow YAML — quoted values, step-level `uses:`, and `uses :` included — and
+   fails when any reference names another revision, so a hand-edited pin cannot skip review.
+2. **Fail closed.** No policy, no `toolkit` block, a non-object policy, an unknown key, an
+   empty `trusted_taggers`, a missing channel tag, an unannotated tag, an untrusted tagger,
+   a commit outside `main`, a missing manifest, a missing `SOURCE_VERSION`, or a revision
+   outside the allow-list all end the run. There is no fallback to the pinned copy and no
+   warning-only path.
+3. **The tag is the only authority for the payload.** The channel tag object is read, not
+   just the commit it points to; the commit it peels to must equal the checked-out `HEAD`,
+   be reachable from `main` (unless the consumer is in freeze mode), and agree with
+   `channels/<channel>.json` and `SOURCE_VERSION` in its own tree. Absence of either file is
+   a rejection, not a skipped check.
+4. **The verified revision is what runs.** `resolve` publishes `revision` as a job output;
+   every job that executes payload checks that SHA out explicitly and re-asserts `HEAD`
+   before running anything. A tag that moves after `resolve` cannot change what runs.
+5. **The consumer's trust decision lives in the consumer's repository, at its trusted
+   revision.** On `pull_request` the policy is read from the base commit, not from the pull
+   request's merge commit. The bootstrap exception — the event tree's policy when the base
+   has none at all — is recorded in the run summary as `Policy source`.
+6. **Only a reviewed release moves a tag.** `channel-promote.yml`, behind the
+   `channel-release` environment, with a token whose account is the only bypass actor on the
+   `refs/tags/channel/*` ruleset. It refuses to run at all when either control is missing.
+7. **Nothing executes unreviewed code.** Every accepted revision is a commit on `main` that
+   passed the toolkit's required checks, or — for a frozen consumer — a commit the consumer
+   named explicitly in a reviewed file.
 
 ## 3. Trust boundary
 
@@ -103,38 +110,48 @@ The entry point executes toolkit code. Before any of it runs:
 ```
 consumer workflow (pinned SHA)
         │
-        ├─ checkout consumer @ event ref ─────────────► .release-policy.json  (trusted, reviewed)
-        └─ checkout toolkit  @ channel/<name> ───────► .toolkit-entry
+        ├─ checkout consumer tree @ event ref ────────► .github/workflows/*   (callers)
+        ├─ checkout consumer policy @ base commit ────► .release-policy.json  (trusted, reviewed)
+        └─ checkout toolkit @ channel/<name> ─────────► .toolkit-entry
                                                        │
                         entry/resolve.py ──────────────┤
                           1. tag object is annotated   │
                           2. tagger ∈ trusted_taggers  │
                           3. peeled commit == HEAD     │
                           4. commit reachable from main│
-                          5. manifest/version agree    │
+                          5. manifest + SOURCE_VERSION agree
                           6. channel ∈ allowed_channels│
                           7. revisions ∈ allowed_revisions (when non-empty)
                                                        ▼
-                                        accept → run entry/*.py from .toolkit-entry
-                                        reject → exit 2..6, nothing executes
+                              accept → revision is a job output
+                                        → the payload job checks out that SHA
+                                        → asserts HEAD == revision → runs
+                              reject → exit 2..6, nothing executes
 ```
 
-The revision that was accepted is printed, written to the job summary, and emitted as
-the `revision` output, so a run always says which payload it used.
+The revision that was accepted is printed, written to the job summary, and emitted as the
+`revision` job output. Every later job uses that output, not the tag.
 
-**Who may move the channel.** Only the promotion workflow, which itself refuses a
-commit that is not on `main`, whose check runs are not all successful, whose
-`SOURCE_VERSION` carries a preview suffix when promoting `stable`, or whose
-`channels/<channel>.json` does not name that version. The tag ruleset makes the release
-identity the only actor that can create, update or delete `refs/tags/channel/*`.
+**Who may move the channel.** `.github/workflows/channel-promote.yml` is `workflow_dispatch`
+only, runs behind the `channel-release` environment (required reviewer), and needs
+`RELEASE_TOKEN`, whose account is the only bypass actor on the tag ruleset. It refuses to
+run when that ruleset or that environment does not exist, so it cannot create a channel it
+cannot protect. It also refuses a commit that is not on `main`, whose check runs are not all
+successful and completed, whose commit statuses are not clean, whose `SOURCE_VERSION` carries
+a preview suffix when promoting `stable`, or whose `channels/<channel>.json` does not name
+that version. Two dispatches for one channel are serialised by `concurrency`.
 
-**If it moves unexpectedly.** `channel-guard.yml` runs every six hours and on every
-`channel/*` tag push, re-derives the same facts for the production channels (`stable`,
-`beta`), fails, and opens an issue. `prototype` is exempt from main ancestry because it
-exists to be exercised before a merge; the consumer's freeze list is the control that
-replaces ancestry there, and `entry/resolve.py` refuses `require_main_ancestry: false`
-without one. Consumers do
-not wait for it: the next run of `entry/resolve.py` refuses the tag on its own.
+**The tagger check is advisory.** `trusted_taggers` compares `%(taggername)`, a field the
+pusher chooses when it creates the tag; git does not authenticate it. An empty list is
+rejected, because "trust nobody named" must not silently mean "trust everybody". The control
+that makes the check real is the `refs/tags/channel/*` ruleset, or a signature — not
+implemented here. See §12 for what is deployed today.
+
+**If it moves unexpectedly.** `channel-guard.yml` re-verifies every channel every six hours
+and on every `channel/*` tag push, fails, and opens one issue (deduplicated). Consumers do
+not wait for it: the next run of `entry/resolve.py` refuses the tag on its own. The schedule
+is the reliable detector — a `push` run loads the guard from the tagged commit, so a tag
+moved onto a tree without it produces no usable run.
 
 ## 4. The allow-list format
 
@@ -157,36 +174,40 @@ not wait for it: the next run of `entry/resolve.py` refuses the tag on its own.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `entry` | The entry-point path the callers use; must live in the toolkit repository | required |
+| `entry` | The entry-point path the callers use; must be exactly `<repository>/.github/workflows/entry.yml` | required |
 | `entry_revision` | The one SHA every caller must name | required |
 | `channel` | The channel this repository resolves; must equal the `channel` the caller passes | required |
 | `allowed_channels` | Channels this repository accepts | required, non-empty |
 | `allowed_revisions` | Freeze list. When non-empty, the resolved SHA must be in it | `[]` |
 | `require_annotated_tag` | Refuse lightweight tags, which carry no tagger | `true` |
 | `require_main_ancestry` | Refuse a revision that is not on the toolkit's `main` | `true` |
-| `trusted_taggers` | Tag identities this repository accepts; empty skips the check | `[]` |
+| `trusted_taggers` | Tag identities this repository accepts. Advisory (see §3); an empty list is rejected | required, non-empty |
 
 Unknown keys are rejected, so a typo such as `allowed_revision` fails the run instead of
 silently widening trust.
 
-Decision table:
+Decision table. The checks run in this order: tag identity, main ancestry, channel, revision
+list.
 
 | `allowed_revisions` | `require_main_ancestry` | Accepted when | Still needs a consumer commit on release |
 | --- | --- | --- | --- |
 | `[]` | `true` | channel tag is annotated, trusted, on `main`, and in `allowed_channels` | **no** |
-| `[sha, …]` | either | resolved SHA is in the list (all other tag checks still apply) | **yes**, deliberately |
+| `[sha, …]` | either | resolved SHA is in the list, and every tag check above still applies | **yes**, deliberately |
 
 `require_main_ancestry: false` with an empty `allowed_revisions` is rejected as
-misconfiguration: the freeze list is the compensating control for leaving `main`.
+misconfiguration: the freeze list is the compensating control for leaving `main`. A frozen
+channel that points outside `main` therefore fails with the allow-list exit code, not the
+ancestry one.
 
 ## 5. Release and channel procedure
 
 1. Merge the toolkit change to `main`; the required checks must be green at that commit.
 2. Add or update `channels/<channel>.json` in a reviewed PR:
    `{"channel": …, "version": "<SOURCE_VERSION>", "released_at": …, "promote_run": …, "notes": …}`.
-3. Run **Channel promote** with the channel and the full SHA. It re-checks main
-   ancestry, check-run conclusions, the version suffix rule and the manifest, then
-   force-updates the annotated `channel/<name>` tag.
+3. Run **Channel promote** with the channel and the full SHA. It first refuses to run without
+   the tag ruleset and the `channel-release` environment, then re-checks main ancestry,
+   check-run conclusions and completion, commit statuses, the version suffix rule and the
+   manifest, and only then force-updates the annotated `channel/<name>` tag.
 4. Consumers pick the change up on their next run. No consumer commit, no re-pin PR.
 
 Rolling back is the same procedure with the previous SHA, which is why the promote
@@ -252,6 +273,9 @@ point. The consumer's shim is:
           channel: stable
 ```
 
+The payload runs inside the calling job, so give that job `contents: read`, no secrets, and
+make the action its last step (or give it its own job).
+
 What stops being byte-compared:
 
 * the two `.py` copies and their `source-files.json` entries;
@@ -264,18 +288,20 @@ What replaces the guarantee:
 1. **No copy exists**, so drift is impossible by construction rather than detected after
    the fact.
 2. The executed revision is the one `entry/resolve.py` accepted, recorded in the job
-   summary and as the `revision` output of the run.
+   summary and as the `revision` output of the step.
 3. The checker itself is the toolkit's own tested copy, so a rule change and the test
    that proves it ship together.
-4. A consumer that must freeze pins `allowed_revisions`, which is stricter than a
-   byte comparison: it names the exact code that may run.
+4. A consumer that must freeze pins `allowed_revisions`, which is stricter than a byte
+   comparison: it names the exact code that may run.
 
 ## 9. Migrating one repository
 
 Using `open-ott-play/ottplay-lg` as the worked example:
 
-1. Add the `toolkit` block to `.release-policy.json` (create the file if the repository
-   has none).
+1. Land `.release-policy.json` with the `toolkit` block on the default branch first. Until
+   it is there, a `pull_request` run has no trusted policy: it fails closed unless the caller
+   sets `policy-fallback: head`, which is recorded as a bootstrap source in the summary and
+   should be removed once the policy is merged.
 2. Replace every `uses: …/venus-os-ci-toolkit/.github/workflows/<impl>.yml@<sha>` with
    `uses: …/venus-os-ci-toolkit/.github/workflows/entry.yml@<sha>` plus `with: task: …`
    and the inputs the implementation took. Keep the caller's own `on:` and
@@ -295,8 +321,11 @@ Using `open-ott-play/ottplay-lg` as the worked example:
 | Tag rewritten by hand (lightweight, or untrusted tagger) | `resolve.py` | 3 | Tag ruleset refuses the write; guard opens an issue |
 | Tag points at an unmerged branch | `resolve.py` ancestry | 4 | Only reachable on a prototype channel, which requires a freeze list |
 | Revision not in the consumer's list | `resolve.py` | 5 | Advance the policy in a reviewed consumer PR (freeze-mode consumers only) |
-| Policy missing, typo'd, or with an unknown key | `resolve.py` | 2 | Fail closed; the message names the file and key |
-| Caller pinned to a different SHA than the policy | `resolve.py --check-callers` | 2 | Fix the caller or the policy; the run names both SHAs |
+| Policy missing, non-object, typo'd, or with an unknown key | `resolve.py` | 2 | Fail closed; the message names the file and key |
+| Caller or action pinned to a different SHA than the policy | `resolve.py` caller scan | 2 | Fix the caller or the policy; the run names both SHAs |
+| Toolkit checkout is not the repository the policy names | `resolve.py` | 2 | Refuse a fork checked out under an upstream claim |
+| Manifest or `SOURCE_VERSION` absent at the revision | `resolve.py` | 3 | The channel must declare a release; commit both before promoting |
+| Tag moves between `resolve` and the payload job | payload job assertion | 1 | The job checks out the verified SHA and re-asserts `HEAD` |
 | Git/network failure while resolving | `resolve.py` | 6 | Distinct code so an outage is not read as a trust failure |
 | Toolkit `main` force-pushed | ancestry check | 4 | Fails loudly; re-promote from the new history |
 | Consumer grants fewer permissions than the entry declares | GitHub, before the job | — | The startup error names the missing permission |
@@ -314,6 +343,22 @@ Using `open-ott-play/ottplay-lg` as the worked example:
   each one takes this change.
 * It does not remove `versioning.toolkit_revision`. Release payload files still compare
   byte for byte; only the checker scripts move to the action.
-* It does not verify a cryptographic signature on the channel tag. The tagger identity
-  and the ruleset are the control; `require_signed_tag` is the obvious next increment and
-  is not implemented here.
+* It does not verify a cryptographic signature on the channel tag. `trusted_taggers` is
+  advisory, the ruleset is the real control, and `require_signed_tag` is the obvious next
+  increment.
+
+## 12. Deployment status
+
+What exists in this change, and what has to be applied before `channel/stable` is created:
+
+| Control | State in this repository |
+| --- | --- |
+| `entry.yml`, `channel-promote.yml`, `channel-guard.yml` | In this pull request. They do not run on `main` until it merges. |
+| `refs/tags/channel/*` ruleset | **Not deployed.** It belongs to `terraform-github-victron`; the change is in a separate pull request there. Until it is applied, any write-level actor can move a channel tag, and the tagger check is the only thing in the way — and it is advisory. |
+| `channel-release` environment with required reviewers | **Not deployed.** Same pull request. `channel-promote.yml` refuses to run without it. |
+| `CHANNEL_TRUSTED_TAGGERS` / `CHANNEL_ANCESTRY_EXEMPT` repository variables | Optional; the workflows default to `alvit` and `prototype`. |
+
+Until both rows say "applied", treat every channel as movable by anyone with write access:
+the verifier still bounds *what* may run (main ancestry, manifest, allow-list), but not
+*who* may move it. A consumer that must not take an unexpected revision uses
+`allowed_revisions`.
