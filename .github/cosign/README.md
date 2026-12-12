@@ -15,6 +15,12 @@ Go 1.27.5. The resulting executable is a downstream patched build, not an offici
 The renderer vendors these exact files and the fail-closed builder into signed
 release consumers. See `docs/release-signer.md` for provenance and limitations.
 
+The go-openapi swag update moves `github.com/go-openapi/swag/yamlutils` and its
+sibling modules from v0.26.1 to v0.27.1 for
+[CVE-2026-85280](https://avd.aquasec.com/nvd/cve-2026-85280): uncontrolled resource
+consumption through YAML anchor and alias expansion in `YAMLToJSON`. No Cosign
+source code is patched for it.
+
 The go-jose update addresses [GHSA-mgcc-cww5-fp2q](https://github.com/go-jose/go-jose/releases/tag/v4.1.6).
 The upstream default now rejects JWK RSA moduli larger than 4096 bits; this build
 retains that default. Existing binaries are unchanged until rebuilt from these
