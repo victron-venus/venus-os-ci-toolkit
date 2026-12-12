@@ -1,10 +1,11 @@
-# Move a channel tag onto a reviewed commit. The only thing that may do so.
+# Move a channel tag onto a verified commit. The only workflow that may do so.
 #
-# Manual, behind the `channel-release` environment (required reviewer), with a token
-# whose account is the only bypass actor on the `refs/tags/channel/*` ruleset. The first
-# step refuses to run when that ruleset or that environment does not exist, so this
-# workflow cannot create a channel it cannot protect. Every refusal below is a refusal to
-# move the payload consumers execute.
+# Manual dispatch, behind the `channel-release` environment, with a token whose account can
+# bypass the `refs/tags/channel/*` ruleset. That environment has no required reviewer, so a
+# promotion needs no approval: the gates below are what decide it. The first step refuses to
+# run when the ruleset or the environment does not exist, so this workflow cannot create a
+# channel it cannot protect. Every refusal below is a refusal to move the payload consumers
+# execute.
 name: Channel promote
 
 on:
@@ -74,7 +75,7 @@ jobs:
             exit 1
           fi
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/environments/channel-release" --jq '.name' 2>/dev/null)" != "channel-release" ]; then
-            echo "::error::the channel-release environment does not exist; create it with required reviewers" >&2
+            echo "::error::the channel-release environment does not exist; create it before promoting" >&2
             exit 1
           fi
           echo "tag ruleset and channel-release environment present"

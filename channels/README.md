@@ -11,27 +11,56 @@ consumer's `allowed_revisions`, which `entry/resolve.py` refuses to run without.
 the tag object, the commit it peels to, and the manifest in that commit, and rejects
 anything the consumer's `.release-policy.json` does not allow.
 
+## What protects a channel today
+
+Three controls decide a promotion, and nobody has to approve one:
+
+1. **The tag ruleset.** A repository ruleset on `refs/tags/channel/*` refuses creation,
+   update, deletion and non-fast-forward for every actor outside its bypass. The bypass is
+   the organization admin role, because the promotion token belongs to the owner
+   (`channel_release_bypass` in `4alvit/terraform-github-victron` narrows it to an app).
+2. **The promotion workflow.** `.github/workflows/channel-promote.yml` is the only workflow
+   that moves a channel: it refuses a revision that is not on `main`, a preview version on
+   `stable`, a commit whose check runs or commit statuses are not all successful, and a
+   manifest that disagrees with `SOURCE_VERSION`. It also refuses to run when the ruleset or
+   the `channel-release` environment is missing.
+3. **The manifest.** `channels/<name>.json` in the tagged commit must name that channel and
+   the `SOURCE_VERSION` the commit carries; `entry/resolve.py` re-checks both on every
+   consumer run and refuses the tag when either disagrees.
+
+The `channel-release` environment gates the promotion workflow without adding an approval
+step: it has no required reviewer, `can_admins_bypass` is false, and its deployment branch
+policy admits only `main`. An administrator therefore cannot bypass the environment, and no
+reviewer has to sign off before a promotion starts.
+
+What those controls do **not** do:
+
+- They do not require a human to approve a promotion. Any actor who may dispatch the
+  workflow can promote a commit that passes the checks above, and this repository grants
+  that to every collaborator with write access.
+- They do not stop an organization admin. That role is the ruleset's bypass actor, so an
+  organization admin can move a tag directly, outside the workflow and its checks.
+- They do not authenticate the tagger. `trusted_taggers` compares a name the pusher
+  chooses, and no tag signature is verified (`require_signed_tag` is not implemented).
+
+The workflow pushes the tag with the `RELEASE_TOKEN` repository secret; without it, the
+first step fails, because every gate reads the API with that token. The account behind the
+secret must be an organization admin so that the push clears the ruleset bypass.
+
 ## Moving a channel
 
-Only `.github/workflows/channel-promote.yml` moves a channel. It is `workflow_dispatch`
-only, runs behind the `channel-release` environment (required reviewer), and needs
-`RELEASE_TOKEN`, whose account is the only bypass actor on the tag ruleset. A human
-cannot push `channel/*` directly.
-
-1. Merge the toolkit change to `main` and let the required checks pass on that commit.
+1. Merge the toolkit change to `main` and let its checks pass on that commit.
 2. Record the promoted version in `channels/<name>.json` on `main` (a reviewed PR):
    `{"channel": "<name>", "version": "<SOURCE_VERSION>", "released_at": "<ISO-8601>", "promote_run": "<run URL>", "notes": "<what changed>"}`.
-3. Run *Channel promote* with the channel and the full commit SHA. The workflow refuses
-   a commit that is not on `main`, whose required checks are not green, whose
-   `SOURCE_VERSION` has a preview suffix when promoting `stable`, or whose manifest does
-   not name that version.
+3. Run *Channel promote* with the channel and the full commit SHA. Every check run and every
+   commit status at that commit is read, so a failed or still-running check anywhere on it
+   blocks the promotion.
 4. It re-creates the annotated tag at that commit with a message naming the version, the
    manifest and the promotion run, then pushes it. Consumers pick it up on their next run.
 
-Tag protection: a repository ruleset on `refs/tags/channel/*` restricts updates and
-deletions to the release identity and lets that identity bypass the rule. Creation by
-anyone else is refused. `channel-guard.yml` re-verifies every production channel every six hours; a prototype
-channel is reported and skipped.
+`channel-guard.yml` re-verifies every channel tag every six hours and on every `channel/*`
+tag push: annotation, tagger, `SOURCE_VERSION`, the manifest, and main ancestry (a
+`prototype` channel is exempt from ancestry only).
 
 ## If a channel moves unexpectedly
 
