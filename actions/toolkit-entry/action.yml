@@ -69,8 +69,6 @@ runs:
           --consumer "$CONSUMER" \
           --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
           --channel "$CHANNEL" \
-          --github-output "$GITHUB_OUTPUT" \
-          --summary "$GITHUB_STEP_SUMMARY" \
           --json
 
     - name: Set up Python

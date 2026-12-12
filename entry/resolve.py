@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess  # nosec B404: fixed argv, no shell, no caller-provided command
 import sys
@@ -333,15 +334,21 @@ def summary(resolution: Resolution, callers: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_output(path: Path, resolution: Resolution) -> None:
-    values = {
-        "revision": resolution.revision,
-        "channel": resolution.channel,
-        "version": resolution.version,
-    }
-    with path.open("a", encoding="utf-8") as output:  # NOSONAR: $GITHUB_OUTPUT from the workflow
-        for key, value in values.items():
-            output.write(f"{key}={value}\n")
+def append(environment: str, text: str) -> None:
+    """Append to a file the runner named in the environment, when it named one."""
+    destination = os.environ.get(environment)
+    if not destination:
+        return
+    with Path(destination).open("a", encoding="utf-8") as output:  # NOSONAR: runner-provided path
+        output.write(text)
+
+
+def publish(resolution: Resolution, callers: list[str]) -> None:
+    append(
+        "GITHUB_OUTPUT",
+        f"revision={resolution.revision}\nchannel={resolution.channel}\nversion={resolution.version}\n",
+    )
+    append("GITHUB_STEP_SUMMARY", summary(resolution, callers))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -350,8 +357,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--toolkit", required=True, help="toolkit checkout the payload runs from")
     parser.add_argument("--channel", default=None, help="the channel this call resolves; must match the policy")
     parser.add_argument("--toolkit-repository", default=DEFAULT_TOOLKIT_REPOSITORY)
-    parser.add_argument("--github-output", default=None)
-    parser.add_argument("--summary", default=None)
     parser.add_argument("--json", action="store_true", help="print the resolution as JSON")
     arguments = parser.parse_args(argv)
     try:
@@ -369,11 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"entry: rejected: {rejection.reason}", file=sys.stderr)
         print(f"entry: exit {rejection.code}", file=sys.stderr)
         return rejection.code
-    if arguments.github_output:
-        write_output(Path(arguments.github_output), resolution)  # NOSONAR: $GITHUB_OUTPUT
-    if arguments.summary:
-        with Path(arguments.summary).open("a", encoding="utf-8") as output:  # NOSONAR: $GITHUB_STEP_SUMMARY
-            output.write(summary(resolution, callers))
+    publish(resolution, callers)
     if arguments.json:
         print(json.dumps(resolution.payload(), indent=2))
     else:
