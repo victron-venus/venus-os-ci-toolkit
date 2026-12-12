@@ -9,6 +9,11 @@
 # (entry/*.py, scripts/*, the actionlint release, the contract rules).
 # What still needs a new pin: this file's own job graph, because GitHub resolves
 # `uses:` statically and a reusable workflow cannot call a workflow at a moving ref.
+#
+# `approve` and `merge` are deliberately NOT payload-mobile. They call the implementation
+# workflows with a relative `uses:`, which resolves to this file's own commit, so a channel
+# move can never change what approves or lands a pull request. See the blast-radius table
+# in docs/STABLE_ENTRY_POINT.md.
 name: Toolkit entry
 
 on:
