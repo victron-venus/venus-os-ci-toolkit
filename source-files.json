@@ -659,6 +659,7 @@
   "tests/test_trivy_ignore_expiry.py",
   "tests/test_validate_scorecard_json.py",
   "tests/test_validation_oidc.py",
+  "tests/test_validation_secrets.py",
   "tests/test_vendor_update.py",
   "tests/test_vendor_workflows.py",
   "tests/test_vendored_check.py",
