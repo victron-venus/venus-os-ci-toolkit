@@ -63,7 +63,12 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             self.assertEqual(selected(fork, variables, runner), [])
             self.assertEqual(selected(github, variables | {"CI_RUNNER_LABELS": ""}, runner), [])
         for enabled in ("", "true"):
-            self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}), ["ubuntu-latest"])
+            # A private repository never spends paid hosted minutes, so an event
+            # outside the trusted boundary refuses the job instead of falling
+            # back to `ubuntu-latest`: an exhausted account budget refuses the
+            # job before any step runs, and a fork pull request or merge-queue
+            # entry would otherwise put unreviewed code on a hosted island.
+            self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}), [])
 
     def test_shared_workflows_and_nested_classifier_use_canonical_routing(self):
         for path, expected in render_workflows().items():

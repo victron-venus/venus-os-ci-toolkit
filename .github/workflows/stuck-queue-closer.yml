@@ -14,9 +14,14 @@
 #   * it closes a job only when the job name matches the caller's `watch-jobs`
 #     regex, so release, approval and concurrency-bound jobs stay untouched
 #     unless a caller names them;
-#   * it closes queued jobs, never the run. One run also holds the caller's other
-#     validation entries; cancelling the run would turn their results into a
-#     cancelled aggregate and hide which job actually starved.
+#   * it closes the run, because GitHub exposes no job-level cancel: the only
+#     lever on a job that holds no runner is `POST /actions/runs/{id}/force-cancel`.
+#     A job-level cancel is a 404 on every attempt, so a closer built on it
+#     reported a cancelled queue while the run stayed queued forever.
+#   * it pulls that lever only when it costs nothing: the run must have nothing
+#     in progress or waiting, and every queued job left in it must be named by
+#     `watch-jobs`. Otherwise the run is left alone and the reason is reported,
+#     because closing it would also end work the caller did not name.
 #
 # Callers opt in per job name, because the closer cannot see the runner pools a
 # repository can reach: a repo-scoped token cannot enumerate organization
@@ -92,11 +97,11 @@ jobs:
   closer:
     name: Stuck queue closer
     # The closer must start even when every other job is starved, so it cannot
-    # share the pool it is meant to police. Reuse the pool the ladder's own gate
-    # runs on - the configured run.cloud tier when a repository has one - and
-    # fall back to the hosted runner last, because an exhausted hosted quota
-    # refuses a job at startup and would leave the closer unstarted too.
-    runs-on: ${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || '["ubuntu-latest"]') }}
+    # share the pool it is meant to police. It reuses the pool the ladder's own
+    # gate runs on: the configured run.cloud tier when a repository has one, and
+    # the private pool for a private repository, which never spends paid hosted
+    # minutes. `CI_CLOSER_LABELS` moves it to a pool of its own.
+    runs-on: ${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-latest"]')) }}
     # The step stops itself before this ceiling so it can explain what it saw.
     timeout-minutes: 150
     outputs:
@@ -270,37 +275,46 @@ jobs:
                   emit("verdict", "clear")
                   emit("closed", json.dumps([str(job.get("name")) for job in watched]))
                   return
-              closed = []
-              for job in watched:
-                  try:
-                      with request(REPO_API + "/actions/jobs/%s/force-cancel" % job["id"],
-                                   method="POST"):
-                          pass
-                  except urllib.error.HTTPError as error:
-                      print("::warning title=Cannot close a queued job::%s returned %s."
-                            % (job.get("name"), error.code))
-                      continue
-                  closed.append(str(job.get("name")))
-                  print("Closed the queued job %s." % job.get("name"))
-              # Confirm the queue drained: a cancelled job comes back completed on
-              # the next read, and a job that starts instead was never starved.
-              remaining, deadline = [], time.time() + 180
-              while closed and time.time() < deadline:
-                  _record, listed = snapshot()
-                  remaining = [job for job in listed
-                               if str(job.get("name")) in closed
-                               and job.get("status") == "queued"
-                               and not job.get("runner_name")]
-                  if not remaining:
+              # GitHub has no job-level cancel, so the run is the only lever. It
+              # is safe here only because nothing else in the run is running or
+              # waiting and every job left queued is one the caller named: the
+              # close then ends exactly the starvation this closer was asked about.
+              named = {str(job.get("id")) for job in watched}
+              collateral = [job for job in queued
+                            if str(job.get("id")) not in named]
+              if collateral:
+                  print("::warning title=Cannot close the queue safely::closing this run "
+                        "would also end %d queued job(s) that watch-jobs does not name: %s. "
+                        "Widen watch-jobs to cover them, or leave them alone."
+                        % (len(collateral), describe(collateral)))
+                  emit("verdict", "clear")
+                  emit("closed", "[]")
+                  return
+              closed = [str(job.get("name")) for job in watched]
+              try:
+                  with request(RUN_API + "/force-cancel", method="POST"):
+                      pass
+              except urllib.error.HTTPError as error:
+                  print("::warning title=Cannot close the run::force-cancel returned %s."
+                        % error.code)
+                  emit("verdict", "clear")
+                  emit("closed", "[]")
+                  return
+              print("::notice title=Queue closed::Cancelled this run to end %d queued "
+                    "job(s): %s" % (len(closed), ", ".join(closed)))
+              # Confirm the close landed: a cancelled run comes back completed on
+              # the next read, and a run still going means a job found a runner.
+              deadline, record = time.time() + 180, {}
+              while time.time() < deadline:
+                  record = run_record()
+                  if record.get("status") == "completed":
                       break
                   time.sleep(POLL)
-              if remaining:
-                  print("::warning title=Queue did not drain::%s is still queued after the "
-                        "close." % describe(remaining))
+              if record.get("status") != "completed":
+                  print("::warning title=Run did not close::it is still %s after the close."
+                        % record.get("status"))
               emit("verdict", "closed")
               emit("closed", json.dumps(closed))
-              print("::notice title=Queue closed::Closed %d queued job(s): %s"
-                    % (len(closed), ", ".join(closed) or "none"))
 
 
           try:
