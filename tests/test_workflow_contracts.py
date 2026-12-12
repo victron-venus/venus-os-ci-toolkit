@@ -312,3 +312,95 @@ class CoverageProducerIdentityTests(unittest.TestCase):
         report = {**self.report, "format": "lcov"}
         with self.assertRaisesRegex(ValueError, "producer pin"):
             contracts.validate_coverage_producer(producer, report, self.ref)
+
+
+class SonarMulticriteriaTests(unittest.TestCase):
+    """Reject settings SonarCloud would silently ignore."""
+
+    VALID = (
+        "sonar.issue.ignore.multicriteria=e1,e2\n"
+        "sonar.issue.ignore.multicriteria.e1.ruleKey=shell:S7688\n"
+        "sonar.issue.ignore.multicriteria.e1.resourceKey=**/*.sh\n"
+        "sonar.issue.ignore.multicriteria.e2.ruleKey=python:S5332\n"
+        "sonar.issue.ignore.multicriteria.e2.resourceKey=config.py\n"
+    )
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def problems(self, text):
+        return contracts.sonar_multicriteria_problems(text)
+
+    def test_valid_block_is_accepted(self):
+        self.assertEqual(self.problems(self.VALID), [])
+
+    def test_missing_settings_file_is_accepted(self):
+        contracts.validate_sonar_multicriteria(self.root)
+
+    def test_unknown_rule_repository_is_rejected(self):
+        text = self.VALID.replace("shell:S7688", "shelldre:S7688")
+        self.assertEqual(
+            self.problems(text),
+            [
+                ".sonarcloud.properties:2: unknown rule repository 'shelldre' "
+                "in shelldre:S7688"
+            ],
+        )
+
+    def test_rule_key_without_repository_is_rejected(self):
+        text = self.VALID.replace("shell:S7688", "S7688")
+        self.assertIn(
+            "is not a rule key of the form <repository>:<rule>",
+            self.problems(text)[0],
+        )
+
+    def test_entry_missing_from_the_list_is_rejected(self):
+        text = self.VALID.replace("multicriteria=e1,e2", "multicriteria=e1")
+        self.assertEqual(
+            self.problems(text),
+            [
+                ".sonarcloud.properties: entries e2 are written in the file but "
+                "missing from the sonar.issue.ignore.multicriteria list"
+            ],
+        )
+
+    def test_listed_entry_without_fields_is_rejected(self):
+        text = self.VALID.replace("multicriteria=e1,e2", "multicriteria=e1,e2,e3")
+        self.assertEqual(
+            self.problems(text),
+            [
+                ".sonarcloud.properties: the sonar.issue.ignore.multicriteria list "
+                "names e3 with no ruleKey and resourceKey"
+            ],
+        )
+
+    def test_repeated_declaration_is_rejected(self):
+        text = "sonar.issue.ignore.multicriteria=e1\n" + self.VALID
+        self.assertIn("declared 2 times", self.problems(text)[0])
+
+    def test_entry_without_resource_key_is_rejected(self):
+        text = self.VALID.replace(
+            "sonar.issue.ignore.multicriteria.e2.resourceKey=config.py\n", ""
+        )
+        self.assertEqual(
+            self.problems(text), [".sonarcloud.properties: entry e2 has no resourceKey"]
+        )
+
+    def test_entries_without_a_list_are_rejected(self):
+        text = self.VALID.replace("sonar.issue.ignore.multicriteria=e1,e2\n", "")
+        self.assertEqual(
+            self.problems(text),
+            [
+                ".sonarcloud.properties: multicriteria entries exist but the "
+                "sonar.issue.ignore.multicriteria list is missing"
+            ],
+        )
+
+    def test_settings_file_is_rejected_through_validate(self):
+        (self.root / ".sonarcloud.properties").write_text(
+            self.VALID.replace("shell:S7688", "shelldre:S7688")
+        )
+        with self.assertRaisesRegex(ValueError, "unknown rule repository"):
+            contracts.validate_sonar_multicriteria(self.root)
