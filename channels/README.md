@@ -4,8 +4,10 @@ A channel is a movable annotated tag `channel/<name>` that names the toolkit rev
 consumers execute. The consumer pins `entry.yml` at a commit SHA; the channel is what
 moves under it, so a toolkit release no longer needs a consumer commit.
 
-`channel/stable` is the production channel. `channel/beta` and `channel/prototype` are
-previews with no support promise. A tag is the only authority: `entry/resolve.py` reads
+`channel/stable` is the production channel. `channel/beta` is a preview with no support
+promise. `channel/prototype` is exempt from the main-ancestry rule on purpose: it exists
+to be exercised before a merge, and the control that replaces ancestry there is the
+consumer's `allowed_revisions`, which `entry/resolve.py` refuses to run without. A tag is the only authority: `entry/resolve.py` reads
 the tag object, the commit it peels to, and the manifest in that commit, and rejects
 anything the consumer's `.release-policy.json` does not allow.
 
@@ -28,7 +30,8 @@ cannot push `channel/*` directly.
 
 Tag protection: a repository ruleset on `refs/tags/channel/*` restricts updates and
 deletions to the release identity and lets that identity bypass the rule. Creation by
-anyone else is refused. `channel-guard.yml` re-verifies every channel every six hours.
+anyone else is refused. `channel-guard.yml` re-verifies every production channel every six hours; a prototype
+channel is reported and skipped.
 
 ## If a channel moves unexpectedly
 

@@ -94,7 +94,11 @@ commit that is not on `main`, whose check runs are not all successful, whose
 identity the only actor that can create, update or delete `refs/tags/channel/*`.
 
 **If it moves unexpectedly.** `channel-guard.yml` runs every six hours and on every
-`channel/*` tag push, re-derives the same facts, fails, and opens an issue. Consumers do
+`channel/*` tag push, re-derives the same facts for the production channels (`stable`,
+`beta`), fails, and opens an issue. `prototype` is exempt from main ancestry because it
+exists to be exercised before a merge; the consumer's freeze list is the control that
+replaces ancestry there, and `entry/resolve.py` refuses `require_main_ancestry: false`
+without one. Consumers do
 not wait for it: the next run of `entry/resolve.py` refuses the tag on its own.
 
 ## 4. The allow-list format
