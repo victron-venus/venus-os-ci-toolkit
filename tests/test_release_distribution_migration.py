@@ -282,7 +282,9 @@ class DistributionGeneratorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             shutil.copytree(ROOT / ".github/workflows", root / ".github/workflows")
-            shutil.copyfile(ROOT / ".release-policy.json", root / ".release-policy.json")
+            policy = json.loads((ROOT / ".release-policy.json").read_bytes())
+            policy["repository"] = "owner/consumer"
+            (root / ".release-policy.json").write_text(json.dumps(policy), encoding="utf-8")
             shutil.copyfile(ROOT / ".github/fuzz.json", root / ".github/fuzz.json")
             files = installer.render(root)
             self.assertIn("scripts/release_distribution.py", files)

@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# Vendored release toolkit; change the toolkit source, then render again.
-# ruff: noqa
-# mypy: ignore-errors
-# pylint: skip-file
-# fmt: off
 """Public, release-candidate-only fuzzing policy and bounded runner.
 
 The manifest is reviewed source, not an untrusted command interface. Commands

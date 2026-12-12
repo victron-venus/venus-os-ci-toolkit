@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# Vendored release toolkit; change the toolkit source, then render again.
-# ruff: noqa
-# mypy: ignore-errors
-# pylint: skip-file
-# fmt: off
 """Pure release identities and explicitly owned version inputs.
 
 This module never allocates counters, fetches tags, commits, or publishes. A caller

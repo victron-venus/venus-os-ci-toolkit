@@ -41,6 +41,7 @@ import release_push_scope  # pylint: disable=wrong-import-position
 from workflow_hardening import harden_jobs  # pylint: disable=wrong-import-position
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOLKIT_REPOSITORY = "victron-venus/venus-os-ci-toolkit"
 ACTION_PINS = json.loads((ROOT / ".github/action-pins.json").read_text())
 ACTION_REFS = {
     pin["packageName"]: pin["packageName"] + "@" + pin["digest"] for pin in ACTION_PINS
@@ -728,7 +729,7 @@ def validation_job(policy, directory, filename, oidc):
 
 def workflow_contract_job(directory, policy=None):
     """Run the toolkit's own contracts or the consumer's vendored contract suite."""
-    is_toolkit = directory is not None and directory.resolve() == ROOT.resolve()
+    is_toolkit = directory is not None and not is_consumer(directory, policy)
     workflow_test_command = (
         "python3 -m unittest discover -s tests -p 'test_workflow_yaml_contracts.py'"
         if is_toolkit
@@ -822,7 +823,7 @@ def release_contract_python(policy):
 
 def release_contract_job(policy, directory):
     """Run original toolkit tests or a consumer's exported release contracts."""
-    canonical = directory is not None and directory.resolve() == ROOT.resolve()
+    canonical = directory is not None and not is_consumer(directory, policy)
     tests = "tests" if canonical else ".github/release-tests"
     requirements = ".github/requirements-generator.txt" if canonical else CONTRACT_REQUIREMENTS
     if canonical:
@@ -856,9 +857,23 @@ def release_contract_job(policy, directory):
     return job
 
 
-def is_consumer(directory):
-    """Distinguish a rendered consumer from the canonical toolkit repository."""
-    return directory is not None and directory.resolve() != ROOT.resolve()
+def is_consumer(directory, policy=None):
+    """Distinguish a rendered consumer from the canonical toolkit repository.
+
+    The toolkit repository keeps the canonical layout no matter which checkout
+    invokes the renderer. A render started from another clone must not write
+    consumer test copies, consumer test paths or the vendored marker into it.
+    """
+    if directory is None or directory.resolve() == ROOT.resolve():
+        return False
+    if policy is None:
+        try:
+            policy = json.loads((directory / POLICY_FILE).read_text())
+        except (OSError, ValueError):
+            return True
+    return not (
+        isinstance(policy, dict) and policy.get("repository") == TOOLKIT_REPOSITORY
+    )
 
 
 def consumer_path(value, label):
@@ -2355,7 +2370,7 @@ def release_files(directory: Path, policy: dict) -> dict[str, str]:
         detached_release_files(files)
     asset_release_files(files, policy)
     release_test_files(files, policy)
-    if directory.resolve() == ROOT.resolve():
+    if not is_consumer(directory, policy):
         # The toolkit already owns these tests; only consumers need copies.
         return {name: source for name, source in files.items()
                 if not name.startswith(".github/release-tests/")}
@@ -2552,7 +2567,7 @@ def render_coverage(directory: Path) -> dict[str, str]:
         files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
     files.update(coverage_adapters(directory, policy))
     files.update(coverage_release_caller(directory, policy))
-    if directory.resolve() != ROOT.resolve():
+    if is_consumer(directory, policy):
         files[CONSUMER_WORKFLOW_TEST_PATH] = (
             ROOT / WORKFLOW_TEST_PATH
         ).read_text().replace(
@@ -2610,7 +2625,7 @@ def render_fuzz(directory: Path) -> dict[str, str]:
             names += [release_validation.WORKFLOW]
     for name in names:
         files[WORKFLOWS + "/" + name] = refresh_fuzz_workflow(directory, name, config)
-    if directory.resolve() != ROOT.resolve():
+    if is_consumer(directory, policy):
         files[CONSUMER_WORKFLOW_TEST_PATH] = (
             ROOT / WORKFLOW_TEST_PATH).read_text().replace(
                 TEST_RESOLVED_ROOT, CONSUMER_RESOLVED_ROOT)
@@ -2884,7 +2899,7 @@ def render(directory: Path) -> dict[str, str]:
         ).read_text()
         if release_validation.channel_workflows(policy) is not None:
             files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
-        if directory.resolve() != ROOT.resolve():
+        if is_consumer(directory, policy):
             files[CONSUMER_WORKFLOW_TEST_PATH] = (
                 ROOT / WORKFLOW_TEST_PATH
             ).read_text().replace(
@@ -2906,7 +2921,7 @@ def render(directory: Path) -> dict[str, str]:
 
 def prepare_consumer_files(directory: Path, files: dict[str, str]) -> dict[str, str]:
     """Apply the Python compatibility conversion to copied consumer sources."""
-    if directory.resolve() != ROOT.resolve():
+    if is_consumer(directory):
         for name, source in files.items():
             if name.endswith(".py"):
                 files[name] = consumer_python(source)

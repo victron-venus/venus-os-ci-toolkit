@@ -1,8 +1,3 @@
-# Vendored release toolkit; change the toolkit source, then render again.
-# ruff: noqa
-# mypy: ignore-errors
-# pylint: skip-file
-# fmt: off
 """Derive a stable distribution from an independently authenticated RC.
 
 This module performs no I/O. A valid compact envelope is not proof that the RC
