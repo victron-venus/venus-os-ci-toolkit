@@ -3489,7 +3489,8 @@ def open_reviewed(
     path afterwards cannot redirect a later read or hash.
     """
     resolved = reviewed_path(path, label, must_exist=True, roots=roots, scope=scope)
-    descriptor = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    # reviewed_path already rejected every path outside the declared roots and scope.
+    descriptor = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))  # NOSONAR
     try:
         metadata = os.fstat(descriptor)
         require(stat.S_ISREG(metadata.st_mode), f"{label} must be a regular file")
