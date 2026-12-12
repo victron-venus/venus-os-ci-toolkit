@@ -304,13 +304,17 @@ def load_specification():
 
 
 def compact_consumer(directory: Path, specification: dict) -> bool:
-    """Report whether the policy names the reviewed compact repository.
+    """Report whether the policy names a consumer the delta still governs.
 
-    Only the reviewed consumer keeps a partial bundle, so only it is compared
+    Only a reviewed consumer keeps a partial bundle, so only it is compared
     through the compact migration. This reads the declared identity and runs no
     migration validator: the compact render then reports its own policy error
-    instead of presenting that error as drift of a whole-render consumer.
+    instead of presenting that error as drift of a whole-render consumer. A
+    delta retired with "compact": false leaves the consumer to the full render,
+    which compares every rendered file.
     """
+    if specification.get("compact") is False:
+        return False
     policy_raw = read_optional(directory, POLICY)
     if policy_raw is None:
         return False
