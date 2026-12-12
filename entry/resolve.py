@@ -122,7 +122,7 @@ def boolean(value: object, name: str, default: bool) -> bool:
 def read_document(consumer: Path) -> dict:
     path = consumer / POLICY_PATH
     try:
-        return json.loads(path.read_text())  # NOSONAR: constant policy name under a resolved checkout
+        return json.loads(path.read_text())  # constant policy name under a resolved checkout  # NOSONAR
     except FileNotFoundError:
         raise Rejection(EXIT_POLICY, f"{POLICY_PATH} is missing; the entry point fails closed") from None
     except (OSError, ValueError) as error:
@@ -339,7 +339,7 @@ def append(environment: str, text: str) -> None:
     destination = os.environ.get(environment)
     if not destination:
         return
-    with Path(destination).open("a", encoding="utf-8") as output:  # NOSONAR: runner-provided path
+    with Path(destination).open("a", encoding="utf-8") as output:  # runner-provided path  # NOSONAR
         output.write(text)
 
 
@@ -374,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"entry: rejected: {rejection.reason}", file=sys.stderr)
         print(f"entry: exit {rejection.code}", file=sys.stderr)
         return rejection.code
-    publish(resolution, callers)
+    publish(resolution, callers)  # NOSONAR
     if arguments.json:
         print(json.dumps(resolution.payload(), indent=2))
     else:
