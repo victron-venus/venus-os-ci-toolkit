@@ -2382,6 +2382,28 @@ def release_files(directory: Path, policy: dict) -> dict[str, str]:
     return files
 
 
+LOCAL_NOTES_BEGIN = "<!-- BEGIN local release-note requirements -->"
+LOCAL_NOTES_END = "<!-- END local release-note requirements -->"
+NOTES_ANCHOR = "## Publication and deployment\n"
+
+
+def local_notes_block(directory: Path) -> str:
+    """Return the reviewed local release-note requirements, when a consumer declares them.
+
+    The requirements live outside the generated template so a maintainer can edit
+    them without touching the renderer. Rendering them here means a regeneration
+    cannot silently drop the block, which is what a post-render overlay would
+    otherwise have to restore.
+    """
+    path = directory / "docs/release-notes-policy.md"
+    if not path.is_file():
+        return ""
+    notes = path.read_text().strip()
+    if not notes or LOCAL_NOTES_BEGIN in notes or LOCAL_NOTES_END in notes:
+        raise ValueError("Local release-note requirements must be nonempty and unambiguous")
+    return f"{LOCAL_NOTES_BEGIN}\n\n{notes}\n\n{LOCAL_NOTES_END}\n\n"
+
+
 def release_strategy(directory: Path, policy: dict) -> str:
     """Render the human release policy separately from README and the runbook."""
     blockers = policy.get("release_blockers", []) + policy.get("stable_blockers", [])
@@ -2465,6 +2487,11 @@ def release_strategy(directory: Path, policy: dict) -> str:
             "[the shared fuzzing contract](docs/rc-fuzzing.md) and this project's "
             "`.github/fuzz.json` for targets and budgets.\n"
         )
+    block = local_notes_block(directory)
+    if block:
+        if text.count(NOTES_ANCHOR) != 1:
+            raise ValueError("Release runbook structure changed; review local requirements")
+        text = text.replace(NOTES_ANCHOR, block + NOTES_ANCHOR)
     return text
 
 
