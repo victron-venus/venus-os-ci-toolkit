@@ -29,9 +29,12 @@
 # While nothing has passed and every remaining tier is still queued, the gate
 # waits a long queue grace before calling the chain stuck: the self-hosted tier
 # legitimately spends that long behind unrelated work on the private pool.
-# A closer job cancels whatever is still queued after that verdict, so a tier
-# that never started cannot hold the run open. Every tier carries job-level
-# continue-on-error, so a failed suite never fails the run by itself.
+# A closer job cancels the tiers still queued after that verdict, so a tier that
+# never started cannot hold the run open. It cancels those jobs, never the run:
+# one run also holds the caller's other validation entries and matrix legs, and
+# cancelling the run would turn an already-published success verdict into a
+# cancelled aggregate gate. Every tier carries job-level continue-on-error, so a
+# failed suite never fails the run by itself.
 #
 # A tier whose label variable is unset is skipped, so the chain starts with
 # whichever providers exist. Providers are installed out of band: their GitHub
@@ -864,7 +867,8 @@ jobs:
 
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-          run_api = "%s/repos/%s/actions/runs/%s" % (api, repo, os.environ["RUN_ID"])
+          repo_api = "%s/repos/%s" % (api, repo)
+          run_api = repo_api + "/actions/runs/%s" % os.environ["RUN_ID"]
           headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                      "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28"}
@@ -926,9 +930,14 @@ jobs:
                                if job["name"] == prefix + " / " + name), {})
 
               found = {name: tier(name) for name in TIERS}
-              return [(name, (found.get(name) or {}).get("status") or "missing")
-                      for name in TIERS
-                      if (found.get(name) or {}).get("status") != "completed"]
+              stuck = []
+              for name in TIERS:
+                  job = found.get(name) or {}
+                  status = job.get("status") or "missing"
+                  if status == "completed":
+                      continue
+                  stuck.append((name, status, job.get("id")))
+              return stuck
 
           # Give a tier that is already finishing a moment to land on its own.
           deadline = time.time() + float(os.environ.get("SETTLE_SECONDS", "60"))
@@ -941,12 +950,22 @@ jobs:
                   break
               time.sleep(float(os.environ.get("POLL_SECONDS", "10")))
 
-          print("::warning title=Tier left without a runner::%s still %s after the verdict; cancelling the run"
-                % (", ".join(name for name, _status in stuck),
-                   ", ".join(status for _name, status in stuck)))
-          try:
-              with request(run_api + "/cancel", method="POST"):
-                  pass
-          except urllib.error.HTTPError as error:
-              print("cancel failed: %s" % error.code)
+          print("::warning title=Tier left without a runner::%s still %s after the verdict"
+                % (", ".join(name for name, _status, _id in stuck),
+                   ", ".join(status for _name, status, _id in stuck)))
+          # Cancel the queued tiers only. This run also holds the caller's other
+          # validation entries and matrix legs; cancelling the run would kill
+          # them and turn a published success verdict into a cancelled gate.
+          for name, status, job_id in stuck:
+              if status not in ("queued", "waiting") or not job_id:
+                  print("Leaving %s alone: it is %s and cannot be cancelled as a queued tier."
+                        % (name, status))
+                  continue
+              try:
+                  with request(repo_api + "/actions/jobs/%s/force-cancel" % job_id,
+                               method="POST"):
+                      pass
+                  print("Cancelled the queued tier %s." % name)
+              except urllib.error.HTTPError as error:
+                  print("cancel of %s failed: %s" % (name, error.code))
           PY_CLOSER

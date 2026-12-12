@@ -80,10 +80,16 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn("CI_RUNNER_CLOUD_LABELS", runner, job)
             self.assertIn("ubuntu-24.04", runner, job)
 
-    def test_closer_cancels_tiers_left_without_a_runner(self):
+    def test_closer_cancels_only_the_tiers_left_without_a_runner(self):
+        # One run also holds the caller's other validation entries and matrix
+        # legs. Cancelling the run would kill them and turn a published success
+        # verdict into a cancelled aggregate gate, so the closer must cancel the
+        # queued tier jobs themselves and never the run.
         steps = self.workflow["jobs"]["ladder-run-closer"]["steps"]
         script = "\n".join(step.get("run", "") for step in steps)
-        self.assertIn("/cancel", script)
+        self.assertIn("/actions/jobs/%s/force-cancel", script)
+        self.assertNotIn('"/cancel"', script)
+        self.assertIn('status not in ("queued", "waiting")', script)
 
     def test_self_hosted_tier_needs_an_explicit_pool_and_a_declared_mode(self):
         job = self.workflow["jobs"]["ladder-self-hosted"]
