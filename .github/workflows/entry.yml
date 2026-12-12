@@ -14,18 +14,21 @@
 # What still needs a new pin: this file's own job graph, because GitHub resolves
 # `uses:` statically and a reusable workflow cannot call a workflow at a moving ref.
 #
-# `approve` and `merge` are deliberately NOT payload-mobile, and they do not depend on
-# `resolve`: they call the implementation workflows with a relative `uses:`, which
-# resolves to this file's own commit, so neither a channel move nor a broken channel can
-# change what approves or lands a pull request. See the blast-radius table in
-# docs/STABLE_ENTRY_POINT.md.
+# This workflow carries validation payload only. It declares no secrets and needs nothing
+# beyond `contents: read`, so a consumer that only validates grants nothing more.
+#
+# It deliberately does not wrap the automation that approves and lands pull requests. A
+# called reusable workflow cannot declare a permission the caller does not grant, so an
+# entry point containing those jobs would force every consumer -- including one that only
+# runs validation -- to hand it `pull-requests: write`. Those callers stay pinned to the
+# implementation workflow at the same constant SHA; see docs/STABLE_ENTRY_POINT.md.
 name: Toolkit entry
 
 on:
   workflow_call:
     inputs:
       task:
-        description: verify, contracts, approve or merge
+        description: verify or contracts
         type: string
         required: true
       channel:
@@ -48,62 +51,6 @@ on:
         description: layout, actionlint or all
         type: string
         default: all
-      authors:
-        description: JSON array of trusted PR authors eligible for automatic approval
-        type: string
-        default: '["dependabot[bot]","renovate[bot]","4alvit","californiantiramisu"]'
-      pull-request-number:
-        description: Optional explicit PR number for reviewed workflow_dispatch recovery only
-        type: string
-        default: ''
-      expected-head:
-        description: Required exact 40-character head SHA for explicit recovery
-        type: string
-        default: ''
-      pr-author:
-        description: Comma-separated subset of trusted PR authors for merging
-        type: string
-        default: '4alvit,californiantiramisu,dependabot[bot],renovate[bot]'
-      merge-method:
-        description: Merge method (merge, squash, rebase)
-        type: string
-        default: squash
-      native-auto-merge:
-        description: Request auto-merge immediately; requires all validation in the protected CI gate
-        type: boolean
-        default: false
-      withdrawal-only:
-        description: Cancel only the matching withdrawn request; never enable or merge
-        type: boolean
-        default: false
-      reviewed-merge:
-        description: Wait for successful named checks and an independent trusted current-head approval, then merge that head
-        type: boolean
-        default: false
-      reviewed-single-pass:
-        description: Evaluate once without holding a runner
-        type: boolean
-        default: false
-      allow-dependabot-actions-review:
-        description: Trust same-repository GitHub Actions approvals of genuine Dependabot PRs in reviewed mode
-        type: boolean
-        default: false
-      allow-owned-bot-actions-review:
-        description: Trust the existing GitHub Actions fallback for same-repository bot PRs
-        type: boolean
-        default: false
-      required-status-checks:
-        description: Additional exact check names required before merging
-        type: string
-        default: ''
-    secrets:
-      BOT_PAT:
-        description: Independent reviewer and merge token; forward it from the caller
-        required: false
-      APPROVAL_PAT:
-        description: Optional separate reviewer token when BOT_PAT owns the PR
-        required: false
-
 permissions:
   contents: read
 
@@ -234,40 +181,3 @@ jobs:
             --consumer "$GITHUB_WORKSPACE" \
             --toolkit "$GITHUB_WORKSPACE/.toolkit-entry" \
             --mode "$MODE"
-
-  approve:
-    name: Auto Approve
-    if: inputs.task == 'approve'
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/auto-approve-reusable.yml
-    with:
-      runner-labels: ${{ inputs.runner-labels }}
-      pull-request-number: ${{ inputs.pull-request-number }}
-      expected-head: ${{ inputs.expected-head }}
-      authors: ${{ inputs.authors }}
-    secrets:
-      BOT_PAT: ${{ secrets.BOT_PAT }}
-      APPROVAL_PAT: ${{ secrets.APPROVAL_PAT }}
-
-  merge:
-    name: Auto Merge
-    if: inputs.task == 'merge'
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/auto-merge.yml
-    with:
-      runner-labels: ${{ inputs.runner-labels }}
-      pr-author: ${{ inputs.pr-author }}
-      merge-method: ${{ inputs.merge-method }}
-      native-auto-merge: ${{ inputs.native-auto-merge }}
-      withdrawal-only: ${{ inputs.withdrawal-only }}
-      reviewed-merge: ${{ inputs.reviewed-merge }}
-      reviewed-single-pass: ${{ inputs.reviewed-single-pass }}
-      allow-dependabot-actions-review: ${{ inputs.allow-dependabot-actions-review }}
-      allow-owned-bot-actions-review: ${{ inputs.allow-owned-bot-actions-review }}
-      required-status-checks: ${{ inputs.required-status-checks }}
-    secrets:
-      BOT_PAT: ${{ secrets.BOT_PAT }}

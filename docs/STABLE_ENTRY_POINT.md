@@ -32,20 +32,18 @@ So:
 | `entry.yml` job graph (jobs, triggers, permissions, declared secrets) | consumer, one SHA | **No** — GitHub cannot resolve it dynamically |
 | `entry/resolve.py`, `entry/contracts.py`, `entry/install-actionlint.sh`, `scripts/*`, contract rules, actionlint version | channel tag, verified per run | **Yes** |
 | Vendored `workflow_contracts.py` / `actionlint_compat.py` copies | deleted | **Yes**, by the composite action |
-| `approve` and `merge` — the implementations that approve and land code | entry's commit SHA, resolved by GitHub | **No, deliberately** |
+| `auto-approve-reusable.yml` and `auto-merge.yml` — the implementations that approve and land code | consumer, the same constant SHA, called directly | **No, deliberately** |
 
-The job graph is designed to be a superset of the consumers it serves (`verify`,
-`contracts`, `approve`, `merge`), so it does not need to grow for the changes that
-caused the waves. A genuinely new job shape is a new entry-point version adopted
-deliberately, not a wave.
+The entry point carries the validation payload only (`verify`, `contracts`). It needs
+`contents: read`, declares no secrets, and does not nest another workflow. A genuinely new
+job shape is a new entry-point version adopted deliberately, not a wave.
 
 ### The split is deliberate: payload-mobile for validation, pinned for automation
 
-`entry.yml`'s `approve` and `merge` jobs do not execute code from the channel. They call
-`auto-approve-reusable.yml` and `auto-merge.yml` with a relative `uses:`, which GitHub
-resolves to the entry's own commit — the same SHA the consumer pinned. The channel decides
-what *validation and build* code runs; it never decides what approves or lands a pull
-request. They also do not `need` the `resolve` job, so a broken channel cannot stop the
+The entry point does not carry the automation at all. A consumer that approves and merges
+calls `auto-approve-reusable.yml` and `auto-merge.yml` **directly**, at the same constant
+SHA it pins the entry point to. The channel decides what *validation and build* code runs; it
+never decides what approves or lands a pull request, and a broken channel cannot stop the
 automation that keeps pull requests moving.
 
 That is a decision, not an unfinished migration. Those two workflows hold the consumer's
@@ -53,6 +51,12 @@ That is a decision, not an unfinished migration. Those two workflows hold the co
 dangerous code in the repository behind the one mechanism whose failure is hardest to see —
 a tag that moved — in exchange for saving a re-pin on changes that are rare and that a
 reviewer should look at anyway.
+
+It is also forced by GitHub: **a called reusable workflow cannot declare a permission the
+caller does not grant.** An entry point that contained the approval and merge jobs would
+make every consumer — including one that only runs validation — grant `pull-requests: write`
+before the call would even start. Keeping them out is what lets a validation-only consumer
+stay at `contents: read`.
 
 What a compromised channel can reach, and what it cannot:
 
@@ -75,8 +79,9 @@ and about exactly the code where a slow, reviewed adoption is the right speed.
 
 ## 2. Invariants
 
-1. **One pointer.** Every workflow in a consumer that references the toolkit's entry point
-   or its composite action names exactly `toolkit.entry_revision`. The verifier parses the
+1. **One pin value.** Every workflow in a consumer that references the toolkit — the entry
+   point, its composite action, and the automation workflows — names exactly
+   `toolkit.entry_revision`. The verifier parses the
    consumer's workflow YAML — quoted values, step-level `uses:`, and `uses :` included — and
    fails when any reference names another revision, so a hand-edited pin cannot skip review.
 2. **Fail closed.** No policy, no `toolkit` block, a non-object policy, an unknown key, an
@@ -215,8 +220,9 @@ workflow takes a SHA rather than "the latest tag".
 
 ## 6. Nested reusable workflows
 
-`entry.yml` calls `auto-approve-reusable.yml` and `auto-merge.yml`. A nested reusable
-workflow gets **no** implicit context:
+The entry point calls nothing. A consumer that wraps both in one workflow would be nesting
+reusable workflows, and a nested call gets **no** implicit context — this is what it has to
+declare, and why this design avoids it:
 
 * **Secrets are not inherited.** Each hop must declare the secret in
   `on.workflow_call.secrets` and forward it explicitly in the nested call's `secrets:`
@@ -226,19 +232,21 @@ workflow gets **no** implicit context:
 * **A secret the entry does not declare is dropped silently.** That is why
   `entry_revision` is checked against the callers and why the policy names the entry
   path: a consumer cannot quietly widen the entry's inputs.
-* **Permissions are a ceiling.** The nested workflow can only reduce the caller's
-  permissions. The consumer's job must grant at least what `entry.yml` declares
-  (`contents: read`, `pull-requests: write`); otherwise the run fails before the job
-  starts. Consumers that granted these at job level keep working unchanged.
+* **Permissions are a ceiling, and exceeding it is a startup failure.** A called workflow
+  can only reduce the caller's permissions, and a callee job that declares more than the
+  caller grants makes the whole workflow fail before any job starts — with no annotation and
+  no log. That is why the entry point declares only `contents: read` and no secrets: an
+  entry that nested the approval workflow would force every caller to grant
+  `pull-requests: write` merely to be allowed to start.
 * **`env`, `vars` and inputs are not forwarded.** Each hop re-declares them with the
   same types. A `boolean` input cannot be passed a string.
 * **`github.event` is the caller's event.** That is what makes `pull_request_target`
   callers work through the entry, and it also means a `pull_request_target` caller keeps
   running the *base branch's* copy of its own workflow file until the change is merged.
 
-What breaks for a consumer that passes secrets directly: it must move its
-`secrets:` block from the implementation workflow to `entry.yml`, keep the same secret
-names, and grant the same permissions. Nothing else about the call site changes.
+What breaks for a consumer that passes secrets directly: nothing, because the entry point
+takes none. Its automation callers keep their `secrets:` block exactly where it is, and its
+validation caller grants `contents: read`.
 
 ## 7. Scanners
 
@@ -302,10 +310,11 @@ Using `open-ott-play/ottplay-lg` as the worked example:
    it is there, a `pull_request` run has no trusted policy: it fails closed unless the caller
    sets `policy-fallback: head`, which is recorded as a bootstrap source in the summary and
    should be removed once the policy is merged.
-2. Replace every `uses: …/venus-os-ci-toolkit/.github/workflows/<impl>.yml@<sha>` with
-   `uses: …/venus-os-ci-toolkit/.github/workflows/entry.yml@<sha>` plus `with: task: …`
-   and the inputs the implementation took. Keep the caller's own `on:` and
-   `permissions:` — those are the caller's, not the toolkit's.
+2. Replace every validation `uses: …/venus-os-ci-toolkit/.github/workflows/<impl>.yml@<sha>`
+   with `uses: …/venus-os-ci-toolkit/.github/workflows/entry.yml@<sha>` plus `with: task: …`.
+   Keep the automation callers pointed at `auto-approve-reusable.yml` and `auto-merge.yml`,
+   and set their `@` ref to the same SHA. Keep the caller's own `on:` and `permissions:` —
+   those are the caller's, not the toolkit's.
 3. Replace a copied `toolkit-drift.yml` with the `actions/toolkit-entry` step, `mode: verify`.
 4. Delete `scripts/workflow_contracts.py`, `scripts/actionlint_compat.py`, their
    `source-files.json` lines and the byte-compare test; add the action step with
