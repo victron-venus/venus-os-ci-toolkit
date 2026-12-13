@@ -138,7 +138,7 @@ class MpSandboxPlan(NamedTuple):
 
 
 def load_mp_sandbox_plan(path):
-    data = json.loads(Path(path).read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or set(data) != {'targets', 'image', 'node_ip'}:
         raise ValueError('MP sandbox plan requires exactly targets, image and node_ip')
     targets = data['targets']
@@ -170,17 +170,22 @@ def validate_mp_sandbox(rows, plan, sandbox_runtime, sandbox_image, node_ip, nuc
         raise ValueError('MP sandbox targets must be moving out of an explicit NUC KVM plan')
     declared = {row['name']: row['profiles'] for row in rows}
     for target in plan.targets:
-        if target.scope not in declared or target.profile not in declared[target.scope]:
-            raise ValueError('MP sandbox target profile must be declared in its inventory row')
-        if target.profile not in ('ci', 'automation'):
-            raise ValueError('MP sandbox targets are limited to ci and automation')
-        if target not in nuc_plan.targets:
-            raise ValueError('MP sandbox target is not selected by the NUC KVM plan')
-        row = next(row for row in rows if row['name'] == target.scope)
-        storage = (validate_ci_storage if target.profile == 'ci' else validate_automation_storage)(row)
-        if storage not in ('tmpfs-2gi', 'tmpfs-3gi', 'disk'):
-            raise ValueError('MP sandbox target needs a reviewed storage profile')
+        check_guest_target(target, declared, rows, nuc_plan)
     return plan
+
+
+def check_guest_target(target, declared, rows, nuc_plan):
+    """One guest target must be declared, ci/automation, selected and reviewed."""
+    if target.scope not in declared or target.profile not in declared[target.scope]:
+        raise ValueError('MP sandbox target profile must be declared in its inventory row')
+    if target.profile not in ('ci', 'automation'):
+        raise ValueError('MP sandbox targets are limited to ci and automation')
+    if target not in nuc_plan.targets:
+        raise ValueError('MP sandbox target is not selected by the NUC KVM plan')
+    storage = (validate_ci_storage if target.profile == 'ci' else validate_automation_storage)(
+        next(row for row in rows if row['name'] == target.scope))
+    if storage not in ('tmpfs-2gi', 'tmpfs-3gi', 'disk'):
+        raise ValueError('MP sandbox target needs a reviewed storage profile')
 
 
 class QualificationCanary(NamedTuple):
@@ -1363,6 +1368,9 @@ def automation_priority_documents(guard, config):
     return [automation_priority_class(), priority_guard, admission_binding(AUTOMATION_PRIORITY_CLASS)]
 
 
+GUEST_LABEL_TAIL = ' in object.metadata.labels && object.metadata.labels['
+
+
 def mp_sandbox_foundations(document, plan):
     """Pin each selected scope to the reviewed reserve tuple on the guest node."""
     private = next(x for x in document['items'] if x['kind'] == 'ValidatingAdmissionPolicy'
@@ -1371,10 +1379,10 @@ def mp_sandbox_foundations(document, plan):
     for target in plan.targets:
         scopes_by_namespace.setdefault('arc-private-' + target.profile, set()).add(
             name(target.scope, 'scope'))
+    label_clause = json.dumps(SCOPE_LABEL) + GUEST_LABEL_TAIL
     selected = ' || '.join(
         '(request.namespace == ' + json.dumps(namespace) + ' && object != null && has(object.metadata.labels) && '
-        + json.dumps(SCOPE_LABEL) + ' in object.metadata.labels && object.metadata.labels['
-        + json.dumps(SCOPE_LABEL) + '] in ' + json.dumps(sorted(scopes)) + ')'
+        + label_clause + ' in ' + json.dumps(sorted(scopes)) + ')'
         for namespace, scopes in sorted(scopes_by_namespace.items()))
     private['spec']['validations'].append({
         'expression': ('!(' + selected + ') || '
