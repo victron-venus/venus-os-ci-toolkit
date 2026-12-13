@@ -1,301 +1,301 @@
 {
-  "schema": 1,
-  "scan_acceptance_schema": 1,
-  "canonical_source": "c0e3181a7200964f0e38a05f73ca64db809d7cd2",
-  "platform": "linux/amd64",
-  "tools": {
-    "buildkit": {
-      "kind": "accepted-artifact",
-      "lock_sha256": "9811bb033e00bd6e97defd751a0d6df35d86d774b18d288699377acbd8e0ab8b",
-      "image": "sha256:98d12bc911185a71586291e9432ac8cdee7209b9711cd28835579bbe11393f0c",
-      "transport_sha256": "c14cf7d70031a022c3b3dd8bdcfe2b967f1284378e176f002a6968aaec6759d3"
+ "canonical_source": "c0e3181a7200964f0e38a05f73ca64db809d7cd2",
+ "contexts": {
+  "private": {
+   "files": {
+    ".github/gh/release.json": {
+     "bytes": 1392,
+     "mode": "100644",
+     "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8"
     },
-    "trivy": {
-      "version": "0.74.0",
-      "image": "ghcr.io/aquasecurity/trivy@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
-      "index_sha256": "62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
-    }
-  },
-  "sentinel": {
-    "path": "deploy/runner-reserve/guard-ca.crt",
-    "installed_path": "/opt/victron-ci-reserve/guard-ca.crt",
-    "text": "UNCONFIGURED SITE CA\n"
-  },
-  "contexts": {
-    "public": {
-      "recipe": "deploy/runner-reserve/Dockerfile",
-      "files": {
-        ".github/containers/gstreamer/0001-h265-parser-bounds.patch": {
-          "sha256": "7192211e1e5733acde830dda9eb8820a40eb04a17bd14e57cd7bf40e0beba651",
-          "bytes": 4408,
-          "mode": "100644"
-        },
-        ".github/containers/libbpf/0001-restrict-core-poisoning.patch": {
-          "sha256": "87751eaa64a8f7c410e7829da9c01ee18cb2b543f6cd19e387904b9f554b6365",
-          "bytes": 4570,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers.json": {
-          "sha256": "b8aa7c5ecbf470b671a3c06144a672cfbc156c5f5c7325d563e2faae2707f64d",
-          "bytes": 7053,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/edge-Release": {
-          "sha256": "a6f42b18378d5a71a98a70b72a4d43a815a8d61ae53d9339bbf5cbdc1b1c812e",
-          "bytes": 3065,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/edge-Release.gpg": {
-          "sha256": "5a2a171d6f3342f5375736a44d2a47104c61e7145374edefe4ba742b173fc782",
-          "bytes": 481,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/edge-amd64-Packages": {
-          "sha256": "25acaa440280b5871961dd2957b2dbcd45fac4a73bb7439c21fb4f417fd9c33a",
-          "bytes": 1105047,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/google-Release": {
-          "sha256": "4b3847ea23b1a1946401a7d8e880cf340777ed8fcb6f15cb10daabf5e492d053",
-          "bytes": 1666,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/google-Release.gpg": {
-          "sha256": "fead10a1139d927536dc78d8ccbe42586a54870d5e0b30425c7d271cdbb8eb96",
-          "bytes": 833,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/google-amd64-Packages": {
-          "sha256": "7b40775ca72d5ea41f7aab57783bcea470d18b92f3b93682c82b3a88bf8e0b0e",
-          "bytes": 6207,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/google-key.gpg": {
-          "sha256": "0631021cd0efb5ebe428b09b003e4dc45f9c8cd1c47befd5196906768eff96e0",
-          "bytes": 14444,
-          "mode": "100644"
-        },
-        ".github/containers/runner-browsers/microsoft-key.gpg": {
-          "sha256": "098f10efd65c0d0a856a980144b5f37c05374eaa575a208d46913fd8f7eae951",
-          "bytes": 640,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools.json": {
-          "sha256": "c0bcad2ec72fd0c1d0092f70add2e2ff1665fe2e215994e5329ba3913dae42dc",
-          "bytes": 4607,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/buildx/go.mod": {
-          "sha256": "017bf058ea7dfa31f15fe17f18e1a0682a0355f82a11275048023ba3acd1958a",
-          "bytes": 12232,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/buildx/go.sum": {
-          "sha256": "f936d1079e4e8eace5e4da9074e04db87f8e893472176e93dec35428deb8311a",
-          "bytes": 70377,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/buildx/inputs.json": {
-          "sha256": "b2bf9cd49a1092a3ef73e52da18d9c6ee0694799f6d5f14897ffbcb4ca242169",
-          "bytes": 2184,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/compose/go.mod": {
-          "sha256": "becaadbed8134e29507fa5273b6a320cf4c0440b03d9f173d2f03f0d6a582449",
-          "bytes": 6609,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/compose/go.sum": {
-          "sha256": "50e0650ba31c22b796c5ba5f1b6ce1f6df36272668e4b626555dd174753f57b8",
-          "bytes": 34745,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/compose/inputs.json": {
-          "sha256": "e3a834bd2f30205fc17e38d2c1ea0b0ba8ef9e7a66d950b6defc12cc9f36a577",
-          "bytes": 1437,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/containerd/go.mod": {
-          "sha256": "830d76b7d23b82038c775c9675f1f576156646b8e39a86b61d3c74c3cbf198ce",
-          "bytes": 7077,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/containerd/go.sum": {
-          "sha256": "c67e811ead74e58da9d135be350474be5eaff8ad9bc41214eb92455c88774a8d",
-          "bytes": 44803,
-          "mode": "100644"
-        },
-        ".github/containers/runner-go-tools/containerd/inputs.json": {
-          "sha256": "d86455f5a4ec7748e086a6755cce326dc322faca1e0c0c7db0cd2a7e6853528d",
-          "bytes": 1545,
-          "mode": "100644"
-        },
-        ".github/containers/runner-gstreamer.json": {
-          "sha256": "361200a0384f0bab930307ef64ebe0ebdb7980820fe0ccfef0870459aa6ec75e",
-          "bytes": 3833,
-          "mode": "100644"
-        },
-        ".github/containers/runner-libbpf.json": {
-          "sha256": "504a2a2d6d2ed407405e4e5f61abb189fdee6bcf44dec545fed6dcbb515a42d2",
-          "bytes": 2049,
-          "mode": "100644"
-        },
-        ".github/containers/runner-npm.json": {
-          "sha256": "98f97dbbc8042cd70d8a4a287be3b1ac82b16ae8d3b3d93bd2a2dbeb69102182",
-          "bytes": 1419,
-          "mode": "100644"
-        },
-        ".github/gh/release.json": {
-          "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8",
-          "bytes": 1392,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/Dockerfile": {
-          "sha256": "d275f73256f73f3ed3678cdf2abf95b52b00d6bde8570d3d0bfc083b3009a021",
-          "bytes": 17790,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/Dockerfile.dockerignore": {
-          "sha256": "3f8d675c54c0ca48ca9d114ebaee97a0e844de432d9292622ab5bce6221fcbd4",
-          "bytes": 2135,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/qualify-browsers.cjs": {
-          "sha256": "e5360d9c2bf0389db8d813e593af8eafaeae8530e64282c881f99a726fec793f",
-          "bytes": 2730,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/qualify-npm.cjs": {
-          "sha256": "929217995510d946dc7140bce7164008659c07b18fa642aa6585649910ca6917",
-          "bytes": 3154,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/qualify.sh": {
-          "sha256": "4785df6c37bf05249867fa5887a8c9bc4a57d1e5540169e9522c76bdd5f9e206",
-          "bytes": 2845,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/sandbox-docker.sh": {
-          "sha256": "266ab1000e4318f7513823d4013dc102c0c92e420a573a83791b028c141845ed",
-          "bytes": 3927,
-          "mode": "100755"
-        },
-        "deploy/runner-reserve/start-runner.sh": {
-          "sha256": "4ece9478ddccab5525cd9d4c44c571b5c677c9ab01be90b162d69ae9e611e22a",
-          "bytes": 3435,
-          "mode": "100644"
-        },
-        "scripts/async_process.py": {
-          "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c",
-          "bytes": 36968,
-          "mode": "100644"
-        },
-        "scripts/browser-toolchains.json": {
-          "sha256": "1fa8cebd23f57c93aea98bf5bc6968b08520fed60a2c3dd068d5be9aa3c65f8f",
-          "bytes": 2833,
-          "mode": "100644"
-        },
-        "scripts/build_runner_go_tools.py": {
-          "sha256": "ec5b436dd0ccf5cb675b58fe4b849ee817081d62f8d51333038a92102a3a7dbb",
-          "bytes": 31891,
-          "mode": "100644"
-        },
-        "scripts/build_runner_gstreamer.py": {
-          "sha256": "ea69f9a492742f9605caaf11ff708810da21aa79f0e7e00e705d6ea0f28a0594",
-          "bytes": 19083,
-          "mode": "100644"
-        },
-        "scripts/build_runner_libbpf.py": {
-          "sha256": "8a294370b0b7f6e50ecf9e5ef5b0b6ec04f280cf04a736dafdb935f4a2d46233",
-          "bytes": 14383,
-          "mode": "100644"
-        },
-        "scripts/install_release_gh.py": {
-          "sha256": "e92aef77d96b514a12dd4e3d4b27a873f288408b03a1805ab807378f48e7aef8",
-          "bytes": 13642,
-          "mode": "100755"
-        },
-        "scripts/install_runner_browsers.py": {
-          "sha256": "ef9bd8442e0e59749241ec6a268bed2a8b4dc2af996fd67a91cdff1e541a515a",
-          "bytes": 15332,
-          "mode": "100644"
-        },
-        "scripts/install_runner_npm.py": {
-          "sha256": "87aeb1a55af619ca5ae538de07eab03ffd7fa41349ea578a6cb45730d4c8303f",
-          "bytes": 6692,
-          "mode": "100644"
-        },
-        "scripts/prune_runner_npm.py": {
-          "sha256": "2ca99945af65790ba43e2fa5569f446e5ac887f1d89f30e9d37d22861355c26e",
-          "bytes": 2104,
-          "mode": "100644"
-        },
-        ".github/containers/runner-webutilities.json": {
-          "sha256": "4e8934ed57a12336f8cbcb9871900b2df39b292dfe25e481f06b0f1640835c20",
-          "bytes": 1527,
-          "mode": "100644"
-        },
-        "scripts/patch_runner_webutilities.py": {
-          "sha256": "e018922289ccfb554e7795e78025cd99b1aac764af88e8bc8a6a414df86d74b4",
-          "bytes": 5247,
-          "mode": "100644"
-        },
-        "scripts/patch_runner_webutilities_deps.py": {
-          "sha256": "7efd1019d40c0706aa315c859f17d9dfdb183fc1c0c2804c638fc74ed9892905",
-          "bytes": 3790,
-          "mode": "100644"
-        }
-      }
+    "deploy/arc-private/Dockerfile": {
+     "bytes": 3561,
+     "mode": "100644",
+     "sha256": "13475a7697349b6ae4876a128f72bc58e7f2ca0755207f3975fd4e4f80fe9761"
     },
-    "private": {
-      "recipe": "deploy/arc-private/Dockerfile",
-      "files": {
-        ".github/gh/release.json": {
-          "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8",
-          "bytes": 1392,
-          "mode": "100644"
-        },
-        "deploy/arc-private/Dockerfile": {
-          "sha256": "13475a7697349b6ae4876a128f72bc58e7f2ca0755207f3975fd4e4f80fe9761",
-          "bytes": 3561,
-          "mode": "100644"
-        },
-        "deploy/arc-private/Dockerfile.dockerignore": {
-          "sha256": "279fb9cb2b77dc4fa03e1e7b63ded8660cb1b1044d49e65d29cf572e4b0a5c98",
-          "bytes": 474,
-          "mode": "100644"
-        },
-        "deploy/arc-private/sandbox-docker.sh": {
-          "sha256": "9c28d4a13d5dd7846906ad127c88989f03d411c738c56d6cfced30156dc305a3",
-          "bytes": 6806,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/qualify.sh": {
-          "sha256": "4785df6c37bf05249867fa5887a8c9bc4a57d1e5540169e9522c76bdd5f9e206",
-          "bytes": 2845,
-          "mode": "100644"
-        },
-        "deploy/runner-reserve/sandbox-docker.sh": {
-          "sha256": "266ab1000e4318f7513823d4013dc102c0c92e420a573a83791b028c141845ed",
-          "bytes": 3927,
-          "mode": "100755"
-        },
-        "deploy/runner-reserve/start-runner.sh": {
-          "sha256": "4ece9478ddccab5525cd9d4c44c571b5c677c9ab01be90b162d69ae9e611e22a",
-          "bytes": 3435,
-          "mode": "100644"
-        },
-        "scripts/async_process.py": {
-          "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c",
-          "bytes": 36968,
-          "mode": "100644"
-        },
-        "scripts/install_release_gh.py": {
-          "sha256": "e92aef77d96b514a12dd4e3d4b27a873f288408b03a1805ab807378f48e7aef8",
-          "bytes": 13642,
-          "mode": "100755"
-        }
-      }
+    "deploy/arc-private/Dockerfile.dockerignore": {
+     "bytes": 474,
+     "mode": "100644",
+     "sha256": "279fb9cb2b77dc4fa03e1e7b63ded8660cb1b1044d49e65d29cf572e4b0a5c98"
+    },
+    "deploy/arc-private/sandbox-docker.sh": {
+     "bytes": 6806,
+     "mode": "100644",
+     "sha256": "9c28d4a13d5dd7846906ad127c88989f03d411c738c56d6cfced30156dc305a3"
+    },
+    "deploy/runner-reserve/qualify.sh": {
+     "bytes": 2845,
+     "mode": "100644",
+     "sha256": "4785df6c37bf05249867fa5887a8c9bc4a57d1e5540169e9522c76bdd5f9e206"
+    },
+    "deploy/runner-reserve/sandbox-docker.sh": {
+     "bytes": 3927,
+     "mode": "100755",
+     "sha256": "266ab1000e4318f7513823d4013dc102c0c92e420a573a83791b028c141845ed"
+    },
+    "deploy/runner-reserve/start-runner.sh": {
+     "bytes": 3435,
+     "mode": "100644",
+     "sha256": "4ece9478ddccab5525cd9d4c44c571b5c677c9ab01be90b162d69ae9e611e22a"
+    },
+    "scripts/async_process.py": {
+     "bytes": 36968,
+     "mode": "100644",
+     "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c"
+    },
+    "scripts/install_release_gh.py": {
+     "bytes": 13642,
+     "mode": "100755",
+     "sha256": "e92aef77d96b514a12dd4e3d4b27a873f288408b03a1805ab807378f48e7aef8"
     }
+   },
+   "recipe": "deploy/arc-private/Dockerfile"
+  },
+  "public": {
+   "files": {
+    ".github/containers/gstreamer/0001-h265-parser-bounds.patch": {
+     "bytes": 4408,
+     "mode": "100644",
+     "sha256": "7192211e1e5733acde830dda9eb8820a40eb04a17bd14e57cd7bf40e0beba651"
+    },
+    ".github/containers/libbpf/0001-restrict-core-poisoning.patch": {
+     "bytes": 4570,
+     "mode": "100644",
+     "sha256": "87751eaa64a8f7c410e7829da9c01ee18cb2b543f6cd19e387904b9f554b6365"
+    },
+    ".github/containers/runner-browsers.json": {
+     "bytes": 7053,
+     "mode": "100644",
+     "sha256": "b8aa7c5ecbf470b671a3c06144a672cfbc156c5f5c7325d563e2faae2707f64d"
+    },
+    ".github/containers/runner-browsers/edge-Release": {
+     "bytes": 3065,
+     "mode": "100644",
+     "sha256": "a6f42b18378d5a71a98a70b72a4d43a815a8d61ae53d9339bbf5cbdc1b1c812e"
+    },
+    ".github/containers/runner-browsers/edge-Release.gpg": {
+     "bytes": 481,
+     "mode": "100644",
+     "sha256": "5a2a171d6f3342f5375736a44d2a47104c61e7145374edefe4ba742b173fc782"
+    },
+    ".github/containers/runner-browsers/edge-amd64-Packages": {
+     "bytes": 1105047,
+     "mode": "100644",
+     "sha256": "25acaa440280b5871961dd2957b2dbcd45fac4a73bb7439c21fb4f417fd9c33a"
+    },
+    ".github/containers/runner-browsers/google-Release": {
+     "bytes": 1666,
+     "mode": "100644",
+     "sha256": "4b3847ea23b1a1946401a7d8e880cf340777ed8fcb6f15cb10daabf5e492d053"
+    },
+    ".github/containers/runner-browsers/google-Release.gpg": {
+     "bytes": 833,
+     "mode": "100644",
+     "sha256": "fead10a1139d927536dc78d8ccbe42586a54870d5e0b30425c7d271cdbb8eb96"
+    },
+    ".github/containers/runner-browsers/google-amd64-Packages": {
+     "bytes": 6207,
+     "mode": "100644",
+     "sha256": "7b40775ca72d5ea41f7aab57783bcea470d18b92f3b93682c82b3a88bf8e0b0e"
+    },
+    ".github/containers/runner-browsers/google-key.gpg": {
+     "bytes": 14444,
+     "mode": "100644",
+     "sha256": "0631021cd0efb5ebe428b09b003e4dc45f9c8cd1c47befd5196906768eff96e0"
+    },
+    ".github/containers/runner-browsers/microsoft-key.gpg": {
+     "bytes": 640,
+     "mode": "100644",
+     "sha256": "098f10efd65c0d0a856a980144b5f37c05374eaa575a208d46913fd8f7eae951"
+    },
+    ".github/containers/runner-go-tools.json": {
+     "bytes": 4607,
+     "mode": "100644",
+     "sha256": "c0bcad2ec72fd0c1d0092f70add2e2ff1665fe2e215994e5329ba3913dae42dc"
+    },
+    ".github/containers/runner-go-tools/buildx/go.mod": {
+     "bytes": 12232,
+     "mode": "100644",
+     "sha256": "017bf058ea7dfa31f15fe17f18e1a0682a0355f82a11275048023ba3acd1958a"
+    },
+    ".github/containers/runner-go-tools/buildx/go.sum": {
+     "bytes": 70377,
+     "mode": "100644",
+     "sha256": "f936d1079e4e8eace5e4da9074e04db87f8e893472176e93dec35428deb8311a"
+    },
+    ".github/containers/runner-go-tools/buildx/inputs.json": {
+     "bytes": 2184,
+     "mode": "100644",
+     "sha256": "b2bf9cd49a1092a3ef73e52da18d9c6ee0694799f6d5f14897ffbcb4ca242169"
+    },
+    ".github/containers/runner-go-tools/compose/go.mod": {
+     "bytes": 6609,
+     "mode": "100644",
+     "sha256": "becaadbed8134e29507fa5273b6a320cf4c0440b03d9f173d2f03f0d6a582449"
+    },
+    ".github/containers/runner-go-tools/compose/go.sum": {
+     "bytes": 34745,
+     "mode": "100644",
+     "sha256": "50e0650ba31c22b796c5ba5f1b6ce1f6df36272668e4b626555dd174753f57b8"
+    },
+    ".github/containers/runner-go-tools/compose/inputs.json": {
+     "bytes": 1437,
+     "mode": "100644",
+     "sha256": "e3a834bd2f30205fc17e38d2c1ea0b0ba8ef9e7a66d950b6defc12cc9f36a577"
+    },
+    ".github/containers/runner-go-tools/containerd/go.mod": {
+     "bytes": 7077,
+     "mode": "100644",
+     "sha256": "830d76b7d23b82038c775c9675f1f576156646b8e39a86b61d3c74c3cbf198ce"
+    },
+    ".github/containers/runner-go-tools/containerd/go.sum": {
+     "bytes": 44803,
+     "mode": "100644",
+     "sha256": "c67e811ead74e58da9d135be350474be5eaff8ad9bc41214eb92455c88774a8d"
+    },
+    ".github/containers/runner-go-tools/containerd/inputs.json": {
+     "bytes": 1545,
+     "mode": "100644",
+     "sha256": "d86455f5a4ec7748e086a6755cce326dc322faca1e0c0c7db0cd2a7e6853528d"
+    },
+    ".github/containers/runner-gstreamer.json": {
+     "bytes": 3833,
+     "mode": "100644",
+     "sha256": "361200a0384f0bab930307ef64ebe0ebdb7980820fe0ccfef0870459aa6ec75e"
+    },
+    ".github/containers/runner-libbpf.json": {
+     "bytes": 2049,
+     "mode": "100644",
+     "sha256": "504a2a2d6d2ed407405e4e5f61abb189fdee6bcf44dec545fed6dcbb515a42d2"
+    },
+    ".github/containers/runner-npm.json": {
+     "bytes": 1419,
+     "mode": "100644",
+     "sha256": "98f97dbbc8042cd70d8a4a287be3b1ac82b16ae8d3b3d93bd2a2dbeb69102182"
+    },
+    ".github/containers/runner-webutilities.json": {
+     "bytes": 1527,
+     "mode": "100644",
+     "sha256": "4e8934ed57a12336f8cbcb9871900b2df39b292dfe25e481f06b0f1640835c20"
+    },
+    ".github/gh/release.json": {
+     "bytes": 1392,
+     "mode": "100644",
+     "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8"
+    },
+    "deploy/runner-reserve/Dockerfile": {
+     "bytes": 17776,
+     "mode": "100644",
+     "sha256": "256026ddefaf29e75b895c2a299b280fc11e4dee2cf8471264174e64f62e3a4a"
+    },
+    "deploy/runner-reserve/Dockerfile.dockerignore": {
+     "bytes": 2135,
+     "mode": "100644",
+     "sha256": "3f8d675c54c0ca48ca9d114ebaee97a0e844de432d9292622ab5bce6221fcbd4"
+    },
+    "deploy/runner-reserve/qualify-browsers.cjs": {
+     "bytes": 2730,
+     "mode": "100644",
+     "sha256": "e5360d9c2bf0389db8d813e593af8eafaeae8530e64282c881f99a726fec793f"
+    },
+    "deploy/runner-reserve/qualify-npm.cjs": {
+     "bytes": 3154,
+     "mode": "100644",
+     "sha256": "929217995510d946dc7140bce7164008659c07b18fa642aa6585649910ca6917"
+    },
+    "deploy/runner-reserve/qualify.sh": {
+     "bytes": 2845,
+     "mode": "100644",
+     "sha256": "4785df6c37bf05249867fa5887a8c9bc4a57d1e5540169e9522c76bdd5f9e206"
+    },
+    "deploy/runner-reserve/sandbox-docker.sh": {
+     "bytes": 3927,
+     "mode": "100755",
+     "sha256": "266ab1000e4318f7513823d4013dc102c0c92e420a573a83791b028c141845ed"
+    },
+    "deploy/runner-reserve/start-runner.sh": {
+     "bytes": 3435,
+     "mode": "100644",
+     "sha256": "4ece9478ddccab5525cd9d4c44c571b5c677c9ab01be90b162d69ae9e611e22a"
+    },
+    "scripts/async_process.py": {
+     "bytes": 36968,
+     "mode": "100644",
+     "sha256": "760a886b2429c52d3b01a40b598c752a4577468a5a0a46997f1e9af9c36bf33c"
+    },
+    "scripts/browser-toolchains.json": {
+     "bytes": 2833,
+     "mode": "100644",
+     "sha256": "1fa8cebd23f57c93aea98bf5bc6968b08520fed60a2c3dd068d5be9aa3c65f8f"
+    },
+    "scripts/build_runner_go_tools.py": {
+     "bytes": 31891,
+     "mode": "100644",
+     "sha256": "ec5b436dd0ccf5cb675b58fe4b849ee817081d62f8d51333038a92102a3a7dbb"
+    },
+    "scripts/build_runner_gstreamer.py": {
+     "bytes": 19083,
+     "mode": "100644",
+     "sha256": "ea69f9a492742f9605caaf11ff708810da21aa79f0e7e00e705d6ea0f28a0594"
+    },
+    "scripts/build_runner_libbpf.py": {
+     "bytes": 14383,
+     "mode": "100644",
+     "sha256": "8a294370b0b7f6e50ecf9e5ef5b0b6ec04f280cf04a736dafdb935f4a2d46233"
+    },
+    "scripts/install_release_gh.py": {
+     "bytes": 13642,
+     "mode": "100755",
+     "sha256": "e92aef77d96b514a12dd4e3d4b27a873f288408b03a1805ab807378f48e7aef8"
+    },
+    "scripts/install_runner_browsers.py": {
+     "bytes": 15332,
+     "mode": "100644",
+     "sha256": "ef9bd8442e0e59749241ec6a268bed2a8b4dc2af996fd67a91cdff1e541a515a"
+    },
+    "scripts/install_runner_npm.py": {
+     "bytes": 6692,
+     "mode": "100644",
+     "sha256": "87aeb1a55af619ca5ae538de07eab03ffd7fa41349ea578a6cb45730d4c8303f"
+    },
+    "scripts/patch_runner_webutilities.py": {
+     "bytes": 5247,
+     "mode": "100644",
+     "sha256": "e018922289ccfb554e7795e78025cd99b1aac764af88e8bc8a6a414df86d74b4"
+    },
+    "scripts/patch_runner_webutilities_deps.py": {
+     "bytes": 3790,
+     "mode": "100644",
+     "sha256": "7efd1019d40c0706aa315c859f17d9dfdb183fc1c0c2804c638fc74ed9892905"
+    },
+    "scripts/prune_runner_npm.py": {
+     "bytes": 2104,
+     "mode": "100644",
+     "sha256": "2ca99945af65790ba43e2fa5569f446e5ac887f1d89f30e9d37d22861355c26e"
+    }
+   },
+   "recipe": "deploy/runner-reserve/Dockerfile"
   }
+ },
+ "platform": "linux/amd64",
+ "scan_acceptance_schema": 1,
+ "schema": 1,
+ "sentinel": {
+  "installed_path": "/opt/victron-ci-reserve/guard-ca.crt",
+  "path": "deploy/runner-reserve/guard-ca.crt",
+  "text": "UNCONFIGURED SITE CA\n"
+ },
+ "tools": {
+  "buildkit": {
+   "image": "sha256:98d12bc911185a71586291e9432ac8cdee7209b9711cd28835579bbe11393f0c",
+   "kind": "accepted-artifact",
+   "lock_sha256": "9811bb033e00bd6e97defd751a0d6df35d86d774b18d288699377acbd8e0ab8b",
+   "transport_sha256": "c14cf7d70031a022c3b3dd8bdcfe2b967f1284378e176f002a6968aaec6759d3"
+  },
+  "trivy": {
+   "image": "ghcr.io/aquasecurity/trivy@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+   "index_sha256": "62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969",
+   "version": "0.74.0"
+  }
+ }
 }

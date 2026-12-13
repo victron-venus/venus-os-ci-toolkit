@@ -76,7 +76,7 @@ save = oci.save
 SCAN_POLICY = {'schema': 1,
  'scope': 'linux/amd64 image payload only; not the host kernel or vendor advisory status',
  'source_evidence': {'cna_repository_commit': 'ac5564ef8a2232a7788e4b7fe901297023a4e347',
-                     'public_rationale_document_sha256': 'ffd66549ceed1f570117f1a787ddf6878e95b84552dacc36398d009bf88e30b7',
+                     'public_rationale_document_sha256': '7c427b1c78fadfdda16812902d8e817b8cced9ae8805257fdeb789eb2e82422b',
                      'official_header_provenance_sha256': '210990b813fe81a35a8f598ebb0fe77ef743327751cb8b15801e199c71449db2',
                      'ubuntu_deb_sha256': 'e262d0bc15e79084d4d2b4f56bb208716f2cc4d4361309d9a6ea7d6a01f00a40',
                      'ubuntu_signing_fingerprint': 'F6ECB3762474EDA9D21B7022871920D1991BC93C',
