@@ -271,8 +271,6 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && chown -hR 1001:1001 /home/runner/ \
     && python3 /tmp/prune_runner_npm.py /home/runner \
     && rm /tmp/prune_runner_npm.py \
-    && /home/runner/externals/node20/bin/node \
-        -e 'require("node:crypto"); require("node:fs"); console.log(process.version)' \
     && /home/runner/externals/node24/bin/node \
         -e 'require("node:crypto"); require("node:fs"); console.log(process.version)' \
     && python3 /opt/victron-image-build/browsers/scripts/install_runner_browsers.py --qualify \

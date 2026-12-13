@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import shutil
 
-VERSIONS = {"node20": "10.8.2", "node24": "11.19.1"}
+VERSIONS = {"node24": "11.21.3"}
 
 
 def require(value, message):

@@ -12,6 +12,9 @@ SPEC.loader.exec_module(MODULE)
 
 
 class RunnerNpmTests(unittest.TestCase):
+    def test_reviewed_layout_is_the_single_node24_engine(self):
+        self.assertEqual(MODULE.VERSIONS, {"node24": "11.21.3"})
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -42,7 +45,7 @@ class RunnerNpmTests(unittest.TestCase):
         npm.write_text('{"name":"npm","version":"99.0.0"}')
         with self.assertRaisesRegex(ValueError, "version"):
             MODULE.prune(self.root)
-        self.assertTrue((self.root / "externals/node20/bin/npm").is_symlink())
+        self.assertTrue((self.root / "externals/node24/bin/npm").is_symlink())
 
     def test_unexpected_launcher_fails(self):
         link = self.root / "externals/node24/bin/npm"
@@ -52,7 +55,7 @@ class RunnerNpmTests(unittest.TestCase):
             MODULE.prune(self.root)
 
     def test_linked_runtime_fails(self):
-        runtime = self.root / "externals/node20"
+        runtime = self.root / "externals/node24"
         moved = self.root / "other"
         runtime.rename(moved)
         runtime.symlink_to(moved)

@@ -184,9 +184,9 @@
      "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8"
     },
     "deploy/runner-reserve/Dockerfile": {
-     "bytes": 17776,
+     "bytes": 17640,
      "mode": "100644",
-     "sha256": "256026ddefaf29e75b895c2a299b280fc11e4dee2cf8471264174e64f62e3a4a"
+     "sha256": "d76556c07dc7088fbf0f501bcae712f7de24d8f29d97f97cff262aaa45313558"
     },
     "deploy/runner-reserve/Dockerfile.dockerignore": {
      "bytes": 2135,
@@ -269,9 +269,9 @@
      "sha256": "7efd1019d40c0706aa315c859f17d9dfdb183fc1c0c2804c638fc74ed9892905"
     },
     "scripts/prune_runner_npm.py": {
-     "bytes": 2104,
+     "bytes": 2084,
      "mode": "100644",
-     "sha256": "2ca99945af65790ba43e2fa5569f446e5ac887f1d89f30e9d37d22861355c26e"
+     "sha256": "431c845c6fddaae801b330dd4228be08780aaf9cfc05433ec11eca38f57b098a"
     }
    },
    "recipe": "deploy/runner-reserve/Dockerfile"
