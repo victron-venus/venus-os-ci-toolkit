@@ -1,5 +1,5 @@
 # Keep the distribution ABI/package identity while backporting one upstream fix.
-FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-libbpf
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS patched-libbpf
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl debhelper fakeroot libelf-dev patch \
@@ -15,7 +15,7 @@ COPY .github/containers/libbpf/0001-restrict-core-poisoning.patch .github/contai
 USER 10001:10001
 RUN umask 022 && TARGETARCH="$TARGETARCH" python3 scripts/build_runner_libbpf.py
 # Compile only the affected codecparsers library, preserving all browser plugins.
-FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-gstreamer
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS patched-gstreamer
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
         binutils build-essential ca-certificates curl dpkg-dev \
@@ -39,7 +39,7 @@ RUN dpkg --path-include='/usr/share/locale/*/LC_MESSAGES/gst-plugins-bad-1.0.mo'
     && sha256sum --check /opt/victron-gstreamer/installed.sha256
 # Replace the two ASP.NET Core assemblies bundled by the runner with the reviewed
 # 8.0.34 servicing build; the final stage verifies the payload and deps.json.
-FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac AS patched-webutilities
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS patched-webutilities
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -93,8 +93,8 @@ RUN umask 022 && python3 scripts/build_runner_go_tools.py containerd \
     && go clean -modcache -cache
 FROM docker.io/library/docker@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0 AS docker
 FROM docker.io/library/node@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS node
-# Runner v2.338.2 uses SDK 8.0.427 with the upstream .NET Brotli security fix.
-FROM ghcr.io/actions/actions-runner@sha256:759a1d94a15b05941aba5196974ff43fe15b4cbba29b694b35cbc32a1166b232 AS runner
+# Runner v2.339.0 carries its own bundled Node and .NET payload.
+FROM ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359 AS runner
 # Stage only the existing allowlisted local inputs on an empty filesystem.
 # Keeping these COPY operations off the populated runner avoids native snapshots
 # of the browser installation for each small input file.
@@ -115,7 +115,7 @@ COPY deploy/runner-reserve/start-runner.sh deploy/runner-reserve/sandbox-docker.
     deploy/runner-reserve/qualify.sh deploy/runner-reserve/qualify-npm.cjs \
     deploy/runner-reserve/qualify-browsers.cjs \
     deploy/runner-reserve/guard-ca.crt /opt/victron-ci-reserve/
-FROM docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get -o Dpkg::Options::=--force-unsafe-io install -y --no-install-recommends \
