@@ -124,10 +124,14 @@ class LocalCITests(unittest.TestCase):
         self.save()
 
     def test_self_hosted_render_keeps_the_local_client_and_runbook(self):
-        """Rendering for the private pool writes the same two local files."""
+        """Rendering for the private pool writes the same local files."""
         self.self_hosted()
         files = installer.render(self.root)
-        self.assertEqual(set(files), {"scripts/release.py", "docs/release-workflow.md"})
+        self.assertEqual(
+            set(files),
+            {".sonarcloud.properties", "scripts/release.py", "docs/release-workflow.md"},
+        )
+        self.assertIn("sonar.organization=owner", files[".sonarcloud.properties"])
         self.assertIn('"self-hosted"', files["scripts/release.py"])
         self.assertIn(
             "dependency validation on the isolated private CI pool",
@@ -144,7 +148,7 @@ class LocalCITests(unittest.TestCase):
             "      ${{ (vars.CI_RUNNER_MODE == 'self-hosted') && fromJSON(vars.CI_RUNNER_LABELS) }}\n"
             "    steps:\n      - run: true\n",
         )
-        self.assertEqual(len(installer.render(self.root)), 2)
+        self.assertEqual(len(installer.render(self.root)), 3)
 
     def test_self_hosted_refuses_an_undeclared_automatic_workflow(self):
         """A new automatic workflow needs a reviewed policy declaration."""
@@ -188,7 +192,7 @@ class LocalCITests(unittest.TestCase):
         )
         self.policy["validation_workflows"].append("auto-approve.yml")
         self.save()
-        self.assertEqual(len(installer.render(self.root)), 2)
+        self.assertEqual(len(installer.render(self.root)), 3)
 
     def test_self_hosted_render_refuses_a_hosted_quality_gate(self):
         """A leftover hosted gate would claim a status this policy does not have."""
@@ -201,10 +205,14 @@ class LocalCITests(unittest.TestCase):
             installer.render(self.root)
 
     def test_render_has_no_hosted_workflow_and_preserves_publication_boundary(self):
-        """Local rendering emits only the nonpublishing client and local runbook."""
+        """Local rendering emits only the nonpublishing client, runbook and settings."""
         self.save()
         files = installer.render(self.root)
-        self.assertEqual(set(files), {"scripts/release.py", "docs/release-workflow.md"})
+        self.assertEqual(
+            set(files),
+            {".sonarcloud.properties", "scripts/release.py", "docs/release-workflow.md"},
+        )
+        self.assertIn("sonar.organization=owner", files[".sonarcloud.properties"])
         self.assertIn(
             'choices=["check", "status", "doctor"]', files["scripts/release.py"]
         )
