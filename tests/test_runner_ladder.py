@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -439,11 +440,91 @@ class RunnerLadderArtifactTests(unittest.TestCase):
             # must still leave its diagnostics behind.
             self.assertIn("always()", upload["if"], tier)
             self.assertIn("inputs.artifact-name != ''", upload["if"], tier)
-            self.assertEqual(upload["with"]["name"], "${{ inputs.artifact-name }}", tier)
+            self.assertEqual(
+                upload["with"]["name"],
+                "${{ inputs.artifact-name }}-${{ github.run_attempt }}",
+                tier,
+            )
             self.assertEqual(upload["with"]["path"], "${{ inputs.artifact-path }}", tier)
             # Two tiers can run in one ladder, so the later one replaces the
             # earlier name instead of failing the job on a duplicate.
             self.assertEqual(upload["with"]["overwrite"], "true", tier)
+
+    def test_the_published_name_is_the_attempt_the_uploader_selects(self):
+        """The export the ladder publishes is the one the coverage uploader resolves.
+
+        `coverage-upload.yml` selects `coverage-<name>-<attempt>` and skips an
+        unsuffixed name, so a caller that declares `artifact-name: coverage-python`
+        is reachable only because the upload appends the attempt itself, exactly
+        as `python-ci.yml` does with `coverage-artifact-name`.
+        """
+        names = {}
+        for tier in TIERS:
+            upload = next(
+                step for step in self.workflow["jobs"][tier]["steps"]
+                if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+            )
+            names[tier] = upload["with"]["name"]
+        self.assertEqual(len(set(names.values())), 1, names)
+
+        published = (
+            names[TIERS[0]]
+            .replace("${{ inputs.artifact-name }}", "coverage-python")
+            .replace("${{ github.run_attempt }}", "2")
+        )
+        self.assertEqual(published, "coverage-python-2")
+
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import coverage_reports  # noqa: E402
+
+        environment = {
+            "COVERAGE_ARTIFACT": "coverage-python",
+            "COVERAGE_FILE": "coverage.xml",
+            "COVERAGE_FORMAT": "cobertura",
+            "COVERAGE_FLAGS": "python",
+            "COVERAGE_MODE": "oidc",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_RUN_ID": "12345",
+            "GITHUB_REPOSITORY": "example/project",
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_REF": "refs/pull/42/merge",
+            "GITHUB_SHA": "a" * 40,
+            "GITHUB_TOKEN": "synthetic-read-token",
+        }
+        event = {
+            "repository": {"id": 100, "full_name": "example/project", "private": False},
+            "pull_request": {
+                "number": 42,
+                "base": {"sha": "c" * 40, "repo": {"full_name": "example/project"}},
+                "head": {"sha": "b" * 40, "repo": {"id": 100, "full_name": "example/project"}},
+            },
+        }
+        producer = {
+            "id": 1001,
+            "name": published,
+            "expired": False,
+            "expires_at": "2099-01-01T00:00:00Z",
+            "digest": "sha256:" + "d" * 64,
+            "workflow_run": {
+                "id": 12345,
+                "repository_id": 100,
+                "head_repository_id": 100,
+                "head_sha": "b" * 40,
+            },
+        }
+        selected = coverage_reports.select_artifact(
+            environment, event, [producer], now=datetime(2026, 11, 14, tzinfo=timezone.utc)
+        )
+        self.assertEqual(
+            (selected["artifact_id"], selected["producer_attempt"]), (1001, 2)
+        )
+        with self.assertRaisesRegex(ValueError, "No coverage artifact"):
+            coverage_reports.select_artifact(
+                environment,
+                event,
+                [producer | {"name": "coverage-python"}],
+                now=datetime(2026, 11, 14, tzinfo=timezone.utc),
+            )
 
     def test_the_artifact_is_published_after_the_suite(self):
         for tier in TIERS:
