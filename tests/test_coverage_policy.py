@@ -186,6 +186,20 @@ class CoveragePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from its policy"):
             contracts.validate(self.root)
 
+    def test_repository_workflow_running_contracts_keeps_its_copy_current(self):
+        """A repository with its own CI graph still gets the contracts it runs."""
+        self.policy["single_entry_ci"] = False
+        (self.root / ".release-policy.json").write_text(json.dumps(self.policy))
+        self.assertNotIn(installer.WORKFLOW_CONTRACTS_PATH, installer.render(self.root))
+        self.workflow["jobs"]["contracts"] = {
+            "runs-on": "ubuntu-latest",
+            "steps": [{"run": "python3 scripts/workflow_contracts.py --actions-only"}],
+        }
+        self.write_workflow()
+        files = installer.render(self.root)
+        self.assertIn(installer.WORKFLOW_CONTRACTS_PATH, files)
+        self.assertIn(installer.VENDOR_MARKER, files[installer.WORKFLOW_CONTRACTS_PATH])
+
     def test_cli_invalid_profile_does_not_partially_write_generated_files(self):
         self.report["path"] = "../coverage.xml"
         (self.root / ".release-policy.json").write_text(json.dumps(self.policy))

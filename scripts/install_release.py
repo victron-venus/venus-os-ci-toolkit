@@ -2792,6 +2792,24 @@ def recorded_revision(directory: Path) -> str | None:
     return revision
 
 
+def calls_workflow_contracts(directory: Path) -> bool:
+    """Report whether a repository workflow runs the vendored contracts script.
+
+    A single-entry consumer gets the script from the render. A repository with
+    its own CI graph calls the same vendored script from a workflow instead, so
+    the render must keep that copy current; otherwise the repository keeps
+    checking the rules it was rendered with and never learns about new ones.
+    """
+    name = WORKFLOW_CONTRACTS_PATH.rsplit("/", 1)[-1]
+    workflows = directory / WORKFLOWS
+    if not workflows.is_dir():
+        return False
+    return any(
+        name in path.read_text(encoding="utf-8", errors="replace")
+        for path in workflows.glob("*.y*ml")
+    )
+
+
 def require_recorded_revision(directory: Path) -> None:
     """Refuse to compare vendored files with an unrelated toolkit revision.
 
@@ -2934,10 +2952,13 @@ def render(directory: Path) -> dict[str, str]:
         policy.get("single_entry_ci") or policy.get("mode", "release") == "release"
     ):
         files[CONTRACT_REQUIREMENTS] = (ROOT / CONTRACT_REQUIREMENTS).read_text()
-    if policy.get("single_entry_ci") and not local:
+    if not local and (
+        policy.get("single_entry_ci") or calls_workflow_contracts(directory)
+    ):
         files[WORKFLOW_CONTRACTS_PATH] = (
             ROOT / WORKFLOW_CONTRACTS_PATH
         ).read_text()
+    if policy.get("single_entry_ci") and not local:
         if release_validation.channel_workflows(policy) is not None:
             files[RELEASE_VALIDATION_PATH] = (ROOT / RELEASE_VALIDATION_PATH).read_text()
         if is_consumer(directory, policy):
