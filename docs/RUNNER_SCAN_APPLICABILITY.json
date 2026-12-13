@@ -3,15 +3,15 @@
  "fixed_library_prerequisite": "Every accepted image must contain the source-bound libbpf1 backport and matching library, package, ABI and ordinary-userspace smoke provenance, even if the scanner reports no libbpf finding.",
  "header_provenance": {
   "architecture": "amd64",
-  "canonical_inventory_sha256": "93d2275e42c9a071560f81902f3e538fec561312cf992d306031fb71ce181b8e",
+  "canonical_inventory_sha256": "b22c3011981d72a1ffcde5347f529d3d8cabe381e20ea9d2dd7281603c7974d0",
   "chain": "Ubuntu signed InRelease -> Packages.xz -> binary .deb -> all installed regular-file paths, sizes, modes and SHA256. The final image must match this inventory anew.",
-  "official_deb_sha256": "badd744a9dc7e43c53975ac08d88e23dd13223f2334637c25fd9b9e9bb5d236d",
+  "official_deb_sha256": "e262d0bc15e79084d4d2b4f56bb208716f2cc4d4361309d9a6ea7d6a01f00a40",
   "package": "linux-libc-dev",
   "package_entries": 1042,
   "regular_files": 990,
   "selected_sanitized_header_sha256": "f96c03a170825a42f0a417efe70d77f05dd4265d7855eb05ba8024a58cc938f8",
   "signing_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
-  "version": "6.8.0-151.151"
+  "version": "6.8.0-155.155"
  },
  "latest_advisory_reassessment": {
   "document": "RUNNER_ADVISORY_REVIEW_2026_12_13_METADATA.json",
