@@ -208,6 +208,22 @@ check name, and both were read at their head rather than mid-run.
 | [`open-ott-play/ottplay-swop#168`](https://github.com/open-ott-play/ottplay-swop/pull/168) | per-job ladders for `Typecheck` and `Build`; `Terraform` untouched | two ladders in one run, each with its own gate name; an artifact uploaded by a tier is still the artifact the next job downloads |
 | [`victron-venus/inverter-climate#152`](https://github.com/victron-venus/inverter-climate/pull/152) | one ladder per matrix leg, three interpreters | a matrix survives adoption; each leg publishes `Python 3.12` / `3.13` / `3.15`; the 3.12-only bundle artifact still lands |
 
+### Measured at the head
+
+| Prototype | Head | Published checks, as read from the API |
+| --- | --- | --- |
+| `ottplay-swop#168` | `aa71db2` | `check-0 / Typecheck / Typecheck`, `check-0 / Build / Build`, `check-0 / Terraform`, `CI gate`, `CodeQL` — all success; 22 jobs in the gate run |
+| `inverter-climate#152` | `6b6b3b4` | `check-0 / Python 3.12 / Python 3.12`, `… 3.13 …`, `… 3.15 …`, `CI gate`, `CodeQL`, `Container build and offline CLI smoke test` — all success; 27 jobs in the gate run |
+
+Two properties are proven rather than argued:
+
+* **The artifact crosses the boundary.** `worker-validation` (10 868 bytes) was
+  uploaded by whichever tier ran `Build`, and the unchanged `Terraform` job
+  downloaded it and passed: `check-0 / Terraform` success.
+* **A leg-specific artifact survives a matrix.** The 3.12 leg published
+  `inverter-climate-venus` (745 941 bytes) from inside the ladder; the 3.13 and
+  3.15 legs published nothing, because `artifact-name` evaluated empty.
+
 Both pin `runner-ladder.yml@e7396c5` (`v0.1.20-beta.26`). The pin is part of the
 finding. In this fleet's checkouts, 33 of the 36 ladder references pin
 `a1cdada` (`v0.1.20-beta.4`) and 3 pin `5c95cb30c` (`v0.1.20-beta.22`); the
