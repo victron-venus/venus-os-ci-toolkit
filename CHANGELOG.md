@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- renderer: refresh `scripts/workflow_contracts.py` in a repository that runs it from its own CI graph. The copy was written only for a single-entry consumer, so `open-ott-play/ottplay-core` kept the contract script it was rendered with and never received the multicriteria check: its `core.yml` and `core-release-validation.yml` run the script directly. The render now writes the contracts script whenever one of the repository's workflows calls it, so that check runs there too and `--vendored-check` reports the drift.
 - release: grant a rendered caller every scope its callee declares. A called workflow can never widen what its caller grants, and GitHub refuses to start a pipeline whose caller omits a scope the callee declares: the run ends as `startup_failure` with no jobs and no log, so nothing reports why. The rendered `release-pipeline.yml` granted `build` only `contents: read` (plus `actions: read`) while a signing `release-build.yml` declares `id-token: write` for keyless signing, so every release pipeline of a repository that signs candidates stopped starting after a re-render. The renderer now widens each local call's job permissions to the union of the called workflow's declared scopes and refuses to write a caller that still cannot grant one; nothing is ever narrowed.
 
 ### Changed
