@@ -89,6 +89,9 @@ PLAN_ARTIFACT_EXPRESSION = "${{ needs.prepare.outputs.plan_artifact }}"
 DEFAULT_ARTIFACT_PATTERN = "release-assets*"
 LOCAL_WORKFLOW_PREFIX = "./.github/workflows/"
 LOCAL_WORKFLOW_REFERENCE = r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml"
+LADDER_REFERENCE = re.compile(
+    re.escape(TOOLKIT) + r"/\.github/workflows/runner-ladder\.yml@[0-9a-f]{40}"
+)
 RELEASE_VALIDATION_PATH = "scripts/release_validation.py"
 
 
@@ -197,6 +200,28 @@ def coverage_jobs(policy):
     return jobs
 
 
+def configure_ladder_coverage(job, report):
+    """Require the ladder producer to publish the report policy already downloads.
+
+    The ladder uploads whatever `artifact-name`/`artifact-path` its caller
+    declares, from whichever tier ran the suite. The repository declares that
+    export because only it knows what its suite writes, so the renderer verifies
+    the declaration instead of inventing one: the upload caller waits on
+    `coverage-<name>`, and a ladder producer that publishes anything else would
+    break the chain silently.
+    """
+    inputs = job.get("with", {})
+    if not isinstance(inputs, dict):
+        raise ValueError("Ladder coverage producer with must be a mapping")
+    name = "coverage-" + report["name"]
+    if inputs.get("artifact-name") != name:
+        raise ValueError("Ladder coverage producer must declare artifact-name: " + name)
+    if inputs.get("artifact-path") != report["path"]:
+        raise ValueError(
+            "Ladder coverage producer must declare artifact-path: " + report["path"]
+        )
+
+
 def configure_shared_coverage(job, report, ref):
     """Select the language workflow's existing report without changing tests."""
     match = re.fullmatch(
@@ -204,7 +229,10 @@ def configure_shared_coverage(job, report, ref):
         job["uses"],
     )
     if not match:
-        raise ValueError("Coverage producer must directly call shared Python/Go or have steps")
+        raise ValueError(
+            "Coverage producer must directly call shared Python/Go, the runner "
+            "ladder, or have steps"
+        )
     inputs = job.setdefault("with", {})
     if inputs.get("run-tests", True) is not True:
         raise ValueError("Shared coverage producer must enable tests unconditionally")
@@ -347,8 +375,12 @@ def coverage_adapters(directory, policy):
         job = workflows[filename].get("jobs", {}).get(report["job"])
         validate_editable_coverage_job(job)
         if "uses" in job:
-            configure_shared_coverage(job, report, config["toolkit_ref"])
-            coverage_pin_comment(job, "main")
+            reference = job["uses"]
+            if isinstance(reference, str) and LADDER_REFERENCE.fullmatch(reference):
+                configure_ladder_coverage(job, report)
+            else:
+                configure_shared_coverage(job, report, config["toolkit_ref"])
+                coverage_pin_comment(job, "main")
         else:
             configure_custom_coverage(job, report)
             annotate_coverage_export(job, report, mapping_type)
