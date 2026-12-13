@@ -181,7 +181,7 @@ text.
 | `victron-venus/inverter-climate` | 3-leg Python matrix (+ CodeQL, container) | `CI gate` | **Adoptable — one ladder per leg.** Prototype #152. CodeQL and the container job stay. |
 | `open-ott-play/ottplay-swop` | 3 chained jobs, artifact handoff | `CI gate`, `CodeQL` | **Adoptable — per-job ladders.** Prototype #168; the Terraform job stays because it consumes the artifact. |
 | `victron-venus/inverter-dashboard-vue` | 5 jobs; browser acceptance is a reusable workflow | `CI gate`, `CodeQL`, `SonarCloud Code Analysis` | **Partly adoptable:** `lint`, `Unit Tests`, `Build Preview`, `HTTPS deployment profile` as four per-job ladders. Browser acceptance stays. Low value: these jobs are short and node-only. |
-| `victron-venus/dbus-emporia-vue` | `quality-gate.yml` → local `python-ci.yml`, one `Test` job | `CI gate`, `CodeQL`, `SonarCloud Code Analysis` | **Adoptable — ladder as a validator.** Blocked in practice by `codecov` with `use_oidc: true`: the step needs `id-token: write`, which the ladder cannot grant. Needs the coverage step moved to its own job first. |
+| `victron-venus/dbus-emporia-vue` | `quality-gate.yml` → local `python-ci.yml`, one `Test` job | `CI gate`, `CodeQL`, `SonarCloud Code Analysis` | **Adoptable, after one prerequisite — ladder as a validator.** The `codecov` step uses `use_oidc: true` and needs `id-token: write`, which the ladder cannot grant, so the coverage upload must move into its own job first. |
 | `victron-venus/inverter-dashboard-go` | `ci` job delegates to `go-ci.yml`; integration job runs a compose stack | `CI gate`, `Trivy`, `CodeQL`, `SonarCloud Code Analysis` | **Not adoptable.** The suite is a reusable workflow, and its toolchain (`golangci-lint`, `govulncheck`) is installed by the toolkit's composite action. |
 | `victron-venus/venus-os-observability` | `ci.yml` → `python-ci.yml`; separate `test.yml`, `lint.yml`, `docker.yml` | `CI gate`, `CodeQL`, `SonarCloud Code Analysis` | **Not adoptable.** Reusable-workflow suite, three independent entry points, one of them a Docker build. |
 | `victron-venus/inverter-desktop` | 6 jobs across `ubuntu`, `macos-26-intel`, `windows-latest`; 18-step Rust+pnpm job | `cargo-deny`, `CI gate`, `CodeQL`, `SonarCloud Code Analysis` | **Not adoptable.** A 3-OS matrix, system packages, an MQTT fixture, worker payload builds and a Windows package lifecycle. |
@@ -193,8 +193,8 @@ text.
 | `4alvit/dbus-service-template` | `quality-gate.yml` → `generate-test.yml`, three jobs with an artifact between them | `CI gate`, `CodeQL` | **Not adoptable as-is.** `test-generated` consumes `generate`'s artifact and runs `codecov`; the handoff cost lands on every migration of this shape. |
 | `open-ott-play/ottplay-foss` | 11 jobs, an arm64 matrix leg, `ubuntu-26.04` pins, a 22-step artifact build | `CI gate` | **Not adoptable.** The `linux-playback-compat` matrix includes `ubuntu-24.04-arm`; no ladder tier is arm64. |
 
-Counted: **0 adoptable as-is, 3 adoptable with a named mechanism, 11 not
-adoptable.** The 11 are not a backlog: each names a property the ladder does not
+Counted: **0 adoptable as-is, 4 adoptable with a named mechanism, 10 not
+adoptable.** The 10 are not a backlog: each names a property the ladder does not
 have (a workflow as a suite, a container, a permission, a platform, a published
 required name, or a provider the ladder deliberately withholds).
 
