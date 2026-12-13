@@ -11,25 +11,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import install_release
 
 TOOLKIT = Path(__file__).resolve().parents[1]
-
-CONSUMER_CONFIG = """sonar.organization=victron-venus
-sonar.projectKey=victron-venus_dbus-mqtt-battery
-sonar.sources=.
-sonar.exclusions=**/test_*.py,**/tests/**,logs/**,.venv/**
-sonar.sourceEncoding=UTF-8
-"""
+REPOSITORY = "victron-venus/dbus-mqtt-battery"
 
 
-def consumer_policy(repository="victron-venus/dbus-mqtt-battery"):
+def consumer_config(repository):
+    """Build a consumer's Sonar settings for the organisation that owns it."""
+    owner, _, name = repository.partition("/")
+    return (
+        f"sonar.organization={owner}\n"
+        f"sonar.projectKey={owner}_{name}\n"
+        "sonar.sources=.\n"
+        "sonar.exclusions=**/test_*.py,**/tests/**,logs/**,.venv/**\n"
+        "sonar.sourceEncoding=UTF-8\n"
+    )
+
+
+def consumer_policy(repository):
     policy = json.loads((TOOLKIT / install_release.POLICY_FILE).read_text())
     policy["repository"] = repository
     return policy
 
 
 class SonarExclusionTests(unittest.TestCase):
-    def checkout(self, config=None, name=".sonarcloud.properties"):
+    def checkout(self, config=None, name=".sonarcloud.properties", repository=REPOSITORY):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (directory / install_release.POLICY_FILE).write_text(json.dumps(consumer_policy()))
+        (directory / install_release.POLICY_FILE).write_text(
+            json.dumps(consumer_policy(repository))
+        )
         if config is not None:
             (directory / name).write_text(config)
         return directory
@@ -45,15 +53,18 @@ class SonarExclusionTests(unittest.TestCase):
             ".github/workflows/quality-gate.yml": "name: gate\n",
         }
 
-    def test_a_consumer_config_excludes_every_generated_path_for_duplication(self):
-        directory = self.checkout(CONSUMER_CONFIG)
-        rendered = install_release.sonar_configuration(directory, self.generated())
-        merged = rendered[".sonarcloud.properties"]
+    def exclusions(self, merged):
         excluded = next(
             line for line in merged.splitlines()
             if line.startswith(install_release.SONAR_CPD_EXCLUSIONS)
         )
-        entries = excluded[len(install_release.SONAR_CPD_EXCLUSIONS):].split(",")
+        return excluded[len(install_release.SONAR_CPD_EXCLUSIONS):].split(",")
+
+    def test_a_consumer_config_excludes_every_generated_path_for_duplication(self):
+        directory = self.checkout(consumer_config(REPOSITORY))
+        rendered = install_release.sonar_configuration(directory, self.generated())
+        merged = rendered[".sonarcloud.properties"]
+        entries = self.exclusions(merged)
         self.assertEqual(entries, sorted(entries))
         self.assertIn("scripts/async_process.py", entries)
         self.assertIn("scripts/release_control.py", entries)
@@ -61,12 +72,60 @@ class SonarExclusionTests(unittest.TestCase):
         self.assertIn(".github/workflow-tests/test_workflow_yaml_contracts.py", entries)
         self.assertNotIn("docs/release-workflow.md", entries)
         self.assertNotIn(".github/workflows/quality-gate.yml", entries)
-        for line in CONSUMER_CONFIG.splitlines():
+        for line in consumer_config(REPOSITORY).splitlines():
             if not line.startswith(install_release.SONAR_CPD_EXCLUSIONS):
                 self.assertIn(line, merged.splitlines())
 
+    def test_a_consumer_without_configuration_gets_the_owning_organisation(self):
+        for repository in ("victron-venus/dbus-mqtt-battery", "4alvit/dbus-service-template"):
+            owner = repository.partition("/")[0]
+            with self.subTest(repository=repository):
+                directory = self.checkout(repository=repository)
+                rendered = install_release.sonar_configuration(
+                    directory, self.generated()
+                )
+                merged = rendered[".sonarcloud.properties"]
+                self.assertIn(f"sonar.organization={owner}", merged.splitlines())
+                self.assertEqual(merged.count("sonar.organization="), 1)
+                self.assertIn("scripts/async_process.py", self.exclusions(merged))
+                self.assertIn(
+                    ".github/workflow-tests/test_workflow_yaml_contracts.py",
+                    self.exclusions(merged),
+                )
+
+    def test_an_existing_file_keeps_the_organisation_of_its_repository(self):
+        for repository in ("victron-venus/dbus-mqtt-battery", "4alvit/solar-forecast-langgraph"):
+            owner = repository.partition("/")[0]
+            config = consumer_config(repository)
+            with self.subTest(repository=repository):
+                directory = self.checkout(config, repository=repository)
+                merged = install_release.sonar_configuration(
+                    directory, self.generated()
+                )[".sonarcloud.properties"]
+                self.assertIn(f"sonar.organization={owner}", merged.splitlines())
+                self.assertEqual(merged.count("sonar.organization="), 1)
+                for line in config.splitlines():
+                    if not line.startswith(install_release.SONAR_CPD_EXCLUSIONS):
+                        self.assertIn(line, merged.splitlines())
+
+    def test_a_stale_organisation_is_corrected_and_the_other_lines_are_kept(self):
+        repository = "4alvit/dbus-service-template"
+        stale = consumer_config(REPOSITORY)
+        directory = self.checkout(stale, repository=repository)
+        merged = install_release.sonar_configuration(
+            directory, self.generated()
+        )[".sonarcloud.properties"]
+        self.assertIn("sonar.organization=4alvit", merged.splitlines())
+        self.assertNotIn("sonar.organization=victron-venus", merged.splitlines())
+        self.assertEqual(merged.count("sonar.organization="), 1)
+        for line in stale.splitlines():
+            if not line.startswith(
+                (install_release.SONAR_CPD_EXCLUSIONS, "sonar.organization=")
+            ):
+                self.assertIn(line, merged.splitlines())
+
     def test_a_consumer_that_declares_its_own_exclusions_keeps_them(self):
-        config = CONSUMER_CONFIG + "sonar.cpd.exclusions=**/migrations/**\n"
+        config = consumer_config(REPOSITORY) + "sonar.cpd.exclusions=**/migrations/**\n"
         directory = self.checkout(config)
         merged = install_release.sonar_configuration(
             directory, self.generated()
@@ -76,24 +135,29 @@ class SonarExclusionTests(unittest.TestCase):
         self.assertEqual(merged.count(install_release.SONAR_CPD_EXCLUSIONS), 1)
 
     def test_the_merge_is_idempotent_across_renders(self):
-        directory = self.checkout(CONSUMER_CONFIG)
+        directory = self.checkout(consumer_config(REPOSITORY))
         first = install_release.sonar_configuration(directory, self.generated())
         (directory / ".sonarcloud.properties").write_text(first[".sonarcloud.properties"])
         second = install_release.sonar_configuration(directory, self.generated())
         self.assertEqual(first, second)
 
-    def test_a_consumer_without_sonar_configuration_gets_no_file(self):
-        directory = self.checkout()
-        self.assertEqual(install_release.sonar_configuration(directory, self.generated()), {})
+    def test_the_created_file_is_idempotent_across_renders(self):
+        directory = self.checkout(repository="4alvit/dbus-service-template")
+        first = install_release.sonar_configuration(directory, self.generated())
+        (directory / ".sonarcloud.properties").write_text(first[".sonarcloud.properties"])
+        second = install_release.sonar_configuration(directory, self.generated())
+        self.assertEqual(first, second)
 
     def test_a_sonar_project_properties_file_is_used_when_present(self):
-        directory = self.checkout(CONSUMER_CONFIG, name="sonar-project.properties")
+        directory = self.checkout(
+            consumer_config(REPOSITORY), name="sonar-project.properties"
+        )
         rendered = install_release.sonar_configuration(directory, self.generated())
         self.assertEqual(tuple(rendered), ("sonar-project.properties",))
         self.assertIn("scripts/async_process.py", rendered["sonar-project.properties"])
 
     def test_the_toolkit_itself_never_excludes_its_own_sources(self):
-        directory = self.checkout(CONSUMER_CONFIG)
+        directory = self.checkout(consumer_config(REPOSITORY))
         (directory / install_release.POLICY_FILE).write_text(
             json.dumps(json.loads((TOOLKIT / install_release.POLICY_FILE).read_text()))
         )

@@ -22,7 +22,12 @@ class WorkflowContractsTests(unittest.TestCase):
         self.root = Path(temporary.name)
         (self.root / ".github/workflows").mkdir(parents=True)
         (self.root / ".release-policy.json").write_text(
-            json.dumps({"validation_workflows": ["ci.yml"]})
+            json.dumps(
+                {
+                    "repository": "victron-venus/venus-os-ci-toolkit",
+                    "validation_workflows": ["ci.yml"],
+                }
+            )
         )
         self.ci = {
             "on": {"workflow_call": {}},
@@ -404,3 +409,52 @@ class SonarMulticriteriaTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "unknown rule repository"):
             contracts.validate_sonar_multicriteria(self.root)
+
+
+class SonarOrganizationTests(unittest.TestCase):
+    """Reject an organisation key that would scan against another owner."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def settings(self, text):
+        (self.root / ".sonarcloud.properties").write_text(text)
+        return self.root
+
+    def test_another_organisations_key_is_rejected(self):
+        root = self.settings("sonar.organization=victron-venus\n")
+        with self.assertRaisesRegex(
+            ValueError,
+            r"\.sonarcloud\.properties:1: sonar\.organization is 'victron-venus' "
+            r"but the repository owner is '4alvit' \(4alvit/dbus-service-template\)",
+        ):
+            contracts.validate_sonar_organization(root, "4alvit/dbus-service-template")
+
+    def test_the_owning_organisation_is_accepted(self):
+        root = self.settings("sonar.organization=4alvit\n")
+        contracts.validate_sonar_organization(root, "4alvit/dbus-service-template")
+
+    def test_a_settings_file_without_an_organisation_is_accepted(self):
+        root = self.settings("sonar.sources=.\n")
+        contracts.validate_sonar_organization(root, "4alvit/dbus-service-template")
+
+    def test_a_commented_organisation_is_not_a_declaration(self):
+        root = self.settings("# sonar.organization=victron-venus\n")
+        contracts.validate_sonar_organization(root, "4alvit/dbus-service-template")
+
+    def test_every_wrong_declaration_is_reported(self):
+        problems = contracts.sonar_organization_problems(
+            "sonar.organization=victron-venus\nsonar.organization=ha-homelab\n",
+            "4alvit/dbus-service-template",
+        )
+        self.assertEqual(
+            problems,
+            [
+                ".sonarcloud.properties:1: sonar.organization is 'victron-venus' "
+                "but the repository owner is '4alvit' (4alvit/dbus-service-template)",
+                ".sonarcloud.properties:2: sonar.organization is 'ha-homelab' "
+                "but the repository owner is '4alvit' (4alvit/dbus-service-template)",
+            ],
+        )

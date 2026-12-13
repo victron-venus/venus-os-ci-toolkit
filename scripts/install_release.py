@@ -42,6 +42,7 @@ from workflow_hardening import harden_jobs  # pylint: disable=wrong-import-posit
 ROOT = Path(__file__).resolve().parents[1]
 TOOLKIT_REPOSITORY = "victron-venus/venus-os-ci-toolkit"
 SONAR_CONFIG_FILES = (".sonarcloud.properties", "sonar-project.properties")
+SONAR_ORGANIZATION = "sonar.organization"
 SONAR_CPD_EXCLUSIONS = "sonar.cpd.exclusions="
 SONAR_EXCLUSION_NOTE = (
     "# Generated: the vendored and generated toolkit paths are excluded from duplication,",
@@ -3015,6 +3016,18 @@ def render(directory: Path) -> dict[str, str]:
     return prepare_consumer_files(directory, files)
 
 
+def corrected_sonar_organization(lines, owner):
+    """Point an organisation property at the repository that owns the settings."""
+    corrected = []
+    for line in lines:
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == SONAR_ORGANIZATION and value.strip() != owner:
+            corrected.append(key + "=" + owner)
+        else:
+            corrected.append(line)
+    return corrected
+
+
 def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str]:
     """Exclude the vendored toolkit paths from a consumer's duplication analysis.
 
@@ -3022,21 +3035,33 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
     a re-pin lands the same toolkit bytes next to the code they mirror and the
     gate reports them as duplicated new code. Only the paths this render writes
     are excluded; a consumer's own entries and every other property are kept.
+
+    The same file names the organisation that owns the repository. A consumer
+    without one gets it, because a missing file silently drops the exclusion and
+    leaves the duplication gate unarmed. A file that names another organisation is
+    corrected: automatic analysis ignores that line, so a wrong one survives every
+    re-render and points a later scanner-based analysis at the organisation the
+    repository moved away from.
     """
+    repository = json.loads((directory / POLICY_FILE).read_text())["repository"]
+    owner = repository.partition("/")[0]
     name = next(
         (candidate for candidate in SONAR_CONFIG_FILES
          if (directory / candidate).is_file()),
-        None,
+        SONAR_CONFIG_FILES[0],
     )
-    if name is None:
-        return {}
     generated = sorted(
         path for path in files
         if path.startswith(("scripts/", ".github/release-tests/", ".github/workflow-tests/"))
         and path.endswith(".py")
     )
     path = directory / name
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = (
+        path.read_text(encoding="utf-8").splitlines()
+        if path.is_file()
+        else [f"{SONAR_ORGANIZATION}={owner}"]
+    )
+    lines = corrected_sonar_organization(lines, owner)
     existing = next(
         (line for line in lines if line.startswith(SONAR_CPD_EXCLUSIONS)), ""
     )
