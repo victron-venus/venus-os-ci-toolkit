@@ -34,6 +34,7 @@ control plane and release process that make up the CI toolkit.
 | [Optional self-hosted routing](RUNNERS.md) | Routing jobs to self-hosted runners; points to the recovery index for reinstalls. |
 | [ARC recovery and reuse](ARC_RECOVERY.md) | Entry point for restoring or preparing the runner control plane. |
 | [Synthetic ARC recovery examples](examples/arc-recovery/README.md) | Invented owners and nodes that grant no access and contain no secrets. |
+| [Which CI shapes the runner ladder serves](RUNNER_LADDER_SHAPES.md) | Per-repository verdicts for matrix, multi-job and platform CI, with the cost of each mechanism. |
 | [Private ephemeral runners](PRIVATE_EPHEMERAL_RUNNERS.md) | Private ephemeral runner setup and its base toolchain. |
 | [Isolated runner templates on k3s](ottplay-k3s-runners.md) | Unapplied reference templates for a private runner pool. |
 | [Browser prerequisites in the reserve image](RUNNER_BROWSERS.md) | Why branded browser packages are installed in the image. |
