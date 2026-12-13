@@ -17,6 +17,10 @@
   "document": "RUNNER_ADVISORY_REVIEW_2026_12_13_METADATA.json",
   "sha256": "6153479b27905c5a1168a97deaef64ca46d31daf023755e11aa5432e2194d94b"
  },
+ "advisory_digest_rebind": {
+  "document": "RUNNER_ADVISORY_REVIEW_2026_12_13_REBIND.json",
+  "sha256": "2f2a61c3195573830355fa418ef517b5796f80ec64a368349b7c8cfede419c81"
+ },
  "records": [
   {
    "advisory_content_sha256": "8c944db1c9680a3c2aab1b309e681c5a108a95e4ec552196d80c6af44a25b931",
