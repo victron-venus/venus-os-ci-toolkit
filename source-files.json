@@ -569,6 +569,7 @@
   "tests/test_private_bounded_heavy.py",
   "tests/test_private_exclusive_contingency.py",
   "tests/test_private_nuc_full_memory.py",
+  "tests/test_private_nuc_heavy_memory.py",
   "tests/test_private_nuc_kvm.py",
   "tests/test_private_nuc_light.py",
   "tests/test_private_nuc_low_share.py",
