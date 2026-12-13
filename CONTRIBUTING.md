@@ -18,6 +18,10 @@ python3 -m pip install --require-hashes --only-binary=:all: \
 bash scripts/ci.sh
 ```
 
+The workflow-contract lock file pins PyYAML, which needs Python 3.10 or later.
+On an older interpreter pip reports that no matching distribution exists; the
+3.12 environment above installs it.
+
 Install both existing lock files, as CI does. The GitHub secret-action lock
 includes PyNaCl, which the catalog-delivery and GitHub secret tests import during
 discovery. `bash scripts/ci.sh` reports missing requirements once with
