@@ -57,6 +57,12 @@ are refused; with no cloud label configured the hosted tier is first, and a
 private repository skips it altogether. Blacksmith offers organization runners
 only, so personal-account repositories skip it.
 
+The shapes the ladder can and cannot serve — a Python matrix, a pipeline of
+several jobs, a macOS or Windows job, a container build, a job that delegates to
+another reusable workflow — are recorded per repository, together with the cost
+of each mechanism, in [which CI shapes the runner ladder
+serves](RUNNER_LADDER_SHAPES.md).
+
 The gate and the closer never take the hosted fallback on a private repository
 either: they reuse the run.cloud pool when one is configured and the private pool
 otherwise. Both exist to report a verdict, so a provider that can refuse them at
