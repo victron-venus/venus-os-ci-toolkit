@@ -1,0 +1,7 @@
+{
+  "channel": "beta",
+  "version": "0.1.20",
+  "released_at": "2026-12-13T06:15:00Z",
+  "promote_run": "pending: first beta promotion of the entry point (v0.1.20-beta.25)",
+  "notes": "Beta channel for the stable entry point; promotes the published beta v0.1.20-beta.25 on main. SOURCE_VERSION carries the 0.1.20 base and the beta identity is the release tag. Protected by the refs/tags/channel/* ruleset, the channel-release environment and the Channel promote gates (main ancestry, green checks, manifest agreement)."
+}
