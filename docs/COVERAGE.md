@@ -55,8 +55,12 @@ without `--coverage-only` for an independently reviewed full release-toolkit upd
 
 Review the policy and generated diff together. The renderer preserves existing
 test commands, comments, action-version labels and thresholds. For a direct call to shared Python/Go CI, it updates
-the immutable workflow pin and opts into `coverage-artifact-name`. For a custom
-job, it adds one pinned artifact-export step. TypeScript and Rust may use the same
+the immutable workflow pin and opts into `coverage-artifact-name`. For a producer
+that calls the shared runner ladder, it keeps the repository's pin and suite
+unchanged and verifies that the declared `artifact-name` and `artifact-path`
+publish the profile's report: the ladder uploads whatever its caller declares on
+whichever tier runs the suite, so a missing or different export is rejected
+rather than guessed. For a custom job, it adds one pinned artifact-export step. TypeScript and Rust may use the same
 custom-job adapter once their existing test command produces a report; enabling
 an uploader alone does not collect coverage.
 

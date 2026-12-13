@@ -121,6 +121,58 @@ class CoveragePolicyTests(unittest.TestCase):
                 self.assertEqual(job["with"]["coverage-artifact-name"], "coverage-python")
                 self.assertNotIn("steps", job)
 
+    def test_runner_ladder_producer_publishes_the_report_its_uploader_downloads(self):
+        """A producer that moved onto the ladder keeps the same export identity."""
+        ladder = installer.TOOLKIT + "/.github/workflows/runner-ladder.yml@" + "c" * 40
+        declared = {
+            "gate-name": "CI",
+            "suite-command": "bash scripts/ci.sh",
+            "artifact-name": "coverage-python",
+            "artifact-path": "coverage.xml",
+        }
+        self.workflow["jobs"]["tests"] = {"uses": ladder, "with": copy.deepcopy(declared)}
+        self.write_workflow()
+        files = installer.coverage_adapters(self.root, self.policy)
+        rendered = files[".github/workflows/ci.yml"]
+        job = yaml.load(rendered, Loader=installer.WorkflowLoader)["jobs"]["tests"]
+        self.assertEqual(job["uses"], ladder)
+        self.assertEqual(job["with"], declared)
+        self.assertNotIn("steps", job)
+        path = self.root / ".github/workflows/ci.yml"
+        path.write_text(rendered)
+        self.assertEqual(installer.coverage_adapters(self.root, self.policy), files)
+
+    def test_runner_ladder_producer_without_its_artifact_is_refused(self):
+        ladder = installer.TOOLKIT + "/.github/workflows/runner-ladder.yml@" + "c" * 40
+        declared = {
+            "gate-name": "CI",
+            "suite-command": "bash scripts/ci.sh",
+            "artifact-name": "coverage-python",
+            "artifact-path": "coverage.xml",
+        }
+        cases = [
+            ("artifact-name", {key: value for key, value in declared.items() if key != "artifact-name"}),
+            ("artifact-path", {key: value for key, value in declared.items() if key != "artifact-path"}),
+            ("artifact-name", {**declared, "artifact-name": "coverage-other"}),
+            ("artifact-path", {**declared, "artifact-path": "coverage.out"}),
+        ]
+        for missing, inputs in cases:
+            with self.subTest(inputs=inputs):
+                self.workflow["jobs"]["tests"] = {"uses": ladder, "with": inputs}
+                self.write_workflow()
+                path = self.root / ".github/workflows/ci.yml"
+                original = path.read_bytes()
+                with self.assertRaisesRegex(ValueError, missing):
+                    installer.coverage_adapters(self.root, self.policy)
+                self.assertEqual(path.read_bytes(), original)
+        self.workflow["jobs"]["tests"] = {
+            "uses": "example/reusable.yml@" + "d" * 40,
+            "with": {"artifact-name": "coverage-python"},
+        }
+        self.write_workflow()
+        with self.assertRaisesRegex(ValueError, "must directly call"):
+            installer.coverage_adapters(self.root, self.policy)
+
     def test_rejects_unreviewed_or_ambiguous_profiles(self):
         cases = [
             ("name", "../invalid"), ("name", "${{ github.ref }}"), ("workflow", "unknown.yml"),
