@@ -85,6 +85,36 @@ class NucKvmTarget(NamedTuple):
     profile: str
 
 
+# The heavy CI tier is the only tier whose memory has to match the node that
+# hosts it. A plan may lower it to the working set an operator measured.
+HEAVY_MEMORY = ('13Gi', '16Gi')
+MEMORY_QUANTITY = re.compile(r'[1-9][0-9]*(?:[.][0-9]+)?(?:Ki|Mi|Gi|Ti)')
+
+
+def memory_bytes(text):
+    """Bytes for an integer Mi/Gi quantity, for request/limit ordering."""
+    return int(float(text[:-2]) * {'Ki': 1024, 'Mi': 1024 ** 2,
+                                   'Gi': 1024 ** 3, 'Ti': 1024 ** 4}[text[-2:]])
+
+
+def heavy_ci_memory(data):
+    """Read the optional measured heavy pair; default to the rendered tier."""
+    value = data.get('heavy_ci_memory')
+    if value is None:
+        return HEAVY_MEMORY
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        request, limit = value
+    elif isinstance(value, dict) and set(value) == {'request', 'limit'}:
+        request, limit = value['request'], value['limit']
+    else:
+        raise ValueError('heavy_ci_memory requires exactly request and limit')
+    if not all(isinstance(item, str) and MEMORY_QUANTITY.fullmatch(item) for item in (request, limit)):
+        raise ValueError('heavy_ci_memory requires integer Mi or Gi quantities')
+    if memory_bytes(request) >= memory_bytes(limit):
+        raise ValueError('heavy_ci_memory requires a request below its limit')
+    return (request, limit)
+
+
 class NucKvmPlan(NamedTuple):
     """Complete NUC target set with explicitly scoped image/resource choices."""
     targets: tuple[NucKvmTarget, ...]
@@ -97,6 +127,7 @@ class NucKvmPlan(NamedTuple):
     full_memory_ci_scopes: tuple[str, ...] = ()
     opportunistic_cpu_targets: tuple[NucKvmTarget, ...] = ()
     nonpreempting_automation_scopes: tuple[str, ...] = ()
+    heavy_ci_memory: tuple[str, str] = HEAVY_MEMORY
 
 
 class QualificationCanary(NamedTuple):
@@ -139,7 +170,7 @@ def load_nuc_kvm_plan(path):
                       tuple(selections['light_ci_scopes']), tuple(selections['low_share_ci_scopes']),
                       tuple(selections['bounded_heavy_ci_scopes']), bounded_image,
                       tuple(selections['full_memory_ci_scopes']), plan_targets(data, 'opportunistic_cpu_targets'),
-                      tuple(selections['nonpreempting_automation_scopes']))
+                      tuple(selections['nonpreempting_automation_scopes']), heavy_ci_memory(data))
 
 
 # Validated in this order so the first reported problem stays the most specific.
@@ -168,7 +199,8 @@ def require_plan_shape(data):
     """Accept exactly the documented keys and explicit target structure."""
     required = {'targets', 'image', 'node_ip'}
     if (not isinstance(data, dict) or not required <= set(data)
-            or set(data) - required - set(SCOPE_SELECTIONS) - {'bounded_heavy_image', 'opportunistic_cpu_targets'}):
+            or set(data) - required - set(SCOPE_SELECTIONS)
+            - {'bounded_heavy_image', 'opportunistic_cpu_targets', 'heavy_ci_memory'}):
         raise ValueError('NUC KVM plan requires targets, image and node_ip, with optional scoped selections')
     if not isinstance(data['targets'], list) or not data['targets']:
         raise ValueError('NUC KVM plan requires an explicit nonempty target list')
@@ -358,7 +390,7 @@ def normalized_plan(plan):
                       tuple(sorted(plan.bounded_heavy_ci_scopes)), plan.bounded_heavy_image,
                       tuple(sorted(plan.full_memory_ci_scopes)),
                       tuple(sorted(plan.opportunistic_cpu_targets)),
-                      tuple(sorted(plan.nonpreempting_automation_scopes)))
+                      tuple(sorted(plan.nonpreempting_automation_scopes)), plan.heavy_ci_memory)
 
 
 def name(scope, profile):
@@ -513,8 +545,8 @@ def sandbox_worker(result, profile, heavy, storage, automation_storage, sandbox_
         # and Docker sidecar. Namespace limits admit only one heavy worker and
         # reject a concurrent standard worker while it is present.
         spec['containers'][0]['resources'] = {
-            'requests': {'cpu': '1500m', 'memory': '13Gi', 'ephemeral-storage': '2Gi'},
-            'limits': {'cpu': '3', 'memory': '16Gi', 'ephemeral-storage': '30Gi'}}
+            'requests': {'cpu': '1500m', 'memory': HEAVY_MEMORY[0], 'ephemeral-storage': '2Gi'},
+            'limits': {'cpu': '3', 'memory': HEAVY_MEMORY[1], 'ephemeral-storage': '30Gi'}}
     mode = tmpfs_mode(profile, storage, automation_storage)
     runner = spec['containers'][0]
     if mode == 'ci-tmpfs-2gi':
@@ -881,6 +913,8 @@ def nuc_ci_resources(runner, config, scope_label, light, low_share):
         request_cpu, limit_cpu = '600m', '2'
     runner['resources']['requests']['cpu'] = request_cpu
     runner['resources']['limits']['cpu'] = limit_cpu
+    if runner['resources']['requests']['memory'] == HEAVY_MEMORY[0]:
+        runner['resources']['requests']['memory'], runner['resources']['limits']['memory'] = config.heavy_ci_memory
     if scope_label in selected_scope_labels(config.full_memory_ci_scopes):
         runner['resources']['requests']['memory'] = '6Gi'
     if scope_label in selected_scope_labels(config.bounded_heavy_ci_scopes):
