@@ -209,11 +209,12 @@ check name, and both were read at their head rather than mid-run.
 | [`victron-venus/inverter-climate#152`](https://github.com/victron-venus/inverter-climate/pull/152) | one ladder per matrix leg, three interpreters | a matrix survives adoption; each leg publishes `Python 3.12` / `3.13` / `3.15`; the 3.12-only bundle artifact still lands |
 
 Both pin `runner-ladder.yml@e7396c5` (`v0.1.20-beta.26`). The pin is part of the
-finding: the fleet's ladder references are `a1cdada` (`v0.1.20-beta.4`), and the
-closer only refuses to cancel a run that holds other unfinished jobs from #689
-(`v0.1.20-beta.22`). **Multi-job adoption on the fleet's current pin is unsafe**
-— a starved tier in one ladder can force-cancel the run that also holds the
-other two ladders and the caller's other jobs.
+finding. In this fleet's checkouts, 33 of the 36 ladder references pin
+`a1cdada` (`v0.1.20-beta.4`) and 3 pin `5c95cb30c` (`v0.1.20-beta.22`); the
+closer only refuses to cancel a run that holds other unfinished jobs from #689,
+which is `beta.22`. **Multi-ladder adoption on `beta.4` is unsafe** — a starved
+tier in one ladder can force-cancel the run that also holds the other ladders
+and the caller's other jobs.
 
 ## 6. Cost per adoptable shape
 
@@ -259,8 +260,9 @@ These are toolkit changes, not consumer changes, and this document proposes none
 of them:
 
 1. **A revision that a consumer can adopt for multi-job shapes** — the #689
-   closer guard is on `channel/beta`, while every consumer pins `beta.4`. A
-   re-pin wave is a release decision.
+   closer guard is on `channel/beta`, while 33 of the 36 consumer references in
+   this fleet still pin `beta.4`. A re-pin wave is a release decision, and the
+   first step of any multi-job migration.
 2. **Artifact download inside a tier** (or the documented token recipe), if
    chained pipelines are to move as a whole rather than one job at a time.
 3. **Per-tier `runs-on` / OS inputs**, if macOS or Windows is ever wanted. The
