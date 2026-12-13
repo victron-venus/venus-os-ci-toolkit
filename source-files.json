@@ -500,6 +500,7 @@
   "tests/test_accepted_builder_release.py",
   "tests/test_actionlint_compat.py",
   "tests/test_arc_capacity.py",
+  "tests/test_arc_mp_sandbox.py",
   "tests/test_arc_ottplay.py",
   "tests/test_arc_private.py",
   "tests/test_arc_readiness.py",
