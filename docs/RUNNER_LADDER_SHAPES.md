@@ -18,7 +18,7 @@ check-run names are named so the claim can be re-read.
 | One suite command | `suite-command`, run as `bash -euo pipefail -c` | a multi-step job survives only as a shell sequence |
 | One setup command | `setup-command`, same shell handling | anything the suite needs must be installable by a shell, not by an action with `with:` inputs |
 | Installed toolchains | `python-version`, `node-version`, `go-version`, `uv-version`, `trivy-scan` | these five are the only toolchains a tier installs for you |
-| Linux/x64 tiers | `ubuntu-24.04` hosted, `CI_RUNNER_BLACKSMITH_LABELS`, `CI_RUNNER_CLOUD_LABELS`, `CI_RUNNER_LABELS` (a Linux/x64 pool) | no macOS, Windows or arm64 tier exists |
+| Linux/x64 tiers | `ubuntu-24.04` hosted, `CI_RUNNER_CLOUD_LABELS`, `CI_RUNNER_BLACKSMITH_LABELS`, `CI_RUNNER_LABELS` (a Linux/x64 pool) | no macOS, Windows or arm64 tier exists |
 | The gate publishes the check | `gate-name` becomes the gate job's `name:` | the published name is `<caller chain> / <caller job> / <gate-name>` |
 | Tier conclusions from the API | the gate and the closer list jobs and match names | a tier that never gets a runner cannot hold the run open |
 | Artifacts, upload only | `artifact-name`, `artifact-path`, `artifact-if-no-files-found` | a tier can publish files; no tier can download another job's artifact |
