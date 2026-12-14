@@ -45,9 +45,11 @@ bundle local: it is neither pinned upstream nor tracked as generated. Declare it
 in the lock's `local` map as `{"<caller>": {"<job id>": "<generated path>"}}` and
 the generator verifies the declaration and leaves the file byte-identical instead
 of refusing the run. An undeclared local reference still fails, and a path cannot
-be both generated and locally patched. Remove the entry, and the retired bundle
-with it, once the correction is upstreamed and the caller points at a pinned
-source again; the regenerated lock then carries `"local": {}`.
+be both generated and locally patched. Remove that declaration once the
+correction is upstreamed and the caller points at a pinned source again, keeping
+every other declaration in the map, and delete the bundle only when no caller
+declares it any more; the regenerated lock then carries `"local": {}` once no
+declaration remains.
 
 For an upgrade, change the **caller job's** local `uses` back to the reviewed
 upstream reference with its new full SHA, then regenerate. The generator updates
