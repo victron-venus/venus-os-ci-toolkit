@@ -30,12 +30,14 @@ def named_test_data(module):
         if not raw or "\n" in raw:
             continue
         for base in (module.parent, ROOT):
-            target = base / raw
-            if not target.is_file():
-                continue
             try:
+                target = base / raw
+                if not target.is_file():
+                    continue
                 named = target.resolve().relative_to(ROOT.resolve()).as_posix()
-            except ValueError:
+            except (OSError, ValueError):
+                # A long command string is not a path, and a name the filesystem
+                # refuses cannot be a fixture either.
                 continue
             if named.startswith("tests/") and not named.endswith(".py"):
                 yield named
