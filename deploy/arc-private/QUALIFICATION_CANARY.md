@@ -231,9 +231,25 @@ Apply only the reviewed objects: the rendered `foundations.json` policies and ea
 difference is the qualification allowance. Do not apply any other rendered file,
 and do not create the Pod until every covered gate is live.
 
-After each attempt, delete only that exact Pod, restore every snapshot with
-`kubectl replace -f snapshot-<name>.json`, and prove the restore by comparison
-rather than by assumption:
+After each attempt, delete only that exact Pod, then restore every snapshot. A
+plain `kubectl replace -f snapshot-<name>.json` reintroduces the recorded
+`metadata.resourceVersion`, which is stale as soon as the allowance landed: the
+API rejects it with `409 Conflict` and the allowance stays installed. Fetch the
+live object, confirm its UID and that its spec is the amended one this render
+produced, put the snapshot's spec onto that current object and replace that:
+
+```sh
+name=nuc-ci-capacity-arc-identity
+kubectl --context "$CONTEXT" get validatingadmissionpolicy "$name" -o json > "current-$name.json"
+jq -S .spec "current-$name.json" | sha256sum      # the allowance that was applied
+jq -s '.[0].metadata.resourceVersion as $rv | .[1] | .metadata.resourceVersion = $rv' \
+  "current-$name.json" "snapshot-$name.json" > "restore-$name.json"
+kubectl --context "$CONTEXT" replace -f "restore-$name.json"
+```
+
+A conflict on that replace means something else touched the object: re-read, re-diff
+and stop instead of retrying blind. Then prove the restore by comparison rather than
+by assumption:
 
 ```sh
 kubectl --context "$CONTEXT" get validatingadmissionpolicy <name> -o json | jq -S .spec | sha256sum

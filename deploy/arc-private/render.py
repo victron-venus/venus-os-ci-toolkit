@@ -1570,16 +1570,17 @@ def policy_admits_pod_create(policy):
         groups = rule.get('apiGroups') or []
         resources = rule.get('resources') or []
         operations = rule.get('operations') or []
-        if (('' in groups or '*' in groups) and ('pods' in resources or '*' in resources)
+        pod_objects = any(item in resources for item in ('pods', '*', '*/*'))
+        if (('' in groups or '*' in groups) and pod_objects
                 and ('CREATE' in operations or '*' in operations)):
             return True
     return False
 
 
 def policy_selector_evidence(policy):
-    """A match-resource selector can pick a namespace or Pod without naming anything."""
-    resources = ((policy.get('spec') or {}).get('matchConstraints') or {}).get('matchResources') or {}
-    return [key for key in ('namespaceSelector', 'objectSelector') if resources.get(key)]
+    """A matchConstraints selector can pick a namespace or Pod without naming anything."""
+    constraints = (policy.get('spec') or {}).get('matchConstraints') or {}
+    return [key for key in ('namespaceSelector', 'objectSelector') if constraints.get(key)]
 
 
 def canary_mentions(config, pod, policy):

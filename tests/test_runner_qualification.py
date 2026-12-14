@@ -322,12 +322,18 @@ class QualificationRenderTests(unittest.TestCase):
                              'matchConditions': [{'name': 'scope', 'expression': expression}],
                              'validations': [{'expression': 'false', 'message': 'Only the fleet controller creates workers.'}]}}
         selected = future('future-selected-gate', 'true')
-        selected['spec']['matchConstraints']['matchResources'] = {
-            'namespaceSelector': {'matchLabels': {'example.invalid/lane': 'private'}}}
+        selected['spec']['matchConstraints']['namespaceSelector'] = {
+            'matchLabels': {'example.invalid/lane': 'private'}}
+        unset = future('future-unset-selector-gate', 'true')
+        unset['spec']['matchConstraints'].update(namespaceSelector={}, objectSelector={})
+        wildcard = future('future-wildcard-gate', 'request.namespace == "arc-private-ci"')
+        wildcard['spec']['matchConstraints']['resourceRules'][0]['resources'] = ['*/*']
+        subresource = future('future-subresource-gate', 'request.namespace == "arc-private-ci"')
+        subresource['spec']['matchConstraints']['resourceRules'][0]['resources'] = ['pods/*']
         programs = list(POLICIES) + [future('future-namespace-gate', 'request.namespace == "arc-private-ci"'),
                                      future('future-runtime-gate', 'object.spec.runtimeClassName == "' + arc.NUC_RUNTIME + '"'),
                                      future('future-other-gate', 'request.namespace == "elsewhere"'),
-                                     selected]
+                                     selected, unset, wildcard, subresource]
         candidate = render(canary(), policies=programs)
         for name in ('future-namespace-gate', 'future-runtime-gate'):
             self.assertEqual(coverage(candidate)[name]['rule'], 'excluded')
@@ -338,6 +344,10 @@ class QualificationRenderTests(unittest.TestCase):
         self.assertEqual(coverage(candidate)['future-selected-gate']['rule'], 'excluded')
         self.assertEqual(coverage(candidate)['future-selected-gate']['mentions'],
                          ['namespaceSelector'])
+        # Subresources and unset selectors never count as evidence for the Pod itself.
+        self.assertEqual(coverage(candidate)['future-subresource-gate']['rule'], 'not-admitted')
+        self.assertEqual(coverage(candidate)['future-unset-selector-gate']['rule'], 'not-referenced')
+        self.assertEqual(coverage(candidate)['future-wildcard-gate']['rule'], 'excluded')
 
     def test_the_canary_plan_requires_the_cluster_policy_dump(self):
         with self.assertRaises(ValueError):
