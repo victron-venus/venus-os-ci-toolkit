@@ -162,6 +162,19 @@ EIGHTH_HEADER_REVIEW_FILES = {
     "CVE-2026-145919": ["include/net/bluetooth/l2cap.h", "net/bluetooth/l2cap_core.c"],
 }
 
+# Ninth batch: the five Xen advisories the 2026-12-14 scanner database reports for
+# this unchanged package. Every affected path is Xen implementation source.
+NINTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-145923": ["drivers/xen/events/events_base.c"],
+    "CVE-2026-145924": ["drivers/xen/xen-pciback/conf_space.c"],
+    "CVE-2026-145925": ["drivers/net/xen-netback/common.h",
+                        "drivers/net/xen-netback/interface.c",
+                        "drivers/net/xen-netback/netback.c"],
+    "CVE-2026-145926": ["drivers/net/xen-netback/hash.c",
+                        "drivers/net/xen-netback/interface.c"],
+    "CVE-2026-145927": ["drivers/block/xen-blkback/xenbus.c"],
+}
+
 # Extension batch: the two advisories published after the 45-ID review.
 HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99312": ["arch/x86/kvm/x86.c"],
@@ -409,7 +422,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 8, "Unexpected header review batch count")
+    headers.need(len(batches) == 9, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -521,6 +534,21 @@ def validate_new_header_review(review, policy, inventories):
                  "Eighty-advisory review batch changed")
     validate_header_batch(review, eighth, EIGHTH_HEADER_REVIEW_FILES, 411, policy,
                           inventories)
+
+    ninth = batches[8]
+    headers.need(ninth["finding_count"] == 5
+                 and len(ninth["finding_ids"]) == 5
+                 and ninth["finding_ids"] == sorted(set(ninth["finding_ids"]))
+                 and ninth["severity_counts"] == {"CRITICAL": 1, "HIGH": 4}
+                 and ninth["referenced_stable_patch_count"] == 30
+                 and ninth["exported_uapi_patch_hits"] == []
+                 and ninth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and ninth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64"
+                 and not set(ninth["finding_ids"]) & set(eighth["finding_ids"]),
+                 "Xen advisory review batch changed")
+    headers.need(set(ninth["finding_ids"]) == set(NINTH_HEADER_REVIEW_FILES),
+                 "Xen advisory review batch changed")
+    validate_header_batch(review, ninth, NINTH_HEADER_REVIEW_FILES, 30, policy, inventories)
     headers.need(len({cve for unit in (review["base_review"], *batches)
                       for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
                  "Review units overlap or miss a policy finding")
@@ -528,10 +556,10 @@ def validate_new_header_review(review, policy, inventories):
     revalidation = policy["input_revalidation"]
     # The refresh to 6.8.0-155.155 moved the finite policy to its final size and
     # re-anchored the exported-header diff; no exported header changed there.
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 928,
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 933,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == eighth["finding_count"]
-                 and revalidation["new_dispositions"] == eighth["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == ninth["finding_count"]
+                 and revalidation["new_dispositions"] == ninth["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
