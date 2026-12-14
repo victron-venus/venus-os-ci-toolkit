@@ -40,7 +40,8 @@ def worker(fingerprint=DIGEST, missing=()):
     return {
         path: {
             "present": path not in missing,
-            "executable": path not in missing,
+            # The guard CA is a certificate; only the entry points are executable.
+            "executable": path not in missing and path != smoke.GUARD_CA,
             **({"sha256": fingerprint, "bytes": 64} if path not in missing else {}),
         }
         for path in smoke.WORKER_FILES
@@ -164,7 +165,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(evidence["observed_pool"], "broker")
         names = [item["name"] for item in evidence["checks"]]
         self.assertIn("runner is registered by the broker (jit- runner prefix)", names)
-        self.assertIn("accepted worker image payload is present and executable", names)
+        self.assertIn("accepted worker image payload is present", names)
         self.assertIn("broker pool publishes no Docker daemon", names)
 
     def test_a_docker_dependent_repository_cannot_move_to_the_broker(self):
@@ -200,14 +201,24 @@ class VerdictTests(unittest.TestCase):
         )
         self.assertFalse(evidence["passed"])
 
+    def test_a_worker_image_entry_point_that_is_not_executable_fails(self):
+        evidence = smoke.evaluate(
+            ["jit-pilot-ci"],
+            facts("broker", worker=worker(missing=()) | {
+                smoke.WORKER_FILES[1]: {"present": True, "executable": False}}),
+            requires_docker=False, run=FakeDocker(),
+        )
+        self.assertFalse(evidence["passed"])
+        self.assertIn("accepted worker image entry points are executable",
+                      evidence["error"])
+
     def test_a_worker_image_without_its_guard_ca_fails(self):
         evidence = smoke.evaluate(
             ["jit-pilot-ci"], facts("broker", worker=worker(missing=(smoke.GUARD_CA,))),
             requires_docker=False, run=FakeDocker(),
         )
         self.assertFalse(evidence["passed"])
-        self.assertIn("accepted worker image payload is present and executable",
-                      evidence["error"])
+        self.assertIn("accepted worker image payload is present", evidence["error"])
 
     def test_an_unrecognized_label_shape_needs_an_explicit_pool_declaration(self):
         refused = smoke.evaluate(["ops-runner-7"], facts("cloud"), run=FakeDocker())
