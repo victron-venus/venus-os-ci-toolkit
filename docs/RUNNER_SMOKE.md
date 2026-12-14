@@ -22,6 +22,13 @@ Smoke now reads two things that do not share a source:
   environment, the runner and pod names, the service-account mount, the Docker
   daemon and the accepted worker image payload.
 
+A pool is recognized by positive evidence, never by the absence of another
+pool's marker: a `-gvisor` kernel *or* an ARC scale-set runner name is the
+sandboxed pool, `jit-` runner and pod names are the broker, and a managed
+self-hosted pool that carries neither name shape and does publish Docker is the
+cloud tier. A self-hosted runner that matches nothing fails rather than being
+folded into the nearest pool.
+
 A disagreement between them fails before any contract check, because a job that
 landed somewhere other than its declaration was not placed by the reviewed
 runner selection.
@@ -31,7 +38,7 @@ runner selection.
 | Requested label | Pool | What the pool must provide |
 | --- | --- | --- |
 | `ubuntu-*`, `windows-*`, `macos-*` | `github-hosted` | native architecture, non-root user, working native Docker daemon and a honoured bounded-container configuration |
-| `private-<scale-set-hash>-<profile>` | `arc` | the sandboxed private pool: `-gvisor` kernel, native architecture, non-root user, working Docker daemon |
+| `private-<scale-set-hash>-<profile>` | `arc` | an ARC scale set: native architecture, non-root user, working Docker daemon; the `ci` profile additionally promises the `-gvisor` sandbox, the `arm64` profile promises its native kernel |
 | `jit-<pool-name>` | `broker` | per-job broker identity: unsandboxed kernel, `jit-` runner name, `jit-<job>` pod name, no mounted service-account token, no Docker daemon, the accepted worker image payload with its guard CA fingerprint |
 | `runcloud-*`, `runs-on-*`, `blacksmith-*` | `cloud` | managed self-hosted pool: unsandboxed native kernel, native Docker daemon |
 

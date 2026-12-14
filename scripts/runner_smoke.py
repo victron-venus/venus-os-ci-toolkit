@@ -53,6 +53,7 @@ HOSTED_LABEL = re.compile(r"(?:ubuntu|windows|macos)-(?:latest|\d[\w.-]*)\Z")
 ARC_LABEL = re.compile(r"private-[0-9a-f]{6,16}(?:-[a-z0-9]+)*\Z")
 BROKER_LABEL = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
 CLOUD_LABEL = re.compile(r"(?:runcloud|runs-on|runs_on|blacksmith)-[a-z0-9][a-z0-9-]*\Z")
+ARC_RUNNER = re.compile(r"private-[0-9a-f]{6,16}-[a-z0-9-]*runner-[a-z0-9]+\Z")
 BROKER_RUNNER = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
 BROKER_POD = re.compile(r"jit-[0-9]+\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -235,6 +236,11 @@ def observed_pool(facts):
         return "broker", (
             "runner " + repr(facts["runner_name"]) + " and pod " + repr(facts["hostname"])
             + " carry the broker's own naming")
+    if ARC_RUNNER.fullmatch(facts["runner_name"]) or ARC_RUNNER.fullmatch(
+            facts["hostname"]):
+        return "arc", (
+            "runner " + repr(facts["runner_name"]) + " carries an ARC scale-set name;"
+            " the native arm64 profile has no gVisor marker")
     if facts["docker"] is not None:
         return "cloud", "a managed self-hosted pool with a Docker daemon"
     return None, (
@@ -272,6 +278,18 @@ def docker_checks(facts, profile, run, run_id, attempt, checks):
           docker.get("OSType") == "linux" and docker.get("Architecture") in expected,
           json.dumps(docker, sort_keys=True))
     bounded_docker(run, facts["architecture"], run_id, attempt, checks)
+
+
+def arc_checks(facts, profile, checks):
+    """Assert the sandboxed pool: gVisor for the ci profile, native for arm64."""
+    if profile == "ci":
+        check(checks, "sandboxed pool runs the gVisor kernel the ci profile promises",
+              "-gvisor" in facts["kernel"],
+              "kernel=" + facts["kernel"] + "; an ARC ci worker without the gVisor"
+              " marker is running on the host kernel")
+    else:
+        check(checks, "arm64 pool runs its native kernel, not a gVisor sandbox",
+              "-gvisor" not in facts["kernel"], "kernel=" + facts["kernel"])
 
 
 def broker_checks(facts, checks):
@@ -346,6 +364,8 @@ def evaluate(requested_labels, facts, profile="ci", requires_docker=True,
     common_checks(facts, profile, checks)
     if observed in ("github-hosted", "arc", "cloud"):
         docker_checks(facts, profile, run, run_id, attempt, checks)
+    if observed == "arc":
+        arc_checks(facts, profile, checks)
     if observed == "broker":
         if requires_docker:
             check(checks, "repository Docker requirement fits the broker pool", False,

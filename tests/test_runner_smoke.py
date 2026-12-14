@@ -105,6 +105,16 @@ class FakeDocker:
         raise AssertionError("Unexpected Docker call: " + " ".join(argv))
 
 
+class NativeDocker(FakeDocker):
+    """Answer the bounded-container probes on a native arm64 pool."""
+
+    def __call__(self, argv, timeout=120):
+        if argv[:2] == ["docker", "start"]:
+            self.calls.append(list(argv))
+            return "aarch64"
+        return super().__call__(argv, timeout)
+
+
 class DeclaredPoolTests(unittest.TestCase):
     """The dispatch labels are the pool declaration."""
 
@@ -182,6 +192,21 @@ class VerdictTests(unittest.TestCase):
         )
         self.assertTrue(evidence["passed"], evidence.get("error"))
         self.assertIn("bounded Docker command completed natively",
+                      [item["name"] for item in evidence["checks"]])
+
+    def test_the_arm64_arc_profile_is_proved_by_its_own_naming_and_native_kernel(self):
+        evidence = smoke.evaluate(
+            ["private-9f95fd05bbfc-arm64"],
+            facts("arc", architecture="aarch64", kernel="5.15.0-1081-oracle",
+                  runner_name="private-9f95fd05bbfc-arm64-runner-k9x2p",
+                  hostname="private-9f95fd05bbfc-arm64-runner-k9x2p",
+                  docker={"OSType": "linux", "Architecture": "aarch64",
+                          "ServerVersion": "28.0.0"}),
+            profile="arm64", run=NativeDocker(), requires_docker=True,
+        )
+        self.assertTrue(evidence["passed"], evidence.get("error"))
+        self.assertEqual(evidence["observed_pool"], "arc")
+        self.assertIn("arm64 pool runs its native kernel, not a gVisor sandbox",
                       [item["name"] for item in evidence["checks"]])
 
     def test_labels_pointing_at_one_pool_and_arriving_at_another_fail_first(self):
