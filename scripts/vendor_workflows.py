@@ -231,12 +231,13 @@ def render(repository, toolkit):
         if path.exists() and relative not in old_files:
             raise ValueError("Refusing to overwrite an unowned workflow")
     files.update(bundle.files)
+    # The map is part of the lock schema: an empty object says "nothing is
+    # locally patched", so a consumer can tell that from a generator which
+    # dropped the declarations it was given.
     lock = {
         "schema": 1, "upstream": "victron-venus/venus-os-ci-toolkit",
-        "files": bundle.metadata, "calls": calls,
+        "files": bundle.metadata, "calls": calls, "local": previous.get("local", {}),
     }
-    if previous.get("local"):
-        lock["local"] = previous["local"]
     files[LOCK] = json.dumps(lock, indent=2, sort_keys=True) + "\n"
     stale = set(old_files) - set(bundle.files)
     return files, stale
