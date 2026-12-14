@@ -32,6 +32,7 @@ NUC_RUNTIME = 'victron-private-nuc-kvm'
 SCOPE_LABEL = 'private-runners.github.io/scope'
 ARCH_LABEL = 'kubernetes.io/arch'
 ADMISSION_API = 'admissionregistration.k8s.io/v1'
+ADMISSION_POLICY_KIND = 'ValidatingAdmissionPolicy'
 FOUNDATIONS_FILE = 'foundations.json'
 JSON_SUFFIX = '.json'
 RUNTIME_CLASS_MATCH = 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
@@ -41,6 +42,11 @@ CONCURRENCY_LABEL = 'private-runners.github.io/concurrency'
 QUALIFICATION_LABEL = 'private-runners.github.io/qualification'
 QUALIFICATION_CPU_REQUESTS = {'standard': '500m', 'low-share': '100m'}
 QUALIFICATION_PRIORITY_CLASS = 'victron-qualification'
+QUALIFICATION_COVERAGE_FILE = 'qualification-admission-coverage.json'
+QUALIFICATION_POLICY_PREFIX = 'qualification-admission-'
+QUALIFICATION_NAME_PREFIX = 'qualification-'
+QUALIFICATION_WORKER_POLICY = NUC_RUNTIME + '-workers'
+POLICY_NAME = re.compile(r'^[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?$')
 DOCKER_DATA = '/var/lib/docker'
 DOCKER_SCRATCH_SIZE = '16Gi'
 # Embed the checked startup code; native workers have no ConfigMap dependency.
@@ -215,6 +221,33 @@ def load_qualification_canary(path):
     if not isinstance(result.cpu_profile, str) or result.cpu_profile not in QUALIFICATION_CPU_REQUESTS:
         raise ValueError('Qualification CPU profile must be standard or low-share')
     return result
+
+
+def load_admission_policies(path):
+    """Read the cluster's current policy objects as the API returns them; never a summary."""
+    path = Path(path)
+    files = sorted(item for item in (path.iterdir() if path.is_dir() else [path])
+                   if item.is_file() and item.suffix == JSON_SUFFIX)
+    if not files:
+        raise ValueError('Qualification requires the cluster ValidatingAdmissionPolicy dump')
+    policies = {}
+    for file in files:
+        data = json.loads(file.read_text(), object_pairs_hook=_unique_object)
+        documents = data['items'] if isinstance(data, dict) and data.get('kind') == 'List' else [data]
+        for item in documents:
+            if not isinstance(item, dict) or item.get('kind') != ADMISSION_POLICY_KIND:
+                continue
+            name = (item.get('metadata') or {}).get('name')
+            if not isinstance(name, str) or not POLICY_NAME.fullmatch(name):
+                raise ValueError('Admission policy dump requires every policy to carry a DNS name')
+            if not isinstance(item.get('spec'), dict):
+                raise ValueError('Admission policy dump requires every policy to carry a spec')
+            if name in policies and policies[name] != item:
+                raise ValueError('Admission policy dump repeats a policy name with different content')
+            policies[name] = item
+    if not policies:
+        raise ValueError('Admission policy dump contains no ValidatingAdmissionPolicy')
+    return [policies[name] for name in sorted(policies)]
 
 
 def load_nuc_kvm_plan(path):
@@ -1495,10 +1528,104 @@ def qualification_mentions(config, obj='object'):
             'c.env.exists(e, e.name == "RUNNER_RESERVE_QUALIFICATION")))')
 
 
+def canary_identity_literals(config, pod):
+    """Distinctive values that let a policy single out this canary; short tokens are not evidence."""
+    labels = pod['metadata']['labels']
+    selector = pod['spec']['nodeSelector']
+    runner = pod['spec']['containers'][0]
+    values = {config.name, config.namespace, config.service_account, config.runtime_class,
+              config.image, QUALIFICATION_PRIORITY_CLASS, config.creator_username,
+              QUALIFICATION_NAME_PREFIX,
+              f'system:serviceaccount:{config.namespace}:{config.service_account}',
+              *labels, *labels.values(), *selector, *selector.values(), runner['name'],
+              *(env['name'] for env in runner['env'])}
+    return tuple(sorted(value for value in values if len(value) >= 8))
+
+
+POLICY_LITERAL = re.compile(r'"([^"\n]+)"|\'([^\'\n]+)\'')
+
+
+def nested_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from nested_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from nested_strings(item)
+
+
+def policy_literals(policy):
+    literals = set()
+    for text in nested_strings(policy.get('spec')):
+        literals.update(quoted or single for quoted, single in POLICY_LITERAL.findall(text))
+    return literals
+
+
+def policy_admits_pod_create(policy):
+    """A policy can only stop the canary if it covers Pod CREATE."""
+    constraints = ((policy.get('spec') or {}).get('matchConstraints') or {})
+    for rule in constraints.get('resourceRules') or []:
+        groups = rule.get('apiGroups') or []
+        resources = rule.get('resources') or []
+        operations = rule.get('operations') or []
+        if (('' in groups or '*' in groups) and ('pods' in resources or '*' in resources)
+                and ('CREATE' in operations or '*' in operations)):
+            return True
+    return False
+
+
+def policy_selector_evidence(policy):
+    """A match-resource selector can pick a namespace or Pod without naming anything."""
+    resources = ((policy.get('spec') or {}).get('matchConstraints') or {}).get('matchResources') or {}
+    return [key for key in ('namespaceSelector', 'objectSelector') if resources.get(key)]
+
+
+def canary_mentions(config, pod, policy):
+    """Selection is textual on purpose: a gate that names any canary identity is covered."""
+    literals = sorted(set(canary_identity_literals(config, pod)) & policy_literals(policy))
+    return literals or policy_selector_evidence(policy)
+
+
+def qualification_exclusion(config, pod, policy):
+    """Keep the whole gate in force and only lift it from the exact, complete canary."""
+    spec = policy['spec']
+    conditions = spec.get('matchConditions')
+    exclusion = '!(' + qualification_identity(config, pod) + ')'
+    if not conditions:
+        spec['matchConditions'] = [{'name': 'not-qualification-canary', 'expression': exclusion}]
+        return policy
+    if (not isinstance(conditions, list)
+            or not all(isinstance(item, dict) and isinstance(item.get('expression'), str)
+                       for item in conditions)):
+        raise ValueError('The admission policy contract changed; qualification requires explicit review')
+    conditions[0]['expression'] = '(' + conditions[0]['expression'] + ') && ' + exclusion
+    return policy
+
+
+def qualification_allowance(config, pod, policy, source='cluster', rendered=frozenset()):
+    """Cover one gate exactly once, from the rendered foundations or from the cluster copy."""
+    name = policy['metadata']['name']
+    if name in rendered:
+        return None
+    if not policy_admits_pod_create(policy):
+        return {'name': name, 'source': source, 'covered': False, 'rule': 'not-admitted'}
+    mentions = canary_mentions(config, pod, policy)
+    if not mentions:
+        return {'name': name, 'source': source, 'covered': False, 'rule': 'not-referenced'}
+    qualification_exclusion(config, pod, policy)
+    return {'name': name, 'source': source, 'covered': True, 'rule': 'excluded', 'mentions': mentions}
+
+
 def qualification_foundations(document, config, pod):
     """Add a single temporary alternative; never relax the normal ARC/JIT branch."""
-    guard = next(item for item in document['items'] if item['kind'] == 'ValidatingAdmissionPolicy'
-                 and item['metadata']['name'] == NUC_RUNTIME + '-workers')
+    policies = [item for item in document['items']
+                if item['kind'] == ADMISSION_POLICY_KIND and policy_admits_pod_create(item)]
+    guard = next((item for item in policies
+                  if item['metadata']['name'] == QUALIFICATION_WORKER_POLICY), None)
+    if guard is None:
+        raise ValueError('The production admission contract changed; qualification requires explicit review')
     spec = guard['spec']
     spec['variables'] = [{'name': 'qualificationCanary', 'expression': qualification_identity(config, pod)}]
     mentioned = (f'({qualification_mentions(config)}) || '
@@ -1565,12 +1692,19 @@ def qualification_foundations(document, config, pod):
                        '!has(c.securityContext.seLinuxOptions) && !has(c.securityContext.windowsOptions)))',
          'message': 'Only the operator creates the credential-free bounded probe; updates preserve its identity'},
     ])
+    coverage = [{'name': QUALIFICATION_WORKER_POLICY, 'source': 'rendered', 'covered': True,
+                 'rule': 'narrowed'}]
+    for policy in policies:
+        if policy is not guard:
+            coverage.append(qualification_allowance(config, pod, policy, source='rendered'))
+    return coverage
 
 
 def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
            sandbox_runtime=SHARED_RUNTIME, nuc_kvm: NucKvmConfig | NucKvmPlan | None = None,
            qualification: QualificationCanary | None = None,
-           mp_sandbox: MpSandboxPlan | None = None):
+           mp_sandbox: MpSandboxPlan | None = None,
+           admission_policies=None):
     rows = validate_inventory(inventory)
     ipaddress.IPv4Address(node_ip)
     validate_listener_node(listener_node)
@@ -1621,10 +1755,28 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
     if mp_plan is not None:
         mp_sandbox_foundations(output[FOUNDATIONS_FILE], mp_plan)
     if qualification is not None:
+        if admission_policies is None:
+            raise ValueError('Qualification requires the cluster admission policy dump')
         pod = qualification_pod(qualification, plan, rows, selected_values)
-        qualification_foundations(output[FOUNDATIONS_FILE], qualification, pod)
+        rendered = qualification_foundations(output[FOUNDATIONS_FILE], qualification, pod)
+        rendered_names = frozenset(entry['name'] for entry in rendered)
+        coverage = list(rendered)
+        for policy in admission_policies:
+            amended = copy.deepcopy(policy)
+            entry = qualification_allowance(qualification, pod, amended, rendered=rendered_names)
+            if entry is not None:
+                coverage.append(entry)
+            if entry is not None and entry['rule'] == 'excluded':
+                output[QUALIFICATION_POLICY_PREFIX + entry['name'] + JSON_SUFFIX] = amended
         output['qualification-canary.json'] = pod
         output['qualification-priority-class.json'] = qualification_priority_class()
+        output[QUALIFICATION_COVERAGE_FILE] = {
+            'schema': 1,
+            'canary': {'name': qualification.name, 'namespace': qualification.namespace,
+                       'runtime_class': qualification.runtime_class, 'image': qualification.image},
+            'identity_literals': list(canary_identity_literals(qualification, pod)),
+            'policies': sorted(coverage, key=lambda entry: entry['name']),
+        }
     return output
 
 
@@ -1647,12 +1799,16 @@ def main():
                         help='Guest-node targets removed from the NUC plan; keeps the reserve worker')
     parser.add_argument('--qualification-canary-plan', type=Path,
                         help='Opt in one exact operator-only, credential-free probe; production pools are unchanged')
+    parser.add_argument('--qualification-admission-policies', type=Path,
+                        help='Live ValidatingAdmissionPolicy dump (JSON) the canary must also pass; required with the plan')
     args = parser.parse_args()
     nuc_args = (args.nuc_kvm_scope, args.nuc_kvm_image, args.nuc_kvm_node_ip)
     if args.nuc_kvm_plan is not None and any(x is not None for x in nuc_args):
         parser.error('--nuc-kvm-plan is mutually exclusive with the three legacy --nuc-kvm-* arguments')
     if any(x is not None for x in nuc_args) and not all(x is not None for x in nuc_args):
         parser.error('All three --nuc-kvm-* arguments are required together')
+    if ((args.qualification_canary_plan is None) != (args.qualification_admission_policies is None)):
+        parser.error('--qualification-admission-policies is required with --qualification-canary-plan')
     try:
         if args.nuc_kvm_plan is not None:
             nuc_kvm = load_nuc_kvm_plan(args.nuc_kvm_plan)
@@ -1662,13 +1818,15 @@ def main():
             nuc_kvm = None
         qualification = (load_qualification_canary(args.qualification_canary_plan)
                          if args.qualification_canary_plan is not None else None)
+        admission_policies = (load_admission_policies(args.qualification_admission_policies)
+                              if args.qualification_admission_policies is not None else None)
         mp_sandbox = (load_mp_sandbox_plan(args.mp_sandbox_plan)
                       if args.mp_sandbox_plan is not None else None)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     documents = render(json.loads(args.inventory.read_text()), args.sandbox_image, args.native_image,
                        args.node_ip, args.listener_node, args.sandbox_runtime, nuc_kvm, qualification,
-                       mp_sandbox)
+                       mp_sandbox, admission_policies)
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
     for filename, document in documents.items():
         target = args.output / filename
