@@ -1437,6 +1437,7 @@ def automation_priority_documents(guard, config):
 
 
 GUEST_LABEL_TAIL = ' in object.metadata.labels && object.metadata.labels['
+GUEST_LABEL_KEY = GUEST_LABEL_TAIL + json.dumps(SCOPE_LABEL) + ']'
 
 
 def mp_sandbox_foundations(document, plan):
@@ -1447,7 +1448,7 @@ def mp_sandbox_foundations(document, plan):
     for target in plan.targets:
         scopes_by_namespace.setdefault('arc-private-' + target.profile, set()).add(
             name(target.scope, 'scope'))
-    label_clause = json.dumps(SCOPE_LABEL) + GUEST_LABEL_TAIL
+    label_clause = json.dumps(SCOPE_LABEL) + GUEST_LABEL_KEY
     selected = ' || '.join(
         '(request.namespace == ' + json.dumps(namespace) + ' && object != null && has(object.metadata.labels) && '
         + label_clause + ' in ' + json.dumps(sorted(scopes)) + ')'
@@ -1736,6 +1737,60 @@ def qualification_foundations(document, config, pod):
     return coverage
 
 
+CEL_OPERATOR_AFTER_SUBSCRIPT = re.compile(r'(?:in|as|map|type)\b')
+
+
+def empty_subscripts(expression):
+    """Offsets where a subscript starts an operator instead of its key.
+
+    CEL compiles `labels[ in ["a"]]` nowhere, so a polish that drops the key from
+    a `x in labels && labels[key] in [...]` pair has to fail here, in the render,
+    and not at the API server on somebody's cluster.
+    """
+    offsets, index, quote = [], 0, None
+    while index < len(expression):
+        char = expression[index]
+        if quote is not None:
+            if char == '\\':
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in '"\'':
+            quote = char
+        elif char == '[':
+            rest = expression[index + 1:].lstrip()
+            if not rest or rest[:1] in (']', ',', ')') or CEL_OPERATOR_AFTER_SUBSCRIPT.match(rest):
+                offsets.append(index)
+        index += 1
+    return offsets
+
+
+def admission_expressions(document):
+    """Every CEL expression a rendered policy document carries, with its rule."""
+    if isinstance(document, list):
+        for item in document:
+            yield from admission_expressions(item)
+    elif isinstance(document, dict):
+        if document.get('kind') == ADMISSION_POLICY_KIND and isinstance(document.get('spec'), dict):
+            rules = list(document['spec'].get('validations') or []) + list(document['spec'].get('matchConditions') or [])
+            for entry in rules:
+                if isinstance(entry, dict) and isinstance(entry.get('expression'), str):
+                    yield document['metadata']['name'], entry.get('message', ''), entry['expression']
+        for value in document.values():
+            if isinstance(value, (dict, list)):
+                yield from admission_expressions(value)
+
+
+def require_compilable_admission(output):
+    """Refuse a render whose policy expression cannot compile."""
+    for name, message, expression in admission_expressions(output):
+        offsets = empty_subscripts(expression)
+        if offsets:
+            raise ValueError('Rendered admission expression has an empty subscript: ' + name
+                             + ' at offset ' + str(offsets[0]) + ': ' + message)
+
+
 def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
            sandbox_runtime=SHARED_RUNTIME, nuc_kvm: NucKvmConfig | NucKvmPlan | None = None,
            qualification: QualificationCanary | None = None,
@@ -1813,6 +1868,7 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
             'identity_literals': list(canary_identity_literals(qualification, pod)),
             'policies': sorted(coverage, key=lambda entry: entry['name']),
         }
+    require_compilable_admission(output)
     return output
 
 
