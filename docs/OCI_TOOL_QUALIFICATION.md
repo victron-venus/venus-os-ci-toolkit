@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 928 observed
+commit; the reviewed finite applicability guard below now covers all 933 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,9 +219,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 928 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+set of 933 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
-100-ID extension and an 80-ID extension)
+100-ID extension, an 80-ID extension and a 5-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-155.155`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -525,6 +525,56 @@ batch. No vulnerability was suppressed and no scanner rule changed.
 
 Fresh hosted native installation, compilation, binary/source/native scans and
 runtime qualification remain required for the new input closure.
+
+## Fourth scanner database refresh: 2026-12-14
+
+The pinned scanner dump moved to `sha256:a4a80585aeac24de362ea8f7fe2e8a79c148bf5582cabccd97d46e04ac1788f5`
+(downloaded `trivy.db` `57e6caa9dbfd6b5c7798539d93dd685660978f8952a08fa71ef52f3df7dc5033`,
+published 2026-12-14T19:30:08Z, next update 2026-12-15T19:30:08Z). It reports five
+HIGH/CRITICAL Xen advisories for the unchanged `linux-libc-dev 6.8.0-155.155`
+package, all with no fixed version, so the native gate refused the run
+(OCI native Trivy run 49401499035, both architectures, the same five IDs):
+
+| Advisory | Severity | CVEProject CNA record SHA-256 | CNA `programFiles` |
+| --- | --- | --- | --- |
+| `CVE-2026-145923` | HIGH | `fddf76779e06588106aa7d61eb39e203474904dba9d992241d692a2d9e92e166` | `drivers/xen/events/events_base.c` |
+| `CVE-2026-145924` | CRITICAL | `8a6e45026daaddee7f7e06c512eec0fb4894021bb1a1e903940a5fef3e0a97a4` | `drivers/xen/xen-pciback/conf_space.c` |
+| `CVE-2026-145925` | HIGH | `8069f87f6327defa49d3485a05707b39c8d1cfc7491c4975ea2b542aa3598ae3` | `drivers/net/xen-netback/common.h`, `interface.c`, `netback.c` |
+| `CVE-2026-145926` | HIGH | `fa5713e3e175e760edc5b0c35e572a47453b18c4adc6ed13e660884984d4d24e` | `drivers/net/xen-netback/hash.c`, `interface.c` |
+| `CVE-2026-145927` | HIGH | `a8e419ecaf65af85b813c2b10be514729345c1d3bacb32350bf68f451a6a9256` | `drivers/block/xen-blkback/xenbus.c` |
+
+Every CNA record was fetched from the CVEProject list and SHA-256 bound, and all 30
+referenced stable patches (six per advisory) were fetched from the `gregkh/linux`
+mirror with their own URLs, SHA-256 digests and enumerated path lists in the
+[per-ID evidence](../.github/oci-tools/header-cve-evidence.json). Neither the
+`programFiles` paths nor the patched paths appear in the locked `linux-libc-dev`
+inventory of either architecture (990 regular data files on amd64, 962 on arm64):
+the affected implementations are Xen backend and event-channel driver source that
+this userspace package does not ship, and the two `.h` entries above are
+driver-internal headers under `drivers/`, not exported `include/uapi` interfaces. No
+referenced patch touches `include/uapi` or an architecture UAPI path, so none of the
+five changes an exported header.
+
+The ninth review batch therefore adds these five finite dispositions, bound to the
+gate evidence of that run: `oci-source-evidence-amd64` (artifact 16813626786,
+`output/evidence/security/gate.json`
+`9a1bad0b26a641fe3bd9e68497a1985cdeefd3240272137b8d727c55a1c6fa7d`, `native-trivy.json`
+`8e6390b1fa2d4bf110f16d16ff56c116d2bd041c7d36b4f8bac178ee48b26ea0`) and
+`oci-source-evidence-arm64` (artifact 16813422139, `gate.json`
+`51b0a8f4e024dd9c220fa4200bdc0cd1664d8748b281c25c50702055f4a45aa4`, `native-trivy.json`
+`ed69f2282f28b749ffe4af55f107f7be8fd742a99cafe0d02fd34c9a56e9e076`). The package, its
+inventories, the snapshot and the scanner rules are unchanged; no finding was
+suppressed. The same refresh **dropped `CVE-2026-98890`** (HIGH), which the previous
+dump reported for this package: the new dump no longer lists it, so it left the
+observed set and its disposition is no longer counted.
+
+Scan the package inventory, not an SBOM purl. Ubuntu kernel advisories are keyed on
+the `linux` source package, while the exported-header component is the binary
+`linux-libc-dev` package, so an SBOM comparison that pairs a `linux-libc-dev` purl
+with these advisories finds none of them and under-reports exactly the class of
+finding this lane has to clear. The authority for what the gate sees is the native
+Trivy scan of the installed package inventory: the five advisories above appear in
+that scan on both architectures and are absent from a purl-only view.
 
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
