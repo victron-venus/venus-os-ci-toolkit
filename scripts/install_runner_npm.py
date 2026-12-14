@@ -61,6 +61,11 @@ def inventory(files):
 PATCHES = {
     "undici": ("6.29.0", "6.29.1", {"node_modules/node-gyp/package.json:dependencies": "^6.25.0"}),
     "ip-address": ("10.7.2", "10.7.4", {"node_modules/socks/package.json:dependencies": "^10.1.1"}),
+    "tar": ("7.5.22", "7.5.24", {
+        "node_modules/libnpmdiff/package.json:dependencies": "^7.5.1",
+        "node_modules/node-gyp/package.json:dependencies": "^7.5.4",
+        "node_modules/pacote/package.json:dependencies": "^7.4.3",
+        "package.json:dependencies": "^7.5.22"}),
 }
 
 
@@ -136,7 +141,8 @@ def main():
     # Fixed image-build locations prevent CLI input from selecting read/write targets.
     install(Path("/opt/victron-image-build/npm/npm.tgz"),
             {"undici": Path("/opt/victron-image-build/npm/undici.tgz"),
-             "ip-address": Path("/opt/victron-image-build/npm/ip-address.tgz")},
+             "ip-address": Path("/opt/victron-image-build/npm/ip-address.tgz"),
+             "tar": Path("/opt/victron-image-build/npm/tar.tgz")},
             Path("/usr/local/lib/node_modules/npm"), pins)
 
 

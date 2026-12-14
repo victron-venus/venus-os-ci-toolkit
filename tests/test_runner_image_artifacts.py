@@ -2416,6 +2416,45 @@ class RunnerArtifactsTests(unittest.TestCase):
             cwd=build.ROOT, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
 
+    def header_class_row(self, paths=(), inline=False, kernel=True, package='linux-libc-dev',
+                         vulnerability='CVE-2099-0001'):
+        identity = build.SCAN_POLICY['identities']['headers']
+        return {'target': '/input (ubuntu 24.04)', 'package': package, 'version': identity['version'],
+                'source_package': identity['source_package'], 'status': 'affected',
+                'fixed_version': None, 'vulnerability': vulnerability, 'severity': 'HIGH',
+                'advisory_paths': list(paths), 'advisory_inline': inline, 'advisory_kernel': kernel,
+                'layer': {'Digest': 'sha256:' + '1' * 64, 'DiffID': 'sha256:' + '2' * 64}}
+
+    def header_class_evidence(self):
+        return {'components': {'headers': {'inventory': {
+            'usr/include/linux/fixture.h': {'type': 'regular'}, 'usr/lib/test': {'type': 'directory'}}}},
+            'kernel_paths': {}, 'perf_paths': {}}
+
+    def assess_class(self, row):
+        return build.reviewed_policy_finding(row, {'artifact_name': '/input'},
+                                             {'headers': True}, self.header_class_evidence())
+
+    def test_header_class_rule_blocks_an_advisory_naming_an_installed_header(self):
+        outcome = self.assess_class(self.header_class_row(paths=['include/uapi/linux/fixture.h']))
+        self.assertNotIn('rule_id', outcome)
+        self.assertEqual(outcome['reason'], 'advisory_names_installed_header')
+
+    def test_header_class_rule_blocks_an_advisory_mentioning_header_inline_code(self):
+        outcome = self.assess_class(self.header_class_row(paths=[], inline=True))
+        self.assertNotIn('rule_id', outcome)
+        self.assertEqual(outcome['reason'], 'advisory_mentions_header_inline_code')
+
+    def test_header_class_rule_resolves_only_non_installed_kernel_paths(self):
+        outcome = self.assess_class(self.header_class_row(
+            paths=['net/netfilter/nf_tables_api.c', 'fs/ceph/super.c', 'include/linux/internal_only.h']))
+        self.assertEqual(outcome['rule_id'], build.HEADERS_CLASS_RULE)
+
+    def test_header_class_rule_leaves_an_unknown_cve_unreviewed(self):
+        outcome = self.assess_class(self.header_class_row(
+            paths=[], inline=False, kernel=False, vulnerability='CVE-2099-99999'))
+        self.assertNotIn('rule_id', outcome)
+        self.assertEqual(outcome['reason'], 'unreviewed_advisory')
+
     def test_workflow_has_only_manual_sequential_artifact_jobs(self):
         text = (build.ROOT / '.github/workflows/runner-image-artifacts.yml').read_text()
         self.assertIn('workflow_dispatch:', text)

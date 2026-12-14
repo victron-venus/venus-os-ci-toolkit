@@ -3552,12 +3552,50 @@ def finding_package(result, finding):
     return package, purl
 
 
+KERNEL_SOURCE_PATH = re.compile(
+    r'(?<![\w/.\-])((?:usr/include/|include/(?:uapi/)?|arch/[a-z0-9_]+/include/(?:uapi/)?|'
+    r'(?:net|drivers|fs|kernel|mm|security|sound|block|crypto|ipc|lib|io_uring|tools|scripts|virt)/)'
+    r'[A-Za-z0-9_./+\-]+?\.(?:c|h|S)(?:\.in)?)(?![\w])')
+HEADER_INLINE_CODE = re.compile(r'static\s+(?:__always_)?inline\b|__always_inline\b')
+KERNEL_ADVISORY_MARKER = 'in the linux kernel'
+HEADERS_CLASS_RULE = 'kernel_code_absent_from_header_payload'
+
+
+def kernel_source_paths(text):
+    """Kernel-tree source paths a CNA description names, normalized for mapping."""
+    return sorted({path.lstrip('./') for path in KERNEL_SOURCE_PATH.findall(text)})
+
+
+def installed_header_path(path):
+    """Map a kernel source path onto the shipped uapi header namespace, or None.
+
+    linux-libc-dev installs only uapi headers, so `include/uapi/X` becomes
+    `usr/include/X` and arch uapi asm headers land under the multiarch include
+    directory. A non-uapi `include/` or `arch/*/include/` path is kernel-internal
+    source the package does not ship, so it maps to nothing.
+    """
+    for prefix in ('a/', 'b/'):
+        if path.startswith(prefix):
+            path = path[2:]
+    if path.startswith('usr/include/'):
+        return path
+    if path.startswith('include/uapi/'):
+        return 'usr/include/' + path[len('include/uapi/'):]
+    arch = re.match(r'arch/[a-z0-9_]+/include/uapi/asm/(.+)$', path)
+    if arch:
+        return 'usr/include/x86_64-linux-gnu/asm/' + arch.group(1)
+    return None
+
+
 def finding_row(result, finding, package, purl, layer):
     """Shape one blocking finding into the retained evidence row."""
     # Preserve every advisory field, including future fields. Only
     # image/package-location fields are excluded from its policy hash.
     advisory = {key: value for key, value in finding.items() if key not in {
         'PkgID', 'PkgName', 'PkgIdentifier', 'InstalledVersion', 'Layer', 'PkgPath', 'Fingerprint'}}
+    text = ' '.join([finding.get('Title') or '', finding.get('Description') or '',
+                     *[reference for reference in (finding.get('References') or [])
+                       if isinstance(reference, str)]])
     return {'target': result['Target'], 'class': result['Class'], 'type': result['Type'],
             'vulnerability': finding['VulnerabilityID'], 'severity': finding['Severity'],
             'package_id': finding['PkgID'], 'package': finding['PkgName'],
@@ -3567,7 +3605,10 @@ def finding_row(result, finding, package, purl, layer):
             'status': finding.get('Status'), 'fixed_version': finding.get('FixedVersion'),
             'package_path': finding.get('PkgPath'), 'layer': layer,
             'advisory_sha256': hashlib.sha256(json.dumps(advisory, sort_keys=True,
-                separators=(',', ':')).encode()).hexdigest()}
+                separators=(',', ':')).encode()).hexdigest(),
+            'advisory_paths': kernel_source_paths(text),
+            'advisory_inline': bool(HEADER_INLINE_CODE.search(text)),
+            'advisory_kernel': KERNEL_ADVISORY_MARKER in (finding.get('Description') or '').lower()}
 
 
 def assessment_findings(data, proof, expected_input):
@@ -3945,8 +3986,48 @@ def reviewed_gstreamer_finding(row, context, components, file_evidence):
             'evidence_canonical_sha256': stable_digest(file_evidence['components']['gstreamer'])}
 
 
+def header_class_finding(row, context, components, file_evidence):
+    """Resolve the headers-only kernel advisory class, or prove why it must block.
+
+    A linux-libc-dev advisory describes kernel source that the header package
+    does not ship. The class is mechanical and is evaluated from the live scan,
+    never from a digest pin: the advisory must be a Linux kernel advisory (CNA
+    marker or kernel-tree paths), both falsifiers must pass -- no named path
+    reaches an installed header and no advisory text mentions a header-reachable
+    inline construct -- and the verified header payload must be effective.
+    Anything else returns None so the digest-pinned review or a plain
+    `unreviewed_advisory` still decides.
+    """
+    identity = SCAN_POLICY['identities']['headers']
+    if (row['package'] != identity['package'] or row['version'] != identity['version'] or
+            row['source_package'] != identity['source_package']):
+        return None
+    if row['target'] != context['artifact_name'] + ' (ubuntu 24.04)':
+        return None
+    if row.get('fixed_version') or row.get('status') == 'fixed':
+        return None
+    named = row.get('advisory_paths') or []
+    if not named and not row.get('advisory_kernel'):
+        return None
+    if row.get('advisory_inline'):
+        return {**row, 'reason': 'advisory_mentions_header_inline_code'}
+    installed = set((file_evidence['components'].get('headers') or {}).get('inventory') or ())
+    reached = sorted({installed_header_path(path) for path in named} & installed)
+    if reached:
+        return {**row, 'reason': 'advisory_names_installed_header'}
+    if not components['headers']:
+        return {**row, 'reason': 'effective_component_changed'}
+    evidence = {'component': file_evidence['components']['headers'], 'advisory_paths': named,
+                'advisory_inline': False, 'installed_intersection': []}
+    return {**row, 'rule_id': HEADERS_CLASS_RULE,
+            'evidence_canonical_sha256': stable_digest(evidence)}
+
+
 def reviewed_policy_finding(row, context, components, file_evidence):
     """Assess one reviewed policy advisory and require its effective component."""
+    class_finding = header_class_finding(row, context, components, file_evidence)
+    if class_finding is not None:
+        return class_finding
     policy = SCAN_POLICY['advisories'].get(row['vulnerability'])
     if not policy:
         return {**row, 'reason': 'unreviewed_advisory'}
