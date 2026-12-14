@@ -149,6 +149,27 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(any('fall back to an mp worker' in rule['message']
                             for rule in before['spec']['validations']))
 
+    def test_guest_selector_names_the_label_key_it_subscripts(self):
+        plan = arc.MpSandboxPlan((arc.NucKvmTarget(**TARGET),), GUEST_IMAGE, GUEST_IP)
+        policy = next(item for item in self.render(plan)['foundations.json']['items']
+                      if item['metadata']['name'] == arc.PRIVATE_ADMISSION)
+        expression = policy['spec']['validations'][-1]['expression']
+        self.assertIn('object.metadata.labels[' + json.dumps(arc.SCOPE_LABEL) + '] in '
+                      + json.dumps([arc.name('owner/private', 'scope')]), expression)
+        self.assertEqual([], arc.empty_subscripts(expression))
+
+    def test_render_refuses_a_policy_expression_with_an_empty_subscript(self):
+        policy = {'apiVersion': arc.ADMISSION_API, 'kind': arc.ADMISSION_POLICY_KIND,
+                  'metadata': {'name': arc.PRIVATE_ADMISSION},
+                  'spec': {'validations': [{'expression':
+                          '!((request.namespace == "arc-private-ci" && object.metadata.labels[ in ["private-0-scope"]))',
+                          'message': 'Selected guest scopes'}]}}
+        self.assertEqual([policy['spec']['validations'][0]['expression'].index('[ in')],
+                         arc.empty_subscripts(policy['spec']['validations'][0]['expression']))
+        self.assertEqual([], arc.empty_subscripts('object.metadata.labels["a"] in ["b"]'))
+        with self.assertRaises(ValueError):
+            arc.require_compilable_admission({'foundations.json': {'items': [policy]}})
+
     def test_emptied_nuc_plan_leaves_no_nuc_guard(self):
         plan = arc.MpSandboxPlan((arc.NucKvmTarget(**TARGET),), GUEST_IMAGE, GUEST_IP)
 
