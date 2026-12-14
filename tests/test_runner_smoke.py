@@ -254,8 +254,9 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(declared["passed"], declared.get("error"))
 
     def test_an_unknown_pool_override_is_rejected(self):
+        observed = facts("broker")
         with self.assertRaises(ValueError):
-            smoke.evaluate(["jit-pilot-ci"], facts("broker"), pool_override="metal")
+            smoke.evaluate(["jit-pilot-ci"], observed, pool_override="metal")
 
     def test_a_public_hosted_runner_passes_without_a_private_pool(self):
         evidence = smoke.evaluate(["ubuntu-latest"], facts("github-hosted"),
@@ -268,7 +269,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_main_writes_evidence_and_fails_when_the_pool_does_not_match(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "runner-smoke.json"
+            output = Path(directory) / smoke.EVIDENCE
             summary = Path(directory) / "summary.md"
             environment = {
                 "SMOKE_REQUESTED_LABELS": '["private-55cb765af2cd-ci"]',
@@ -280,8 +281,9 @@ class EvidenceTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, environment, clear=False),
                 patch.object(smoke, "observe", return_value=facts("broker")),
+                patch.object(smoke, "EVIDENCE", str(output)),
             ):
-                code = smoke.main(["--output", str(output)])
+                code = smoke.main([])
             evidence = json.loads(output.read_text())
             self.assertEqual(code, 1)
             self.assertFalse(evidence["passed"])
@@ -292,9 +294,12 @@ class EvidenceTests(unittest.TestCase):
 
     def test_a_configuration_error_still_publishes_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "runner-smoke.json"
-            with patch.dict(os.environ, {"SMOKE_PROFILE": "s390x"}, clear=False):
-                code = smoke.main(["--output", str(output)])
+            output = Path(directory) / smoke.EVIDENCE
+            with (
+                patch.dict(os.environ, {"SMOKE_PROFILE": "s390x"}, clear=False),
+                patch.object(smoke, "EVIDENCE", str(output)),
+            ):
+                code = smoke.main([])
             evidence = json.loads(output.read_text())
             self.assertEqual(code, 1)
             self.assertFalse(evidence["passed"])

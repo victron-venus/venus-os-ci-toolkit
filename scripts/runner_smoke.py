@@ -55,7 +55,7 @@ BROKER_LABEL = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
 CLOUD_LABEL = re.compile(r"(?:runcloud|runs-on|runs_on|blacksmith)-[a-z0-9][a-z0-9-]*\Z")
 ARC_RUNNER = re.compile(r"private-[0-9a-f]{6,16}-[a-z0-9-]*runner-[a-z0-9]+\Z")
 BROKER_RUNNER = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
-BROKER_POD = re.compile(r"jit-[0-9]+\Z")
+BROKER_POD = re.compile(r"jit-\d+\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 SERVICE_ACCOUNT = "/var/run/secrets/kubernetes.io/serviceaccount"
 GUARD_CA = "/opt/victron-ci-reserve/guard-ca.crt"
@@ -76,6 +76,8 @@ BOUNDED_IMAGE = (
     "@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
 )
 MAX_FINGERPRINT = 8 * 1024 * 1024
+EVIDENCE = "runner-smoke.json"
+KERNEL = "kernel="
 LABEL_SHAPE = {
     "github-hosted": "ubuntu-*",
     "arc": "private-<scale-set-hash>-<profile>",
@@ -164,7 +166,7 @@ def docker_facts(run, timeout=90):
     }, ""
 
 
-def bounded_docker(run, architecture, run_id, attempt, checks):
+def bounded_docker(run, run_id, attempt, checks):
     """Exercise the bounded container contract on a pool that publishes Docker."""
     name = "runner-smoke-" + run_id + "-" + attempt
     created = False
@@ -230,7 +232,7 @@ def observed_pool(facts):
         return None, "runner environment is neither github-hosted nor self-hosted: " + repr(
             facts["runner_environment"])
     if "-gvisor" in facts["kernel"]:
-        return "arc", "kernel " + facts["kernel"] + " is the gVisor sandbox"
+        return "arc", KERNEL + facts["kernel"] + " is the gVisor sandbox"
     if BROKER_RUNNER.fullmatch(facts["runner_name"]) or BROKER_POD.fullmatch(
             facts["hostname"]):
         return "broker", (
@@ -277,7 +279,7 @@ def docker_checks(facts, profile, run, run_id, attempt, checks):
     check(checks, "Docker daemon is native Linux of the requested architecture",
           docker.get("OSType") == "linux" and docker.get("Architecture") in expected,
           json.dumps(docker, sort_keys=True))
-    bounded_docker(run, facts["architecture"], run_id, attempt, checks)
+    bounded_docker(run, run_id, attempt, checks)
 
 
 def arc_checks(facts, profile, checks):
@@ -285,17 +287,17 @@ def arc_checks(facts, profile, checks):
     if profile == "ci":
         check(checks, "sandboxed pool runs the gVisor kernel the ci profile promises",
               "-gvisor" in facts["kernel"],
-              "kernel=" + facts["kernel"] + "; an ARC ci worker without the gVisor"
+              KERNEL + facts["kernel"] + "; an ARC ci worker without the gVisor"
               " marker is running on the host kernel")
     else:
         check(checks, "arm64 pool runs its native kernel, not a gVisor sandbox",
-              "-gvisor" not in facts["kernel"], "kernel=" + facts["kernel"])
+              "-gvisor" not in facts["kernel"], KERNEL + facts["kernel"])
 
 
 def broker_checks(facts, checks):
     """Assert the per-job broker identity and the accepted worker image payload."""
     check(checks, "broker pool is unsandboxed: native kernel, no gVisor marker",
-          "-gvisor" not in facts["kernel"], "kernel=" + facts["kernel"])
+          "-gvisor" not in facts["kernel"], KERNEL + facts["kernel"])
     check(checks, "runner is registered by the broker (jit- runner prefix)",
           BROKER_RUNNER.fullmatch(facts["runner_name"]) is not None,
           "runner_name=" + repr(facts["runner_name"]))
@@ -430,7 +432,6 @@ def main(argv=None):
     parser.add_argument("--pool", default=os.environ.get("SMOKE_POOL", ""))
     parser.add_argument("--requires-docker",
                         default=os.environ.get("SMOKE_REQUIRES_DOCKER", "true"))
-    parser.add_argument("--output", default="runner-smoke.json")
     arguments = parser.parse_args(argv)
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
@@ -453,7 +454,7 @@ def main(argv=None):
             "requested_labels": arguments.requested_labels, "error": str(error),
         }
     rendered = json.dumps(evidence, indent=2, sort_keys=True) + "\n"
-    Path(arguments.output).write_text(rendered)
+    Path(EVIDENCE).write_text(rendered, encoding="utf-8")
     print(rendered)
     text = summary(evidence)
     print(text)

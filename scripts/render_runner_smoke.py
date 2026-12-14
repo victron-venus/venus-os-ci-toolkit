@@ -103,7 +103,7 @@ def render(source: str) -> str:
         'cat > "$RUNNER_TEMP/runner_smoke.py" <<\'' + DELIMITER + "'\n"
         + source
         + DELIMITER
-        + '\npython3 -I "$RUNNER_TEMP/runner_smoke.py" --output runner-smoke.json\n'
+        + '\npython3 -I "$RUNNER_TEMP/runner_smoke.py"\n'
     )
     return (
         TEMPLATE.replace("@SELECTION@", selected)
