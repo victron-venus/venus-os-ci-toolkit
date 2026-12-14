@@ -14,6 +14,91 @@ sys.path.insert(0, str(ROOT / "scripts"))
 installer = importlib.import_module("install_release")
 
 
+PIN = "a" * 40
+OTHER_PIN = "b" * 40
+POLICY_TEXT = (
+    '{\n'
+    '  "repository": "owner/other",\n'
+    '  "toolkit_revision": "'
+    + "c" * 40
+    + '",\n'
+    '  "versioning": {\n'
+    '    "schema": 1,\n'
+    '    "toolkit_revision": "'
+    + "d" * 40
+    + '"\n'
+    '  }\n'
+    '}\n'
+)
+
+
+class RecordRevisionTests(unittest.TestCase):
+    """A recorded revision must follow the pins the workflows actually execute."""
+
+    def consumer(self, directory, workflows, policy=POLICY_TEXT):
+        root = Path(directory)
+        (root / ".github/workflows").mkdir(parents=True, exist_ok=True)
+        for name, text in workflows.items():
+            (root / ".github/workflows" / name).write_text(text, encoding="utf-8")
+        (root / installer.POLICY_FILE).write_text(policy, encoding="utf-8")
+        return root
+
+    def caller(self, revision=PIN):
+        return (
+            "jobs:\n  approve:\n    uses: victron-venus/venus-os-ci-toolkit/"
+            ".github/workflows/auto-approve-reusable.yml@" + revision + "\n"
+        )
+
+    def test_the_record_is_derived_from_the_pinned_caller(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
+            written = installer.record_revision(root)
+            self.assertEqual(json.loads(written[installer.POLICY_FILE])
+                             ["versioning"]["toolkit_revision"], PIN)
+            # Only the recorded field changes; the consumer's own layout and its
+            # separate top-level revision stay exactly as written.
+            self.assertEqual(written[installer.POLICY_FILE],
+                             POLICY_TEXT.replace("d" * 40, PIN))
+
+    def test_a_generated_bundle_name_is_the_same_pin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
+            bundle = "toolkit-auto-approve-reusable-" + PIN + ".yml"
+            (root / ".github/workflows" / bundle).write_text(
+                "# Source: victron-venus/venus-os-ci-toolkit/.github/workflows/"
+                "auto-approve-reusable.yml@" + PIN + "\n", encoding="utf-8")
+            self.assertEqual(installer.executed_revision(root), PIN)
+            installer.record_revision(root)
+
+    def test_two_revisions_are_never_recorded_as_one(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {
+                "auto-approve.yml": self.caller(PIN),
+                "auto-merge.yml": self.caller(OTHER_PIN),
+            })
+            self.assertIsNone(installer.executed_revision(root))
+            with self.assertRaises(ValueError):
+                installer.record_revision(root)
+            self.assertEqual((root / installer.POLICY_FILE).read_text(encoding="utf-8"),
+                             POLICY_TEXT)
+
+    def test_a_record_that_differs_from_the_workflows_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
+            with self.assertRaises(ValueError) as refused:
+                installer.require_record_matches_workflows(root)
+            self.assertIn(PIN, str(refused.exception))
+            self.assertIn("re-record", str(refused.exception))
+
+    def test_the_read_only_check_refuses_before_rendering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
+            with patch.object(installer, "render") as render:
+                with self.assertRaises(ValueError):
+                    installer.check_vendored(root)
+            render.assert_not_called()
+
+
 class VendoredCheckTests(unittest.TestCase):
     """Exercise the read-only mode without a per-repository allow list."""
 
@@ -87,7 +172,12 @@ class VendoredCheckTests(unittest.TestCase):
             shutil.copyfile(installer.ROOT / installer.POLICY_FILE, consumer / installer.POLICY_FILE)
             shutil.copyfile(installer.ROOT / ".github/fuzz.json", consumer / ".github/fuzz.json")
             policy = json.loads((consumer / installer.POLICY_FILE).read_text(encoding="utf-8"))
-            revision = policy["versioning"]["toolkit_revision"]
+            # The copy pins the toolkit's own workflows; record what they run so the
+            # subject under test stays the missing files, not a stale record.
+            revision = installer.executed_revision(consumer)
+            self.assertIsNotNone(revision)
+            policy["versioning"]["toolkit_revision"] = revision
+            (consumer / installer.POLICY_FILE).write_text(json.dumps(policy), encoding="utf-8")
             expected = installer.render(consumer)
             kept = "scripts/release.py"
             (consumer / kept).parent.mkdir()
