@@ -69,6 +69,12 @@ TEST_ROOT_EXPRESSION = "Path(__file__).parents[1]"
 VENDORED_TEST_ROOT_EXPRESSION = "Path(__file__).parents[2]"
 FULL_SCOPE = "${{ needs.scope.outputs.run == 'true' }}"
 QUALITY_GATE_NAME = "quality-gate.yml"
+# The canonical vendored-drift check is generated like the gate that calls it: a
+# consumer declares it in validation_workflows and the render writes both, so a
+# hand copy cannot quietly drift from the workflow it is supposed to run.
+TOOLKIT_DRIFT_NAME = "toolkit-drift.yml"
+TOOLKIT_DRIFT_PATH = f"{WORKFLOWS}/{TOOLKIT_DRIFT_NAME}"
+TOOLKIT_DRIFT_SOURCE = "docs/examples/toolkit-drift.yml"
 RELEASE_BUILD_PATH = ".github/workflows/release-build.yml"
 CHANGE_SCOPE_PATH = "scripts/change_scope.py"
 WORKFLOW_CONTRACTS_PATH = "scripts/workflow_contracts.py"
@@ -751,8 +757,10 @@ def validation_job(policy, directory, filename, oidc):
     permissions = {"contents": "read", "actions": "write"}
     if filename in oidc:
         permissions["id-token"] = "write"
-    if policy.get("visibility") != "private" and (
-        directory is None or requires_security_events(directory, filename)
+    if (
+        filename != TOOLKIT_DRIFT_NAME
+        and policy.get("visibility") != "private"
+        and (directory is None or requires_security_events(directory, filename))
     ):
         permissions["security-events"] = "write"
     job = {"uses": LOCAL_WORKFLOW_PREFIX + filename}
@@ -2102,7 +2110,14 @@ def validate_local_calls(directory, workflow, allowed=None, chain=()):
         if reference in chain:
             raise ValueError(f"Recursive local workflow call: {label} -> {reference}")
         path = directory / reference
-        called = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        if not path.is_file() and path.name == TOOLKIT_DRIFT_NAME:
+            # The render writes this workflow from the canonical example, so a
+            # consumer declaring it has no copy on disk until the render lands.
+            called = yaml.load(
+                (ROOT / TOOLKIT_DRIFT_SOURCE).read_text(), Loader=yaml.BaseLoader
+            )
+        else:
+            called = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
         if "workflow_call" not in called.get("on", {}):
             raise ValueError(f"{path}: needs workflow_call")
         validate_local_calls(directory, called, permissions, (*chain, reference))
@@ -3066,6 +3081,8 @@ def render(directory: Path) -> dict[str, str]:
         files["scripts/actionlint_compat.py"] = (
             ROOT / "scripts/actionlint_compat.py"
         ).read_text()
+    if not local and TOOLKIT_DRIFT_NAME in (policy.get("validation_workflows") or []):
+        files[TOOLKIT_DRIFT_PATH] = (ROOT / TOOLKIT_DRIFT_SOURCE).read_text()
     if not local and (
         policy.get("single_entry_ci") or policy.get("mode", "release") == "release"
     ):
