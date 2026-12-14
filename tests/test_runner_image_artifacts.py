@@ -2435,9 +2435,14 @@ class RunnerArtifactsTests(unittest.TestCase):
                                              {'headers': True}, self.header_class_evidence())
 
     def test_header_class_rule_blocks_an_advisory_naming_an_installed_header(self):
-        outcome = self.assess_class(self.header_class_row(paths=['include/uapi/linux/fixture.h']))
-        self.assertNotIn('rule_id', outcome)
-        self.assertEqual(outcome['reason'], 'advisory_names_installed_header')
+        for text in ('include/uapi/linux/fixture.h', 'a/include/uapi/linux/fixture.h',
+                     'usr/include/linux/fixture.h'):
+            with self.subTest(path=text):
+                paths = build.kernel_source_paths('--- a/fix.c\n' + text + '\n')
+                self.assertTrue(paths)
+                outcome = self.assess_class(self.header_class_row(paths=paths))
+                self.assertNotIn('rule_id', outcome)
+                self.assertEqual(outcome['reason'], 'advisory_names_installed_header')
 
     def test_header_class_rule_blocks_an_advisory_mentioning_header_inline_code(self):
         outcome = self.assess_class(self.header_class_row(paths=[], inline=True))

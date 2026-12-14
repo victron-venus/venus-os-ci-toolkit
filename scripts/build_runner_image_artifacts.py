@@ -3562,7 +3562,8 @@ def finding_package(result, finding):
 
 
 KERNEL_SOURCE_PATH = re.compile(
-    r'(?<![\w/.\-])((?:usr/include/|include/(?:uapi/)?|arch/[a-z0-9_]+/include/(?:uapi/)?|'
+    r'(?<![\w/.\-])((?:[ab]/)?(?:usr/include/|include/(?:uapi/)?|'
+    r'arch/[a-z0-9_]+/include/(?:uapi/)?|'
     r'(?:net|drivers|fs|kernel|mm|security|sound|block|crypto|ipc|lib|io_uring|tools|scripts|virt)/)'
     r'[A-Za-z0-9_./+\-]+?\.(?:c|h|S)(?:\.in)?)(?![\w])')
 HEADER_INLINE_CODE = re.compile(r'static\s+(?:__always_)?inline\b|__always_inline\b')
