@@ -169,9 +169,9 @@
      "sha256": "504a2a2d6d2ed407405e4e5f61abb189fdee6bcf44dec545fed6dcbb515a42d2"
     },
     ".github/containers/runner-npm.json": {
-     "bytes": 1419,
+     "bytes": 1795,
      "mode": "100644",
-     "sha256": "98f97dbbc8042cd70d8a4a287be3b1ac82b16ae8d3b3d93bd2a2dbeb69102182"
+     "sha256": "b267e56e3f54592a4074ae8f0c89f4e29a06e013cc5d9430499cb033a7e9b5b7"
     },
     ".github/containers/runner-webutilities.json": {
      "bytes": 1527,
@@ -184,9 +184,9 @@
      "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8"
     },
     "deploy/runner-reserve/Dockerfile": {
-     "bytes": 17640,
+     "bytes": 17886,
      "mode": "100644",
-     "sha256": "d76556c07dc7088fbf0f501bcae712f7de24d8f29d97f97cff262aaa45313558"
+     "sha256": "d333de2d5c68efc1e02a84427a72592b5d71d15c9da83889e7887260b1d4901e"
     },
     "deploy/runner-reserve/Dockerfile.dockerignore": {
      "bytes": 2135,
@@ -199,9 +199,9 @@
      "sha256": "e5360d9c2bf0389db8d813e593af8eafaeae8530e64282c881f99a726fec793f"
     },
     "deploy/runner-reserve/qualify-npm.cjs": {
-     "bytes": 3154,
+     "bytes": 3248,
      "mode": "100644",
-     "sha256": "929217995510d946dc7140bce7164008659c07b18fa642aa6585649910ca6917"
+     "sha256": "1e5f818df654b99a113db8893012200f88a2c525985a8c2afdd3a2c94d73b0c8"
     },
     "deploy/runner-reserve/qualify.sh": {
      "bytes": 2845,
@@ -254,9 +254,9 @@
      "sha256": "ef9bd8442e0e59749241ec6a268bed2a8b4dc2af996fd67a91cdff1e541a515a"
     },
     "scripts/install_runner_npm.py": {
-     "bytes": 6692,
+     "bytes": 7049,
      "mode": "100644",
-     "sha256": "87aeb1a55af619ca5ae538de07eab03ffd7fa41349ea578a6cb45730d4c8303f"
+     "sha256": "2626666fc463e895a10719bf1a2491daf61741e2ce00f79c841815be39a3fbab"
     },
     "scripts/patch_runner_webutilities.py": {
      "bytes": 5247,

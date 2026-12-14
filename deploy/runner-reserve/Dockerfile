@@ -254,6 +254,9 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 20971520 \
         https://registry.npmjs.org/ip-address/-/ip-address-10.7.4.tgz --output /opt/victron-image-build/npm/ip-address.tgz \
+    && curl --fail --silent --show-error --location "${tls_flags[@]}" \
+        --connect-timeout 15 --max-time 180 --max-filesize 20971520 \
+        https://registry.npmjs.org/tar/-/tar-7.5.24.tgz --output /opt/victron-image-build/npm/tar.tgz \
     && python3 /opt/victron-image-build/npm/scripts/install_runner_npm.py \
     && ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \

@@ -1,6 +1,6 @@
 {
-  "reviewed_at": "2026-10-24",
-  "note": "npm 11.21.1 with only bundled undici 6.29.1 and ip-address 10.7.4 replaced by official packages; not an upstream npm release.",
+  "reviewed_at": "2026-12-13",
+  "note": "npm 11.21.1 with only bundled undici 6.29.1, ip-address 10.7.4 and tar 7.5.24 replaced by official packages; not an upstream npm release.",
   "npm": {
     "name": "npm",
     "version": "11.21.1",
@@ -31,5 +31,15 @@
       "node": ">= 12"
     }
   },
-  "bundle_tree_sha256": "a9e956c08c7e212142eca334d2ff853b786b4309b0a4c3d8d5107d0a8faf8019"
+  "tar": {
+    "name": "tar",
+    "version": "7.5.24",
+    "url": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz",
+    "sha256": "c6720e7bb10839d1bc01261741b12ec0e5f46d16f15f5e5691ce6bae561d85f6",
+    "integrity": "sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==",
+    "engines": {
+      "node": ">=18"
+    }
+  },
+  "bundle_tree_sha256": "93ce402f916b3e6281acd9c3557588c54f4007e9c9318fa385d7ee79aeffb988"
 }

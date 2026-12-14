@@ -21,11 +21,15 @@ class RunnerNpmTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.npm_files = {
-            "package.json": b'{"name":"npm","version":"11.21.1"}',
+            "package.json": b'{"name":"npm","version":"11.21.1","dependencies":{"tar":"^7.5.22"}}',
             "bin/npm-cli.js": b"unchanged cli",
             "node_modules/undici/package.json": b'{"name":"undici","version":"6.29.0"}',
             "node_modules/undici/old.js": b"old implementation",
-            "node_modules/node-gyp/package.json": b'{"dependencies":{"undici":"^6.25.0"}}',
+            "node_modules/node-gyp/package.json": b'{"dependencies":{"undici":"^6.25.0","tar":"^7.5.4"}}',
+            "node_modules/libnpmdiff/package.json": b'{"dependencies":{"tar":"^7.5.1"}}',
+            "node_modules/pacote/package.json": b'{"dependencies":{"tar":"^7.4.3"}}',
+            "node_modules/tar/package.json": b'{"name":"tar","version":"7.5.22"}',
+            "node_modules/tar/old.js": b"old tar",
             "node_modules/ip-address/package.json": b'{"name":"ip-address","version":"10.7.2"}',
             "node_modules/socks/package.json": b'{"dependencies":{"ip-address":"^10.1.1"}}',
         }
@@ -34,16 +38,22 @@ class RunnerNpmTests(unittest.TestCase):
             "index.js": b"upstream fixed implementation",
         }
         self.ip_files = {"package.json": b'{"name":"ip-address","version":"10.7.4"}'}
+        self.tar_files = {"package.json": b'{"name":"tar","version":"7.5.24"}',
+                          "new.js": b"fixed tar implementation"}
         self.pins = {}
         self.write_archive("npm", self.npm_files, "11.21.1")
         self.write_archive("undici", self.undici_files, "6.29.1")
         self.write_archive("ip-address", self.ip_files, "10.7.4")
+        self.write_archive("tar", self.tar_files, "7.5.24")
         final = {name: (value, 0o644) for name, value in self.npm_files.items()
-                 if not name.startswith(("node_modules/undici/", "node_modules/ip-address/"))}
+                 if not name.startswith(("node_modules/undici/", "node_modules/ip-address/",
+                                         "node_modules/tar/"))}
         final.update({"node_modules/undici/" + name: (value, 0o644)
                       for name, value in self.undici_files.items()})
         final.update({"node_modules/ip-address/" + name: (value, 0o644)
                       for name, value in self.ip_files.items()})
+        final.update({"node_modules/tar/" + name: (value, 0o644)
+                      for name, value in self.tar_files.items()})
         self.pins["bundle_tree_sha256"] = hashlib.sha256(json.dumps(
             MODULE.inventory(final), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -72,7 +82,8 @@ class RunnerNpmTests(unittest.TestCase):
         self.assertEqual(files["bin/npm-cli.js"][0], b"unchanged cli")
         self.assertNotIn("node_modules/undici/old.js", files)
         self.assertEqual(files["node_modules/undici/index.js"][0], b"upstream fixed implementation")
-        self.assertTrue(all(name.startswith(("node_modules/undici/", "node_modules/ip-address/")) for name in lock["changed_files"]))
+        self.assertTrue(all(name.startswith(("node_modules/undici/", "node_modules/ip-address/",
+                                             "node_modules/tar/")) for name in lock["changed_files"]))
         self.assertEqual(lock["installed_files"], MODULE.inventory(files))
         output = self.root / "installed"
         MODULE.install(self.root / "npm.tgz", self.archives(), output, self.pins)
