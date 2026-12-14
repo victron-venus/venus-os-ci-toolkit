@@ -134,6 +134,7 @@ class NucKvmPlan(NamedTuple):
     opportunistic_cpu_targets: tuple[NucKvmTarget, ...] = ()
     nonpreempting_automation_scopes: tuple[str, ...] = ()
     heavy_ci_memory: tuple[str, str] = HEAVY_MEMORY
+    previous_image: str | None = None
 
 
 class MpSandboxPlan(NamedTuple):
@@ -261,7 +262,8 @@ def load_nuc_kvm_plan(path):
                       tuple(selections['light_ci_scopes']), tuple(selections['low_share_ci_scopes']),
                       tuple(selections['bounded_heavy_ci_scopes']), bounded_image,
                       tuple(selections['full_memory_ci_scopes']), plan_targets(data, 'opportunistic_cpu_targets'),
-                      tuple(selections['nonpreempting_automation_scopes']), heavy_ci_memory(data))
+                      tuple(selections['nonpreempting_automation_scopes']), heavy_ci_memory(data),
+                      previous_image(data))
 
 
 # Validated in this order so the first reported problem stays the most specific.
@@ -291,7 +293,7 @@ def require_plan_shape(data):
     required = {'targets', 'image', 'node_ip'}
     if (not isinstance(data, dict) or not required <= set(data)
             or set(data) - required - set(SCOPE_SELECTIONS)
-            - {'bounded_heavy_image', 'opportunistic_cpu_targets', 'heavy_ci_memory'}):
+            - {'bounded_heavy_image', 'opportunistic_cpu_targets', 'heavy_ci_memory', 'previous_image'}):
         raise ValueError('NUC KVM plan requires targets, image and node_ip, with optional scoped selections')
     if not isinstance(data['targets'], list) or not data['targets']:
         raise ValueError('NUC KVM plan requires an explicit nonempty target list')
@@ -327,6 +329,16 @@ def bounded_heavy_image(data, scopes):
     return data.get('bounded_heavy_image')
 
 
+def previous_image(data):
+    """The image a re-pin is leaving, admitted beside the new pin until narrowed."""
+    value = data.get('previous_image')
+    if value is None:
+        return None
+    if not isinstance(value, str) or not PINNED.fullmatch(value):
+        raise ValueError('previous_image must be one digest-pinned image')
+    return value
+
+
 def validate_nuc_kvm(rows, config, sandbox_runtime, node_ip):
     if config is None:
         return None
@@ -358,6 +370,18 @@ def validate_plan_identity(plan):
         raise ValueError('NUC KVM requires explicit typed CI, automation or release targets')
     if len(set(plan.targets)) != len(plan.targets):
         raise ValueError('Duplicate NUC KVM target')
+    validate_image_flip(plan)
+
+
+def validate_image_flip(plan):
+    """A re-pin may admit exactly the previous digest beside the current one."""
+    previous = plan.previous_image
+    if previous is None:
+        return
+    if not isinstance(previous, str) or not PINNED.fullmatch(previous):
+        raise ValueError('previous_image must be one digest-pinned image')
+    if previous == plan.image or previous == plan.bounded_heavy_image:
+        raise ValueError('previous_image must differ from every image this plan renders')
 
 
 def all_typed_targets(targets, profiles):
@@ -481,7 +505,8 @@ def normalized_plan(plan):
                       tuple(sorted(plan.bounded_heavy_ci_scopes)), plan.bounded_heavy_image,
                       tuple(sorted(plan.full_memory_ci_scopes)),
                       tuple(sorted(plan.opportunistic_cpu_targets)),
-                      tuple(sorted(plan.nonpreempting_automation_scopes)), plan.heavy_ci_memory)
+                      tuple(sorted(plan.nonpreempting_automation_scopes)), plan.heavy_ci_memory,
+                      plan.previous_image)
 
 
 def name(scope, profile):
@@ -1109,20 +1134,29 @@ def nuc_targets_validation(values_by_target):
     return ' || '.join(branches)
 
 
-def nuc_scoped_image_validation(values_by_target):
-    """Bind each image to its exact namespace/profile/scope, never a global allowlist."""
+def nuc_scoped_image_validation(values_by_target, previous_image=None, image=None):
+    """Bind each image to its exact namespace/profile/scope, never a global allowlist.
+
+    During a re-pin the group that carries the new image also accepts the
+    previous digest, so neither apply order creates a denial window.
+    """
     groups = {}
     for target, value in sorted(values_by_target.items()):
-        image = value['template']['spec']['containers'][0]['image']
-        groups.setdefault((target.profile, image), []).append(name(target.scope, 'scope'))
+        image_value = value['template']['spec']['containers'][0]['image']
+        groups.setdefault((target.profile, image_value), []).append(name(target.scope, 'scope'))
     branches = []
-    for (profile, image), scopes in groups.items():
+    for (profile, image_value), scopes in groups.items():
+        allowed = [image_value]
+        if previous_image is not None and image_value == image:
+            allowed.append(previous_image)
+        pinned = ('object.spec.containers[0].image == ' + json.dumps(image_value) if len(allowed) == 1
+                  else 'object.spec.containers[0].image in ' + json.dumps(allowed))
         branches.append('(' + ' && '.join([
             'request.namespace == ' + json.dumps('arc-private-' + profile),
             'object.metadata.namespace == ' + json.dumps('arc-private-' + profile),
             'object.metadata.labels[' + json.dumps(PROFILE_LABEL) + '] == ' + json.dumps(profile),
             'object.metadata.labels[' + json.dumps(SCOPE_LABEL) + '] in ' + json.dumps(scopes),
-            'object.spec.containers[0].image == ' + json.dumps(image),
+            pinned,
         ]) + ')')
     return ('size(object.spec.containers) == 1 && object.spec.containers[0].name == "runner" && '
             'has(object.metadata.labels) && ' + json.dumps(PROFILE_LABEL) + ' in object.metadata.labels && '
@@ -1223,8 +1257,9 @@ def nuc_rewrite_validations(guard, config, values_by_target, runtime_match):
         if rule['message'] == 'gVisor is mandatory':
             rule['expression'] = runtime_match
         elif rule['message'] == 'Only the reviewed pinned worker image is allowed':
-            if config.bounded_heavy_ci_scopes:
-                rule['expression'] = nuc_scoped_image_validation(values_by_target)
+            if config.bounded_heavy_ci_scopes or config.previous_image is not None:
+                rule['expression'] = nuc_scoped_image_validation(
+                    values_by_target, config.previous_image, config.image)
             else:
                 rule['expression'] = ("size(object.spec.containers) == 1 && object.spec.containers[0].name == 'runner' && "
                                       "object.spec.containers[0].image == " + json.dumps(config.image))
