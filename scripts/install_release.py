@@ -2833,17 +2833,43 @@ def recorded_revision(directory: Path) -> str | None:
     policy = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(policy, dict):
         raise ValueError("Vendored check requires a policy object")
-    versioning = policy.get("versioning")
-    if versioning is None:
+    record = record_block(policy)
+    if record is None:
         return None
-    if not isinstance(versioning, dict):
-        raise ValueError("versioning must be an object")
-    revision = versioning.get("toolkit_revision")
+    revision = record.get("toolkit_revision")
     if revision is None:
         return None
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError("versioning.toolkit_revision must be a full 40-character commit SHA")
+        raise ValueError(
+            f"{record_name(policy)}.toolkit_revision must be a full 40-character commit SHA"
+        )
     return revision
+
+
+def record_block(policy: dict) -> dict | None:
+    """Return the policy object that holds the recorded revision.
+
+    A repository with version files records under `versioning`. A repository that
+    versions nothing has no `versioning` object to write into, so it records its
+    provenance under `provenance` instead: the same derived value, the same
+    comparison, no invented version file.
+    """
+    versioning = policy.get("versioning")
+    if versioning is not None:
+        if not isinstance(versioning, dict):
+            raise ValueError("versioning must be an object")
+        return versioning
+    provenance = policy.get("provenance")
+    if provenance is not None:
+        if not isinstance(provenance, dict):
+            raise ValueError("provenance must be an object")
+        return provenance
+    return None
+
+
+def record_name(policy: dict) -> str:
+    """Name the block the recorded revision lives in, for error messages."""
+    return "versioning" if isinstance(policy.get("versioning"), dict) else "provenance"
 
 
 def workflow_pins(directory: Path) -> set[str]:
@@ -2911,17 +2937,65 @@ def record_revision(directory: Path) -> dict[str, str]:
     revision = revisions.pop()
     path = directory / POLICY_FILE
     text = path.read_text(encoding="utf-8")
-    field = re.compile(r'("toolkit_revision"\s*:\s*")[0-9a-f]{40}(")')
-    versioning = text.find('"versioning"')
-    match = field.search(text, versioning) if versioning >= 0 else None
-    if versioning < 0 or not isinstance(json.loads(text).get("versioning"), dict):
-        raise ValueError("The policy declares no versioning object to record a revision in")
-    if match is None:
-        raise ValueError("versioning.toolkit_revision is missing from the policy")
-    updated = text[:match.start()] + match.group(1) + revision + match.group(2) + text[match.end():]
-    if json.loads(updated)["versioning"]["toolkit_revision"] != revision:
+    policy = json.loads(text)
+    block = record_block(policy)
+    name = record_name(policy)
+    if block is None:
+        # A repository that versions nothing has no block to write into: the
+        # render adds `provenance` and derives the revision into it.
+        block = {}
+    if block.get("toolkit_revision") is None:
+        # No field yet: add the block, or the one field inside the block that exists.
+        text = add_record_field(text, name, revision)
+    else:
+        field = re.compile(r'("toolkit_revision"\s*:\s*")[0-9a-f]{40}(")')
+        anchor = text.find('"%s"' % name)
+        match = field.search(text, anchor) if anchor >= 0 else None
+        if match is None:
+            raise ValueError(f"{name}.toolkit_revision is missing from the policy")
+        text = text[:match.start()] + match.group(1) + revision + match.group(2) + text[match.end():]
+    # The legacy top-level `toolkit_revision` is the same value in an older place.
+    # It is kept identical here while it is deprecated, so the two can never
+    # disagree; a repository that never records again keeps a value that was true
+    # when it was written.
+    text = sync_legacy_record(text, revision)
+    updated = json.loads(text)
+    if record_block(updated).get("toolkit_revision") != revision:
         raise ValueError("Refusing to write an ambiguous toolkit revision record")
-    return {POLICY_FILE: updated}
+    return {POLICY_FILE: text}
+
+
+def add_record_field(text: str, name: str, revision: str) -> str:
+    """Insert the recorded revision into a policy that does not carry one yet."""
+    opening = text.find("{")
+    if opening < 0:
+        raise ValueError("Policy file is not a JSON object")
+    indent = "  "
+    following = re.search(r"\n([ \t]+)\"", text[opening:])
+    if following:
+        indent = following.group(1)
+    entry = (
+        f'{indent}"{name}": {{\n'
+        f'{indent}{indent}"toolkit_revision": "{revision}"\n'
+        f"{indent}}},"
+    )
+    rest = text[opening + 1:]
+    if rest.lstrip().startswith("}"):
+        return text[:opening + 1] + "\n" + entry + "\n" + text[opening + 1:]
+    return text[:opening + 1] + "\n" + entry + rest
+
+
+def sync_legacy_record(text: str, revision: str) -> str:
+    """Keep a policy's legacy top-level revision equal to the derived one."""
+    opening = text.find("{")
+    indent_match = re.search(r"\n([ \t]+)\"", text[opening:])
+    indent = indent_match.group(1) if indent_match else "  "
+    legacy = re.compile(
+        r'^(%s"toolkit_revision"\s*:\s*")[0-9a-f]{40}(")' % re.escape(indent), re.MULTILINE
+    )
+    if not legacy.search(text):
+        return text
+    return legacy.sub(lambda m: m.group(1) + revision + m.group(2), text, count=1)
 
 
 def calls_workflow_contracts(directory: Path) -> bool:
@@ -3082,7 +3156,7 @@ def render(directory: Path) -> dict[str, str]:
             ROOT / "scripts/actionlint_compat.py"
         ).read_text()
     if not local and TOOLKIT_DRIFT_NAME in (policy.get("validation_workflows") or []):
-        files[TOOLKIT_DRIFT_PATH] = (ROOT / TOOLKIT_DRIFT_SOURCE).read_text()
+        files[TOOLKIT_DRIFT_PATH] = drift_workflow(policy)
     if not local and (
         policy.get("single_entry_ci") or policy.get("mode", "release") == "release"
     ):
@@ -3116,6 +3190,27 @@ def render(directory: Path) -> dict[str, str]:
     # Consumers use different format/type policies. These copies are verified by
     # the toolkit's tests and the mandatory Release tooling contracts job.
     return prepare_consumer_files(directory, files)
+
+
+def drift_workflow(policy: dict) -> str:
+    """Return the canonical drift check, reading the record where this policy keeps it.
+
+    A repository with version files records under `versioning`; one that versions
+    nothing records its provenance. The canonical example reads `versioning`, so a
+    provenance repository gets the same check with that one expression widened —
+    every other byte stays canonical.
+    """
+    source = (ROOT / TOOLKIT_DRIFT_SOURCE).read_text()
+    if isinstance(policy.get("versioning"), dict):
+        return source
+    recorded = 'json.load(open(".release-policy.json"))["versioning"]["toolkit_revision"]'
+    either = (
+        'record = json.load(open(".release-policy.json")); '
+        'print((record.get("versioning") or record.get("provenance") or {})["toolkit_revision"])'
+    )
+    if recorded not in source:
+        raise ValueError("The canonical drift workflow changed shape; update drift_workflow")
+    return source.replace(recorded, either, 1)
 
 
 def corrected_sonar_organization(lines, owner):
