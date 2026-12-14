@@ -252,6 +252,47 @@ SCAN_POLICY = {'schema': 1,
                    '-C',
                    '/opt/victron-gstreamer-build/build',
                    'gst-libs/gst/codecparsers/libgstcodecparsers-1.0.so.0.2402.0']},
+ 'bundled_npm_tar': {'package': 'tar',
+                     'package_path': 'usr/local/lib/node_modules/npm/node_modules/tar',
+                     'scan_target': 'Node.js',
+                     'installed_version': '7.5.24',
+                     'npm_version': '11.21.1',
+                     'npm_bundled_tar': '7.5.22',
+                     'rule_id': 'bundled_npm_tar_no_tar8_backport',
+                     'assertion': 'No npm release bundles tar >= 8.0.2 -- npm 12.2.3 (latest) declares '
+                                  'dependencies.tar ^7.5.22 and packages tar 7.5.22 -- and tar 8.0.2 is not a '
+                                  'drop-in for npm 11.21.1: npm drives tar through its stream API, so "npm '
+                                  'pack" fails with "npm error tar.c(...).on is not a function" (reproduced '
+                                  'against the assembled npm 11.21.1 bundle). This bundled tar is the npm on '
+                                  'PATH that guest jobs invoke for npm install/ci/pack, so it is reachable '
+                                  'from ordinary guest CI over external packages.',
+                     'falsifiers': [
+                         'an advisory in this set that gains a fixed version inside tar 7.5.x must be '
+                         'bumped, not excused: a changed fixed version blocks as bundled_tar_fix_changed',
+                         'the first npm release whose bundled tar is >= 8.0.2 ends this class; the record '
+                         'npm_version must equal the pinned runner npm, so an npm bump invalidates it',
+                         'an npm major whose tar API matches tar 8 (a tar-8-compatible npm) also ends it'],
+                     'advisories': {'CVE-2026-140118': '8.0.0',
+                                    'CVE-2026-140119': '8.0.0',
+                                    'CVE-2026-140229': '8.0.0',
+                                    'CVE-2026-140230': '8.0.0',
+                                    'CVE-2026-140231': '8.0.0',
+                                    'CVE-2026-140234': '8.0.0',
+                                    'CVE-2026-140235': '8.0.0',
+                                    'CVE-2026-140236': '8.0.0',
+                                    'CVE-2026-140238': '8.0.0',
+                                    'CVE-2026-140239': '8.0.0',
+                                    'CVE-2026-140240': '8.0.2',
+                                    'CVE-2026-140241': '8.0.0',
+                                    'CVE-2026-140244': '8.0.0',
+                                    'CVE-2026-140245': '8.0.0',
+                                    'CVE-2026-140246': '8.0.0',
+                                    'CVE-2026-140247': '8.0.0',
+                                    'CVE-2026-140248': '8.0.0',
+                                    'CVE-2026-140249': '8.0.0',
+                                    'CVE-2026-140250': '8.0.0',
+                                    'CVE-2026-140251': '8.0.0',
+                                    'CVE-2026-140252': '8.0.0'}},
  'libbpf': {'source_manifest': {'schema': 1,
                                 'source_package': 'libbpf',
                                 'upstream_version': '1.3.0',
@@ -4044,11 +4085,42 @@ def header_class_finding(row, context, components, file_evidence):
             'evidence_canonical_sha256': stable_digest(evidence)}
 
 
+def bundled_npm_tar_finding(row):
+    """Resolve exactly the reviewed npm-bundled-tar advisory set, default-deny.
+
+    These tar advisories require tar 8.0.x, which npm 11.21.1 cannot run (tar 8's
+    stream API differs) and which no npm release bundles yet. The reviewed record
+    resolves only its exact CVEs at the recorded target, installed version and
+    fixed version; a new or changed tar advisory returns None so it falls through
+    to `unreviewed_advisory` and blocks, and a fixed version that moved inside
+    tar 7.5.x blocks as bundled_tar_fix_changed instead of being excused.
+    """
+    record = SCAN_POLICY.get('bundled_npm_tar')
+    if not record or row['package'] != record['package']:
+        return None
+    if row['target'] != record['scan_target'] or row['version'] != record['installed_version']:
+        return None
+    if not str(row.get('package_path') or '').startswith(record['package_path'] + '/'):
+        return None
+    expected = record['advisories'].get(row['vulnerability'])
+    if expected is None:
+        return None
+    if row.get('fixed_version') != expected:
+        return {**row, 'reason': 'bundled_tar_fix_changed'}
+    evidence = {'vulnerability': row['vulnerability'], 'fixed_version': expected,
+                'installed_version': record['installed_version'], 'npm_version': record['npm_version']}
+    return {**row, 'rule_id': record['rule_id'],
+            'evidence_canonical_sha256': stable_digest(evidence)}
+
+
 def reviewed_policy_finding(row, context, components, file_evidence):
     """Assess one reviewed policy advisory and require its effective component."""
     class_finding = header_class_finding(row, context, components, file_evidence)
     if class_finding is not None:
         return class_finding
+    tar_finding = bundled_npm_tar_finding(row)
+    if tar_finding is not None:
+        return tar_finding
     policy = SCAN_POLICY['advisories'].get(row['vulnerability'])
     if not policy:
         return {**row, 'reason': 'unreviewed_advisory'}
