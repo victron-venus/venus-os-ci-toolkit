@@ -561,6 +561,16 @@ the recorded revision and fails with both revisions when the running checkout is
 different. An older pin therefore reports its own revision instead of another
 revision's drift.
 
+Record that revision instead of typing it. `install_release.py <directory>
+--record-revision` derives the value from the pins in `.github/workflows/` — a
+remote reusable reference or the revision named in a generated bundle — and
+rewrites only `versioning.toolkit_revision`, so a dependency update that moves a
+`uses:` reference can be followed by one command instead of a hand-pinned
+literal. It refuses a tree that still names two revisions: unify the pins first,
+because a single record cannot describe two renders. The read-only check reads
+the same pins and fails with both revisions when the record has fallen behind,
+which is the state 42 repositories were in after their Renovate waves.
+
 The pinned revision must contain `install_release.py --vendored-check`. An older
 pin fails the job with an unknown option, so adopt the workflow together with a
 pin update. The mode is read-only: it compares every consumer with its own full
