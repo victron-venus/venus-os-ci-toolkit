@@ -122,11 +122,14 @@ A protected private inventory row may explicitly select:
 ```
 
 This selects `RUNNER_PRIVATE_DOCKER_STORAGE=ci-heavy-tmpfs-6gi`: exactly 6 GiB
-of guest tmpfs, 524,288 inodes, a 13 GiB memory request and 16 GiB limit. The
-existing heavy CPU request/limit remains 1500m/3 CPU. Both renderer and admission
-require the CI namespace/profile and the heavy resource tuple. The bootstrap
-also checks the exact memory request and limit, unlike the original standard
-CI bootstrap range. This does not automatically promote any inventory row.
+of guest tmpfs and 524,288 inodes. The memory pair is not fixed here: the plan's
+`heavy_ci_memory` declaration (13 GiB/16 GiB when it is absent) renders both the
+worker resources and the `RUNNER_PRIVATE_MEMORY_CONTRACT` value, so a reseal can
+lower the heavy tier without rebuilding the image. The existing heavy CPU
+request/limit remains 1500m/3 CPU. Both renderer and admission require the CI
+namespace/profile and the heavy resource tuple, and the bootstrap compares the
+admitted request and limit to that declaration exactly. This does not
+automatically promote any inventory row.
 
 With overhead, one worker requests 13.125 GiB and 1.6 CPU, with a 16.125 GiB
 memory limit. It fits the existing CI quota of 14 GiB requests / 17 GiB limits /
@@ -205,10 +208,12 @@ and [DiffID definition](https://github.com/opencontainers/image-spec/blob/v1.1.1
 For the standard candidate, the renderer sets
 `RUNNER_PRIVATE_DOCKER_STORAGE=ci-tmpfs-2gi`. Namespace,
 profile and memory request/limit come from the downward API. The private
-bootstrap requires guest root in gVisor, `arc-private-ci`, profile `ci`, exactly
-6 GiB limit and a request between 3 and 6 GiB. Admission restricts the rendered
-candidate to a 3 GiB request and the shared runtime. An absent storage selector
-uses the original disk helper; an unknown selector fails.
+bootstrap requires guest root in gVisor, `arc-private-ci`, profile `ci`, and the
+exact pair the render declared for this worker: 3 GiB/6 GiB, or 6 GiB/6 GiB for
+an explicitly selected [full-memory scope](FULL_MEMORY_CI.md). Admission
+restricts the rendered candidate to a 3 GiB request and the shared runtime. An
+absent storage selector uses the original disk helper; an unknown selector
+fails.
 
 The mount gate requires an empty, real directory on the existing 9p mount.
 It never hides existing Docker data or falls back after failure. It verifies
@@ -244,6 +249,6 @@ current application CI, and does not qualify the other profiles.
 ## Optional bounded-heavy candidate
 
 [Bounded heavy CI v1](BOUNDED_HEAVY.md) adds an explicit NUC-only candidate
-selection with 6 GiB tmpfs and a 9/12 GiB memory tuple. It uses a versioned
+selection with 6 GiB tmpfs and a declared 9/12 GiB memory tuple. It uses a versioned
 wrapper mode and separately pinned image; source support is not runtime
 qualification, and the existing 13/16 GiB heavy profile remains the default.

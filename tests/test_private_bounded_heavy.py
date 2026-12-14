@@ -53,10 +53,14 @@ class BoundedHeavyTests(unittest.TestCase):
                 'limits': {'cpu': '2', 'memory': '12Gi', 'ephemeral-storage': '30Gi'}})
             env = next(e for e in runner['env'] if e['name'] == 'RUNNER_PRIVATE_DOCKER_STORAGE')
             self.assertEqual(env['value'], MODE)
+            contract = next(e for e in runner['env']
+                            if e['name'] == arc.MEMORY_CONTRACT_ENV)
+            self.assertEqual(contract['value'], arc.memory_contract('9Gi', '12Gi'))
             runner['image'] = base.NUC_IMAGE
             runner['resources']['requests']['memory'] = '13Gi'
             runner['resources']['limits']['memory'] = '16Gi'
             env['value'] = 'ci-heavy-tmpfs-6gi'
+            contract['value'] = arc.memory_contract('13Gi', '16Gi')
             self.assertEqual(candidate[key], original[key])
         # Runtime/namespace quotas and networking are unaffected; only two policy clauses change.
         old = base.policy(original, '-workers')
@@ -152,7 +156,7 @@ class BoundedHeavyTests(unittest.TestCase):
         # Reviewed baseline includes ARC 0.15.0/0.15.1 and the exact Harness class allowance.
         # With bounded-heavy opt-in absent, all other rendered bytes stay fixed.
         payload = json.dumps(docs, sort_keys=True, separators=(',', ':')).encode()
-        self.assertEqual(hashlib.sha256(payload).hexdigest(), '0758944d004700a17e2552afc84b5def9363b6a93d15ac137783efce6b1d5bb3')
+        self.assertEqual(hashlib.sha256(payload).hexdigest(), '934e47712b58434a3811cd913718999377df44e4e4c3fd1bf486b83b25b55d58')
 
 
 class BoundedHeavyStorageTests(unittest.TestCase):
@@ -160,6 +164,7 @@ class BoundedHeavyStorageTests(unittest.TestCase):
 RUNNER_PRIVATE_DOCKER_STORAGE=ci-bounded-heavy-v1-tmpfs-6gi
 RUNNER_PRIVATE_MEMORY_REQUEST=9663676416
 RUNNER_PRIVATE_MEMORY_LIMIT=12884901888
+RUNNER_PRIVATE_MEMORY_CONTRACT=9663676416:12884901888
 stat() { printf 'tmpfs 4096 1572864 524288'; }
 '''
 

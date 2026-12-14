@@ -52,7 +52,7 @@ Source provenance for this layer does not imply a rebuild of the base.
 
 The versioned wrapper checks the exact namespace, CI profile, 9/12 GiB
 resource tuple, fresh 9p mount, 6 GiB visible tmpfs capacity and 524288 inodes.
-An old image or wrong memory tuple fails before Docker starts. Do not weaken
+An old image, a missing `RUNNER_PRIVATE_MEMORY_CONTRACT` declaration or a worker admitted with a different memory tuple fails before Docker starts. Do not weaken
 the bootstrap, rewrite its environment or bypass admission to make it start.
 
 ## Acceptance and rollback

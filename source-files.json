@@ -572,6 +572,7 @@
  "tests/test_private_automation_priority.py",
  "tests/test_private_bounded_heavy.py",
  "tests/test_private_exclusive_contingency.py",
+ "tests/test_private_memory_contract.py",
  "tests/test_private_nuc_full_memory.py",
  "tests/test_private_nuc_heavy_memory.py",
  "tests/test_private_nuc_image_pin.py",

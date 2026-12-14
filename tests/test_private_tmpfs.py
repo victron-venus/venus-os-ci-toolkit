@@ -39,6 +39,7 @@ RUNNER_PRIVATE_NAMESPACE=arc-private-ci
 RUNNER_PRIVATE_PROFILE=ci
 RUNNER_PRIVATE_MEMORY_LIMIT=6442450944
 RUNNER_PRIVATE_MEMORY_REQUEST=3221225472
+RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472:6442450944
 id() { printf 0; }
 uname() { printf 6.12-gvisor; }
 findmnt() { if [[ -e "$state" ]]; then printf tmpfs; else printf 9p; fi; }
@@ -73,6 +74,13 @@ findmnt() { if [[ -e "$state" ]]; then printf '9p\\ntmpfs'; else printf 9p; fi; 
                 'RUNNER_PRIVATE_MEMORY_LIMIT=2147483648', 'RUNNER_PRIVATE_MEMORY_REQUEST=1073741824',
                 'RUNNER_PRIVATE_MEMORY_REQUEST=7000000000', 'RUNNER_PRIVATE_MEMORY_REQUEST=bogus',
                 'RUNNER_PRIVATE_MEMORY_REQUEST=03221225472', 'unset RUNNER_PRIVATE_MEMORY_REQUEST',
+                'unset RUNNER_PRIVATE_MEMORY_CONTRACT', 'RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472:',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=:6442450944',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=6442450944:3221225472',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=03221225472:6442450944',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472:6442450944:1',
+                'RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472:6442450945',
                 'id() { printf 1001; }', 'uname() { printf 6.12; }']:
             with self.subTest(setup=setup):
                 result, mounted = self.gate(setup)
@@ -213,6 +221,7 @@ findmnt() { if [[ -e "$state" ]]; then printf '9p\\ntmpfs'; else printf 9p; fi; 
 RUNNER_PRIVATE_DOCKER_STORAGE=ci-heavy-tmpfs-6gi
 RUNNER_PRIVATE_MEMORY_REQUEST=13958643712
 RUNNER_PRIVATE_MEMORY_LIMIT=17179869184
+RUNNER_PRIVATE_MEMORY_CONTRACT=13958643712:17179869184
 stat() { printf 'tmpfs 4096 1572864 524288'; }
 """
         return """
@@ -221,6 +230,7 @@ RUNNER_PRIVATE_NAMESPACE=arc-private-automation
 RUNNER_PRIVATE_PROFILE=automation
 RUNNER_PRIVATE_MEMORY_REQUEST=5368709120
 RUNNER_PRIVATE_MEMORY_LIMIT=6442450944
+RUNNER_PRIVATE_MEMORY_CONTRACT=5368709120:6442450944
 stat() { printf 'tmpfs 4096 786432 262144'; }
 """
 
@@ -242,6 +252,9 @@ stat() { printf 'tmpfs 4096 786432 262144'; }
                              'RUNNER_PRIVATE_MEMORY_REQUEST=17179869184',
                              'RUNNER_PRIVATE_MEMORY_REQUEST=05368709120',
                              'RUNNER_PRIVATE_MEMORY_LIMIT=2147483648',
+                             'RUNNER_PRIVATE_MEMORY_CONTRACT=3221225472:6442450944',
+                             'RUNNER_PRIVATE_MEMORY_CONTRACT=6442450944:12884901888',
+                             'unset RUNNER_PRIVATE_MEMORY_CONTRACT',
                              'RUNNER_DOCKER_STORAGE_DRIVER=vfs', 'RUNNER_DOCKER_STORAGE_DRIVER=overlay2',
                              'uname() { printf 6.12; }', 'id() { printf 1001; }']:
                 with self.subTest(mode=mode, mutation=mutation):
