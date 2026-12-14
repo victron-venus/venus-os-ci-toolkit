@@ -238,6 +238,15 @@ SCAN_POLICY = {'schema': 1,
                                                       'preserved_control_sha256': '3c5014c8ed3516693dd5bfdda94eaca2364dea38df6a5636029bfdc4eeeb39b4'}}},
  'advisory': 'CVE-2025-3887',
  'advisory_sha256': 'dca91afa1854abecd17f4eaf761d0d30f812d58771cb623fcb3422f78f30a10b',
+ 'reassessments': [{'previous_advisory_sha256':
+                        'dca91afa1854abecd17f4eaf761d0d30f812d58771cb623fcb3422f78f30a10b',
+                    'current_advisory_sha256':
+                        '1900462e5beeef08968686315584b82bd8a761c85eacc52714543996a38e0fe0',
+                    'cna_file_sha256':
+                        'd8f3a2ceeed0d2ea993d3e40c9c89a8fd978f178755cbb876ee816b7dc00c33c',
+                    'changed': 'references only: removed RHSA-2025:8201 and RLSA-2025:8201, '
+                               'added RLSA-2025:8183; component, H.265 parser and fixed-in '
+                               'unchanged'}],
  'build_command': ['ninja',
                    '-j2',
                    '-C',
@@ -3978,12 +3987,23 @@ def reviewed_gstreamer_finding(row, context, components, file_evidence):
                all(row[key] == value for key, value in identity.items()))
     if not matches:
         return {**row, 'reason': 'finding_identity_changed'}
-    if row['advisory_sha256'] != gst['advisory_sha256']:
+    accepted = {gst['advisory_sha256']}
+    reassessment = None
+    for record in gst.get('reassessments', ()):
+        if (record['previous_advisory_sha256'] in accepted and
+                record['current_advisory_sha256'] not in accepted):
+            accepted.add(record['current_advisory_sha256'])
+            if record['current_advisory_sha256'] == row['advisory_sha256']:
+                reassessment = record
+    if row['advisory_sha256'] not in accepted:
         return {**row, 'reason': 'advisory_content_changed'}
     if not components['gstreamer']:
         return {**row, 'reason': 'effective_component_changed'}
+    evidence = {'component': file_evidence['components']['gstreamer']}
+    if reassessment is not None:
+        evidence['reassessment'] = reassessment
     return {**row, 'rule_id': 'installed_gstreamer_h265_backport',
-            'evidence_canonical_sha256': stable_digest(file_evidence['components']['gstreamer'])}
+            'evidence_canonical_sha256': stable_digest(evidence)}
 
 
 def header_class_finding(row, context, components, file_evidence):

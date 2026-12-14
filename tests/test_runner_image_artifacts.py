@@ -2455,6 +2455,27 @@ class RunnerArtifactsTests(unittest.TestCase):
         self.assertNotIn('rule_id', outcome)
         self.assertEqual(outcome['reason'], 'unreviewed_advisory')
 
+    def test_gstreamer_reassessment_resolves_only_the_recorded_digest(self):
+        raw, proof, evidence, context, policy = self.gstreamer_acceptance_fixture()
+        new, old = policy['gstreamer']['advisory_sha256'], '0' * 64
+        policy['gstreamer']['advisory_sha256'] = old
+        policy['gstreamer']['reassessments'] = [{
+            'previous_advisory_sha256': old, 'current_advisory_sha256': new,
+            'cna_file_sha256': 'd8f3a2ce' + '0' * 56, 'changed': 'references only: recorded'}]
+        with mock.patch.object(build, 'SCAN_POLICY', policy):
+            result = build.scan_acceptance(raw, proof, evidence, context)
+            self.assertTrue(result['acceptance_passed'])
+            self.assertEqual(sum(r['vulnerability'] == 'CVE-2025-3887'
+                                 for r in result['assessed_not_affected']), 2)
+            without = {**policy, 'gstreamer': {**policy['gstreamer'], 'reassessments': []}}
+            with mock.patch.object(build, 'SCAN_POLICY', without):
+                self.assertFalse(build.scan_acceptance(raw, proof, evidence, context)['acceptance_passed'])
+            changed = copy.deepcopy(raw)
+            for finding in changed['Results'][0]['Vulnerabilities']:
+                if finding['VulnerabilityID'] == 'CVE-2025-3887':
+                    finding['References'] = ['https://example.invalid/unexplained']
+            self.assertFalse(build.scan_acceptance(changed, proof, evidence, context)['acceptance_passed'])
+
     def test_workflow_has_only_manual_sequential_artifact_jobs(self):
         text = (build.ROOT / '.github/workflows/runner-image-artifacts.yml').read_text()
         self.assertIn('workflow_dispatch:', text)
