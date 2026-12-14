@@ -5,7 +5,8 @@
   "validation_workflows": [
     "ci.yml",
     "security-required.yml",
-    "contract-tests.yml"
+    "contract-tests.yml",
+    "toolkit-drift.yml"
   ],
   "local_checks": [
     "bash scripts/ci.sh"
