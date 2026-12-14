@@ -583,6 +583,7 @@
  "tests/test_private_nuc_profiles.py",
  "tests/test_private_runner_image.py",
  "tests/test_private_tmpfs.py",
+ "tests/test_provenance_record.py",
  "tests/test_prune_runner_npm.py",
  "tests/test_public_capacity.py",
  "tests/test_public_inventory.py",

@@ -60,9 +60,16 @@ class ToolkitDriftGateTests(unittest.TestCase):
 
     def test_a_declared_gate_is_the_canonical_example(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
-        self.assertEqual(
-            files[GATE], (ROOT / "docs/examples/toolkit-drift.yml").read_text()
-        )
+        canonical = (ROOT / "docs/examples/toolkit-drift.yml").read_text()
+        # This fixture records under `provenance` (no versioning block), so the gate
+        # is canonical except for the single line that reads the record.
+        self.assertEqual(files[GATE], installer.drift_workflow(self.policy))
+        rendered = files[GATE].splitlines()
+        expected = canonical.splitlines()
+        self.assertEqual(len(rendered), len(expected))
+        differing = [(a, b) for a, b in zip(rendered, expected) if a != b]
+        self.assertEqual(len(differing), 1)
+        self.assertIn('record.get("provenance")', differing[0][0])
 
     def test_the_gate_calls_the_generated_workflow_without_sarif_rights(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
