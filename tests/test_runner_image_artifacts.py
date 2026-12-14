@@ -2481,6 +2481,38 @@ class RunnerArtifactsTests(unittest.TestCase):
                     finding['References'] = ['https://example.invalid/unexplained']
             self.assertFalse(build.scan_acceptance(changed, proof, evidence, context)['acceptance_passed'])
 
+    def test_bundled_npm_tar_class_is_default_deny(self):
+        record = build.SCAN_POLICY['bundled_npm_tar']
+        path = record['package_path'] + '/package.json'
+        def tar_row(cve, fixed='8.0.0', version='7.5.24', target='Node.js'):
+            return {'package': 'tar', 'version': version, 'target': target, 'package_path': path,
+                    'vulnerability': cve, 'fixed_version': fixed, 'severity': 'HIGH', 'status': 'fixed'}
+        for cve, fixed in record['advisories'].items():
+            with self.subTest(cve=cve):
+                self.assertEqual(build.bundled_npm_tar_finding(tar_row(cve, fixed))['rule_id'],
+                                 record['rule_id'])
+        unknown = tar_row('CVE-2099-0002')
+        self.assertIsNone(build.bundled_npm_tar_finding(unknown))
+        self.assertEqual(build.reviewed_policy_finding(
+            unknown, {'artifact_name': '/x'}, {}, {'components': {}})['reason'], 'unreviewed_advisory')
+        cve = next(iter(record['advisories']))
+        self.assertEqual(build.bundled_npm_tar_finding(tar_row(cve, '7.5.99'))['reason'],
+                         'bundled_tar_fix_changed')
+        self.assertIsNone(build.bundled_npm_tar_finding(
+            tar_row(cve, record['advisories'][cve], version='8.0.2')))
+
+    def test_bundled_npm_tar_record_tracks_the_pinned_npm(self):
+        record = build.SCAN_POLICY['bundled_npm_tar']
+        npm = build.document(build.ROOT / '.github/containers/runner-npm.json')['npm']['version']
+        self.assertEqual(record['npm_version'], npm)
+        self.assertEqual(record['npm_bundled_tar'], '7.5.22')
+        self.assertEqual(record['installed_version'], '7.5.24')
+        self.assertEqual(len(record['advisories']), 21)
+        self.assertTrue(all(version.split('.')[0] == '8' for version in record['advisories'].values()))
+        self.assertEqual(record['advisories']['CVE-2026-140240'], '8.0.2')
+        self.assertIn('npm error tar.c(...).on is not a function', record['assertion'])
+        self.assertEqual(len(record['falsifiers']), 3)
+
     def test_workflow_has_only_manual_sequential_artifact_jobs(self):
         text = (build.ROOT / '.github/workflows/runner-image-artifacts.yml').read_text()
         self.assertIn('workflow_dispatch:', text)
