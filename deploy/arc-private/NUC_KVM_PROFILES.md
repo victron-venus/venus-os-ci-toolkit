@@ -160,6 +160,44 @@ cluster. Resume the pool for real CI and verify its runtime cleanup afterward.
 Rollback follows the same drain-first process; never change the expected tuple
 while a worker with the other tuple still exists.
 
+### Re-pinning the worker image without a denial window
+
+`previous_image` is an optional, digest-pinned image in the complete private NUC
+plan. It names the image a re-pin is leaving:
+
+```json
+"image": "localhost/private-worker@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+"previous_image": "localhost/private-worker@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+```
+
+The rendered worker template and every other desired value still name `image`.
+Only the pinned-image admission rule changes: the group that carries the new
+digest also accepts `previous_image`, so the rule is
+`object.spec.containers[0].image in ["<new>", "<previous>"]` for that
+namespace/profile branch instead of a single equality. A scoped rule is used for
+the whole plan while the pin is wide, and `nuc_scoped_image_validation` widens
+only the branches whose image is the plan's `image`; a distinct
+`bounded_heavy_image` derivative is never widened. The two digests must differ,
+and neither may be the bounded-heavy image.
+
+The Helm release and the admission policy are owned differently — `helm upgrade`
+for the AutoscalingRunnerSet, `kubectl apply` for the policy — so they are never
+applied in one atomic step. Render with both digests, apply them in either order
+while the pin is wide, and narrow only after the new digest is the one the
+controller actually creates:
+
+1. Add `previous_image` to the plan and render. The policy now admits both
+   digests; no pool can be denied by the half-applied state.
+2. Upgrade the release (and, where the image is copied node-local, import it) so
+   new workers use `image`.
+3. Remove `previous_image`, render again and apply the narrow policy. Confirm
+   the old digest is denied and the new one is admitted before declaring the
+   re-pin complete.
+
+Narrowing is a separate reviewed change: it is the step that closes the window,
+and a terminal failed EphemeralRunner left behind by the wide state still needs
+the drain/failure procedure below.
+
 ### Experimental 25m CPU share for selected exclusive workers
 
 `opportunistic_cpu_targets` is an explicit, optional list of scope/profile pairs
