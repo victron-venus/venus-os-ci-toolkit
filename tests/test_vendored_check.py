@@ -53,12 +53,14 @@ class RecordRevisionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
             written = installer.record_revision(root)
-            self.assertEqual(json.loads(written[installer.POLICY_FILE])
-                             ["versioning"]["toolkit_revision"], PIN)
-            # Only the recorded field changes; the consumer's own layout and its
-            # separate top-level revision stay exactly as written.
+            policy = json.loads(written[installer.POLICY_FILE])
+            self.assertEqual(policy["versioning"]["toolkit_revision"], PIN)
+            # The deprecated top-level record is kept equal to the derived value
+            # while it lives, so the two can never disagree; the rest of the
+            # consumer's own layout stays exactly as written.
+            self.assertEqual(policy["toolkit_revision"], PIN)
             self.assertEqual(written[installer.POLICY_FILE],
-                             POLICY_TEXT.replace("d" * 40, PIN))
+                             POLICY_TEXT.replace("c" * 40, PIN).replace("d" * 40, PIN))
 
     def test_a_generated_bundle_name_is_the_same_pin(self):
         with tempfile.TemporaryDirectory() as temporary:
