@@ -33,17 +33,23 @@ reusable workflows are refused for explicit review.
 
 `.github/ci-toolkit-workflows.lock.json` records each original source reference
 and generated content hash. Commit this lock and the generated files together.
-Do not edit the generated files: regeneration and `--check` reject content drift,
-untracked collisions and symlinks. Old generated files are removed only when
-their hash still matches the lock and no caller uses them.
+The lock always carries a `local` map, an empty object when nothing is locally
+patched, so a consumer test can tell a tree with no overrides from a generator
+that dropped the declarations it was handed. Do not edit the generated files:
+regeneration and `--check` reject content drift, untracked collisions and
+symlinks. Old generated files are removed only when their hash still matches the
+lock and no caller uses them.
 
 A caller that needs a reviewed correction inside a generated bundle keeps that
 bundle local: it is neither pinned upstream nor tracked as generated. Declare it
 in the lock's `local` map as `{"<caller>": {"<job id>": "<generated path>"}}` and
 the generator verifies the declaration and leaves the file byte-identical instead
 of refusing the run. An undeclared local reference still fails, and a path cannot
-be both generated and locally patched. Remove the entry once the correction is
-upstreamed and the caller points at a pinned source again.
+be both generated and locally patched. Remove that declaration once the
+correction is upstreamed and the caller points at a pinned source again, keeping
+every other declaration in the map, and delete the bundle only when no caller
+declares it any more; the regenerated lock then carries `"local": {}` once no
+declaration remains.
 
 For an upgrade, change the **caller job's** local `uses` back to the reviewed
 upstream reference with its new full SHA, then regenerate. The generator updates
