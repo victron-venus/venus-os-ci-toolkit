@@ -962,7 +962,7 @@ def runner_ladder_policy(policy):
     """Validate the optional shared-ladder suite a consumer declares for its CI.
 
     The ladder is the only mechanism that gives one suite an ordered provider
-    fallback inside a single run: run.cloud, then GitHub-hosted, then Blacksmith,
+    fallback inside a single run: GitHub-hosted, then run.cloud, then Blacksmith,
     then the private pool. A repository adopts it by naming one suite command, so
     the generator can emit the call instead of leaving the repository to edit a
     generated gate by hand.

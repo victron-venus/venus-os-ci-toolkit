@@ -50,12 +50,19 @@ asserts tools only the private image carries (`actionlint`, `uv`, `trivy`,
 hosted spend, not to select a private pool.
 
 Where the reusable [runner ladder](../.github/workflows/runner-ladder.yml) is
-adopted, it tries the run.cloud tier where `CI_RUNNER_CLOUD_LABELS` is set, then
-GitHub-hosted, then Blacksmith, then the private pool. The ladder puts run.cloud
-first only because its gate needs a provider that starts even when hosted minutes
-are refused; with no cloud label configured the hosted tier is first, and a
-private repository skips it altogether. Blacksmith offers organization runners
-only, so personal-account repositories skip it.
+adopted, it tries GitHub-hosted first, then the run.cloud tier where
+`CI_RUNNER_CLOUD_LABELS` is set, then Blacksmith, then the private pool. That is
+the operator's order: hosted compute first, and a fallover only when hosted
+cannot run. The hosted tier therefore has no upstream and nothing `needs` it — it
+can stay queued on an exhausted allowance or an unpaid account — and every tier
+behind it reads the hosted verdict from the job list under a bounded grace,
+standing down with `outcome=deferred` when hosted already passed. The gate and
+the closer still run on the run.cloud pool, the one provider that starts whenever
+it is configured, because a provider that can refuse them at startup would leave
+the run unexplained; they list the tiers in ladder order, so the gate's
+`succeeded on <tier>` names the earliest tier that passed. A private repository
+skips the hosted tier altogether, so it has three tiers, and Blacksmith offers
+organization runners only, so personal-account repositories skip it.
 
 The shapes the ladder can and cannot serve — a Python matrix, a pipeline of
 several jobs, a macOS or Windows job, a container build, a job that delegates to
