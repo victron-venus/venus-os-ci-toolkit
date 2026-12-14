@@ -10,6 +10,7 @@ const npmRoot = process.argv[2] || '/usr/local/lib/node_modules/npm';
 assert.equal(require(path.join(npmRoot, 'package.json')).version, '11.21.1');
 assert.equal(require(path.join(npmRoot, 'node_modules/undici/package.json')).version, '6.29.1');
 assert.equal(require(path.join(npmRoot, 'node_modules/ip-address/package.json')).version, '10.7.4');
+assert.equal(require(path.join(npmRoot, 'node_modules/tar/package.json')).version, '7.5.24');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-npm-probe-'));
 const env = {
   PATH: process.env.PATH,
