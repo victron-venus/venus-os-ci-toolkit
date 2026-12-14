@@ -139,6 +139,10 @@ class NucKvmTests(unittest.TestCase):
         for env in runner['env']:
             if env['name'] == 'RUNNER_RESERVE_NODE_IP':
                 env['value'] = '192.0.2.1'
+        # The sealed memory declaration is part of the NUC opt-in only.
+        contract = next(e for e in runner['env'] if e['name'] == arc.MEMORY_CONTRACT_ENV)
+        self.assertEqual(contract['value'], arc.memory_contract('3Gi', '6Gi'))
+        runner['env'] = [e for e in runner['env'] if e['name'] != arc.MEMORY_CONTRACT_ENV]
         self.assertEqual(before, after)
 
     def test_subset_inventory_is_supported_but_wrong_scope_or_profile_is_not(self):
@@ -536,7 +540,7 @@ class NucKvmTests(unittest.TestCase):
         # Entire pre-change output, including the existing ARC worker guard,
         # RuntimeClass, bindings, namespaces and resource limits.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         '0c7f10c945fa7a6611a36567821faf417dc4458269938af5c578527d75d6c8c2')
+                         '870f6f9464630caa421e3becae1810b17d199b4d4f55449d69117af6ac6d30da')
 
     def test_host_assets_select_complete_versioned_bundle_and_reuse_guard(self):
         directory = ROOT / 'deploy/arc-private'

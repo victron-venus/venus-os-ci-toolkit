@@ -4,44 +4,44 @@ set -euo pipefail
 
 private_tmpfs_storage() {
   local data=$1 filesystem entries stats block_size blocks inodes extra diagnostic
-  local capacity inode_cap namespace profile memory_request memory_limit
+  local capacity inode_cap namespace profile contract memory_request memory_limit
   # Return explicitly: the shared daemon launcher invokes this gate inside
   # command substitution, where Bash may disable errexit.
   case "${RUNNER_PRIVATE_DOCKER_STORAGE:-}" in
     ci-tmpfs-2gi)
       capacity=2147483648; inode_cap=262144; namespace=arc-private-ci; profile=ci
-      memory_request=3221225472; memory_limit=6442450944
       ;;
     ci-heavy-tmpfs-6gi)
       capacity=6442450944; inode_cap=524288; namespace=arc-private-ci; profile=ci
-      memory_request=13958643712; memory_limit=17179869184
       ;;
     ci-bounded-heavy-v1-tmpfs-6gi)
       capacity=6442450944; inode_cap=524288; namespace=arc-private-ci; profile=ci
-      memory_request=9663676416; memory_limit=12884901888
       ;;
     automation-tmpfs-3gi)
       capacity=3221225472; inode_cap=262144; namespace=arc-private-automation; profile=automation
-      memory_request=5368709120; memory_limit=6442450944
       ;;
     *) printf 'Unsupported private tmpfs mode\n' >&2; return 1 ;;
   esac
+  # No memory pair is pinned here: the sealed render declares the pair for this
+  # mode as RUNNER_PRIVATE_MEMORY_CONTRACT ("request:limit" in bytes), and the
+  # worker must have been admitted with exactly that request and limit.
+  contract=${RUNNER_PRIVATE_MEMORY_CONTRACT:-}
+  [[ "$contract" =~ ^([1-9][0-9]{0,10}):([1-9][0-9]{0,10})$ ]] || {
+    printf 'Private tmpfs mode has no declared memory contract\n' >&2; return 1;
+  }
+  memory_request=${BASH_REMATCH[1]}
+  memory_limit=${BASH_REMATCH[2]}
+  ((memory_request <= memory_limit)) || {
+    printf 'Private tmpfs memory contract is malformed\n' >&2; return 1;
+  }
   [[ "${RUNNER_DOCKER_STORAGE_DRIVER:-}" == overlayfs &&
      "$(id -u)" == 0 && "$(uname -r)" == *-gvisor &&
      "${RUNNER_PRIVATE_NAMESPACE:-}" == "$namespace" &&
      "${RUNNER_PRIVATE_PROFILE:-}" == "$profile" &&
      "${RUNNER_PRIVATE_MEMORY_LIMIT:-}" == "$memory_limit" &&
-     "${RUNNER_PRIVATE_MEMORY_REQUEST:-}" =~ ^[1-9][0-9]{0,10}$ ]] || {
+     "${RUNNER_PRIVATE_MEMORY_REQUEST:-}" == "$memory_request" ]] || {
     printf 'Private tmpfs context or memory contract rejected\n' >&2; return 1;
   }
-  if [[ "$RUNNER_PRIVATE_DOCKER_STORAGE" == ci-tmpfs-2gi ]]; then
-    # Preserve the original standard-CI bootstrap range; admission selects 3Gi.
-    ((RUNNER_PRIVATE_MEMORY_REQUEST >= memory_request && RUNNER_PRIVATE_MEMORY_REQUEST <= memory_limit)) || {
-      printf 'Private tmpfs memory reservation is outside the admitted range\n' >&2; return 1;
-    }
-  elif [[ "$RUNNER_PRIVATE_MEMORY_REQUEST" != "$memory_request" ]]; then
-    printf 'Private tmpfs requires its exact memory reservation\n' >&2; return 1
-  fi
   [[ -d "$data" && ! -L "$data" ]] || return 1
   filesystem=$(findmnt --noheadings --output FSTYPE --mountpoint "$data") || return 1
   [[ "$filesystem" == 9p ]] || {

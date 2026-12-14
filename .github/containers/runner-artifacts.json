@@ -19,9 +19,9 @@
      "sha256": "279fb9cb2b77dc4fa03e1e7b63ded8660cb1b1044d49e65d29cf572e4b0a5c98"
     },
     "deploy/arc-private/sandbox-docker.sh": {
-     "bytes": 6806,
+     "bytes": 6687,
      "mode": "100644",
-     "sha256": "9c28d4a13d5dd7846906ad127c88989f03d411c738c56d6cfced30156dc305a3"
+     "sha256": "911d00bbb974e04f5310b92818e449463be22b72e0b5ad979dcf7a159fe494c2"
     },
     "deploy/runner-reserve/qualify.sh": {
      "bytes": 2845,

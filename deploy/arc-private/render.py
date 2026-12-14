@@ -95,6 +95,10 @@ class NucKvmTarget(NamedTuple):
 # hosts it. A plan may lower it to the working set an operator measured.
 HEAVY_MEMORY = ('13Gi', '16Gi')
 MEMORY_QUANTITY = re.compile(r'[1-9][0-9]*(?:[.][0-9]+)?(?:Ki|Mi|Gi|Ti)')
+# The image holds no memory pair of its own: this declaration travels with the
+# sealed render and the wrapper compares the admitted pair to it exactly.
+MEMORY_CONTRACT_ENV = 'RUNNER_PRIVATE_MEMORY_CONTRACT'
+STORAGE_MODE_ENV = 'RUNNER_PRIVATE_DOCKER_STORAGE'
 
 
 def memory_bytes(text):
@@ -119,6 +123,42 @@ def heavy_ci_memory(data):
     if memory_bytes(request) >= memory_bytes(limit):
         raise ValueError('heavy_ci_memory requires a request below its limit')
     return (request, limit)
+
+
+def private_modes(heavy=HEAVY_MEMORY):
+    """The one declaration of every private Docker storage mode's memory pair.
+
+    The wrapper inside the runner image keeps no copy of these values, so a
+    storage mode cannot disagree with the sealed index behind the operator's
+    back: the heavy mode is whatever pair the index declares, and the rendered
+    worker carries that exact pair as MEMORY_CONTRACT_ENV.
+    """
+    return {
+        'ci-tmpfs-2gi': ('ci', '3Gi', '6Gi'),
+        'ci-heavy-tmpfs-6gi': ('ci', heavy[0], heavy[1]),
+        'ci-bounded-heavy-v1-tmpfs-6gi': ('ci', '9Gi', '12Gi'),
+        'automation-tmpfs-3gi': ('automation', '5Gi', '6Gi'),
+    }
+
+
+def memory_contract(request, limit):
+    """The admitted pair as byte counts, the form the image compares as text."""
+    return f'{memory_bytes(request)}:{memory_bytes(limit)}'
+
+
+def declared_memory(mode, heavy, request, limit):
+    """Whether one worker's pair is the pair its explicit storage mode declares."""
+    declared = private_modes(heavy).get(mode)
+    if declared is None:
+        raise ValueError('Private storage mode has no declared memory contract: ' + mode)
+    _, declared_request, declared_limit = declared
+    if limit != declared_limit:
+        return False
+    if mode == 'ci-tmpfs-2gi':
+        # Standard CI keeps its reviewed opt-in and may reserve up to its own
+        # limit; the full-memory CI scope uses exactly that headroom.
+        return memory_bytes(declared_request) <= memory_bytes(request) <= memory_bytes(limit)
+    return request == declared_request
 
 
 class NucKvmPlan(NamedTuple):
@@ -327,6 +367,23 @@ def bounded_heavy_image(data, scopes):
     if 'bounded_heavy_image' in data and (not scopes or data['bounded_heavy_image'] is None):
         raise ValueError('Bounded heavy selection must not be empty')
     return data.get('bounded_heavy_image')
+
+
+def index_rows(index):
+    """The inventory rows of a sealed index document or a private inventory."""
+    if 'repositories' in index:
+        return index['repositories']
+    return [item.get('row', {}) for item in index.get('targets', [])]
+
+
+def validate_heavy_routes(rows, pair=HEAVY_MEMORY):
+    """A declared heavy pair must be served by a heavy route in the same selection."""
+    if pair == HEAVY_MEMORY:
+        return pair
+    if not any(isinstance(row, dict) and row.get('ci_storage') == 'tmpfs-6gi-heavy'
+               and row.get('ci_resource_class') == 'heavy' for row in rows):
+        raise ValueError('heavy_ci_memory requires a heavy CI route in the same selection')
+    return pair
 
 
 def previous_image(data):
@@ -766,14 +823,15 @@ def sandbox_quota(profile, automation_tmpfs=False):
             'requests.ephemeral-storage': '3Gi', 'limits.ephemeral-storage': '40Gi'}
 
 
-def private_sandbox_foundation(source, sandbox_runtime=SHARED_RUNTIME, automation_tmpfs=False):
+def private_sandbox_foundation(source, sandbox_runtime=SHARED_RUNTIME, automation_tmpfs=False,
+                               heavy=HEAVY_MEMORY):
     item = copy.deepcopy(source)
     meta = item['metadata']
     if item['kind'] == 'ValidatingAdmissionPolicy':
         meta['name'] = PRIVATE_ADMISSION
         item['spec']['matchConstraints']['namespaceSelector']['matchLabels'] = {
             'runner-reserve.github.io/admission': 'private-worker'}
-        item['spec']['validations'] = private_scratch_validations(item['spec']['validations'])
+        item['spec']['validations'] = private_scratch_validations(item['spec']['validations'], heavy)
         if sandbox_runtime == EXCLUSIVE_RUNTIME:
             for rule in item['spec']['validations']:
                 if rule['message'] == 'gVisor is mandatory':
@@ -824,9 +882,12 @@ def exclusive_runtime_resources(private_policy):
     return [runtime, guard, binding]
 
 
-def private_tmpfs_validation():
+def private_tmpfs_validation(heavy=HEAVY_MEMORY):
     """Exact opt-in tuples; dynamic Quantity access also supports Kubernetes 1.31."""
-    def memory(request, limit):
+    modes = private_modes(heavy)
+
+    def memory(mode):
+        request, limit = modes[mode][1:]
         return (f"dyn(c.resources).requests['memory'] == '{request}' && "
                 f"dyn(c.resources).limits['memory'] == '{limit}'")
 
@@ -844,10 +905,10 @@ def private_tmpfs_validation():
                 "!has(b.valueFrom) && b.value == 'overlayfs')")
 
     cases = [
-        context('ci-tmpfs-2gi', 'ci') + ' && ' + memory('3Gi', '6Gi') + ' && ' + cpu('1900m', '4'),
-        context('ci-heavy-tmpfs-6gi', 'ci') + ' && ' + memory('13Gi', '16Gi')
+        context('ci-tmpfs-2gi', 'ci') + ' && ' + memory('ci-tmpfs-2gi') + ' && ' + cpu('1900m', '4'),
+        context('ci-heavy-tmpfs-6gi', 'ci') + ' && ' + memory('ci-heavy-tmpfs-6gi')
         + ' && ' + cpu('1500m', '3'),
-        context('automation-tmpfs-3gi', 'automation') + ' && ' + memory('5Gi', '6Gi')
+        context('automation-tmpfs-3gi', 'automation') + ' && ' + memory('automation-tmpfs-3gi')
         + ' && ' + cpu('50m', '1'),
     ]
     return (
@@ -864,7 +925,7 @@ def private_tmpfs_validation():
         + ' || '.join('(' + case + ')' for case in cases) + ')))))')
 
 
-def private_scratch_validations(validations):
+def private_scratch_validations(validations, heavy=HEAVY_MEMORY):
     """Permit only one disposable disk mount, preserving the public no-volume rule."""
     for rule in validations:
         if rule['message'] == 'Host, persistent and credential volumes are forbidden':
@@ -878,7 +939,7 @@ def private_scratch_validations(validations):
     # Kubernetes 1.31 omits Quantity maps from its advisory CEL schema.
     # Dynamic access retains explicit presence, map, string and exact-value guards.
     validations.extend([
-        {'expression': private_tmpfs_validation(),
+        {'expression': private_tmpfs_validation(heavy),
          'message': 'The tmpfs candidate requires its exact private profile and resource tuple'},
         {'expression': "object.spec.containers.all(c, has(c.volumeMounts) && size(c.volumeMounts) == 1 && c.volumeMounts.all(m, m.name == 'docker-data' && m.mountPath == '/var/lib/docker' && !has(m.subPath) && !has(m.subPathExpr) && !has(m.mountPropagation) && (!has(m.readOnly) || !m.readOnly)))",
          'message': 'Docker scratch cannot be redirected, shared or mounted elsewhere'},
@@ -918,13 +979,13 @@ def lan_policy(row):
                           'ports': [{'port': d['port'], 'protocol': 'TCP'}]} for d in row['lan_egress']]}}
 
 
-def foundations(rows, sandbox_image, node_ip, sandbox_runtime=SHARED_RUNTIME):
+def foundations(rows, sandbox_image, node_ip, sandbox_runtime=SHARED_RUNTIME, heavy=HEAVY_MEMORY):
     if sandbox_runtime not in SANDBOX_RUNTIMES:
         raise ValueError('Unknown private sandbox runtime')
     # Separate policy/image identity preserves the public reserve boundary.
     rendered = RESERVE.foundations(['ci', 'automation', 'release'], sandbox_image, node_ip)
     automation_tmpfs = any(validate_automation_storage(row) == 'tmpfs-3gi' for row in rows)
-    resources = [private_sandbox_foundation(item, sandbox_runtime, automation_tmpfs)
+    resources = [private_sandbox_foundation(item, sandbox_runtime, automation_tmpfs, heavy)
                  for item in rendered['items']]
     if sandbox_runtime == EXCLUSIVE_RUNTIME:
         private_policy = next(item for item in resources if item['kind'] == 'ValidatingAdmissionPolicy')
@@ -1006,6 +1067,7 @@ def nuc_kvm_value(value, config):
     if (scope_label, profile) in opportunistic:
         runner['resources']['requests']['cpu'] = '25m'
     set_env_value(runner['env'], 'RUNNER_RESERVE_NODE_IP', config.node_ip)
+    private_memory_contract(runner, config)
 
 
 def selected_scope_labels(scopes):
@@ -1017,6 +1079,24 @@ def set_env_value(env, key, value):
     for entry in env:
         if entry['name'] == key:
             entry['value'] = value
+
+
+def env_value(env, key):
+    return next((entry['value'] for entry in env
+                 if entry['name'] == key and 'value' in entry), None)
+
+
+def private_memory_contract(runner, config):
+    """Emit the sealed declaration the image compares the admitted pair against."""
+    mode = env_value(runner['env'], STORAGE_MODE_ENV)
+    if mode is None:
+        return
+    request = runner['resources']['requests']['memory']
+    limit = runner['resources']['limits']['memory']
+    if not declared_memory(mode, config.heavy_ci_memory, request, limit):
+        raise ValueError('Private storage mode memory differs from its declared pair: ' + mode)
+    entry = {'name': MEMORY_CONTRACT_ENV, 'value': memory_contract(request, limit)}
+    runner['env'] = [item for item in runner['env'] if item['name'] != MEMORY_CONTRACT_ENV] + [entry]
 
 
 def nuc_ci_resources(runner, config, scope_label, light, low_share):
@@ -1818,7 +1898,8 @@ def render(inventory, sandbox_image, native_image, node_ip, listener_node='mp',
                                             if t not in excluded))
         # An emptied selection keeps no NUC guard at all; every pool is a guest pool.
         plan = validate_nuc_kvm(rows, plan, sandbox_runtime, node_ip) if plan.targets else None
-    output = {FOUNDATIONS_FILE: foundations(rows, sandbox_image, node_ip, sandbox_runtime)}
+    heavy = plan.heavy_ci_memory if plan is not None else HEAVY_MEMORY
+    output = {FOUNDATIONS_FILE: foundations(rows, sandbox_image, node_ip, sandbox_runtime, heavy)}
     index, routing = [], {}
     selected_values = {}
     for row in rows:
@@ -1916,7 +1997,10 @@ def main():
                       if args.mp_sandbox_plan is not None else None)
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    documents = render(json.loads(args.inventory.read_text()), args.sandbox_image, args.native_image,
+    inventory = json.loads(args.inventory.read_text())
+    if isinstance(nuc_kvm, NucKvmPlan):
+        validate_heavy_routes(index_rows(inventory), nuc_kvm.heavy_ci_memory)
+    documents = render(inventory, args.sandbox_image, args.native_image,
                        args.node_ip, args.listener_node, args.sandbox_runtime, nuc_kvm, qualification,
                        mp_sandbox, admission_policies)
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)

@@ -14,11 +14,14 @@ SPEC.loader.exec_module(profiles)
 arc = profiles.arc
 SELECTED = 'example/heavy'
 # Independently captured from immutable renderer commit4774181 before this change.
+# Re-recorded for the sealed memory declaration: every private worker gained one
+# RUNNER_PRIVATE_MEMORY_CONTRACT entry and the worker guard bound it; resources,
+# routing, quotas and every other rule are unchanged.
 DEFAULT_GOLDENS = {
-    'default': '0758944d004700a17e2552afc84b5def9363b6a93d15ac137783efce6b1d5bb3',
-    'low_share': '6fcf34f0f5a247248b4f9e32d5849dd7dccbbacac3af6e0599a4399be813f76e',
-    'full_memory': '48df67d5d2d8f700c3b115fc32ebc7717113ada70571e57fd69bba85e026ab18',
-    'opportunistic': 'e58bd8e9476eb9a9df1430b787b95d899b3a46acf1ec942152fcf0f26fbaca09',
+    'default': '934e47712b58434a3811cd913718999377df44e4e4c3fd1bf486b83b25b55d58',
+    'low_share': '86460a5f44596bef9c5816b0ca94f632c9eb005aed6b937136aed2319324c041',
+    'full_memory': '9847eb757761a3667cd4f778a93a3b6d714bf04cfd48fdd1f744a68948b4fa25',
+    'opportunistic': 'bdef4d610b9627054befa11f2a8a13a9c71e9f35a9f47912cb279794074821d0',
 }
 
 

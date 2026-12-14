@@ -38,6 +38,13 @@ class FullMemoryTests(unittest.TestCase):
         )
         self.assertEqual(resources["requests"]["cpu"], "100m")
         resources["requests"]["memory"] = "3Gi"
+        contract = next(
+            e
+            for e in worker["template"]["spec"]["containers"][0]["env"]
+            if e["name"] == arc.MEMORY_CONTRACT_ENV
+        )
+        self.assertEqual(contract["value"], arc.memory_contract("6Gi", "6Gi"))
+        contract["value"] = arc.memory_contract("3Gi", "6Gi")
         self.assertEqual(worker, before[key])
         original = copy.deepcopy(before["foundations.json"])
         actual = copy.deepcopy(after["foundations.json"])
