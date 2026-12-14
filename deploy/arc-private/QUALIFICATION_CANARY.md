@@ -1,12 +1,13 @@
 # Qualify a site runner image without enabling a runner pool
 
 The private ARC renderer can produce one temporary, credential-free qualification
-Pod, a fixed non-preempting PriorityClass, and one exact alternative in the existing
-NUC admission policy. This is an operator-controlled image acceptance step, not a
-new ARC pool. Omitting
-`--qualification-canary-plan` preserves the existing rendered configuration.
-Pool values, repository Actions variables, JIT rules and public runner defaults
-do not change when the option is present either.
+Pod, a fixed non-preempting PriorityClass, and one exact allowance in **every**
+admission policy that can single that Pod out — today the NUC worker contract and
+the capacity identity gate that only lets the reserve controller create NUC
+workers. This is an operator-controlled image acceptance step, not a new ARC pool.
+Omitting `--qualification-canary-plan` preserves the existing rendered
+configuration. Pool values, repository Actions variables, JIT rules and public
+runner defaults do not change when the option is present either.
 
 The candidate must already have passed the source-built image scans and the site
 derivation checks described in [Runner image artifacts](../../docs/RUNNER_IMAGE_ARTIFACTS.md).
@@ -48,13 +49,30 @@ a smaller CPU reservation. Arbitrary CPU values are not accepted. This choice
 applies only to the temporary canary; production pool resource profiles stay
 unchanged.
 
-Add `--qualification-canary-plan /private/path/qualification.json` to the existing
-reviewed renderer command. The new `qualification-canary.json` contains the Pod.
-The separate `qualification-priority-class.json` contains `victron-qualification`,
-with priority zero, `preemptionPolicy: Never` and `globalDefault: false`.
-The only changed existing resource is `victron-private-nuc-kvm-workers` in
-`foundations.json`. Compare with output from the same command without the option:
-all pool definitions, network policy, node guard and routing must be identical.
+Add `--qualification-canary-plan /private/path/qualification.json` and
+`--qualification-admission-policies /private/path/policies.json` to the existing
+reviewed renderer command; the second option is required with the first and the
+renderer refuses to run without it. `policies.json` is the operator's own capture
+of the target cluster's admission policies, taken in the same maintenance window:
+
+```sh
+kubectl --context "$CONTEXT" get validatingadmissionpolicies -o json > /private/path/policies.json
+```
+
+A dump issued with `--output json` may also be a directory of single-object files.
+The renderer reads policies only, ignores bindings, and rejects duplicate names
+and malformed objects rather than guessing.
+
+The new `qualification-canary.json` contains the Pod. The separate
+`qualification-priority-class.json` contains `victron-qualification`, with
+priority zero, `preemptionPolicy: Never` and `globalDefault: false`. One
+`qualification-admission-<policy>.json` is written for every cluster policy that
+can single the probe out (see below), and `qualification-admission-coverage.json`
+records how each policy was classified. In `foundations.json` the only changed
+policies are `victron-private-nuc-kvm-workers` and the guest gate
+`private-ephemeral-workers`, both named in that coverage file. Compare with output
+from the same command without the option: all pool definitions, network policy,
+node guard and routing must be identical.
 Do not apply a whole rendered directory as a shortcut for this qualification.
 
 Only one exact canary is authorized at a time. Qualify public and private site
@@ -74,14 +92,64 @@ requires the exact operator identity. UPDATE requires an already matching
 Pod become a canary. DELETE remains outside these admission rules for cleanup;
 normal Kubernetes authorization still applies.
 
+## Gate coverage
+
+The NUC worker contract was never the only gate. On the live cluster
+`nuc-ci-capacity-arc-identity` also matches `runtimeClassName ==
+victron-private-nuc-kvm` and denies CREATE unless the caller is
+`system:serviceaccount:runner-reserve-system:victron-reserve-controller`. It
+exists because NUC CI workers must be sealed ARC EphemeralRunners so the capacity
+controller can charge them; an operator-created probe has no such owner, so that
+policy rejects it before the worker contract is even consulted. A canary rendered
+without that allowance is structurally impossible, and the refusal an operator
+sees comes from the capacity gate, not from the policy this document used to
+describe.
+
+The renderer therefore selects gates by reading the policies, never by name. A
+policy is a gate when it admits `pods` CREATE (in any API group wildcard or `""`
+group, `pods` or `*` resource) and its spec contains one of the probe's
+distinctive literals: the Pod name, namespace, service account, reserve identity
+(`system:serviceaccount:<namespace>:<service_account>`), runtime class, image
+digest, PriorityClass, the `qualification-` name prefix, the operator's own
+username, or any label key/value, node-selector key/value, container name and
+environment name the Pod carries. A `matchResources` `namespaceSelector` or
+`objectSelector` also counts, because a selector can pick the probe out without
+naming anything. Short generic tokens are ignored, so a policy
+is selected by evidence, not by coincidence. A future gate that names the
+namespace, the runtime class, a worker label or the probe image is covered
+automatically; adding one requires no renderer change.
+
+A selected policy keeps its `matchConditions`, `variables` and every validation
+untouched. The first match condition gains `&& !(<exact canary identity>)`; a
+policy with no match conditions gains a single `not-qualification-canary`
+condition. The gate is therefore lifted from exactly one object — the complete
+identity, label set, image, runtime class, service account and node selector —
+and from nothing else, so every other create path is judged by exactly the rules
+it was judged by before. The NUC worker contract is the one exception: it keeps
+its scope and receives canary-specific alternatives for the resource tuple,
+environment and lifecycle, because it is the contract that makes the probe safe.
+Nothing widens the creator identity or the capacity accounting of any other
+create.
+
+`qualification-admission-coverage.json` lists every policy considered. `covered:
+true` means `narrowed` (the worker contract), `excluded` (a cluster copy, emitted
+for the operator to apply), or `rendered` (covered by the emitted
+`foundations.json`). `covered: false` records `not-admitted` for policies that
+cannot intercept a Pod CREATE and `not-referenced` for policies that name nothing
+about the probe. Read this file before applying: the selection is textual, so a
+gate that stops the probe without naming any of the literals above cannot be
+discovered by the renderer and has to be found by that review.
+
 ## Acceptance and rollback
 
 Before applying anything, review the exact emitted policy and Pod; validate them
 against the cluster's actual Kubernetes API with server-side dry runs and inspect
 the policy's type-checking status. The CEL unit tests below do not replace that
-integration check. A Pod dry run against an unchanged production-only policy is
-expected to reject the qualification environment: the exact temporary policy
-must first be reviewed and installed in the authorized maintenance step.
+integration check. A Pod dry run against the unchanged policies is expected to
+reject the qualification environment: the NUC worker contract denies an unknown
+image, and `nuc-ci-capacity-arc-identity` denies any CREATE that is not the reserve
+controller. The reviewed allowances must be installed in the authorized maintenance
+step before either refusal can clear.
 
 Kubernetes Priority admission obtains the preemption policy from the selected
 PriorityClass. An explicit `preemptionPolicy: Never` without a corresponding class
@@ -136,11 +204,72 @@ record credentials. A failed or timed-out qualification is not acceptance. A
 successful low-share probe does not establish general CI capacity or worst-case
 performance while other services are busy.
 
-After each attempt, delete only that exact Pod and restore the reviewed existing
-policy rendered **without** the optional plan. Confirm the candidate name/image
-and qualification environment are rejected again. Leave production pool images,
-Actions routing and JIT issuance unchanged. Promotion, if approved later, is a
-separate reviewed configuration change.
+### Snapshot, apply and restore
+
+Capture the exact objects the render touches before changing anything. Both
+lists are in `qualification-admission-coverage.json`: every `covered: true`
+`cluster` entry needs its own snapshot, and `foundations.json` replaces the two
+rendered policies. Snapshot each one with its spec digest:
+
+```sh
+for name in $(jq -r '.policies[] | select(.covered and .source == "cluster") | .name' qualification-admission-coverage.json); do
+  kubectl --context "$CONTEXT" get validatingadmissionpolicy "$name" -o json > "snapshot-$name.json"
+  jq -S .spec "snapshot-$name.json" | sha256sum
+done
+```
+
+Record every digest together with the object UID. For `victron-private-nuc-kvm-workers`
+and `private-ephemeral-workers` the snapshot is the live cluster object, not the
+`foundations.json` copy: the diff against it is what proves the rendered change.
+A snapshot that does not parse, or a live object that differs from what the coverage
+file was rendered against, stops the procedure: re-dump and re-render rather than
+reconciling by hand.
+
+Apply only the reviewed objects: the rendered `foundations.json` policies and each
+`qualification-admission-*.json`, each one server-side dry run first, then
+`kubectl replace -f`. Diff the dry run against the live object and confirm the only
+difference is the qualification allowance. Do not apply any other rendered file,
+and do not create the Pod until every covered gate is live.
+
+After each attempt, delete only that exact Pod, then restore every snapshot. A
+plain `kubectl replace -f snapshot-<name>.json` reintroduces the recorded
+`metadata.resourceVersion`, which is stale as soon as the allowance landed: the
+API rejects it with `409 Conflict` and the allowance stays installed. Fetch the
+live object, confirm its UID and that its spec is the amended one this render
+produced, put the snapshot's spec onto that current object and replace that:
+
+```sh
+name=nuc-ci-capacity-arc-identity
+kubectl --context "$CONTEXT" get validatingadmissionpolicy "$name" -o json > "current-$name.json"
+jq -S .spec "current-$name.json" | sha256sum      # the allowance that was applied
+jq -s '.[0].metadata.resourceVersion as $rv | .[1] | .metadata.resourceVersion = $rv' \
+  "current-$name.json" "snapshot-$name.json" > "restore-$name.json"
+kubectl --context "$CONTEXT" replace -f "restore-$name.json"
+```
+
+A conflict on that replace means something else touched the object: re-read, re-diff
+and stop instead of retrying blind. Then prove the restore by comparison rather than
+by assumption:
+
+```sh
+kubectl --context "$CONTEXT" get validatingadmissionpolicy <name> -o json | jq -S .spec | sha256sum
+```
+
+That digest must equal the one recorded before the change; `metadata.resourceVersion`
+and `metadata.generation` legitimately differ after a replace, the spec must not.
+Re-render with the same inputs and no canary options and confirm its
+`foundations.json` policies also match the restored live objects. Then confirm the
+candidate name and image are rejected again by an unchanged
+server-side dry run of the same Pod bytes. Leave production pool images, Actions
+routing and JIT issuance unchanged. Promotion, if approved later, is a separate
+reviewed configuration change.
+
+CREATE admission is not the last gate. The NUC binding policy admits a
+`pods/binding` only for a Pod holding a capacity grant issued by the capacity
+controller, so the probe is scheduled only after that controller seals it. A
+Pending probe whose Pod was accepted is a capacity or scheduling observation, not
+an admission failure; confirm the grant and the actual node assignment before
+judging the qualification.
 If this attempt created the temporary PriorityClass, remove it only after the
 owned Pod is gone and no other Pod references the class, using the recorded UID
 as a deletion precondition. Preserve a pre-existing class and stop for ownership
@@ -213,10 +342,14 @@ cd tests/cel
 go test -count=1 -mod=readonly ./...
 ```
 
-The Python checks verify output isolation, all 43 fixture pools and node-guard
-discovery. The separate locked Go module evaluates the **emitted expressions**
-with the CEL interpreter against positive production and all combinations of
-both bootstrap modes and CPU profiles,
-malformed inputs, identity changes, JIT mixing and UPDATE escapes. Compile errors
+The Python checks verify output isolation, all 43 fixture pools, node-guard
+discovery, and that a gate which names the probe is covered while an unrelated
+policy is left alone. The separate locked Go module evaluates the **emitted
+expressions** with the CEL interpreter against positive production and all
+combinations of both bootstrap modes and CPU profiles,
+malformed inputs, identity changes, JIT mixing and UPDATE escapes, plus one suite
+per emitted cluster allowance: the exact canary is accepted there while a
+different name, image, runtime class or marker is still denied and the original
+production path is unchanged. Compile errors
 fail the test; they cannot count as successful negative cases. These are dynamic
 CEL fixtures, not a Kubernetes API server or a claim of hardware acceptance.

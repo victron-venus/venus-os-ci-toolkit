@@ -1,0 +1,211 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "ValidatingAdmissionPolicyBinding",
+      "metadata": {
+        "name": "nuc-ci-capacity-arc-identity"
+      },
+      "spec": {
+        "policyName": "nuc-ci-capacity-arc-identity",
+        "validationActions": [
+          "Deny"
+        ]
+      }
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "ValidatingAdmissionPolicy",
+      "metadata": {
+        "name": "nuc-ci-capacity-arc-identity"
+      },
+      "spec": {
+        "failurePolicy": "Fail",
+        "matchConditions": [
+          {
+            "expression": "(has(object.spec.runtimeClassName) && object.spec.runtimeClassName == \"victron-private-nuc-kvm\") || (has(object.metadata.labels) && \"private-runners.github.io/serial-domain\" in object.metadata.labels &&\n object.metadata.labels[\"private-runners.github.io/serial-domain\"] == \"nuc-kvm\") ||\n(oldObject != null &&\n  ((has(oldObject.spec.runtimeClassName) && oldObject.spec.runtimeClassName == \"victron-private-nuc-kvm\") ||\n   (has(oldObject.metadata.labels) && \"private-runners.github.io/serial-domain\" in oldObject.metadata.labels &&\n    oldObject.metadata.labels[\"private-runners.github.io/serial-domain\"] == \"nuc-kvm\")))",
+            "name": "current-or-previous-nuc-runner"
+          }
+        ],
+        "matchConstraints": {
+          "matchPolicy": "Equivalent",
+          "namespaceSelector": {},
+          "objectSelector": {},
+          "resourceRules": [
+            {
+              "apiGroups": [
+                ""
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE",
+                "UPDATE"
+              ],
+              "resources": [
+                "pods",
+                "pods/resize",
+                "pods/ephemeralcontainers",
+                "pods/status"
+              ],
+              "scope": "Namespaced"
+            }
+          ]
+        },
+        "validations": [
+          {
+            "expression": "request.operation != \"CREATE\" || request.userInfo.username == \"system:serviceaccount:runner-reserve-system:victron-reserve-controller\"",
+            "message": "The private ARC controller creates NUC CI workers.",
+            "reason": "Forbidden"
+          },
+          {
+            "expression": "request.namespace in [\"arc-private-ci\", \"arc-private-automation\", \"arc-private-release\"] && has(object.spec.runtimeClassName) && object.spec.runtimeClassName == \"victron-private-nuc-kvm\" && has(object.metadata.labels) && variables.identityLabels.all(key, key in object.metadata.labels && size(object.metadata.labels[key]) > 0) && object.metadata.labels[\"actions.github.com/scale-set-namespace\"] == request.namespace && object.metadata.labels[\"private-runners.github.io/serial-domain\"] == \"nuc-kvm\" && object.metadata.labels[\"runner-reserve.github.io/role\"] == \"worker\" && size(variables.owners) == 1 && variables.owners.all(ref, ref.apiVersion == \"actions.github.com/v1alpha1\" && ref.kind == \"EphemeralRunner\" &&\n  ref.name == object.metadata.name && size(ref.uid) > 0)",
+            "message": "NUC CI workers require a complete private ARC identity and a matching EphemeralRunner owner.",
+            "reason": "Forbidden"
+          },
+          {
+            "expression": "request.operation != \"UPDATE\" || (oldObject != null && has(oldObject.spec.runtimeClassName) && oldObject.spec.runtimeClassName == object.spec.runtimeClassName &&\n has(oldObject.metadata.labels) &&\n variables.identityLabels.all(key, key in oldObject.metadata.labels && key in object.metadata.labels &&\n   oldObject.metadata.labels[key] == object.metadata.labels[key]) &&\n has(oldObject.metadata.ownerReferences) &&\n variables.owners.all(ref, oldObject.metadata.ownerReferences.exists(old,\n   has(old.controller) && old.controller && old.apiVersion == ref.apiVersion &&\n   old.kind == ref.kind && old.name == ref.name && old.uid == ref.uid)))",
+            "message": "A NUC CI worker retains its original controller UID, scale set and profile for the life of the Pod.",
+            "reason": "Forbidden"
+          }
+        ],
+        "variables": [
+          {
+            "expression": "[\"actions.github.com/scale-set-name\", \"actions.github.com/scale-set-namespace\",\n \"private-runners.github.io/scope\", \"private-runners.github.io/profile\",\n \"private-runners.github.io/serial-domain\", \"runner-reserve.github.io/role\"]",
+            "name": "identityLabels"
+          },
+          {
+            "expression": "has(object.metadata.ownerReferences) ?\n  object.metadata.ownerReferences.filter(ref, has(ref.controller) && ref.controller) : []",
+            "name": "owners"
+          }
+        ]
+      },
+      "status": {
+        "observedGeneration": 1,
+        "typeChecking": {}
+      }
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "ValidatingAdmissionPolicy",
+      "metadata": {
+        "name": "host-port-policy"
+      },
+      "spec": {
+        "failurePolicy": "Fail",
+        "matchConstraints": {
+          "resourceRules": [
+            {
+              "apiGroups": [
+                ""
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE"
+              ],
+              "resources": [
+                "pods"
+              ]
+            }
+          ]
+        },
+        "matchConditions": [
+          {
+            "name": "host-ports",
+            "expression": "object.spec.containers.exists(c, has(c.ports) && c.ports.exists(p, has(p.hostPort)))"
+          }
+        ],
+        "validations": [
+          {
+            "expression": "false",
+            "message": "Host ports are forbidden."
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "ValidatingAdmissionPolicy",
+      "metadata": {
+        "name": "grant-role"
+      },
+      "spec": {
+        "failurePolicy": "Fail",
+        "matchConstraints": {
+          "resourceRules": [
+            {
+              "apiGroups": [
+                "rbac.authorization.k8s.io"
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE",
+                "UPDATE"
+              ],
+              "resources": [
+                "clusterroles"
+              ]
+            }
+          ]
+        },
+        "matchConditions": [
+          {
+            "name": "exact-role",
+            "expression": "object.metadata.name == 'nuc-ci-capacity-scheduler-grants'"
+          }
+        ],
+        "validations": [
+          {
+            "expression": "true",
+            "message": "Only the reviewed grant role."
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "ValidatingAdmissionPolicy",
+      "metadata": {
+        "name": "reserve-lane-workers"
+      },
+      "spec": {
+        "failurePolicy": "Fail",
+        "matchConstraints": {
+          "resourceRules": [
+            {
+              "apiGroups": [
+                ""
+              ],
+              "apiVersions": [
+                "v1"
+              ],
+              "operations": [
+                "CREATE",
+                "UPDATE"
+              ],
+              "resources": [
+                "pods",
+                "pods/ephemeralcontainers"
+              ],
+              "scope": "Namespaced"
+            }
+          ]
+        },
+        "validations": [
+          {
+            "expression": "request.userInfo.username == \"system:serviceaccount:arc-private-ci:reserve-worker\"",
+            "reason": "Forbidden",
+            "message": "The reserve lane only runs its own worker service account."
+          }
+        ]
+      }
+    }
+  ]
+}
