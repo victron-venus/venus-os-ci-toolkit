@@ -58,6 +58,12 @@ DOWNLOAD = ACTION_REFS["actions/download-artifact"]
 TOOLKIT = "victron-venus/venus-os-ci-toolkit"
 WORKFLOWS = ".github/workflows"
 POLICY_FILE = ".release-policy.json"
+# A consumer either calls a toolkit workflow at an immutable revision or runs
+# the bundle the toolkit rendered under that revision's name.
+TOOLKIT_PIN = re.compile(
+    r"victron-venus/venus-os-ci-toolkit/\.github/workflows/[\w.-]+\.ya?ml@([0-9a-f]{40})")
+LOCAL_BUNDLE_PIN = re.compile(
+    r"\./\.github/workflows/toolkit-[\w.-]+?-([0-9a-f]{40})\.ya?ml")
 CONTRACT_REQUIREMENTS = ".github/requirements-workflow-contracts.txt"
 TEST_ROOT_EXPRESSION = "Path(__file__).parents[1]"
 VENDORED_TEST_ROOT_EXPRESSION = "Path(__file__).parents[2]"
@@ -2825,6 +2831,84 @@ def recorded_revision(directory: Path) -> str | None:
     return revision
 
 
+def workflow_pins(directory: Path) -> set[str]:
+    """Return every toolkit revision the consumer's own workflows execute.
+
+    Renovate moves a `uses:` reference and the generated bundle name it points
+    at, but it cannot re-render a vendored file. A revision recorded by hand
+    therefore separates from what runs on the next dependency update, so the
+    pins are read from the workflows instead of from the record.
+    """
+    revisions: set[str] = set()
+    workflows = directory / WORKFLOWS
+    if not workflows.is_dir():
+        return revisions
+    for path in sorted(workflows.glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        revisions.update(TOOLKIT_PIN.findall(text))
+        revisions.update(LOCAL_BUNDLE_PIN.findall(text))
+    return revisions
+
+
+def executed_revision(directory: Path) -> str | None:
+    """Return the toolkit revision the consumer runs, or None when it is ambiguous.
+
+    One revision is the normal case. A tree that still calls two revisions
+    describes two renders, so no single record is true for it; the caller that
+    wants to write a record refuses, and the read-only check keeps using the
+    recorded revision.
+    """
+    revisions = workflow_pins(directory)
+    if len(revisions) != 1:
+        return None
+    return revisions.pop()
+
+
+def require_record_matches_workflows(directory: Path) -> None:
+    """Refuse a record that no longer names the revision the workflows execute."""
+    recorded = recorded_revision(directory)
+    executed = executed_revision(directory)
+    if recorded is None or executed is None or recorded == executed:
+        return
+    raise ValueError(
+        "The workflows call toolkit revision " + executed +
+        ", but the policy records " + recorded +
+        "; re-record it with --record-revision"
+    )
+
+
+def record_revision(directory: Path) -> dict[str, str]:
+    """Write the policy's recorded revision from the workflows that run it.
+
+    The value is derived, never typed: a literal drifts from the `uses:` refs
+    as soon as a dependency update moves them. Only this one field is rewritten
+    so the consumer's own policy layout stays untouched.
+    """
+    revisions = workflow_pins(directory)
+    if not revisions:
+        raise ValueError("No toolkit workflow call is declared; there is no revision to record")
+    if len(revisions) > 1:
+        raise ValueError(
+            "The workflows call more than one toolkit revision (" +
+            ", ".join(sorted(revisions)) +
+            "); pin them to one revision before recording it"
+        )
+    revision = revisions.pop()
+    path = directory / POLICY_FILE
+    text = path.read_text(encoding="utf-8")
+    field = re.compile(r'("toolkit_revision"\s*:\s*")[0-9a-f]{40}(")')
+    versioning = text.find('"versioning"')
+    match = field.search(text, versioning) if versioning >= 0 else None
+    if versioning < 0 or not isinstance(json.loads(text).get("versioning"), dict):
+        raise ValueError("The policy declares no versioning object to record a revision in")
+    if match is None:
+        raise ValueError("versioning.toolkit_revision is missing from the policy")
+    updated = text[:match.start()] + match.group(1) + revision + match.group(2) + text[match.end():]
+    if json.loads(updated)["versioning"]["toolkit_revision"] != revision:
+        raise ValueError("Refusing to write an ambiguous toolkit revision record")
+    return {POLICY_FILE: updated}
+
+
 def calls_workflow_contracts(directory: Path) -> bool:
     """Report whether a repository workflow runs the vendored contracts script.
 
@@ -2876,6 +2960,7 @@ def check_vendored(directory: Path) -> dict[str, str]:
     nothing is written. A consumer that records a toolkit revision is compared
     only from that revision.
     """
+    require_record_matches_workflows(directory)
     require_recorded_revision(directory)
     return render(directory)
 
@@ -3619,6 +3704,10 @@ def argument_parser() -> argparse.ArgumentParser:
         help="enforce declared package receipt inventory without replacing other release tooling",
     )
     modes.add_argument(
+        "--record-revision", action="store_const", dest="renderer", const=record_revision,
+        help="derive versioning.toolkit_revision from the workflows' own pins; writes only the policy",
+    )
+    modes.add_argument(
         "--vendored-check", action="store_const", dest="renderer", const=check_vendored,
         help="compare a consumer with its pin through the renderer its policy selects; read-only",
     )
@@ -3653,6 +3742,8 @@ def main():
     try:
         if args.renderer is check_vendored and not args.check:
             raise ValueError("The vendored check is read-only; add --check")
+        if args.renderer is record_revision and args.check:
+            raise ValueError("Recording writes the policy; drop --check")
         files = args.renderer(args.directory)
         drift = compare_or_write(args.directory, files, args.check)
         if drift:
