@@ -2741,7 +2741,11 @@ def adapter_document(directory: Path, name: str, exclusive: bool, editor):
         if local.startswith(LOCAL_WORKFLOW_PREFIX):
             if not re.fullmatch(LOCAL_WORKFLOW_REFERENCE, local):
                 raise ValueError("Invalid local release build workflow")
-            pending.append(local[2:])
+            # A bundle the toolkit rendered under an immutable revision is a
+            # copy of an upstream workflow, not a consumer build adapter: its
+            # artifact selectors belong to the toolkit and are already scoped.
+            if not LOCAL_BUNDLE_PIN.fullmatch(local):
+                pending.append(local[2:])
     return workflow, pending
 
 
