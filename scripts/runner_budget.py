@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import http.client
 import json
 import math
 import os
@@ -336,7 +337,7 @@ class Client:
         self.calls += 1
         for attempt in (1, 2):
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                with self.open(request) as response:
                     raw = response.read()
                     return json.loads(raw) if raw else {}
             except urllib.error.HTTPError as error:
@@ -356,6 +357,42 @@ class Client:
                 raise Failure("%s %s: HTTP %s %s" % (method, path, error.code, detail)) from error
         raise Failure("%s %s: still rate limited after waiting" % (method, path))
 
+    # What a network does to a long pass: a dropped connection, a TLS handshake
+    # that times out, a resolver with nothing to say. None of them is an answer
+    # from GitHub, and one of them used to end a whole month's measurement.
+    TRANSIENT = (urllib.error.URLError, http.client.HTTPException, TimeoutError,
+                 ConnectionError)
+
+    def open(self, request, attempts=4):
+        """urlopen, retrying only what a wire does and a server did not decide.
+
+        An HTTP status is left to the caller, which knows which codes mean wait
+        and which mean stop; this retries transport failures alone, with a
+        doubling pause, and refuses at the end rather than looping.
+        """
+        pause = 2
+        for attempt in range(1, attempts + 1):
+            try:
+                return urllib.request.urlopen(request, timeout=self.timeout)
+            except urllib.error.HTTPError as error:
+                # A 5xx is the server saying it did not decide, which is the same
+                # class as a dropped connection; every other status is an answer.
+                if error.code < 500 or attempt == attempts:
+                    raise
+                print("::warning title=Retrying::%s (HTTP %s); attempt %d of %d"
+                      % (request.full_url, error.code, attempt, attempts))
+                time.sleep(pause)
+                pause *= 2
+            except self.TRANSIENT as error:
+                if attempt == attempts:
+                    raise Failure("GET %s: %s after %d attempts"
+                                  % (request.full_url, error, attempts)) from error
+                print("::warning title=Retrying::%s (%s); attempt %d of %d"
+                      % (request.full_url, error, attempt, attempts))
+                time.sleep(pause)
+                pause *= 2
+        raise Failure("GET %s: gave up" % request.full_url)
+
     def pages(self, path, params=None):
         """Every page of one listing, following `Link: rel=next`."""
         url = path
@@ -364,13 +401,17 @@ class Client:
             url += "?" + query
         while url:
             self.calls += 1
+            # `Link: rel=next` arrives as an absolute URL, so prefixing the API
+            # base to it asks for `https://api.github.comhttps://api.github.com/...`
+            # — a hostname nothing resolves, which is how a page-two read looked
+            # like a network failure.
             request = urllib.request.Request(
-                self.api + url,
+                url if url.startswith("http") else self.api + url,
                 headers={"Authorization": "Bearer " + self.token,
                          "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": "2022-11-28"})
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                with self.open(request) as response:
                     payload = json.load(response)
                     link = response.headers.get("Link", "")
             except urllib.error.HTTPError as error:
@@ -559,6 +600,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
     if repositories is None:
         raise Failure("measure_account needs the repository list the account resolved")
     unmetered = []
+    unread = []
     pending_total = 0
     for repo in repositories:
         known = cache.setdefault(repo["full_name"], {})
@@ -576,9 +618,19 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
             pending = []
         if pending:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                for future in [pool.submit(_measure_run, client, repo["full_name"], run,
-                                           repo["private"], unmetered) for run in pending]:
-                    run_id, entry = future.result()
+                for run, future in [(run, pool.submit(_measure_run, client, repo["full_name"],
+                                                      run, repo["private"], unmetered))
+                                    for run in pending]:
+                    try:
+                        run_id, entry = future.result()
+                    except Exception as error:  # one unreadable run is not the month
+                        unread.append({"repository": repo["full_name"],
+                                       "run": str(run.get("id")),
+                                       "reason": str(error).splitlines()[0][:200]})
+                        print("::warning title=Run unread::%s run %s could not be read (%s); "
+                              "the next pass tries it again"
+                              % (repo["full_name"], run.get("id"), str(error).splitlines()[0][:120]))
+                        continue
                     known[run_id] = entry
     used, minutes, jobs, last = totals(cache, repositories)
     return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last),
@@ -588,6 +640,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
             "repositories": len(repositories),
             "complete": pending_total == 0,
             "unread_runs": pending_total,
+            "failed_runs": unread[:50],
             "api_calls": client.calls}
 
 
