@@ -228,9 +228,8 @@ def required_build_receipts(config: dict[str, object]) -> set[str] | None:
 
 def version_state_file(policy: object) -> str | None:
     """Return the authored version file when the policy declares single-source state."""
-    config = policy.get("versioning") if isinstance(policy, dict) else None
-    require(isinstance(config, dict), "Policy requires versioning")
-    state = config.get("version_state")
+    require(isinstance(policy, dict), "Policy must be an object")
+    state = policy.get("versionState")
     if state is None:
         return None
     require(
@@ -278,7 +277,6 @@ def validate_policy(policy: object) -> dict[str, object]:
         "required_build_receipts",
         "build_number_floor",
         "toolkit_revision",
-        "version_state",
     }
     require(
         not (set(config) - allowed),
@@ -302,7 +300,6 @@ def validate_policy(policy: object) -> dict[str, object]:
         isinstance(config.get("files"), list) and config["files"],
         "Policy requires explicit version files",
     )
-    version_state_file(policy)
     required_build_receipts(config)
     selectors = set()
     for item in config["files"]:
