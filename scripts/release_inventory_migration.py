@@ -51,6 +51,42 @@ NAME_LIMIT = {
 }
 
 
+
+
+# The accepted version-input format layer. An installed runtime that predates
+# `yaml` inputs gains it on migration, and the immutable inventory oracle can
+# still reverse a current plan file to its accepted pre-inventory source.
+YAML_INPUT = {
+    "hunks": [
+        {
+            "before": '    "pbxproj",\n}\n',
+            "after": '    "pbxproj",\n    "yaml",\n}\n',
+        },
+        {
+            "before": '    if kind in {"json", "toml", "python", "plist", "pbxproj"}:\n',
+            "after": '    if kind in {"json", "toml", "python", "plist", "pbxproj", "yaml"}:\n',
+        },
+        {
+            "before": '    if kind in {"text", "python", "plist"}:\n',
+            "after": '    if kind in {"text", "python", "plist", "yaml"}:\n',
+        },
+        {
+            "before": '\ndef _edit(raw, declaration, value):\n',
+            "after": '\ndef _yaml_entries(lines, start, end, parent_indent):\n    """Return the indentation and indexes of one mapping block\\\'s direct entries."""\n    child_indent = None\n    entries = []\n    for index in range(start, end):\n        text = lines[index].rstrip("\\r\\n")\n        stripped = text.strip()\n        if not stripped or stripped.startswith(("#", "---", "...")):\n            continue\n        indent = len(text) - len(text.lstrip(" "))\n        if child_indent is None:\n            if indent <= parent_indent:\n                return None, []\n            child_indent = indent\n        if indent < child_indent:\n            break\n        if indent == child_indent:\n            entries.append(index)\n    return child_indent, entries\n\n\ndef _yaml_scalar_span(text, key):\n    """Return the value span of `key` on one block-mapping line, or None when absent."""\n    match = re.fullmatch(r"( *)([^#:\\n]+):([^\\n]*)", text)\n    if match is None or match.group(2) != key:\n        return None\n    rest = match.group(3).rstrip()\n    token = re.fullmatch(r"[ \\t]*(\\"[^\\"\\\\]*\\"|\'[^\'\\\\]*\'|[^\\s#]+)?[ \\t]*(?:#.*)?", rest)\n    if token is None:\n        return None\n    if token.group(1) is None:\n        return -1, -1, None\n    start = match.start(3) + token.start(1)\n    return start, start + len(token.group(1)), token.group(1)\n\n\ndef _yaml_locate(text, field):\n    """Locate one exact dotted scalar through block mappings, refusing ambiguity."""\n    lines = text.splitlines(keepends=True)\n    parent, start, end = -1, 0, len(lines)\n    for depth, key in enumerate(field):\n        _, entries = _yaml_entries(lines, start, end, parent)\n        found = []\n        for index in entries:\n            span = _yaml_scalar_span(lines[index].rstrip("\\r\\n"), key)\n            if span is not None:\n                found.append((index, span))\n        path = ".".join(field[: depth + 1])\n        require(\n            len(found) == 1,\n            f"YAML version key must appear exactly once at its declared path: {path}",\n        )\n        index, (begin, stop, old) = found[0]\n        if depth == len(field) - 1:\n            require(old is not None, f"YAML version key has no inline value: {path}")\n            offsets = [0]\n            for line in lines:\n                offsets.append(offsets[-1] + len(line))\n            return offsets[index] + begin, offsets[index] + stop, old\n        require(old is None, f"YAML version path must name a mapping: {path}")\n        opener = lines[index].rstrip("\\r\\n")\n        parent = len(opener) - len(opener.lstrip(" "))\n        start, end = index + 1, len(lines)\n        for stop_index in range(index + 1, len(lines)):\n            candidate = lines[stop_index].rstrip("\\r\\n")\n            if not candidate.strip() or candidate.lstrip().startswith("#"):\n                continue\n            if len(candidate) - len(candidate.lstrip(" ")) <= parent:\n                end = stop_index\n                break\n    raise VersionError("YAML version field is empty: " + ".".join(field))\n\n\ndef _yaml_edit(raw, declaration, value):\n    """Replace one exact scalar in a block-mapping YAML file, byte for byte elsewhere."""\n    text = raw.decode()\n    field = _field(declaration["field"])\n    left, right, old = _yaml_locate(text, field)\n    bare = old[1:-1] if old[:1] in {\'"\', "\'"} and old[-1:] == old[:1] else old\n    replacement = str(value)\n    if old.startswith(\'"\'):\n        replacement = \'"\' + replacement + \'"\'\n    elif old.startswith("\'"):\n        replacement = "\'" + replacement + "\'"\n    updated = (text[:left] + replacement + text[right:]).encode()\n    require(\n        _yaml_locate(updated.decode(), field) == (left, left + len(replacement), replacement),\n        "YAML version edit did not read back as the projected value",\n    )\n    return updated, [bare]\n\n\ndef _edit(raw, declaration, value):\n',
+        },
+        {
+            "before": '        return _pbx_edit(raw, declaration, value)\n    if kind == "text":\n',
+            "after": '        return _pbx_edit(raw, declaration, value)\n    if kind == "yaml":\n        return _yaml_edit(raw, declaration, value)\n    if kind == "text":\n',
+        },
+    ],
+    "original_to_current": {
+        "8b8f3c1698ec783086626249f51136f701ab4819f8abe8b2bba14b645f8a3650": "c3c6dca0399ef9f89ce848e9076cac1cb0c8cff6384f160c68af02998e2c06eb",
+    },
+    "current": [
+        "c3c6dca0399ef9f89ce848e9076cac1cb0c8cff6384f160c68af02998e2c06eb",
+    ],
+}
+
 # Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
 # Fold the version-input guard into the shared reviewed-path helper.
 SHARED_GUARD_SIGNATURE = "    roots: Sequence[Path] | None = None,"
@@ -744,6 +780,11 @@ def _before_casefold(source: str) -> str:
     return _before_layer(_before_name_limit(source), CASEFOLD, "Casefold")
 
 
+def _before_yaml_input(source: str) -> str:
+    """Return the exact accepted pre-YAML-input source when recognized."""
+    return _before_casefold(_before_layer(source, YAML_INPUT, "YAML input"))
+
+
 def _require_versioned_policy(directory: Path) -> None:
     """Refuse an inventory migration unless a public hosted versioned release is declared."""
     policy = json.loads(receipts.read_local(directory, ".release-policy.json"))
@@ -761,13 +802,23 @@ def _require_versioned_policy(directory: Path) -> None:
         raise ValueError("Declare reviewed versioning.required_build_receipts first")
 
 
+def _after_yaml_input(source: str, name: str) -> str:
+    """Install the reviewed YAML version-input format on a pre-YAML source."""
+    body = source.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) in YAML_INPUT["current"]:
+        return source
+    _, result = receipts.transform(source, name, YAML_INPUT)
+    return result
+
+
 def _apply_plan_layers(result: str, name: str, directory: Path) -> str:
-    """Install the accepted casefold, length, and path-input guard plan layers."""
+    """Install the accepted casefold, length, guard, and YAML-input plan layers."""
     _, result = receipts.transform(result, name, CASEFOLD)
     _, result = receipts.transform(result, name, NAME_LIMIT)
     result = _after_path_guards(result, name)
     result = _after_shared_root_guard(result, name, directory)
-    return _after_rooted_read(result, name, directory)
+    result = _after_rooted_read(result, name, directory)
+    return _after_yaml_input(result, name)
 
 
 def _apply_layer_if_present(
@@ -831,7 +882,7 @@ def render(directory: Path) -> dict[str, str]:
     for name in FILES:
         source = receipts.read_local(directory, name)
         source_for_layers = source
-        prior = _before_casefold(source) if name == PLAN else source
+        prior = _before_yaml_input(source) if name == PLAN else source
         if name == receipts.PUBLISHER:
             source_for_layers = _before_publisher_successors(source)
             prior = _before_notes_provenance(source_for_layers)
@@ -863,7 +914,7 @@ def previous_canonical_source(source: str, name: str) -> str:
     if name == receipts.SIGNER:
         return source
     if name == PLAN:
-        source = _before_casefold(source)
+        source = _before_yaml_input(source)
     elif name == receipts.PUBLISHER:
         source = _before_notes_provenance(_before_publisher_successors(source))
     if name not in FILES:
