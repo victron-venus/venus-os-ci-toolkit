@@ -49,26 +49,92 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             return json.loads(result.stdout)
 
         self.assertEqual(selected(github, variables), ["reviewed-ci"])
+        # An unconfigured private pool is named, never left empty: an empty
+        # selection is not a refusal GitHub enforces, so whatever self-hosted
+        # fleet is installed claims the job and answers in its own words.
         for changed in ({"CI_RUNNER_LABELS": ""},):
-            self.assertEqual(selected(github, variables | changed), [])
+            self.assertEqual(selected(github, variables | changed), ["private-runner-not-configured"])
         public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
-        self.assertEqual(selected(public, variables), [])
+        self.assertEqual(selected(public, variables), ["hosted-runners-disabled"])
         self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["reviewed-ci"])
         fork = github | {"event_name": "pull_request", "event": github["event"] | {
             "pull_request": {"head": {"repo": {"full_name": "other/fork"}}}}}
-        self.assertEqual(selected(fork, variables), [])
-        self.assertEqual(selected(github | {"event_name": "pull_request_target"}, variables), [])
+        self.assertEqual(selected(fork, variables), ["untrusted-event-refused"])
+        self.assertEqual(selected(github | {"event_name": "pull_request_target"}, variables),
+                         ["untrusted-event-refused"])
         for runner in ("windows-2022", "macos-15", "ubuntu-24.04", "reviewed-ci"):
             self.assertEqual(selected(github, variables, runner), ["reviewed-ci"])
-            self.assertEqual(selected(fork, variables, runner), [])
-            self.assertEqual(selected(github, variables | {"CI_RUNNER_LABELS": ""}, runner), [])
+            self.assertEqual(selected(fork, variables, runner), ["untrusted-event-refused"])
+            self.assertEqual(selected(github, variables | {"CI_RUNNER_LABELS": ""}, runner),
+                             ["private-runner-not-configured"])
         for enabled in ("", "true"):
             # A private repository never spends paid hosted minutes, so an event
             # outside the trusted boundary refuses the job instead of falling
             # back to `ubuntu-latest`: an exhausted account budget refuses the
             # job before any step runs, and a fork pull request or merge-queue
-            # entry would otherwise put unreviewed code on a hosted island.
-            self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}), [])
+            # entry would otherwise put unreviewed code on a hosted island. The
+            # refusal names itself, because an empty label list would be claimed
+            # by any installed self-hosted fleet instead of refusing anything.
+            self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}),
+                             ["untrusted-event-refused"])
+
+    def test_no_rendered_runner_selection_can_be_empty(self):
+        """Every dispatch expression resolves to a label, never to `[]`.
+
+        An empty `runs-on` selection does not mean "no runner wanted": the job
+        still exists with no label filter, so an organisation-wide self-hosted
+        fleet — Blacksmith, an ARC scale set — claims it and the run reports that
+        provider's own message. A private repository with nothing configured came
+        back as `Blacksmith didn't run this job because Blacksmith services are
+        paused`, which says nothing about the configuration that caused it.
+        """
+        combinations = [
+            ({}, "push", {}),
+            ({"CI_RUNNER_LABELS": '["pool"]'}, "push", {}),
+            ({"CI_RUNNER_LABELS": '["pool"]', "CI_RUNNER_HOSTED_LABELS": '["hosted"]'}, "pull_request", {"fork": True}),
+            ({"CI_RUNNER_LABELS": '["pool"]'}, "issue_comment", {}),
+            ({"CI_RUNNER_LABELS": '["pool"]'}, "workflow_dispatch", {"ref": "refs/heads/feature"}),
+            ({"CI_HOSTED_RUNNERS_ENABLED": "false"}, "push", {"private": True}),
+            ({}, "pull_request", {"fork": True, "private": True}),
+            ({"CI_RUNNER_AUTOMATION_LABELS": '["automation"]'}, "pull_request_target", {}),
+        ]
+        javascript = """
+const p = JSON.parse(process.argv[1]);
+const evaluate = source => new Function('github', 'vars', 'matrix', 'fromJSON', 'toJSON', 'contains', 'format', 'inputs',
+  'return fromJSON(' + source.replace(/inputs\\.runner-labels/g, 'inputs["runner-labels"]') + ')')(
+  p.github, p.vars, p.matrix, JSON.parse, JSON.stringify,
+  (values, value) => values.includes(value), (s, value) => s.replace('{0}', value), p.inputs);
+console.log(JSON.stringify(evaluate(p.runner)));
+"""
+        checked = 0
+        for path, rendered in render_workflows().items():
+            workflow = yaml.load(rendered, Loader=yaml.BaseLoader)
+            for name, job in workflow["jobs"].items():
+                runner = job.get("runs-on")
+                if not isinstance(runner, str) or not runner.startswith("${{ fromJSON("):
+                    continue
+                expression = runner.removeprefix("${{ ").removesuffix(" }}")[len("fromJSON("):-1]
+                for variables, event, options in combinations:
+                    github = {
+                        "event_name": event,
+                        "ref": options.get("ref", "refs/heads/main"),
+                        "repository": "owner/project",
+                        "event": {"repository": {"private": options.get("private", False),
+                                                 "default_branch": "main"},
+                                  "pull_request": {"head": {"repo": {"full_name":
+                                      "other/fork" if options.get("fork") else "owner/project"}}}},
+                    }
+                    result = subprocess.run(["node", "-e", javascript, json.dumps({
+                        "runner": expression, "github": github, "vars": variables,
+                        "matrix": {"os": "ubuntu-latest"}, "inputs": {}})],
+                        capture_output=True, text=True, check=True)
+                    selected = json.loads(result.stdout)
+                    self.assertTrue(
+                        isinstance(selected, list) and selected,
+                        "%s %s selected %r for %s" % (path.name, name, selected,
+                                                      (variables, event, options)))
+                    checked += 1
+        self.assertGreater(checked, 0)
 
     def test_shared_workflows_and_nested_classifier_use_canonical_routing(self):
         for path, expected in render_workflows().items():

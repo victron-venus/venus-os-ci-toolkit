@@ -106,6 +106,18 @@ decided it, and any tier that never got a runner. A run that is waiting on a
 runner therefore names the tier and the reason instead of showing an empty
 queue, on the first poll and again with the verdict.
 
+An empty `runs-on` selection is never emitted. It does not mean "no runner
+wanted": the job still exists with no label filter, so any organisation-wide
+self-hosted fleet — Blacksmith, an ARC scale set — claims it and the run reports
+that provider's own message instead of the configuration that caused it. A
+refusal is therefore a label no runner carries and whose name states the problem:
+`private-runner-not-configured` when a private repository has no pool,
+`untrusted-event-refused` when it has one but the event is outside the trusted
+boundary, and `hosted-runners-disabled` when `CI_HOSTED_RUNNERS_ENABLED=false`
+withdraws the hosted fallback. `tests/test_runner_selection.py` evaluates every
+rendered dispatch expression across private, public, fork and dispatch events and
+fails on any empty result.
+
 The shapes the ladder can and cannot serve — a Python matrix, a pipeline of
 several jobs, a macOS or Windows job, a container build, a job that delegates to
 another reusable workflow — are recorded per repository, together with the cost
