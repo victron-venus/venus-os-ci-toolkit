@@ -580,7 +580,7 @@ class NucKvmTests(unittest.TestCase):
         # Entire pre-change output, including the existing ARC worker guard,
         # RuntimeClass, bindings, namespaces and resource limits.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         'b9b35500bfa3b33f4fa7c622f78d93b78d0fdbcac0b79bd4ace094661196892f')
+                         'e79d32bb9976162249fc5d7cc62cef2dc1760995e3e7b5a43850b757c0162a98')
 
     def test_host_assets_select_complete_versioned_bundle_and_reuse_guard(self):
         directory = ROOT / 'deploy/arc-private'

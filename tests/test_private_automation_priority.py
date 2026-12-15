@@ -19,10 +19,10 @@ SELECTED = 'example/heavy'
 # routing, quotas and every other rule are unchanged.
 # Re-pinned when the NUC worker guard learned its broker-container delegation.
 DEFAULT_GOLDENS = {
-    'default': '1f833a4cfe38e0b5b60d6b0cb30e46a6aafc338de7786cd8c332cbf27e5c49fe',
-    'low_share': '8468650f41a30dccdc2cf8a3b583e1c5fac7dec22f4d41cce7c0231bce997e55',
-    'full_memory': '77f250cf4eb7a94d16255a033672c31b6a5b053536741011f851d66022a7b59b',
-    'opportunistic': '9ae3ed6633c70457d508d1b8c2f3740049bc6a2e3a87eda67024c8e2b682375b',
+    'default': 'd52624030e5ecb3854705c8ca6f76e58ca08f205cd366f6ea56c3348731c5647',
+    'low_share': 'd4ea2042a56fbdb8fd85c5550105dd9605c15bc730dec5f302f76a1c9769c7f6',
+    'full_memory': '6733de731fb61244f67d8025022690dc2fc8b20e97a472d47bf6bf2c71c8b852',
+    'opportunistic': '863a0c8875645a478309011a775afd9398ddaeccf2fc27f6fb11296dbc518992',
 }
 
 

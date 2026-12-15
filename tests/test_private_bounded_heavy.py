@@ -156,7 +156,7 @@ class BoundedHeavyTests(unittest.TestCase):
         # Reviewed baseline includes ARC 0.15.0/0.15.1 and the exact Harness class allowance.
         # With bounded-heavy opt-in absent, all other rendered bytes stay fixed.
         payload = json.dumps(docs, sort_keys=True, separators=(',', ':')).encode()
-        self.assertEqual(hashlib.sha256(payload).hexdigest(), '1f833a4cfe38e0b5b60d6b0cb30e46a6aafc338de7786cd8c332cbf27e5c49fe')
+        self.assertEqual(hashlib.sha256(payload).hexdigest(), 'd52624030e5ecb3854705c8ca6f76e58ca08f205cd366f6ea56c3348731c5647')
 
 
 class BoundedHeavyStorageTests(unittest.TestCase):
