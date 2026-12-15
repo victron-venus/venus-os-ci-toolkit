@@ -62,6 +62,12 @@ class InventoryMigrationTests(unittest.TestCase):
         self.expected[migration.PLAN] = limited_plan
         self.enterContext(patch.object(migration, "CASEFOLD", casefold))
         self.enterContext(patch.object(migration, "NAME_LIMIT", name_limit))
+        plan_digest = receipts.digest(limited_plan.replace(receipts.HEADER, ""))
+        self.enterContext(patch.object(migration, "YAML_INPUT", {
+            "hunks": [],
+            "original_to_current": {plan_digest: plan_digest},
+            "current": [plan_digest],
+        }))
         (self.consumer / ".gitignore").write_text("keep-private-data\n")
         self.delta = self.root / "delta.json"
         self.delta.write_text(json.dumps({"files": specs}))
@@ -264,7 +270,7 @@ class InventoryOracleTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(old.encode()).hexdigest(), expected)
                 state, result = receipts.transform(old.replace("#!/usr/bin/env python3\n", PREFIX, 1), name, specifications[name])
                 self.assertEqual(state, "original")
-                inventory_v1 = migration._before_casefold(current) if name == migration.PLAN else current
+                inventory_v1 = migration._before_yaml_input(current) if name == migration.PLAN else current
                 if name == receipts.PUBLISHER:
                     inventory_v1 = migration._before_publisher_successors(inventory_v1)
                     inventory_v1 = migration._before_notes_provenance(
@@ -290,12 +296,15 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
         self.notes_publisher = migration._before_compact_distribution(self.compact_publisher)
         # Inventory-only upgrades retain their literal pre-notes publisher scope.
         self.current[receipts.PUBLISHER] = migration._before_notes_provenance(self.notes_publisher)
+        self.pre_yaml_plan = migration._before_layer(
+            self.current[migration.PLAN], migration.YAML_INPUT, "YAML input"
+        )
         self.casefold = dict(self.current)
-        self.casefold[migration.PLAN] = migration._before_name_limit(self.current[migration.PLAN])
+        self.casefold[migration.PLAN] = migration._before_name_limit(self.pre_yaml_plan)
         self.assertEqual(receipts.digest(self.casefold[migration.PLAN]),
                          "212ad31b8fa380b0ef556b82fd4ed6f2d49cd59ee4516956e98bb8a9120483e9")
         self.v1 = dict(self.current)
-        self.v1[migration.PLAN] = migration._before_casefold(self.current[migration.PLAN])
+        self.v1[migration.PLAN] = migration._before_casefold(self.pre_yaml_plan)
         self.assertEqual(receipts.digest(self.v1[migration.PLAN]),
                          "fbc56a9d494678f6b5d9180be02d587897c2b5276cf46e9102ac61089c91dde2")
         self.original = {name: migration.previous_canonical_source(source, name)
