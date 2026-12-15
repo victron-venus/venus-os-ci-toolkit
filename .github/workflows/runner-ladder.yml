@@ -47,18 +47,29 @@
 # hosted tier is first with no upstream, and every tier behind it reads the
 # hosted verdict from the job list instead of waiting on the job.
 #
-# The gate runs on the run.cloud pool, which is the tier this chain can always
-# start, reads the tier job conclusions from the API rather than `needs`, and
-# owns the run verdict. While nothing has passed and every remaining tier is
-# still queued, the gate waits a long queue grace before calling the chain
-# stuck: the self-hosted tier legitimately spends that long behind unrelated
-# work on the private pool. A closer job ends the run after that verdict when a
-# tier is still queued: GitHub exposes no job-level cancel, so the run is the
-# only lever, and it pulls that lever only after proving every other job of the
-# run has finished, because cancelling the run of a caller whose other
-# validation entries are still computing would destroy their verdicts. Every
-# tier carries job-level continue-on-error, so a failed suite never fails the
-# run by itself.
+# The gate reads the tier job conclusions back from the API rather than `needs`,
+# and owns the run verdict. It stands on the last tier this ladder can start
+# rather than on run.cloud: a provider can refuse a job before its first step and
+# leave it queued with no log, and a gate that never starts publishes no verdict
+# for the run it owns, however many tiers passed. So the private pool is
+# preferred when the repository selects one, then Blacksmith, then run.cloud
+# while its credit lasts, then hosted compute on a public repository. While
+# nothing has passed and every remaining tier is still queued, the gate waits a
+# long queue grace before calling the chain stuck: the self-hosted tier
+# legitimately spends that long behind unrelated work on the private pool. It
+# names every tier and why in its own output, so a run that is waiting on a
+# runner says which one.
+#
+# `CI_RUNNER_CLOUD_BUDGET` is the run.cloud mirror of `CI_HOSTED_BUDGET`:
+# `available` (or absent) lets the tier try, `exhausted` skips it, and the gate
+# reads the same value so the two never disagree about which tier can start.
+#
+# A closer job ends the run after that verdict when a tier is still queued:
+# GitHub exposes no job-level cancel, so the run is the only lever, and it pulls
+# that lever only after proving every other job of the run has finished, because
+# cancelling the run of a caller whose other validation entries are still
+# computing would destroy their verdicts. Every tier carries job-level
+# continue-on-error, so a failed suite never fails the run by itself.
 #
 # A tier whose label variable is unset is skipped, so the chain starts with
 # whichever providers exist. GitHub-hosted is skipped outright on a private
@@ -294,14 +305,20 @@ jobs:
             exit 1
           fi
 
-  # Second tier: the run.cloud pool is the provider this chain can always start,
-  # which is why the gate and the closer run here too. It carries no `needs`
-  # edge, because the hosted tier ahead of it can stay queued; it reads that
-  # tier's verdict from the API instead and stands down when hosted already
-  # passed.
+  # Second tier: the run.cloud pool. It bills one shared credit rather than the
+  # GitHub allowance, so it can be refused the way hosted compute can. It
+  # carries no `needs` edge, because the hosted tier ahead of it can stay
+  # queued; it reads that tier's verdict from the API instead and stands down
+  # when hosted already passed. `CI_RUNNER_CLOUD_BUDGET=exhausted` skips it the
+  # way an exhausted hosted allowance skips the first tier: that verdict is a
+  # variable, so the fleet moves past a spent credit instead of learning about
+  # it from a job that queued forever.
   ladder-runcloud:
     name: Runner ladder (runcloud)
-    if: ${{ !cancelled() && vars.CI_RUNNER_CLOUD_LABELS != '' }}
+    if: >-
+      !cancelled() &&
+      vars.CI_RUNNER_CLOUD_LABELS != '' &&
+      vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted'
     runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
     continue-on-error: true
@@ -1065,15 +1082,38 @@ jobs:
             exit 1
           fi
 
-  # Owns the run result. It runs on the run.cloud pool, which is the tier this
-  # chain can always start, and decides from the tier job conclusions read back
+  # Owns the run result. It decides from the tier job conclusions read back
   # through the API: `needs` would wait forever on a tier that never got a
   # runner, which is exactly the hang this job exists to avoid.
+  #
+  # It stands on the last tier this ladder can start, never on a provider that
+  # can refuse it before its first step: the prerequisite is the tier's own
+  # condition, so the gate and the tier behind it cannot disagree about whether
+  # that pool exists. A spent run.cloud credit therefore moves the gate to the
+  # pool the chain already uses as its fallback instead of queueing it on the
+  # credit it just ran out of.
+  #
+  # A repository without CI_RUNNER_CLOUD_LABELS lands exactly where it landed
+  # before: the private pool when its mode selects one, its own private labels
+  # when it has them and no cloud tier, and hosted compute only when it is
+  # public. The new order only decides a repository that has more than one of
+  # those, which is the case this file exists for.
   ladder-gate:
     name: ${{ inputs.gate-name }}
     needs: [ladder-runcloud]
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-24.04"]')) }}
+    runs-on: >-
+      ${{ fromJSON(
+        (github.event.repository.private != true && '["ubuntu-24.04"]') ||
+        ((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') &&
+         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
+        (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
+         vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
+        (github.event.repository.private &&
+         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        '["ubuntu-24.04"]'
+      ) }}
     timeout-minutes: 160
     permissions:
       actions: read
@@ -1094,6 +1134,14 @@ jobs:
           # grace, still far below the hard limit.
           QUEUE_GRACE_MINUTES: ${{ inputs.queue-grace-minutes }}
           POLL_SECONDS: '20'
+          # What this repository's own variables say about each tier, so the
+          # account below can name the reason a tier never started instead of
+          # leaving an empty queue. These repeat the tiers' own conditions.
+          HOSTED_TIER: ${{ github.event.repository.private != true }}
+          CLOUD_TIER: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' }}
+          CLOUD_BUDGET: ${{ vars.CI_RUNNER_CLOUD_BUDGET }}
+          BLACKSMITH_TIER: ${{ vars.CI_RUNNER_BLACKSMITH_LABELS != '' }}
+          SELF_HOSTED_TIER: ${{ vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s' }}
         run: |
           python3 - <<'PY_GATE'
           import json, os, time, urllib.request
@@ -1112,6 +1160,18 @@ jobs:
               ("blacksmith", "Runner ladder (blacksmith)"),
               ("self-hosted", "Runner ladder (self-hosted)"),
           ]
+          # The variables the tiers branch on, in the same meaning, so the gate
+          # says why a tier is absent instead of implying it failed.
+          ENABLED = {
+              key: (os.environ.get(variable) or "").strip().lower() == "true"
+              for key, variable in (
+                  ("github-hosted", "HOSTED_TIER"),
+                  ("runcloud", "CLOUD_TIER"),
+                  ("blacksmith", "BLACKSMITH_TIER"),
+                  ("self-hosted", "SELF_HOSTED_TIER"),
+              )
+          }
+          CLOUD_BUDGET = (os.environ.get("CLOUD_BUDGET") or "available").strip() or "available"
           OWN_JOB = gate_name
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
@@ -1191,19 +1251,69 @@ jobs:
               for key, status, conclusion in rows:
                   print("%-14s status=%-9s result=%s" % (key, status, conclusion or "-"))
 
+          def not_attempted(key):
+              # Why the API shows `skipped` for this tier, in the words of the
+              # tier's own condition. A tier this says was never configured is
+              # not a failure, and one it says was stood down is not either.
+              if key == "github-hosted":
+                  return ("a private repository never spends hosted minutes"
+                          if not ENABLED[key] else "an earlier tier already passed")
+              if key == "runcloud":
+                  if not ENABLED[key]:
+                      return "CI_RUNNER_CLOUD_LABELS is unset"
+                  if CLOUD_BUDGET == "exhausted":
+                      return "CI_RUNNER_CLOUD_BUDGET=exhausted"
+                  return "an earlier tier already passed"
+              if key == "blacksmith":
+                  return ("CI_RUNNER_BLACKSMITH_LABELS is unset"
+                          if not ENABLED[key] else "an earlier tier already passed")
+              return ("CI_RUNNER_MODE does not select a private pool"
+                      if not ENABLED[key] else "an earlier tier already passed")
+
+          def account(rows):
+              # One line per tier, in ladder order, every time the gate speaks.
+              # A run that never concluded is otherwise an empty queue: this says
+              # which tier ran the suite, which stood down, and which was never
+              # picked up, with the variable that decided it.
+              print("tier account (ladder order):")
+              for key, status, conclusion in rows:
+                  if conclusion == "success":
+                      line = "ran the suite, passed"
+                  elif conclusion == "failure":
+                      line = "ran the suite, failed"
+                  elif conclusion == "deferred":
+                      line = "stood down, an earlier tier already passed"
+                  elif conclusion == "skipped":
+                      line = "not attempted: " + not_attempted(key)
+                  elif status in ("queued", "missing"):
+                      line = "never got a runner (%s)" % status
+                  elif status == "in_progress":
+                      line = "running the suite now"
+                  else:
+                      line = "conclusion %s" % (conclusion or status)
+                  print("  %-14s %s" % (key, line))
+
           deadline = time.time() + hard_limit
           queued_since = None
+          first = True
           while True:
               rows = snapshot()
               report(rows)
+              if first:
+                  # Published on the first poll, so a person watching a run that
+                  # is still waiting sees the cause before the gate concludes.
+                  account(rows)
+                  first = False
               passed = [key for key, _status, conclusion in rows if conclusion == "success"]
               if passed:
                   print("%s succeeded on %s" % (gate_name, passed[0]))
+                  account(rows)
                   raise SystemExit(0)
               pending = [(key, status) for key, status, conclusion in rows
                          if status != "completed"]
               if not pending:
                   print("::error title=No runner tier passed::every configured tier failed or was skipped")
+                  account(rows)
                   raise SystemExit(1)
               # Nothing is running and nothing has passed: the chain is waiting on
               # a runner that may never come. Fail instead of hanging on it, but
@@ -1214,12 +1324,14 @@ jobs:
                   if time.time() - queued_since >= queue_grace:
                       print("::error title=No runner picked up the remaining tiers::%s never started"
                             % ", ".join(key for key, _status in pending))
+                      account(rows)
                       raise SystemExit(1)
               else:
                   queued_since = None
               if time.time() >= deadline:
                   print("::error title=Runner ladder timed out::no tier passed within %s minutes"
                         % os.environ.get("HARD_LIMIT_MINUTES", "150"))
+                  account(rows)
                   raise SystemExit(1)
               time.sleep(float(os.environ.get("POLL_SECONDS", "20")))
           PY_GATE
@@ -1227,11 +1339,24 @@ jobs:
   # The gate has decided, so any tier still queued or running is no longer
   # needed: `queued` jobs never end on their own, and the run cannot close while
   # one exists. Cancelling here is what keeps a stuck tier from holding the run.
+  # It stands where the gate stands, for the same reason: a closer refused by a
+  # spent credit could not report the starvation it exists for.
   ladder-run-closer:
     name: Runner ladder (run closer)
     needs: [ladder-gate]
     if: always()
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS || (github.event.repository.private && (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') || '["ubuntu-24.04"]')) }}
+    runs-on: >-
+      ${{ fromJSON(
+        (github.event.repository.private != true && '["ubuntu-24.04"]') ||
+        ((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') &&
+         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
+        (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
+         vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
+        (github.event.repository.private &&
+         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        '["ubuntu-24.04"]'
+      ) }}
     timeout-minutes: 10
     permissions:
       actions: write

@@ -326,15 +326,61 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertIn("conclusion", script)
         self.assertIn("gate-name", self.text)
 
-    def test_gate_and_closer_run_where_the_chain_can_always_start(self):
+    def test_gate_and_closer_stand_on_the_last_tier_the_ladder_can_start(self):
+        """The gate may not stand on a pool a provider can refuse.
+
+        run.cloud bills one shared credit, so a spent budget leaves a job on
+        that pool queued with neither a log nor a verdict - and the gate owns the
+        run result, so a gate that never starts leaves every tier's verdict
+        unread however many of them passed. It therefore selects the pool the
+        ladder itself reaches last: the private pool when the repository selects
+        one, then Blacksmith, then run.cloud while its credit lasts, and hosted
+        compute only on a public repository. A private repository with nothing
+        configured still fails closed instead of spending billed minutes.
+        """
         for job in ("ladder-gate", "ladder-run-closer"):
             runner = self.workflow["jobs"][job]["runs-on"]
-            self.assertIn("CI_RUNNER_CLOUD_LABELS", runner, job)
-            self.assertIn("ubuntu-24.04", runner, job)
+            # The order of the alternatives is the ladder's own order reversed.
+            tokens = ("CI_RUNNER_LABELS", "CI_RUNNER_BLACKSMITH_LABELS",
+                      "CI_RUNNER_CLOUD_LABELS")
+            positions = [runner.index(token) for token in tokens]
+            self.assertEqual(positions, sorted(positions), job)
+            self.assertEqual(len(set(positions)), len(tokens), job)
+            # The private pool is a tier only when the mode selects it, and the
+            # last alternative a provider can refuse is read under the budget.
+            self.assertIn("CI_RUNNER_MODE == 'self-hosted'", runner, job)
+            self.assertIn("CI_RUNNER_CLOUD_BUDGET != 'exhausted'", runner, job)
             # The hosted image stays the public fallback only: a private
             # repository falls back to its own pool, never to billed minutes.
+            self.assertIn("ubuntu-24.04", runner, job)
             self.assertIn("github.event.repository.private", runner, job)
             self.assertIn("private-runner-not-configured", runner, job)
+            # A repository that sets no cloud labels lands where it always did:
+            # its own private pool when it has one, and a fail-closed selection
+            # when it has neither that nor a cloud tier - never hosted minutes,
+            # and never a tier that disappears because a variable is absent.
+            self.assertIn(
+                "(vars.CI_RUNNER_LABELS || \'[\"private-runner-not-configured\"]\'))",
+                runner, job)
+            self.assertTrue(runner.startswith("${{ fromJSON("), job)
+            self.assertTrue(runner.endswith(") }}"), job)
+
+    def test_the_cloud_tier_stands_down_when_its_credit_is_spent(self):
+        """`CI_RUNNER_CLOUD_BUDGET` is the run.cloud mirror of `CI_HOSTED_BUDGET`.
+
+        The credit is finite and shared by the whole fleet, so the tier is
+        skipped by its own condition rather than discovered through a refused
+        job: a skip publishes a row the gate and the account below can name, and
+        the tiers behind it still run.
+        """
+        tier = self.workflow["jobs"]["ladder-runcloud"]
+        self.assertIn("vars.CI_RUNNER_CLOUD_LABELS != ''", tier["if"])
+        self.assertIn("vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted'", tier["if"])
+        # Skipping stays harmless only while the tiers behind it start on a
+        # skip; that contract is held above. This one holds the variable shape:
+        # the tier still runs the suite nowhere else, so a stale `available`
+        # costs a refused job and never a silently red suite.
+        self.assertEqual(tier["continue-on-error"], "true")
 
     def test_a_private_repository_never_starts_the_hosted_tier(self):
         # An exhausted hosted budget refuses the job before any step runs, so
@@ -563,6 +609,68 @@ class RunnerLadderTests(unittest.TestCase):
             "ladder-gate", "PY_GATE", self._nested_payload())
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn("succeeded on github-hosted", result.stdout)
+
+    @staticmethod
+    def _spent_budget_payload():
+        """The credit is spent: the shared tier stands down, the private one waits."""
+        return {"jobs": [
+            {"name": "CI / CI", "status": "in_progress", "conclusion": None,
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (self-hosted)", "status": "queued",
+             "conclusion": None, "steps": []},
+        ]}
+
+    @staticmethod
+    def _account_line(stdout, tier):
+        lines = [line for line in stdout.splitlines() if line.strip().startswith(tier + " ")]
+        return " | ".join(lines)
+
+    def test_gate_names_the_tier_that_never_got_a_runner(self):
+        """A run left waiting must say which tier and why, not show an empty queue.
+
+        This is the state the whole change exists for: the credit is spent, so
+        the shared tier never ran, and the private pool has not been picked up.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", self._spent_budget_payload(),
+            extra_env={"HOSTED_TIER": "false", "CLOUD_TIER": "true",
+                       "CLOUD_BUDGET": "exhausted", "BLACKSMITH_TIER": "false",
+                       "SELF_HOSTED_TIER": "true", "QUEUE_GRACE_MINUTES": "0"})
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("tier account (ladder order):", result.stdout)
+        self.assertIn("never got a runner", self._account_line(result.stdout, "self-hosted"))
+        self.assertIn("CI_RUNNER_CLOUD_BUDGET=exhausted",
+                      self._account_line(result.stdout, "runcloud"))
+        self.assertIn("CI_RUNNER_BLACKSMITH_LABELS is unset",
+                      self._account_line(result.stdout, "blacksmith"))
+        self.assertIn("No runner picked up the remaining tiers", result.stdout)
+        self.assertIn("self-hosted never started", result.stdout)
+        # The account is published before the run is called stuck, so it is
+        # readable while the run is still waiting too.
+        self.assertLess(result.stdout.index("tier account (ladder order):"),
+                        result.stdout.index("No runner picked up"))
+
+    def test_gate_accounts_for_every_tier_on_a_pass(self):
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", self._nested_payload(),
+            extra_env={"HOSTED_TIER": "true", "CLOUD_TIER": "true",
+                       "CLOUD_BUDGET": "available", "BLACKSMITH_TIER": "false",
+                       "SELF_HOSTED_TIER": "true"})
+        self.assertEqual(result.returncode, 0, result.stdout[-1500:])
+        self.assertIn("succeeded on github-hosted", result.stdout)
+        self.assertIn("ran the suite, passed",
+                      self._account_line(result.stdout, "github-hosted"))
+        # A tier that stood down for an earlier tier's verdict is not a failure.
+        self.assertIn("an earlier tier already passed",
+                      self._account_line(result.stdout, "runcloud"))
+        self.assertIn("CI_RUNNER_BLACKSMITH_LABELS is unset",
+                      self._account_line(result.stdout, "blacksmith"))
 
     def test_gate_ignores_a_failing_sibling_ladder(self):
         # Every ladder of the run shares one job list, so one real failure in
