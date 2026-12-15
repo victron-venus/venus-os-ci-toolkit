@@ -1951,10 +1951,19 @@ def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
             )
         validate_manual_workflow(path, workflow, vendored)
     for path in reusable:
-        callers = [name for name in allowed if f".github/workflows/{path.name}" in sources.get(name, "")]
+        # A vendored bundle is reached by whatever calls it, including the manual
+        # smoke test whose job is to prove the shipped copy works. Every other
+        # reusable workflow still needs a caller the policy declares.
+        reference = f".github/workflows/{path.name}"
+        reached_by = (
+            sources
+            if path.name.startswith("toolkit-")
+            else {name: sources[name] for name in allowed if name in sources}
+        )
+        callers = [name for name in reached_by if reference in reached_by[name]]
         if not callers:
             raise ValueError(
-                "Reusable workflow is not called by a declared workflow: " + str(path)
+                "Reusable workflow is not called by any workflow: " + str(path)
             )
 
 
