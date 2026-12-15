@@ -685,6 +685,7 @@
  "tests/test_verified_publication.py",
  "tests/test_version_plan.py",
  "tests/test_version_receipt.py",
+ "tests/test_version_state.py",
  "tests/test_versioned_release.py",
  "tests/test_workflow_contracts.py",
  "tests/test_workflow_hardening.py",
