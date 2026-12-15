@@ -275,6 +275,43 @@ def policy_pins(repository):
     return pins
 
 
+def recorded_policy_revision(repository):
+    """The toolkit revision `.release-policy.json` says the tree is rendered from."""
+    path = safe_path(repository, POLICY)
+    if not path.is_file():
+        return None
+    versioning = json.loads(path.read_text()).get("versioning")
+    if not isinstance(versioning, dict):
+        return None
+    revision = versioning.get("toolkit_revision")
+    return revision if isinstance(revision, str) and SHA.fullmatch(revision) else None
+
+
+def require_recorded_revision(repository, metadata):
+    """Refuse a render whose bundles would record a revision the policy does not.
+
+    The caller names the revision the bundle was rendered from and the policy
+    records the revision the tree is supposed to carry. When they disagree the
+    bundle is stale, and a check that only compares rendered bytes to stored
+    bytes sees nothing wrong: the render reproduces the old pin faithfully. That
+    is how a tree can be "pinned" and still run an older engine, so the mismatch
+    fails here instead, ahead of any bytes comparison.
+    """
+    declared = recorded_policy_revision(repository)
+    pinned = {entry["source_sha"] for entry in metadata.values()}
+    if not declared or not pinned - {declared}:
+        return
+    raise ValueError(
+        "Caller-local bundles record "
+        + ", ".join(sorted(pinned))
+        + " but .release-policy.json records "
+        + declared
+        + ": name the reviewed remote source in each caller job and re-run the"
+        " renderer, so the bundle that runs is the commit the policy records"
+        " (docs/WORKFLOW_DISTRIBUTION.md)."
+    )
+
+
 def rewrite_caller(bundle, original, relative, previous, pins):
     workflow = bundle.editor.load(original)
     if not isinstance(workflow, dict) or not isinstance(workflow.get("jobs"), dict):
@@ -351,6 +388,7 @@ def render_files(repository, toolkit, previous):
     # the residue of an earlier render, a revert or a hand copy.
     check_unrecorded_bundles(repository, directory, previous, bundle.files)
     files.update(bundle.files)
+    require_recorded_revision(repository, bundle.metadata)
     # The map is part of the lock schema: an empty object says "nothing is
     # locally patched", so a consumer can tell that from a generator which
     # dropped the declarations it was given.
