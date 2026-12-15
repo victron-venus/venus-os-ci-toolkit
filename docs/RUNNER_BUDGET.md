@@ -70,6 +70,15 @@ do not carry over; so is Ubicloud's month, and so is the reset.
 - **Hold.** A provider under its threshold is left exactly as it is. A
   measurement never restores a lever, because a person may have stood that
   provider down deliberately and a scheduled job must not overrule them.
+- **Held, and named as a disagreement.** When the lever already reads
+  `exhausted` but this pass measured the provider *under* its threshold, the pass
+  records that as its own decision with both figures in the reason — the measured
+  spend, the percentage and the lever it found — and writes nothing. The two can
+  both be true: an allowance spent before this month, a plan limit GitHub bills
+  differently, or a lever somebody set from the account's own count (the
+  `victron-venus` Blacksmith minutes of December 2026 are the worked example).
+  A silent pass that unblocked such a tier would spend an allowance the operator
+  knows is gone; a pass that hid it would leave the disagreement unread.
 - **Restore.** At 00:00 UTC on the first of the month — the reset job, which has
   no dependency on the measurement and so runs even when the measurement failed —
   every lever goes back to `available` at every level. It sets an absolute value
