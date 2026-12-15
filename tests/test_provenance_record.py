@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,29 @@ class ProvenanceRecordTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.write(".github/workflows/ci.yml", CALLER % PIN)
+        self.stub_git(("rev-parse", "--is-inside-work-tree"), "true", 0)
+        self.stub_git(("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"),
+                      "refs/remotes/origin/main", 0)
+        self.stub_git(("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"),
+                      PIN, 0)
+        self.stub_git(("cat-file", "-e", PIN + "^{commit}"), "", 0)
+        self.stub_git(("merge-base", "--is-ancestor", PIN, "refs/remotes/origin/main"), "", 0)
+
+    def stub_git(self, arguments, stdout, returncode):
+        """Answer one git query the way the checkout would, and record the call."""
+        real = installer._git  # type: ignore[attr-defined]
+        self.addCleanup(setattr, installer, "_git", real)
+        calls = getattr(self, "git_calls", [])
+        previous = getattr(installer, "_git")  # type: ignore[attr-defined]
+
+        def answer(directory, *given):
+            if tuple(given) == tuple(arguments):
+                calls.append(tuple(given))
+                return subprocess.CompletedProcess(["git", *given], returncode, stdout, "")
+            return previous(directory, *given)
+
+        installer._git = answer  # type: ignore[attr-defined]
+        self.git_calls = calls
 
     def write(self, name, content):
         path = self.root / name
@@ -102,6 +126,49 @@ class ProvenanceRecordTests(unittest.TestCase):
         policy = json.loads(text[".release-policy.json"])
         self.assertEqual(policy["versioning"]["toolkit_revision"], PIN)
         self.assertEqual(policy["toolkit_revision"], PIN)
+
+    def test_a_pin_that_is_not_on_the_default_branch_is_refused(self):
+        self.policy()
+        self.stub_git(("merge-base", "--is-ancestor", PIN, "refs/remotes/origin/main"), "", 1)
+        self.stub_git(("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"),
+                      OTHER, 0)
+        with self.assertRaises(ValueError) as caught:
+            installer.record_revision(self.root)  # type: ignore[attr-defined]
+        message = str(caught.exception)
+        self.assertIn(PIN, message)
+        self.assertIn(OTHER, message)
+        self.assertIn("this commit is not on main; record the merge commit after it lands", message)
+        self.assertNotIn("provenance", json.loads((self.root / ".release-policy.json").read_text()))
+
+    def test_a_pin_missing_from_the_checkout_is_refused(self):
+        self.policy()
+        self.stub_git(("cat-file", "-e", PIN + "^{commit}"), "", 1)
+        with self.assertRaises(ValueError) as caught:
+            installer.record_revision(self.root)  # type: ignore[attr-defined]
+        message = str(caught.exception)
+        self.assertIn(PIN, message)
+        self.assertIn("this commit is not on main; record the merge commit after it lands", message)
+
+    def test_a_pin_outside_a_git_checkout_is_refused(self):
+        self.policy()
+        self.stub_git(("rev-parse", "--is-inside-work-tree"), "", 127)
+        with self.assertRaises(ValueError) as caught:
+            installer.record_revision(self.root)  # type: ignore[attr-defined]
+        self.assertIn("not a git checkout", str(caught.exception))
+
+    def test_the_live_checkout_accepts_its_default_branch_head(self):
+        live = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"],
+            capture_output=True, text=True, check=False,
+        )
+        if live.returncode != 0:
+            self.skipTest("this checkout carries no origin/main")
+        ref, head = installer.default_branch_revision(ROOT)  # type: ignore[attr-defined]
+        self.assertTrue(ref)
+        installer.require_revision_on_default(head, ROOT)  # type: ignore[attr-defined]
+        with self.assertRaises(ValueError) as caught:
+            installer.require_revision_on_default("0" * 40, ROOT)  # type: ignore[attr-defined]
+        self.assertIn("does not exist in this checkout", str(caught.exception))
 
     def test_two_pins_are_refused_before_anything_is_written(self):
         self.policy()

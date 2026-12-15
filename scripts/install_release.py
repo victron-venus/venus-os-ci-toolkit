@@ -2923,6 +2923,67 @@ def require_record_matches_workflows(directory: Path) -> None:
     )
 
 
+def _git(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run one git query in the consumer checkout without touching the network."""
+    return subprocess.run(  # noqa: S603 - the arguments are literals, never shell text
+        ["git", "-C", str(directory), *arguments],
+        capture_output=True, text=True, check=False,
+    )
+
+
+def default_branch_revision(directory: Path) -> tuple[str, str]:
+    """Return the remote-tracking ref of the default branch and the commit it names."""
+    for candidate in (
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
+    ):
+        target = candidate
+        if candidate.endswith("refs/remotes/origin/HEAD"):
+            symbolic = _git(directory, "symbolic-ref", "--quiet", candidate)
+            if symbolic.returncode != 0 or not symbolic.stdout.strip():
+                continue
+            target = symbolic.stdout.strip()
+        resolved = _git(directory, "rev-parse", "--verify", "--quiet", target + "^{commit}")
+        if resolved.returncode == 0 and resolved.stdout.strip():
+            return target, resolved.stdout.strip()
+    return "", ""
+
+
+def require_revision_on_default(revision: str, directory: Path) -> None:
+    """Refuse a revision the default branch does not contain.
+
+    A pin to a commit that only exists on a branch dies at workflow validation
+    once the branch is squash-merged: the object is gone, so every rendered
+    `uses:` ref points at nothing and the run fails before a job starts.
+    """
+    if _git(directory, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        raise ValueError(
+            "Refusing to record " + revision + ": this tree is not a git checkout, "
+            "so the revision cannot be proven to be on the default branch"
+        )
+    ref, head = default_branch_revision(directory)
+    if not ref:
+        raise ValueError(
+            "Refusing to record " + revision + ": no default branch ref (origin/HEAD, "
+            "origin/main or origin/master) is available in this checkout"
+        )
+    if _git(directory, "cat-file", "-e", revision + "^{commit}").returncode != 0:
+        raise ValueError(
+            "The recorded revision " + revision + " does not exist in this checkout, "
+            "and " + ref + " is " + head + "; this commit is not on main; record the "
+            "merge commit after it lands"
+        )
+    if _git(directory, "merge-base", "--is-ancestor", revision, ref).returncode != 0:
+        raise ValueError(
+            "The recorded revision " + revision + " is not an ancestor of " + ref +
+            " (" + head + "); this commit is not on main; record the merge commit "
+            "after it lands"
+        )
+
+
 def record_revision(directory: Path) -> dict[str, str]:
     """Write the policy's recorded revision from the workflows that run it.
 
@@ -2940,6 +3001,7 @@ def record_revision(directory: Path) -> dict[str, str]:
             "); pin them to one revision before recording it"
         )
     revision = revisions.pop()
+    require_revision_on_default(revision, directory)
     path = directory / POLICY_FILE
     text = path.read_text(encoding="utf-8")
     policy = json.loads(text)
