@@ -101,8 +101,7 @@ class RunnerLadderTests(unittest.TestCase):
         It is the only thing any tier may wait on.
         """
         jobs = self.workflow["jobs"]
-        self.assertEqual(jobs["ladder-preflight"]["needs"] if "needs" in jobs["ladder-preflight"]
-                         else None, None)
+        self.assertIsNone(jobs["ladder-preflight"].get("needs"))
         self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-preflight"])
         for tier in TIERS:
             self.assertEqual(jobs[tier]["needs"], ["ladder-preflight"], tier)
