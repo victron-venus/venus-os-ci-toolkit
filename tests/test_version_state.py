@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
@@ -67,7 +67,7 @@ class VersionStateTests(unittest.TestCase):
         return self.root
 
     def git(self, *args):
-        return subprocess.run(
+        return subprocess.run(  # nosec B603 B607
             ["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True
         ).stdout.strip()
 
@@ -113,7 +113,7 @@ class VersionStateTests(unittest.TestCase):
         self.assertEqual(version_state.base_version(tree, legacy), "2.5.42")
 
     def test_importing_without_scripts_on_the_path_works(self):
-        completed = subprocess.run(
+        completed = subprocess.run(  # nosec B603
             [sys.executable, "-c",
              "import importlib.util, sys; "
              "spec = importlib.util.spec_from_file_location('probe', sys.argv[1]); "
