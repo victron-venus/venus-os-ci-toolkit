@@ -1947,6 +1947,7 @@ def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
             raise ValueError(f"Declared workflow is missing: {name}")
     reusable = []
     sources = {}
+    vendored = vendored_bundles(directory)
     for path in (directory / WORKFLOWS).glob("*.y*ml"):
         sources[path.name] = path.read_text()
         workflow = yaml.load(sources[path.name], Loader=yaml.BaseLoader) or {}
@@ -1964,12 +1965,21 @@ def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
                 "Declare the automatic workflow in validation_workflows or archive it: "
                 + str(path)
             )
-        validate_manual_workflow(path, workflow)
+        validate_manual_workflow(path, workflow, vendored)
     for path in reusable:
-        callers = [name for name in allowed if f".github/workflows/{path.name}" in sources.get(name, "")]
+        # A vendored bundle is reached by whatever calls it, including the manual
+        # smoke test whose job is to prove the shipped copy works. Every other
+        # reusable workflow still needs a caller the policy declares.
+        reference = f".github/workflows/{path.name}"
+        reached_by = (
+            sources
+            if path.name.startswith("toolkit-")
+            else {name: sources[name] for name in allowed if name in sources}
+        )
+        callers = [name for name in reached_by if reference in reached_by[name]]
         if not callers:
             raise ValueError(
-                "Reusable workflow is not called by a declared workflow: " + str(path)
+                "Reusable workflow is not called by any workflow: " + str(path)
             )
 
 
@@ -2005,24 +2015,53 @@ def validate_local_policy(directory: Path, policy: dict) -> None:
     validate_local_workflows(directory)
 
 
+def vendored_bundles(directory: Path) -> set[str]:
+    """The caller-local bundles this repository vendors at its recorded revision."""
+    path = directory / ".github/ci-toolkit-workflows.lock.json"
+    if not path.is_file():
+        return set()
+    lock = yaml.load(path.read_text(), Loader=yaml.BaseLoader) or {}
+    files = lock.get("files") if isinstance(lock, dict) else None
+    return set(files) if isinstance(files, dict) else set()
+
+
 def validate_local_workflows(directory: Path) -> None:
     """Allow only explicit manual jobs on an existing self-hosted runner."""
+    vendored = vendored_bundles(directory)
     for path in (directory / WORKFLOWS).glob("*.y*ml"):
-        validate_manual_workflow(path, yaml.load(path.read_text(), Loader=yaml.BaseLoader))
+        validate_manual_workflow(
+            path, yaml.load(path.read_text(), Loader=yaml.BaseLoader), vendored
+        )
 
 
-def validate_manual_workflow(path: Path, workflow: dict) -> None:
-    """Reject automatic triggers, reusable callers and hosted runners in one file."""
+def validate_manual_workflow(path: Path, workflow: dict, vendored=frozenset()) -> None:
+    """Keep a manual workflow on the local pool, calling only carried code.
+
+    A manual workflow may call a bundle this repository vendors at the revision
+    its lock records: a smoke test whose job is to prove a freshly vendored
+    bundle works cannot be required to avoid `uses:` without testing something
+    other than what ships. What it may not do is reach for code the repository
+    does not carry — a remote pin or a local file the lock does not record.
+    """
     if set(workflow.get("on", {})) != {"workflow_dispatch"}:
         raise ValueError(f"Archive unavailable automatic workflow: {path}")
     jobs = workflow.get("jobs", {})
     if not jobs:
         raise ValueError(f"Local workflow has no jobs: {path}")
     for job in jobs.values():
+        if "uses" in job:
+            reference = str(job["uses"])
+            carried = reference[len("./"):] if reference.startswith("./") else None
+            if carried not in vendored:
+                raise ValueError(
+                    "Archive or vendor a manual call this repository does not carry: "
+                    f"{reference} in {path}"
+                )
+            continue
         runner = job.get("runs-on", [])
         labels = [runner] if isinstance(runner, str) else runner
         # A single runs-on string may select the label inside an expression.
-        if "uses" in job or not any("self-hosted" in str(label) for label in labels):
+        if not any("self-hosted" in str(label) for label in labels):
             raise ValueError(f"Archive unavailable hosted workflow: {path}")
 
 
