@@ -59,6 +59,15 @@ every other declaration in the map, and delete the bundle only when no caller
 declares it any more; the regenerated lock then carries `"local": {}` once no
 declaration remains.
 
+A toolkit workflow the consumer's release policy pins is not distributed this
+way. `scripts/install_release.py` writes the fuzz and coverage call as a remote
+reference at the revision `.release-policy.json` records, and the consumer's
+vendored `scripts/workflow_contracts.py` requires the wrapper, the runtime and
+the policy to name one revision. The generator therefore leaves such a reference
+exactly as written, refuses one that names another revision, and refuses a
+vendored copy of that workflow: the policy is where that revision lives, and a
+second record of it is the drift the contracts check exists to catch.
+
 For an upgrade, change the **caller job's** local `uses` back to the reviewed
 upstream reference with its new full SHA, then regenerate. The generator updates
 the lock, follows the new complete dependency graph and retires unused copies.
@@ -67,7 +76,46 @@ references regenerate from their recorded original sources without a network
 request. A changed distribution has its own consumer commit; its SHA is not the
 upstream source SHA.
 
-## Switch either way
+## Adopt a tree that has never been adopted
+
+A consumer that carries `toolkit-<workflow>-<source-SHA>.yml` files and no
+`ci-toolkit-workflows.lock.json` cannot be rendered at all: the generator refuses
+the first local reference it cannot account for (`Untracked generated workflow
+reference`), because nothing in the tree says which source that file came from.
+That is not a tree that is wrong; it is a tree that was never adopted. `--adopt`
+is the one deliberate way in, and it is not a relaxation of the caller check:
+
+```sh
+python scripts/vendor_workflows.py /path/to/consumer --toolkit-repository /path/to/toolkit --adopt
+```
+
+Adoption reads the ledger out of the tree instead of assuming it. Every caller's
+own reference already names its pin — in the generated file name, in the
+`# Source:` header the generator writes above it, or in a remote `uses:` line —
+and every one of them is rendered from the toolkit at that revision. The lock is
+then written from that render, not from the files it found, so:
+
+- a bundle the caller copied and never edited is captured byte for byte;
+- a bundle someone edited by hand is replaced with its pinned source and named
+  as replaced, rather than recorded as the tree's state;
+- a file that uses the toolkit prefix but names no toolkit source is declared in
+  the lock's `local` map and left byte-identical, because it is the consumer's
+  own workflow;
+- the lock records every call, generated file, content hash and local
+  declaration, and `--check` answers `changed 0` on the same tree afterwards.
+
+Adoption refuses instead of guessing. It refuses a tree that already has a lock
+(that tree is adopted; re-render it), a reference to a workflow the toolkit does
+not publish at that revision, a revision the local clone does not hold, a
+reference to a file that is not there, a bundle whose name and source disagree,
+and a tree whose callers name one workflow at two revisions — two pins for one
+workflow is a decision nobody has made, and recording either one would freeze
+it. It deletes nothing and writes nothing until every reference has resolved.
+
+Commit the lock, the rendered bundles and the rewritten callers together, then
+review the diff — the callers move to local paths, which is the distribution
+this generator maintains.
+
 
 For a qualified private repository, set its three label variables to JSON arrays
 containing the actual ARC scale-set name for each role. Do not append generic
