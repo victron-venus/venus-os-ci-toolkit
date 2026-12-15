@@ -2255,6 +2255,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     mark_detached_provenance(files, policy)
     for name in (
         "version_plan",
+        "version_state",
         "versioned_release",
         "release_create",
         "prepare_version",
