@@ -192,7 +192,6 @@ class RenderedWorkflowTests(unittest.TestCase):
                 continue
             if value in resolvers:
                 continue
-            roles = tuple(runner_tiers.ROLES)
             carries = (
                 "vars.CI_RUNNER_" in value
                 or "vars.CI_CLOSER_LABELS" in value

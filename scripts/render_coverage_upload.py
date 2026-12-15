@@ -203,7 +203,9 @@ PYTHON
         + hashlib.sha256(source.encode()).hexdigest()
         + "\n"
         + "# Only uploader-step failures may be informational; artifact/report failures always fail.\n"
-        + yaml.dump(workflow, Dumper=Dumper, sort_keys=False, width=1000)
+        # Runner expressions run past 1000 columns; folding one mid-scalar
+        # makes strict YAML readers reject the continuation line.
+        + yaml.dump(workflow, Dumper=Dumper, sort_keys=False, width=2 ** 16)
     )
     references = {
         f"{pin['packageName']}@{pin['digest']}": pin["version"]
