@@ -146,7 +146,10 @@ provider registers nothing until it claims a job, so a missing registration ther
 is normal and those tiers are left to their budgets; a token that cannot read the
 runner inventory answers `unknown`, which attempts the tier, because this refuses
 what it can prove and never what it cannot see. The gate's account names the
-refusal in the same row as the tier it belongs to.
+refusal in the same row as the tier it belongs to, and names **every** reason that
+applies to a tier — a tier that is both out of allowance and unable to serve the
+platform says both, so one fact never hides the other, and the hosted tier says
+which platform it could not serve instead of reporting itself absent.
 
 The gate is also bounded. While nothing has passed and every remaining tier is
 still queued, it gives up after `queue-grace-minutes` (60 by default) and reports
