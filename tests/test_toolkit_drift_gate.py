@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -84,6 +85,43 @@ class ToolkitDriftGateTests(unittest.TestCase):
     def test_an_undeclared_gate_is_not_rendered(self):
         files = self.declared("ci.yml")
         self.assertNotIn(GATE, files)
+
+    def test_the_toolkits_own_tree_is_checked_by_its_own_renderer(self):
+        # The toolkit repository is the source its record names, so it proves its
+        # tree against this checkout's renderer rather than a checkout of the record.
+        policy = json.loads((ROOT / ".release-policy.json").read_text())
+        gate = installer.drift_workflow(policy)
+        self.assertEqual(gate, (ROOT / GATE).read_text())
+        self.assertIn('python3 scripts/install_release.py "$GITHUB_WORKSPACE" '
+                      "--vendored-check --check", gate)
+        self.assertNotIn(".toolkit", gate)
+
+    def test_a_consumer_keeps_the_recorded_revision_checkout(self):
+        gate = installer.drift_workflow(self.policy)
+        self.assertIn("ref: ${{ steps.revision.outputs.revision }}", gate)
+        self.assertIn("python3 .toolkit/scripts/install_release.py", gate)
+
+    def test_the_source_tree_is_not_proven_against_its_own_record(self):
+        with (
+            mock.patch.object(installer, "require_record_matches_workflows"),
+            mock.patch.object(
+                installer, "require_recorded_revision",
+                side_effect=AssertionError("the source tree is not a consumer"),
+            ),
+        ):
+            self.assertTrue(installer.check_vendored(ROOT))
+
+    def test_a_consumer_is_proven_against_its_record(self):
+        with (
+            mock.patch.object(installer, "require_record_matches_workflows"),
+            mock.patch.object(
+                installer, "require_recorded_revision",
+                side_effect=ValueError("recorded revision differs"),
+            ) as recorded,
+        ):
+            with self.assertRaisesRegex(ValueError, "recorded revision differs"):
+                installer.check_vendored(self.root)
+            recorded.assert_called_once()
 
     def test_a_hand_edit_to_the_generated_gate_is_drift(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
