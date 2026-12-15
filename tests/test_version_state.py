@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -147,6 +149,42 @@ class VersionStateTests(unittest.TestCase):
         root = self.tree()
         version_state.bump(root, policy(), "1.3.0")
         self.assertFalse(version_state.bump(root, policy(), "1.3.0")[0]["changed"])
+
+    def test_a_tar_member_with_an_unsafe_path_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact = Path(temporary) / "demo-1.0.0.tar.gz"
+            with tarfile.open(artifact, "w:gz") as archive:
+                payload = b"metadata"
+                info = tarfile.TarInfo("../PKG-INFO")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with self.assertRaisesRegex(version_state.VersionStateError, "unsafe path"):
+                version_state._sdist_version(artifact)
+            with self.assertRaises(version_state.VersionStateError):
+                version_state.artifact_version(artifact)
+
+    def test_a_tar_member_over_the_size_cap_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact = Path(temporary) / "demo-1.0.0.tar.gz"
+            with tarfile.open(artifact, "w:gz") as archive:
+                payload = b"x" * 16
+                info = tarfile.TarInfo("PKG-INFO")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with tarfile.open(artifact, "r:*") as archive:
+                member = version_state._single_member(archive, "PKG-INFO", "PKG-INFO")
+                with self.assertRaisesRegex(version_state.VersionStateError, "larger than"):
+                    version_state._read_member(archive, member, 8)
+
+    def test_an_npm_channel_artifact_is_read_without_extracting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact = Path(temporary) / "demo-1.2.3.tgz"
+            with tarfile.open(artifact, "w:gz") as archive:
+                payload = json.dumps({"version": "1.2.3"}).encode()
+                info = tarfile.TarInfo("package/package.json")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            self.assertEqual(version_state.artifact_version(artifact), "1.2.3")
 
     def test_bump_refuses_a_placeholder(self):
         root = self.tree()
