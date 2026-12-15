@@ -258,9 +258,13 @@ class FakeClient:
         self.job_calls = 0
         self.calls = 0
         self.variables = {}
+        self.public = {repo["full_name"] for repo in repositories if not repo.get("private", True)}
 
     def account_repositories(self, account):
         return self.repositories
+
+    def is_public(self, full_name):
+        return full_name in self.public
 
     def runs_since(self, full_name, since, max_runs):
         return self.runs.get(full_name, [])[:max_runs]
@@ -290,6 +294,29 @@ def job(labels, minutes, completed=True):
             "started_at": "2026-12-01T10:00:00Z",
             "completed_at": ("2026-12-01T%02d:%02d:00Z" % (10 + minutes // 60, minutes % 60)
                              if completed else None)}
+
+
+class WhatAPassMeasuresTests(unittest.TestCase):
+    """The scheduled pass names no repository, so the account list is the default."""
+
+    def setUp(self):
+        self.repositories = [{"full_name": "victron-venus/a", "private": False},
+                             {"full_name": "victron-venus/b", "private": True}]
+        self.client = FakeClient(self.repositories, {}, {})
+
+    def test_an_unnarrowed_pass_measures_every_repository_the_account_resolved(self):
+        resolved = budget.measured_repositories(self.client, [], self.repositories)
+        self.assertEqual(resolved, self.repositories)
+
+    def test_the_visibility_a_whole_account_pass_measures_by_is_the_one_it_listed(self):
+        resolved = budget.measured_repositories(self.client, [], self.repositories)
+        self.assertEqual({entry["full_name"]: entry["private"] for entry in resolved},
+                         {"victron-venus/a": False, "victron-venus/b": True})
+
+    def test_a_narrowed_pass_asks_the_api_which_repositories_are_public(self):
+        resolved = budget.measured_repositories(self.client, ["victron-venus/b"],
+                                               self.repositories)
+        self.assertEqual(resolved, [{"full_name": "victron-venus/b", "private": True}])
 
 
 class MeasureTests(unittest.TestCase):

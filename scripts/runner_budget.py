@@ -522,6 +522,20 @@ def _measure_run(client, full_name, run, private, unmetered):  # NOSONAR - one r
                     "cost": cost, "minutes": minutes, "jobs": counts, "last": latest}
 
 
+def measured_repositories(client, named, repositories):
+    """What this pass measures: the repositories it was told to, or the account's.
+
+    A narrowed pass names repositories, and their visibility decides whether
+    hosted minutes are billed. A whole-account pass takes the list the account
+    resolved, which already carries it — asking the API again for a visibility
+    it has just read is one call per repository for nothing.
+    """
+    if named:
+        return [{"full_name": name, "private": not client.is_public(name)} for name in named]
+    return [{"full_name": entry["full_name"], "private": bool(entry.get("private"))}
+            for entry in repositories]
+
+
 def measure_account(client, *, threshold_percent, since, cache, allowances,
                     max_runs, workers=8, api_budget=4000, repositories=None):
     """One account's month: every completed job of every run, by label family.
@@ -709,8 +723,7 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
             planned = restore(scope, providers)
             report = {"accounts": {}, "repositories": len(repositories)}
         else:
-            narrowed = [{"full_name": name, "private": not client.is_public(name)}
-                        for name in options.repository] or None
+            narrowed = measured_repositories(client, options.repository, repositories)
             measured = measure_account(
                 client, threshold_percent=options.threshold,
                 since=options.since or month_start(), cache=cache.setdefault(account, {}),
