@@ -31,11 +31,13 @@ SANDBOX_RUNTIMES = (SHARED_RUNTIME, EXCLUSIVE_RUNTIME)
 NUC_RUNTIME = 'victron-private-nuc-kvm'
 # The broker's container lane runs a Pod of the same gVisor runtime class that is
 # not an ARC worker: no EphemeralRunner, no ARC identity labels and the broker's
-# own ServiceAccount. Exactly this namespace and this runtime class are delegated
-# to the broker container policy that k3s-self-healing records in
-# `deployments/10-private-runners/nuc-capacity`; every other namespace keeps the
-# complete contract below.
-BROKER_NAMESPACE = 'jit-runner-broker'
+# own ServiceAccount. It lives in its own namespace because the Pod needs the
+# namespace's Pod Security level to admit the daemon the ARC worker also runs,
+# while the broker's own namespace stays `restricted`. Exactly this namespace and
+# this runtime class are delegated to the broker container policy that
+# k3s-self-healing records in `deployments/10-private-runners/nuc-capacity`;
+# every other namespace keeps the complete contract below.
+BROKER_NAMESPACE = 'jit-runner-broker-containers'
 SCOPE_LABEL = 'private-runners.github.io/scope'
 ARCH_LABEL = 'kubernetes.io/arch'
 ADMISSION_API = 'admissionregistration.k8s.io/v1'
