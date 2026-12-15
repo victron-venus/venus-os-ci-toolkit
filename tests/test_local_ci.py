@@ -150,6 +150,44 @@ class LocalCITests(unittest.TestCase):
         )
         self.assertEqual(len(installer.render(self.root)), 3)
 
+    def test_the_awkward_local_shape_renders_end_to_end(self):
+        """One fixture for every rule the local shape touches, run through render().
+
+        A declared validator, a manual smoke test that calls the bundle this
+        repository vendors, and an undeclared-but-live automatic workflow all
+        exercise different checks in the same tree. Rendering it once says
+        whether the shape is admitted everywhere at once, instead of surfacing
+        one enforcement point per fix.
+        """
+        self.self_hosted()
+        bundle = "toolkit-runner-smoke-" + "a" * 40 + ".yml"
+        (self.root / ".github/ci-toolkit-workflows.lock.json").write_text(
+            json.dumps({"schema": 1, "files": {f".github/workflows/{bundle}": {}}})
+        )
+        self.workflow(
+            bundle,
+            "on:\n  workflow_call:\njobs:\n  smoke:\n    runs-on: [self-hosted, ci]\n",
+        )
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
+            f"    uses: ./.github/workflows/{bundle}\n",
+        )
+        rendered = installer.render(self.root)
+        # The declared validator and the manual caller are already in the tree:
+        # the render must admit both rather than generate anything for them.
+        self.assertTrue((self.root / ".github/workflows/dependency-validation.yml").is_file())
+        self.assertTrue((self.root / ".github/workflows/runner-smoke.yml").is_file())
+        self.assertNotIn("runner-smoke.yml", " ".join(rendered))
+        # The same tree, with one automatic workflow nobody declared: refused,
+        # and by name, so a reader knows which list to review.
+        self.workflow(
+            "release-bot.yml",
+            "on:\n  schedule:\njobs:\n  bot:\n    runs-on: [self-hosted, ci]\n",
+        )
+        with self.assertRaisesRegex(ValueError, "release-bot.yml"):
+            installer.render(self.root)
+
     def test_self_hosted_refuses_an_undeclared_automatic_workflow(self):
         """A new automatic workflow needs a reviewed policy declaration."""
         self.self_hosted()
