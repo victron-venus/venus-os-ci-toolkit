@@ -351,6 +351,27 @@ local version (`0.0.0+state`) for Python inputs, a semver prerelease
 metadata that accepts only numeric components. A local version is not publishable:
 PyPI must not accept local version identifiers.
 
+### Apple project files
+
+Xcode project metadata is two different types derived from the same authored
+number. `MARKETING_VERSION`, `CFBundleShortVersionString` and an XcodeGen
+`settings.base` mapping take the dotted base (`value: "base"`), while
+`CURRENT_PROJECT_VERSION` and `CFBundleVersion` take the bounded numeric
+projection of the allocated build number (`value: "apple-build"`). Counter
+declarations carry `1` in the committed tree: the number is an allocation the
+ledger owns, `stamp` rewrites it immediately before compilation, and `guard`
+proves the packaged bundle instead. A counter is never derived from the base.
+
+`pbxproj` edits require an exact 24-character configuration UUID in `package` and
+change one numeric assignment inside that configuration only. Structure, quoting
+and ordering are preserved byte for byte, and the editor refuses instead of
+guessing when the UUID names no configuration, the key is absent, the key appears
+more than once, or the value falls outside Apple's numeric limits. A project file
+whose versions are generated from a checked-in XcodeGen `project.yml` declares the
+YAML inputs (`format: "yaml"`, dotted `field`) instead of the generated project, so
+the toolkit never edits generated output; the same refusals apply to a missing,
+duplicated or flow-style YAML key.
+
 `VERSION` is the only file a bump touches, and the preparation PR holds one line:
 
 ```bash
