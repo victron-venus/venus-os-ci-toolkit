@@ -78,7 +78,7 @@ Source references:
 
 Use `VENUS_STRICT_TLS=1` for `scripts/check_renovate_credentials.py` and
 `scripts/install-age-for-tests.py`. This explicitly selected profile requires
-OpenSSL 3, retains normal certificate and DNS-name validation, requires TLS 1.2
+OpenSSL 3 or newer, retains normal certificate and DNS-name validation, requires TLS 1.2
 or newer and raises the OpenSSL security level to at least 3 without lowering a
 stricter platform default. Its conservative thresholds include RSA at least
 3072 bits and elliptic curves at least 256 bits. Static RSA key exchange is
