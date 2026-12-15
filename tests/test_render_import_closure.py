@@ -73,6 +73,20 @@ class RenderImportClosureTests(unittest.TestCase):
                 missing[path] = absent
         self.assertEqual(missing, {}, f"Rendered files import modules the renderer does not ship: {missing}")
 
+    def test_the_contracts_bring_their_imports(self):
+        """`workflow_contracts.validate()` imports the proof validator."""
+        files = {
+            "scripts/workflow_contracts.py": (ROOT / "scripts/workflow_contracts.py").read_text()
+        }
+        installer.deliver_contract_modules(files)  # type: ignore[attr-defined]
+        self.assertIn("scripts/release_proven_head.py", files)
+        self.assertIn("scripts/async_process.py", files)
+
+    def test_a_render_without_the_contracts_stays_alone(self):
+        files = {"scripts/example.py": "print('hi')\n"}
+        installer.deliver_contract_modules(files)  # type: ignore[attr-defined]
+        self.assertEqual(sorted(files), ["scripts/example.py"])
+
     def test_the_state_module_is_part_of_the_render(self):
         files = render_map()
         self.assertIn("scripts/version_state.py", files)
