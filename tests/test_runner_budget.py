@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
@@ -294,6 +295,57 @@ def job(labels, minutes, completed=True):
             "started_at": "2026-12-01T10:00:00Z",
             "completed_at": ("2026-12-01T%02d:%02d:00Z" % (10 + minutes // 60, minutes % 60)
                              if completed else None)}
+
+
+class TransientNetworkTests(unittest.TestCase):
+    """A pass reads thousands of listings; one dropped handshake is not an answer."""
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+            self.headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *rest):
+            return False
+
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+    def setUp(self):
+        # The real client: FakeClient overrides `request`, which is the method
+        # under test here.
+        self.client = budget.Client("a-token")
+
+    def test_a_dropped_connection_is_retried_and_the_answer_is_returned(self):
+        answers = [budget.urllib.error.URLError("nodename nor servname provided"),
+                   self.Response({"login": "victron-venus"})]
+        with unittest.mock.patch.object(budget.urllib.request, "urlopen",
+                                        side_effect=answers), \
+                unittest.mock.patch.object(budget.time, "sleep") as slept:
+            self.assertEqual(self.client.request("GET", "/user"), {"login": "victron-venus"})
+        self.assertEqual(slept.call_count, 1)
+
+    def test_a_wire_that_never_answers_fails_by_name_rather_than_looping(self):
+        with unittest.mock.patch.object(budget.urllib.request, "urlopen",
+                                        side_effect=budget.urllib.error.URLError("timed out")), \
+                unittest.mock.patch.object(budget.time, "sleep"):
+            with self.assertRaises(budget.Failure) as caught:
+                self.client.request("GET", "/user")
+        self.assertIn("after 4 attempts", str(caught.exception))
+
+    def test_an_http_status_is_not_retried_here(self):
+        refused = budget.urllib.error.HTTPError("https://api.github.com/user", 401,
+                                               "Unauthorized", {}, None)
+        with unittest.mock.patch.object(budget.urllib.request, "urlopen",
+                                        side_effect=refused) as opened, \
+                unittest.mock.patch.object(budget.time, "sleep") as slept:
+            with self.assertRaises(budget.Failure):
+                self.client.request("GET", "/user")
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(slept.call_count, 0)
 
 
 class LeverReadTests(unittest.TestCase):
