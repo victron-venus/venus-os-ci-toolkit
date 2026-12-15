@@ -151,6 +151,20 @@ class RunnerLadderTests(unittest.TestCase):
         # The closer still follows the gate: a decided run has nothing to wait on.
         self.assertEqual(jobs["ladder-run-closer"]["needs"], ["ladder-gate"])
 
+    def test_the_gate_capability_map_arrives_as_one_json_document(self):
+        """The gate parses it as JSON, so a kept newline is a hard failure.
+
+        A folded YAML scalar keeps its newlines when a continuation line is more
+        indented than the first, which is exactly how run 49678159279 died:
+        `json.decoder.JSONDecodeError: Extra data: line 2 column 2`.
+        """
+        env = self.workflow["jobs"]["ladder-gate"]["steps"][0]["env"]["CAPABILITY"]
+        self.assertNotIn("\n", env)
+        self.assertEqual(env.count('": ${{'), 6)
+        import re
+        stripped = re.sub(r"\$\{\{.*?\}\}", "true", env)
+        self.assertEqual(len(json.loads(stripped)), 6)
+
     def test_the_gate_reads_the_same_capability_table_the_tiers_do(self):
         """The gate names a capability refusal, so its copy cannot drift.
 
