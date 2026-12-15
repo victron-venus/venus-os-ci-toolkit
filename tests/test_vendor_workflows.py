@@ -435,3 +435,60 @@ class AdoptionTests(Fixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PolicyRevisionTests(Fixture, unittest.TestCase):
+    """Prove the check cannot bless a bundle older than the recorded revision."""
+
+    def declare(self, revision):
+        (self.consumer / ".release-policy.json").write_text(
+            json.dumps({"versioning": {"toolkit_revision": revision}})
+        )
+
+    def move_toolkit(self):
+        self.write_source("child.yml", "on: {workflow_call: {}}\njobs:\n  test:\n"
+                                       "    runs-on: ubuntu-latest\n")
+        return self.commit()
+
+    def test_a_bundle_recording_the_policy_revision_checks_clean(self):
+        self.apply()
+        self.declare(self.revision)
+        self.assertEqual(self.change_set(), set())
+
+    def test_a_hand_frozen_bundle_fails_once_the_policy_moves_on(self):
+        """The render reproduces the old pin faithfully, so bytes alone say nothing."""
+        self.apply()
+        self.declare(self.revision)
+        newer = self.move_toolkit()
+        self.declare(newer)
+        with self.assertRaisesRegex(ValueError, "Caller-local bundles record"):
+            self.change_set()
+
+    def test_the_check_command_exits_non_zero_on_a_frozen_bundle(self):
+        self.apply()
+        self.declare(self.revision)
+        newer = self.move_toolkit()
+        self.declare(newer)
+        result = subprocess.run(
+            [sys.executable, str(Path(vendor.__file__)), "--check",
+             "--toolkit-repository", str(self.source), str(self.consumer)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Caller-local bundles record", result.stderr)
+
+    def test_the_upgrade_path_renders_the_policy_revision(self):
+        """Lifting the caller to the reviewed remote source lands the new bundle."""
+        self.apply()
+        self.declare(self.revision)
+        newer = self.move_toolkit()
+        self.declare(newer)
+        self.caller.write_text(
+            "on: push\njobs:\n  ci:\n    uses: " + vendor.UPSTREAM + "parent.yml@" + newer + "\n"
+        )
+        files, stale = vendor.render(self.consumer, self.source)
+        bundle = vendor.WORKFLOWS + vendor.local_name("parent.yml", newer)
+        self.assertIn(bundle, files)
+        self.assertIn(newer, files[bundle])
+        self.assertIn(vendor.WORKFLOWS + vendor.local_name("parent.yml", self.revision), stale)
+        self.assertNotIn(bundle, stale)
