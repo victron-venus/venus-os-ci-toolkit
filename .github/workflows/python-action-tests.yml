@@ -1,13 +1,44 @@
 # Keep native OS coverage separate from generic Ubuntu runner routing.
 # Python tooling uses macOS x64; secret recovery requires official ARM64 crypto wheels.
+# The macOS and Windows legs are the only proof of these surfaces, so they run when
+# one of them changes and stand down when the complete diff reaches none of them.
 name: Python action compatibility
 on:
   workflow_call: {}
 permissions:
   contents: read
 jobs:
+  # One verdict for every leg below: did this change reach what they observe?
+  # A red or missing classifier runs them; only a successful, explicit "false" stops.
+  platform-scope:
+    name: Platform change scope
+    uses: ./.github/workflows/change-scope.yml
+    with:
+      platform-paths: >-
+        [
+          "actions/setup-python/",
+          "tests/fixtures/",
+          "tests/conftest.py",
+          "tests/test_secret_age_installation.py",
+          "tests/test_secret_bootstrap.py",
+          "tests/test_secret_catalog_delivery.py",
+          "tests/test_secret_control.py",
+          "tests/test_secret_control_age_integration.py",
+          "tests/test_secret_drill.py",
+          "tests/test_secret_github.py",
+          "tests/test_secret_materialize.py",
+          "tests/test_secret_oci_sdk.py",
+          "tests/test_secret_recovery.py",
+          "tools/secret_control/",
+          "scripts/install-age-for-tests.py",
+          "deploy/secret-bootstrap/",
+          ".github/workflows/python-action-tests.yml",
+          ".github/action-pins.json"
+        ]
   secret-control-contracts:
     name: Secret recovery (${{ matrix.os }}, ${{ matrix.python }})
+    needs: platform-scope
+    if: ${{ !cancelled() && (needs.platform-scope.result != 'success' || needs.platform-scope.outputs.platform != 'false') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -61,6 +92,8 @@ jobs:
 
   python-action-contracts:
     name: Python action (${{ matrix.os }}, ${{ matrix.python }})
+    needs: platform-scope
+    if: ${{ !cancelled() && (needs.platform-scope.result != 'success' || needs.platform-scope.outputs.platform != 'false') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -97,6 +130,8 @@ jobs:
 
   python-remote-action:
     name: Downloaded Python action (${{ matrix.os }})
+    needs: platform-scope
+    if: ${{ !cancelled() && (needs.platform-scope.result != 'success' || needs.platform-scope.outputs.platform != 'false') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:

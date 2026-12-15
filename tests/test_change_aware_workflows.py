@@ -721,6 +721,11 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
         return rendered(installer.release(config))
 
     def scope(self, job, event="push", force=False):
+        """Execute the generated scope command and return the docs verdict."""
+        written = self.scope_raw(job, event, force)
+        return {key: written[key] for key in ("run", "reason")}
+
+    def scope_raw(self, job, event="push", force=False):
         """Execute the generated scope command with controlled event inputs."""
         step = next(step for step in job["steps"] if step.get("id") == "scope")
         output = self.root / "github-output"
@@ -750,6 +755,11 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
+    def scope_outputs(self, job, event="push", force=False):
+        """The full output channel: both verdicts, not only the docs one."""
+        written = self.scope_raw(job, event, force)
+        return written
+
     def test_without_explicit_opt_in_docs_keep_full_ci_and_release_preparation(self):
         """Upgrading a legacy consumer must not silently skip its docs builds/betas."""
         config = policy()
@@ -758,6 +768,13 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
             jobs = rendered(renderer(config))["jobs"]
             outputs = self.scope(jobs["scope"])
             self.assertEqual(outputs, {"run": "true", "reason": "forced"})
+            # The generated gate scope declares no platform surface, so the second
+            # verdict stays shut: only the reusable workflow may open that question.
+            full = self.scope_outputs(jobs["scope"])
+            self.assertEqual(
+                (full["platform"], full["platform_reason"]),
+                ("true", "forced"),
+            )
             values = {name: {"result": "success", "outputs": {}} for name in jobs}
             values["scope"]["outputs"] = outputs
             for name, job in jobs.items():
