@@ -326,13 +326,16 @@ def render(repository, toolkit):
 
 def toolkit_tree(toolkit, revision):
     """The workflow names the toolkit publishes at one revision."""
+    if not SHA.fullmatch(revision):
+        raise ValueError("Revisions must be a full immutable commit SHA")
     executable = shutil.which("git")
     if not executable:
         raise ValueError("Git is required to read the pinned source")
-    # No shell, remote access or caller-controlled Git options; revision is bounded.
+    # No shell, remote access or caller-controlled Git options; the revision is
+    # one validated argument and the path is a fixed one.
     return subprocess.run(  # nosec B603
-        [executable, "-C", str(toolkit), "ls-tree", "--name-only",
-         f"{revision}:{WORKFLOWS.rstrip('/')}"],
+        [executable, "--no-pager", "-C", str(toolkit), "ls-tree", "-r", "--name-only",
+         revision, "--", WORKFLOWS.rstrip("/")],
         capture_output=True, text=True,
     )
 
@@ -348,9 +351,11 @@ def published_source(toolkit, stem, revision):
     listed = toolkit_tree(toolkit, revision)
     if listed.returncode:
         raise ValueError("Unknown toolkit revision: " + revision)
+    prefix = WORKFLOWS.rstrip("/") + "/"
     names = [
-        entry for entry in listed.stdout.split()
-        if Path(entry).stem == stem and NAME.fullmatch(entry)
+        entry[len(prefix):] for entry in listed.stdout.split()
+        if entry.startswith(prefix) and Path(entry).stem == stem
+        and NAME.fullmatch(entry[len(prefix):])
     ]
     if not names:
         raise ValueError(f"Toolkit does not publish {stem} at {revision}")
@@ -378,6 +383,29 @@ def bundle_source(toolkit, path):
     return published_source(toolkit, Path(header.group(1)).stem, header.group(2))
 
 
+def adopt_call(repository, toolkit, reference):
+    """What one caller job says about its pin: a source, a local file or neither."""
+    if not isinstance(reference, str):
+        return None, None
+    if reference.startswith(UPSTREAM):
+        return remote_ref(reference), None
+    if not reference.startswith("./" + WORKFLOWS + "toolkit-"):
+        return None, None
+    referenced = reference[len("./"):]
+    target = safe_path(repository, referenced)
+    if not target.is_file():
+        raise ValueError("Missing locally referenced workflow: " + referenced)
+    source = bundle_source(toolkit, target)
+    if source is None:
+        return None, referenced
+    if local_name(*source) != target.name:
+        raise ValueError(
+            "Locally referenced workflow is not named for its source: "
+            f"{referenced} would be " + WORKFLOWS + local_name(*source)
+        )
+    return source, None
+
+
 def adopt_ledger(repository, toolkit):
     """The lock a tree that was never adopted already implies.
 
@@ -402,31 +430,12 @@ def adopt_ledger(repository, toolkit):
         if not isinstance(jobs, dict):
             raise ValueError("Invalid caller workflow: " + relative)
         for job_id, job in jobs.items():
-            reference = job.get("uses", "") if isinstance(job, dict) else ""
-            if not isinstance(reference, str):
-                continue
-            if reference.startswith(UPSTREAM):
-                expected = remote_ref(reference)
-                if expected:
-                    sources.setdefault(expected[0], {}).setdefault(expected[1], []).append(relative)
-            elif reference.startswith("./" + WORKFLOWS + "toolkit-"):
-                referenced = reference[len("./"):]
-                target = safe_path(repository, referenced)
-                if not target.is_file():
-                    raise ValueError("Missing locally referenced workflow: " + referenced)
-                source = bundle_source(toolkit, target)
-                if source is None:
-                    previous["local"].setdefault(relative, {})[job_id] = referenced
-                    continue
-                if local_name(*source) != target.name:
-                    raise ValueError(
-                        "Locally referenced workflow is not named for its source: "
-                        + f"{referenced} would be " + WORKFLOWS + local_name(*source)
-                    )
+            source, declared = adopt_call(repository, toolkit, job.get("uses", "") if isinstance(job, dict) else "")
+            if declared:
+                previous["local"].setdefault(relative, {})[job_id] = declared
+            elif source:
                 sources.setdefault(source[0], {}).setdefault(source[1], []).append(relative)
-                previous["calls"].setdefault(relative, {})[job_id] = (
-                    UPSTREAM + source[0] + "@" + source[1]
-                )
+                previous["calls"].setdefault(relative, {})[job_id] = UPSTREAM + source[0] + "@" + source[1]
     for name, revisions in sorted(sources.items()):
         if len(revisions) > 1:
             raise ValueError(

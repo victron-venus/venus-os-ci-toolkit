@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import vendor_workflows as vendor
 
 
-class Fixture(unittest.TestCase):
+class Fixture:
     """A toolkit clone at one commit and a consumer tree calling it remotely."""
 
     def setUp(self):
@@ -58,7 +58,7 @@ class Fixture(unittest.TestCase):
         } | stale
 
 
-class VendorWorkflowsTests(Fixture):
+class VendorWorkflowsTests(Fixture, unittest.TestCase):
     def test_complete_closure_and_idempotence(self):
         first = self.apply()
         lock = json.loads(first[vendor.LOCK])
@@ -229,7 +229,7 @@ class VendorWorkflowsTests(Fixture):
         self.assertEqual(stale, set())
 
 
-class AdoptionTests(Fixture):
+class AdoptionTests(Fixture, unittest.TestCase):
     """Prove the one deliberate way into a ledger, and what it refuses."""
 
     def unadopted(self):
