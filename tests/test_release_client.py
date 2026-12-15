@@ -522,7 +522,9 @@ class GeneratorTest(unittest.TestCase):
                 with self.subTest(policy=policy, secrets=secrets):
                     jobs = installer.release(dict(policy, **secrets))["jobs"]
                     self.assertEqual(jobs["build"]["needs"], ["prepare"])
-                    self.assertEqual(jobs["checks"]["needs"], "prepare")
+                    # Only the versioned pipeline can be answered by a proof.
+                    expected = ["prepare", "proven"] if "proven" in jobs else "prepare"
+                    self.assertEqual(jobs["checks"]["needs"], expected)
                     self.assertNotIn("always()", jobs["build"]["if"])
                     self.assertNotIn("secrets", jobs["build"])
                     self.assertTrue(
@@ -550,7 +552,10 @@ class GeneratorTest(unittest.TestCase):
         for policy in self.release_policies():
             jobs = installer.release(policy)["jobs"]
             gate = jobs["gate"]
-            self.assertEqual(gate["needs"], ["prepare", "checks", "build"])
+            expected = ["prepare", "checks", "build"]
+            if "proven" in jobs:
+                expected.append("proven")
+            self.assertEqual(gate["needs"], expected)
             self.assertIn("always()", gate["if"])
             for publication in ("candidate", "final"):
                 if publication in jobs:

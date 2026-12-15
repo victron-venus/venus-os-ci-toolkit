@@ -120,8 +120,12 @@ class ChannelValidationTests(unittest.TestCase):
             },
         )
         default = installer.release(original)["jobs"]
-        for name in ("build", "gate", "candidate", "stable", "final"):
+        for name in ("build", "candidate", "stable", "final"):
             self.assertEqual(pipeline[name], default[name])
+        # A channel wrapper proves its own tiers, so it keeps the verdict job the
+        # shared gate has and gains no proof of its own.
+        self.assertEqual(pipeline["gate"]["needs"], ["prepare", "checks", "build"])
+        self.assertEqual(default["gate"]["needs"], ["prepare", "checks", "build", "proven"])
 
     def test_no_opt_in_preserves_the_existing_release_workflow(self):
         del self.policy["channel_validation_workflows"]

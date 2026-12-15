@@ -729,6 +729,9 @@ def validate(directory: Path, *, actions_only=False) -> None:
     if actions_only:
         return
     validate_automatic_push_admission(policy, workflows)
+    # A pipeline that records a proof must record it the way the renderer wrote it.
+    from release_proven_head import validate_workflow as validate_proven_head
+    validate_proven_head(workflows.get(RELEASE_PIPELINE, {}))
     visited = validate_graph(workflows, policy["validation_workflows"])
     for filename, workflow in workflows.items():
         if (

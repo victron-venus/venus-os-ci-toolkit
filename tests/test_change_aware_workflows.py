@@ -306,13 +306,25 @@ class GeneratedPreparationFailureChecks(unittest.TestCase):
 
     def test_successful_preparation_preserves_check_selection(self):
         job = self.jobs()["checks"]
+        unproven = {"result": "success", "outputs": {"proven": "false"}}
         for outputs, expected in (({"build": "true", "channel": "beta"}, True),
                                   ({"build": "false", "status": "version-required"}, True),
                                   ({"build": "false", "channel": "stable"}, False),
                                   ({}, False)):
             with self.subTest(outputs=outputs):
-                self.assertEqual(job_runs(job, {"prepare": {"result": "success", "outputs": outputs}},
-                                          github=self.context()), expected)
+                values = {"prepare": {"result": "success", "outputs": outputs},
+                          "proven": unproven}
+                self.assertEqual(job_runs(job, values, github=self.context()), expected)
+        # A recorded proof over this exact tree is the only thing that stands the
+        # gate down; a refusal keeps it running.
+        proven_over_this_tree = {"result": "success", "outputs": {"proven": "true"}}
+        values = {"prepare": {"result": "success",
+                              "outputs": {"build": "true", "channel": "beta"}},
+                  "proven": proven_over_this_tree}
+        self.assertFalse(job_runs(job, values, github=self.context()))
+        failed_proof = {"result": "failure", "outputs": {"proven": "true"}}
+        values["proven"] = failed_proof
+        self.assertFalse(job_runs(job, values, github=self.context()))
         legacy = rendered(installer.release(policy()))["jobs"]["checks"]
         self.assertFalse(job_runs(legacy, {"prepare": {"result": "failure", "outputs": {}}},
                                   github=self.context()))
@@ -774,6 +786,9 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
                 self.assertTrue(job_runs(jobs['prepare'], values))
                 values['prepare'] = {'result': 'success', 'outputs': {
                     'channel': 'beta', 'build': 'true', 'status': 'prepared'}}
+                if 'proven' in jobs:
+                    values['proven'] = {'result': 'success',
+                                        'outputs': {'proven': 'false'}}
                 self.assertTrue(job_runs(jobs['checks'], values))
                 self.assertIs(jobs['checks']['with']['force-full'], True)
                 metadata = next(step for step in jobs['prepare']['steps']
@@ -881,6 +896,8 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
                 "build": {"result": "skipped"},
                 "gate": {"result": "success"},
             }
+            if "proven" in jobs:
+                values["proven"] = {"result": "success", "outputs": {"proven": "false"}}
             for name in ("checks", "gate"):
                 self.assertTrue(job_runs(jobs[name], values))
             self.assertIs(jobs["checks"]["with"]["force-full"], True)
@@ -914,6 +931,7 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
             },
             "checks": {"result": "success"},
             "build": {"result": "success"},
+            "proven": {"result": "success", "outputs": {"proven": "false"}},
         }
         self.assertTrue(job_runs(jobs["checks"], values))
         self.assertIs(jobs["checks"]["with"]["force-full"], True)
