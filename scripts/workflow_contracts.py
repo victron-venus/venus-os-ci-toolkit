@@ -6,9 +6,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 import yaml
+
+# This module is also loaded by file from a test harness, where a sibling import
+# has no reason to resolve; the directory is on the path when it runs as a
+# script, so add it here rather than let the two modes diverge.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 COMMIT_SHA_PATTERN = r"[0-9a-f]{40}"
