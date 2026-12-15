@@ -446,6 +446,7 @@
  "scripts/verify-renovate-completion.cjs",
  "scripts/version_plan.py",
  "scripts/version_receipt.py",
+ "scripts/version_state.py",
  "scripts/workflow_contracts.py",
  "scripts/workflow_hardening.py",
  "scripts/write_binary_build_metadata.py",
