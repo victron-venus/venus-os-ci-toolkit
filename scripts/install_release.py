@@ -2239,6 +2239,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     for name in (
         "version_plan",
         "version_state",
+        "version_fixture",
         "version_receipt",
         "apply_release_plan",
         "runner_preflight",
@@ -2257,6 +2258,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     for name in (
         "version_plan",
         "version_state",
+        "version_fixture",
         "apply_release_plan",
         "versioned_release",
         "release_create",

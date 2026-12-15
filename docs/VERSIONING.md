@@ -389,3 +389,27 @@ artifact or OCI label that still carries a placeholder, and publication refuses 
 version carrying a local label. The `release-version-state` branch keeps the plan
 ledger (channel, sequence, source SHA, build counter); it is not a second source
 of the base number.
+
+### Test fixtures
+
+A test that copies committed inputs into a scratch checkout and asks for the base
+version reads the declared manifest, which a single-source tree fills with a
+placeholder; it fails twenty minutes into a post-merge run with
+`Committed base source must contain strict X.Y.Z` instead of at review. Fixtures
+therefore call `scripts/version_fixture.py` instead of hand-rolling the copy:
+
+```bash
+python3 scripts/version_fixture.py committed-base --root "$checkout"
+python3 scripts/version_fixture.py copy --source . --destination "$checkout"
+python3 scripts/version_fixture.py materialize --root "$checkout" --base 1.2.3
+```
+
+`committed-base` returns the authored number when the policy declares
+`version_state` and the declared manifest otherwise, so a fixture never has to
+know which shape it is testing. `copy` brings the authored file and every
+declared input into the scratch checkout, which is the list fixtures get wrong
+when they enumerate paths by hand. `materialize` writes a real base over
+placeholders for fixtures that exercise the legacy reader or synchronizer, and it
+refuses a checkout that already carries a release number so a fixture cannot
+quietly start from one. Counters keep their placeholder, because only a frozen
+plan allocates a build number.
