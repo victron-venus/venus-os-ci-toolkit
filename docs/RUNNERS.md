@@ -75,7 +75,13 @@ repository's work. Each tier instead reads the tiers ahead of it from the job
 list under one bounded wait — a queue grace for an attempt that never gets a
 runner, `hosted-priority-minutes` for a running one — and stands down with
 `outcome=deferred` when one of them already passed. A refused tier therefore
-costs minutes, never the run. The gate and
+costs minutes, never the run, and a tier that stood aside records `deferred` as a
+green: it has no verdict of its own to publish, and a red check there would redden
+the pull request for the pass that made it stand aside — on every repository where
+a higher tier is available. No check is weakened by that: a tier that ran and
+failed still fails, and so does one that never ran its suite for any other reason.
+The gate reads the tier's own suite step, so its agent names the tier that ran the
+suite and never the one that stood aside. The gate and
 the closer list the tiers in ladder order, so the gate's `succeeded on <tier>`
 names the earliest tier that passed. A private repository skips the hosted tier
 altogether, so it has three tiers, and Blacksmith offers organization runners
