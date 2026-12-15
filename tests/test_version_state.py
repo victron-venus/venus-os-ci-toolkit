@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import prepare_version  # noqa: E402
 import publish_verified  # noqa: E402
 import version_plan  # noqa: E402
+import version_state  # noqa: E402
 
 
 def policy(files=None, state=True):
@@ -30,14 +31,15 @@ def policy(files=None, state=True):
             {"path": "src/example/__init__.py", "format": "python", "field": "__version__", "value": "package"},
         ],
     }
-    if state:
-        versioning["version_state"] = {"file": "VERSION"}
-    return {
+    policy = {
         "mode": "release",
         "repository": "example/product",
         "version_file": "pyproject.toml",
         "versioning": versioning,
     }
+    if state:
+        policy["version_state"] = {"file": "VERSION"}
+    return policy
 
 
 class VersionStateTests(unittest.TestCase):
@@ -63,74 +65,73 @@ class VersionStateTests(unittest.TestCase):
 
     def test_policy_rejects_an_unbounded_state_file(self):
         bad = policy()
-        bad["versioning"]["version_state"] = {"file": "../VERSION"}
-        with self.assertRaises(version_plan.VersionError):
-            version_plan.validate_policy(bad)
+        bad["version_state"] = {"file": "../VERSION"}
+        with self.assertRaises(version_state.VersionStateError):
+            version_state.state_file(bad)
 
     def test_policy_rejects_extra_state_fields(self):
         bad = policy()
-        bad["versioning"]["version_state"] = {"file": "VERSION", "placeholder": "0.0.0"}
-        with self.assertRaises(version_plan.VersionError):
-            version_plan.validate_policy(bad)
+        bad["version_state"] = {"file": "VERSION", "placeholder": "0.0.0"}
+        with self.assertRaises(version_state.VersionStateError):
+            version_state.state_file(bad)
 
     def test_placeholder_follows_the_ecosystem(self):
-        self.assertEqual(version_plan.placeholder({"path": "pyproject.toml", "format": "toml"}), "0.0.0+state")
-        self.assertEqual(version_plan.placeholder({"path": "package.json", "format": "json"}), "0.0.0-state")
-        self.assertEqual(version_plan.placeholder({"path": "Cargo.toml", "format": "toml"}), "0.0.0-state")
-        self.assertEqual(version_plan.placeholder({"path": "Cargo.lock", "format": "cargo-lock"}), "0.0.0-state")
+        self.assertEqual(version_state.placeholder({"path": "pyproject.toml", "format": "toml"}), "0.0.0+state")
+        self.assertEqual(version_state.placeholder({"path": "package.json", "format": "json"}), "0.0.0-state")
+        self.assertEqual(version_state.placeholder({"path": "Cargo.toml", "format": "toml"}), "0.0.0-state")
+        self.assertEqual(version_state.placeholder({"path": "Cargo.lock", "format": "cargo-lock"}), "0.0.0-state")
         self.assertEqual(
-            version_plan.placeholder({"path": "App.xcodeproj/project.pbxproj", "format": "pbxproj"}), "0.0.0"
+            version_state.placeholder({"path": "App.xcodeproj/project.pbxproj", "format": "pbxproj"}), "0.0.0"
         )
 
     def test_read_base_version_reads_the_authored_file(self):
-        self.assertEqual(version_plan.read_base_version(self.tree(), policy()), "1.2.3")
+        self.assertEqual(version_state.read_authored(self.tree(), policy()), "1.2.3")
 
     def test_read_base_version_rejects_a_placeholder_as_base(self):
-        with self.assertRaisesRegex(version_plan.VersionError, "strict X.Y.Z"):
-            version_plan.read_base_version(self.tree(base="0.0.0+state"), policy())
+        with self.assertRaisesRegex(version_state.VersionStateError, "strict X.Y.Z"):
+            version_state.read_authored(self.tree(base="0.0.0+state"), policy())
 
-    def test_check_base_versions_proves_placeholders(self):
-        evidence = version_plan.check_base_versions(self.tree(), policy())
+    def test_check_proves_placeholders(self):
+        evidence = version_state.check(self.tree(), policy())
         self.assertEqual(evidence[0]["base_version"], "1.2.3")
         self.assertEqual(
             {item["placeholder"] for item in evidence[0]["placeholders"]},
             {"0.0.0+state", "0.0.0-state"},
         )
 
-    def test_check_base_versions_rejects_a_publishable_tree(self):
-        with self.assertRaisesRegex(version_plan.VersionError, "placeholder"):
-            version_plan.check_base_versions(self.tree(placeholders=False), policy())
+    def test_check_rejects_a_publishable_tree(self):
+        with self.assertRaisesRegex(version_state.VersionStateError, "placeholder"):
+            version_state.check(self.tree(placeholders=False), policy())
 
-    def test_check_base_versions_rejects_a_mixed_tree(self):
+    def test_check_rejects_a_mixed_tree(self):
         root = self.tree()
         (root / "package.json").write_text(json.dumps({"version": "1.2.3"}) + "\n")
-        with self.assertRaisesRegex(version_plan.VersionError, "0.0.0-state"):
-            version_plan.check_base_versions(root, policy())
+        with self.assertRaisesRegex(version_state.VersionStateError, "0.0.0-state"):
+            version_state.check(root, policy())
 
-    def test_write_base_version_changes_one_file(self):
+    def test_bump_changes_one_file(self):
         root = self.tree()
         before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-        evidence = version_plan.write_base_version(root, policy(), "1.3.0")
-        self.assertEqual([item["path"] for item in evidence], ["VERSION"])
+        self.assertTrue(version_state.bump(root, policy(), "1.3.0")[0]["changed"])
         self.assertEqual((root / "VERSION").read_text(), "1.3.0\n")
         changed = [path.name for path, raw in before.items() if path.read_bytes() != raw]
         self.assertEqual(changed, ["VERSION"])
 
-    def test_write_base_version_is_idempotent(self):
+    def test_bump_is_idempotent(self):
         root = self.tree()
-        version_plan.write_base_version(root, policy(), "1.3.0")
-        self.assertFalse(version_plan.write_base_version(root, policy(), "1.3.0")[0]["changed"])
+        version_state.bump(root, policy(), "1.3.0")
+        self.assertFalse(version_state.bump(root, policy(), "1.3.0")[0]["changed"])
 
-    def test_write_base_version_refuses_a_placeholder(self):
+    def test_bump_refuses_a_placeholder(self):
         root = self.tree()
         for value in ("0.0.0+state", "1.2", "v1.3.0"):
             with self.subTest(value=value):
-                with self.assertRaises(version_plan.VersionError):
-                    version_plan.write_base_version(root, policy(), value)
+                with self.assertRaises(version_state.VersionStateError):
+                    version_state.bump(root, policy(), value)
 
-    def test_write_base_version_requires_declared_state(self):
-        with self.assertRaisesRegex(version_plan.VersionError, "version_state"):
-            version_plan.write_base_version(self.tree(), policy(state=False), "1.3.0")
+    def test_bump_requires_declared_state(self):
+        with self.assertRaisesRegex(version_state.VersionStateError, "version_state"):
+            version_state.bump(self.tree(), policy(state=False), "1.3.0")
 
     def test_sync_writes_the_plan_identity_over_placeholders(self):
         root = self.tree()
@@ -143,25 +144,23 @@ class VersionStateTests(unittest.TestCase):
         self.assertTrue(all(item["changed"] for item in evidence))
         self.assertTrue(version_plan.sync_versions(root, editable, plan, check=True))
 
-    def test_a_plan_cannot_carry_a_placeholder(self):
-        with self.assertRaises(version_plan.VersionError):
-            version_plan.create_plan("0.0.0+state", "stable", None, "0" * 40, policy())
-
-    def test_verify_checkout_accepts_placeholder_committed_inputs(self):
+    def test_stamp_writes_the_plan_over_placeholders(self):
         root = self.tree()
-        self.git("init", "-q")
-        self.git("config", "user.email", "release@example.invalid")
-        self.git("config", "user.name", "Release Fixture")
-        self.git("config", "commit.gpgSign", "false")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "placeholder tree")
-        head = self.git("rev-parse", "HEAD")
-        editable = policy()
-        plan = version_plan.create_plan("1.3.0", "stable", None, head, editable)
-        version_plan.verify_checkout(root, editable, plan)
-        (root / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1.4.0"\n')
-        with self.assertRaisesRegex(version_plan.VersionError, "Undeclared changes in version input"):
-            version_plan.verify_checkout(root, editable, plan)
+        plan = version_plan.create_plan("1.2.3", "beta", 1, "0" * 40, policy())
+        (root / ".release-plan.json").write_text(json.dumps(plan))
+        result = version_state.stamp(root, policy(), Path(".release-plan.json"))
+        packaged = plan["version"]
+        self.assertNotEqual(packaged, "0.0.0+state")
+        self.assertEqual(result["version"], packaged)
+        self.assertEqual((root / "pyproject.toml").read_text().count(packaged), 1)
+        self.assertTrue((root / ".release-inputs.json").is_file())
+
+    def test_stamp_refuses_when_the_authored_version_disagrees(self):
+        root = self.tree()
+        plan = version_plan.create_plan("1.4.0", "stable", None, "0" * 40, policy())
+        (root / ".release-plan.json").write_text(json.dumps(plan))
+        with self.assertRaisesRegex(version_state.VersionStateError, "disagree"):
+            version_state.stamp(root, policy(), Path(".release-plan.json"))
 
     def test_publish_refuses_a_local_version(self):
         self.assertIsNone(publish_verified.require_publishable("1.2.3b1"))
