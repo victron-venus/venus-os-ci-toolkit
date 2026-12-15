@@ -200,7 +200,30 @@ class PlanTests(unittest.TestCase):
     def test_nothing_under_the_threshold_restores_a_lever(self):
         # A measurement must never undo a person's decision to stand a provider
         # down; only the month's reset restores a lever.
-        self.assertEqual(self.plan({"sengi": 10}, current={"sengi": "exhausted"}), [])
+        planned = self.plan({"sengi": 10}, current={"sengi": "exhausted"})
+        self.assertEqual([entry["action"] for entry in planned], ["held"])
+        self.assertEqual(planned[0]["writes"], 0)
+        self.assertEqual(planned[0]["value"], "exhausted")
+
+    def test_a_lever_that_disagrees_with_the_measurement_is_named(self):
+        """The pass reports the disagreement and keeps the person's stand-down.
+
+        The account's own count and GitHub's job records can differ while both
+        are true — an allowance spent before this month, a plan limit, or a hand
+        set lever — so a spent lever the measurement puts under its threshold is
+        recorded with both figures, not silently restored and not hidden.
+        """
+        planned = self.plan({"blacksmith": 12}, current={"blacksmith": "exhausted"})
+        self.assertEqual(len(planned), 1)
+        reason = planned[0]["reason"]
+        self.assertIn("12 of", reason)
+        self.assertIn("0.40%", reason)
+        self.assertIn("exhausted", reason)
+        self.assertIn("leaves it in place", reason)
+        self.assertEqual(planned[0]["lever"], budget.LEVERS["blacksmith"])
+
+    def test_a_lever_that_is_merely_unset_is_not_held(self):
+        self.assertEqual(self.plan({"sengi": 10}, current={"sengi": ""}), [])
 
     def test_both_new_tiers_are_planned_together(self):
         planned = self.plan({"sengi": 3000, "ubicloud": 1250})
