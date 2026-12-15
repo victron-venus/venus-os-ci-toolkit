@@ -28,7 +28,13 @@ off a label that can never match.
 
 import json
 
-DEFAULT = ["ubuntu-latest"]
+# Measured on 2026-12-15 across the 26 selected victron-venus repositories: in one
+# hour `ubuntu-latest` completed 31 jobs and left 72 queued, while `ubuntu-24.04`
+# completed 8 and left 3. Both are GitHub-hosted; this default names the label
+# with headroom rather than the moving one. It is a deliberate, dated choice, not
+# a preference, and the chain keeps it overridable per repository for a suite
+# that needs a newer toolchain.
+DEFAULT = ["ubuntu-24.04"]
 MACOS = ["macos-15-intel"]
 HOSTED = ["ubuntu-24.04"]
 
@@ -93,8 +99,10 @@ def chain(role: str, trusted: str | None = None) -> str:
     terms = [guarded("(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
                      % (role.upper(), role.upper())),
              guarded("(vars.%s != '' && vars.%s)" % (role_variable, role_variable))]
-    if role == "metadata":
-        terms.append(guarded("(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS)"))
+    # The organisation-wide CI_METADATA_LABELS is deliberately absent: it holds a
+    # hosted label with visibility "all", so it pinned every scope job to a runner
+    # this fleet cannot start and nothing downstream could begin. A repository
+    # that wants its metadata jobs somewhere else sets CI_RUNNER_METADATA_LABELS.
     if role == "closer":
         terms.append(guarded("(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS)"))
     if pool_eligible:

@@ -1,5 +1,6 @@
 """Keep the shared runner ladder able to fail over inside one run."""
 
+import json
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -1020,7 +1021,8 @@ class MetadataRoutingTests(unittest.TestCase):
         # The previous selection stays the fallback, so an unset variable changes
         # nothing for deployments that do not opt in.
         self.assertIn("vars.CI_RUNNER_LABELS", expression)
-        self.assertIn("'[\"ubuntu-latest\"]'", expression)
+        fallback = "'" + json.dumps(self.selection.runner_tiers.DEFAULT) + "'"
+        self.assertIn(fallback, expression)
         self.assertTrue(expression.startswith("${{ fromJSON("))
         self.assertTrue(expression.endswith(") }}"))
 
