@@ -53,11 +53,21 @@ def private_refusal():
     dispatch of a topic branch and every event the selector does not name. That
     spends billed minutes on a private project, and when the account budget is
     exhausted the job is refused before any step runs, so it publishes neither a
-    log nor a verdict. Refusing instead - the empty selection the budget boundary
-    already uses - fails loudly at startup and cannot put an unreviewed fork head
-    on the private network either, which a redirect to the private pool would.
+    log nor a verdict. Refusing instead keeps an unreviewed fork head off the
+    private network, which a redirect to the private pool would not.
+
+    The refusal is a label, not an empty list. An empty selection is not a
+    refusal GitHub enforces: the job still exists with no label filter, so any
+    self-hosted fleet installed on the repository claims it and the refusal
+    arrives as that provider's own message — a private repository with nothing
+    configured came back as `Blacksmith didn't run this job because Blacksmith
+    services are paused` rather than as a statement about the configuration. A
+    label no runner carries keeps the job unrunnable and names the reason in the
+    run itself, exactly as the ladder reports `private-runner-not-configured`.
     """
-    return "(github.event.repository.private == true && '[]')"
+    return ("(github.event.repository.private == true && "
+            "(vars.CI_RUNNER_LABELS == '' && '[\"private-runner-not-configured\"]' "
+            "|| '[\"untrusted-event-refused\"]'))")
 
 
 def _budget_boundary(profile, trusted, fallback):
@@ -71,8 +81,11 @@ def _budget_boundary(profile, trusted, fallback):
         "github.event.repository.private == true && github.event_name == 'workflow_dispatch'))"
     )
     # An empty runner selection is a configuration error before allocation,
-    # not a successful skip or an implicit fallback to paid hosted compute.
-    budget_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || '[\"ubuntu-latest\"]')"
+    # never an implicit fallback to paid hosted compute — but it is written as a
+    # label that states the error, because GitHub routes an empty selection to
+    # whatever self-hosted fleet is installed rather than refusing it.
+    budget_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[\"hosted-runners-disabled\"]' "
+                       "|| '[\"ubuntu-latest\"]')")
     return budget_trusted, budget_fallback
 
 
@@ -82,7 +95,8 @@ def _browser_matrix_selection(managed, fallback, profile, explicit_input, hosted
         raise ValueError("Browser matrices support only the CI profile")
     matrix_fallback = "format('[\"{0}\"]', matrix.os)"
     if hosted_budget:
-        matrix_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || " + matrix_fallback + ")"
+        matrix_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[\"hosted-runners-disabled\"]' "
+                           "|| " + matrix_fallback + ")")
     # The guard has to cover the whole chain: `&&` binds tighter than `||`, so an
     # unparenthesised chain leaves every term but the first outside it and a
     # Windows or macOS row resolves onto the Linux pool.
