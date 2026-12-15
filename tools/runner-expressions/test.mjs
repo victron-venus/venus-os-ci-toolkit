@@ -64,7 +64,11 @@ equal('ci', { CI_RUNNER_HOSTED_LABELS: '["org-hosted"]' }, 'push', {}, ['org-hos
 equal('ci', vars, 'pull_request_target', {}, hosted);
 equal('automation', vars, 'pull_request_target', {}, ['isolated-automation']);
 // A private repository refuses the run rather than falling back to paid hosted compute.
-equal('ci', vars, 'pull_request', { fork: true, private: true }, []);
+// A private repository refuses the run rather than falling back to paid hosted
+// compute, and names the refusal in its labels: an empty selection is claimed by
+// whatever self-hosted fleet is installed.
+equal('ci', vars, 'pull_request', { fork: true, private: true }, ['untrusted-event-refused']);
+equal('ci', { CI_RUNNER_LABELS: '' }, 'push', { private: true }, ['private-runner-not-configured']);
 // An explicit caller input stays, and cannot carry a fork pull request to the pool.
 equal('legacy', {}, 'pull_request_target', { private: true, fork: true, inputs: { 'runner-labels': '["existing-private"]' } }, ['existing-private']);
 equal('legacy', vars, 'pull_request_target', { fork: true, inputs: { 'runner-labels': '["forbidden"]' } }, hosted);
