@@ -10,15 +10,30 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 LADDER = ROOT / ".github/workflows/runner-ladder.yml"
-# Ladder order, first tier first: GitHub-hosted, run.cloud, Blacksmith, and the
-# private pool last. The operator's rule (2026-12-14) fixes this order.
-TIERS = ["ladder-github-hosted", "ladder-runcloud", "ladder-blacksmith", "ladder-self-hosted"]
+sys.path.insert(0, str(ROOT / "scripts"))
+import runner_capabilities as caps  # noqa: E402  pylint: disable=wrong-import-position
+# Ladder order, first tier first: GitHub-hosted, the three managed free-allowance
+# pools largest allowance first, then run.cloud, and the private pool last. The
+# operator's rule of 2026-12-15 fixes this order, and the private pool stays the
+# terminator tier.
+TIERS = ["ladder-github-hosted", "ladder-blacksmith", "ladder-sengi",
+         "ladder-ubicloud", "ladder-runcloud", "ladder-self-hosted"]
 TIER_NAMES = {
     "ladder-github-hosted": "Runner ladder (github-hosted)",
-    "ladder-runcloud": "Runner ladder (runcloud)",
     "ladder-blacksmith": "Runner ladder (blacksmith)",
+    "ladder-sengi": "Runner ladder (sengi)",
+    "ladder-ubicloud": "Runner ladder (ubicloud)",
+    "ladder-runcloud": "Runner ladder (runcloud)",
     "ladder-self-hosted": "Runner ladder (self-hosted)",
 }
+# The spend lever each tier's own condition reads. A tier with no allowance of
+# its own has none, and its condition is its label variable alone.
+SPEND_LEVERS = {"ladder-github-hosted": "CI_RUNNER_HOSTED_BUDGET",
+                "ladder-blacksmith": "CI_RUNNER_BLACKSMITH_BUDGET",
+                "ladder-sengi": "CI_RUNNER_SENGI_BUDGET",
+                "ladder-ubicloud": "CI_RUNNER_UBICLOUD_BUDGET",
+                "ladder-runcloud": "CI_RUNNER_CLOUD_BUDGET",
+                "ladder-self-hosted": ""}
 INSTANT = "steps.priority.outputs.deferred != 'true'"
 
 
@@ -76,19 +91,44 @@ class RunnerLadderTests(unittest.TestCase):
 
         Every provider in this ladder can refuse a job before its first step and
         leave it queued forever: hosted on an exhausted allowance, run.cloud on a
-        spent credit, Blacksmith on a suspended account, the private pool behind
-        a job that never ends. `needs` on any of them turns one refusal into a
-        hung run, and on the gate it turns it into a run with no verdict at all,
-        so the wait is a bounded read of the job list instead.
+        spent credit, a managed provider on a spent allowance, the private pool
+        behind a job that never ends. `needs` on any of them turns one refusal
+        into a hung run, and on the gate it turns it into a run with no verdict at
+        all, so the wait is a bounded read of the job list instead.
+
+        The preflight is not a tier: it stands on the control lane, which serves
+        no work job and always starts, and it decides before a job exists at all.
+        It is the only thing any tier may wait on.
         """
         jobs = self.workflow["jobs"]
-        self.assertIsNone(jobs["ladder-gate"].get("needs"))
+        self.assertEqual(jobs["ladder-preflight"]["needs"] if "needs" in jobs["ladder-preflight"]
+                         else None, None)
+        self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-preflight"])
         for tier in TIERS:
-            self.assertIsNone(jobs[tier].get("needs"), tier)
-            self.assertNotIn("needs.", str(jobs[tier].get("if", "")), tier)
-        self.assertNotIn("needs.", str(jobs["ladder-gate"].get("if", "")))
+            self.assertEqual(jobs[tier]["needs"], ["ladder-preflight"], tier)
+            self.assertNotIn("needs.ladder-", str(jobs[tier].get("if", "")).replace(
+                "needs.ladder-preflight.", "").replace("needs.ladder-preflight ", ""), tier)
+        self.assertNotIn("needs.ladder-gate", str(jobs["ladder-gate"].get("if", "")))
+        for name in TIERS + ["ladder-gate"]:
+            references = [other for other in TIERS
+                          if other != name
+                          and "needs.%s." % other in str(jobs[name].get("if", ""))]
+            self.assertEqual(references, [], name)
         # The closer still follows the gate: a decided run has nothing to wait on.
         self.assertEqual(jobs["ladder-run-closer"]["needs"], ["ladder-gate"])
+
+    def test_the_preflight_always_starts_and_never_holds_a_work_slot(self):
+        """The preflight is what a tier may wait on, so it must always arrive.
+
+        It stands on the control lane for the same reason the gate does — a job
+        that waits while holding a work slot starves the tier it waits for — and
+        it carries no condition beyond cancellation, so `needs` on it can never
+        turn into a hung ladder.
+        """
+        preflight = self.workflow["jobs"]["ladder-preflight"]
+        self.assertIn("CI_RUNNER_CONTROL_LABELS", preflight["runs-on"])
+        self.assertEqual(" ".join(str(preflight["if"]).split()), "${{ !cancelled() }}")
+        self.assertIn("timeout-minutes", preflight)
 
     @staticmethod
     def _condition(job):
@@ -100,14 +140,16 @@ class RunnerLadderTests(unittest.TestCase):
         A reorder that reaches the jobs but not the header, or the gate's tier
         list, is the regression this contract exists for: the file would document
         a ladder it does not run, and the gate would report a different tier than
-        the one that passed. The operator's rule (2026-12-14) is GitHub-hosted
-        first, then run.cloud, then Blacksmith, then the private pool.
+        the one that passed. The operator's rule (2026-12-15) is GitHub-hosted
+        first, then blacksmith, sengi, ubicloud and run.cloud, then the private
+        pool.
         """
-        header = self.text.splitlines()[0]
+        header = "\n".join(self.text.splitlines()[:2])
         self.assertEqual(
             header,
-            "# Reusable runner fallback ladder: GitHub-hosted -> run.cloud -> "
-            "Blacksmith -> self-hosted.")
+            "# Reusable runner fallback ladder, in the operator's order:\n"
+            "#   GitHub-hosted -> blacksmith -> sengi -> ubicloud -> runcloud -> "
+            "self-hosted.")
         # The jobs are defined in that order, which is how a reader sees it.
         self.assertEqual(
             [key for key in self.workflow["jobs"] if key in TIER_NAMES], TIERS)
@@ -129,10 +171,15 @@ class RunnerLadderTests(unittest.TestCase):
         its queue harmless.
         """
         expected = {
-            "ladder-runcloud": ["ladder-github-hosted"],
-            "ladder-blacksmith": ["ladder-github-hosted", "ladder-runcloud"],
-            "ladder-self-hosted": ["ladder-github-hosted", "ladder-runcloud",
-                                   "ladder-blacksmith"],
+            "ladder-blacksmith": ["ladder-github-hosted"],
+            "ladder-sengi": ["ladder-github-hosted", "ladder-blacksmith"],
+            "ladder-ubicloud": ["ladder-github-hosted", "ladder-blacksmith",
+                                "ladder-sengi"],
+            "ladder-runcloud": ["ladder-github-hosted", "ladder-blacksmith",
+                                "ladder-sengi", "ladder-ubicloud"],
+            "ladder-self-hosted": ["ladder-github-hosted", "ladder-blacksmith",
+                                   "ladder-sengi", "ladder-ubicloud",
+                                   "ladder-runcloud"],
         }
         for tier, ahead in expected.items():
             step = self._priority_step(tier)
@@ -156,7 +203,7 @@ class RunnerLadderTests(unittest.TestCase):
 
     def _priority_step(self, tier):
         steps = [step for step in self.workflow["jobs"][tier]["steps"]
-                 if step.get("name") == "Give the hosted tier its priority"]
+                 if step.get("name") == "Wait for the tiers ahead"]
         self.assertEqual(len(steps), 1, tier)
         self.assertEqual(steps[0]["id"], "priority", tier)
         return steps[0]
@@ -456,51 +503,82 @@ class RunnerLadderTests(unittest.TestCase):
                            for step in self.workflow["jobs"]["ladder-gate"]["steps"])
         self.assertIn("tier did not start within %s", script)
 
-    def test_the_cloud_tier_stands_down_when_its_credit_is_spent(self):
-        """`CI_RUNNER_CLOUD_BUDGET` is the run.cloud mirror of `CI_HOSTED_BUDGET`.
+    def test_every_spend_bearing_tier_stands_down_on_its_own_lever(self):
+        """A tier with a free allowance is skipped by its own condition when spent.
 
-        The credit is finite and shared by the whole fleet, so the tier is
-        skipped by its own condition rather than discovered through a refused
-        job: a skip publishes a row the gate and the account below can name, and
-        the tiers behind it still run.
+        Each allowance is finite and renews monthly, so a tier out of it must not
+        create a job against a label set with no capacity. `exhausted` turns that
+        into a skip the gate can name, and the tiers behind it still run. The
+        lever never enables anything, so the tier's own label variable is still
+        there.
         """
-        tier = self.workflow["jobs"]["ladder-runcloud"]
-        self.assertIn("vars.CI_RUNNER_CLOUD_LABELS != ''", tier["if"])
-        self.assertIn("vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted'", tier["if"])
-        # Skipping stays harmless only while the tiers behind it start on a
-        # skip; that contract is held above. This one holds the variable shape:
-        # the tier still runs the suite nowhere else, so a stale `available`
-        # costs a refused job and never a silently red suite.
-        self.assertEqual(tier["continue-on-error"], "true")
+        for tier, lever in SPEND_LEVERS.items():
+            if not lever:
+                self.assertNotIn("BUDGET", self.workflow["jobs"][tier]["if"], tier)
+                continue
+            condition = self.workflow["jobs"][tier]["if"]
+            self.assertIn("vars.%s != 'exhausted'" % lever, condition, tier)
+            self.assertEqual(self.workflow["jobs"][tier]["continue-on-error"], "true", tier)
+            if tier != "ladder-github-hosted":
+                labels = lever.replace("_BUDGET", "_LABELS")
+                self.assertIn("vars.%s != ''" % labels, condition, tier)
 
-    def test_the_blacksmith_tier_stands_down_when_its_minutes_are_spent(self):
-        """A spent Blacksmith month skips the tier by its own condition.
+    def test_a_budget_never_enables_a_tier(self):
+        """The allowance stands a tier down; the label variable is what names a pool.
 
-        The minutes are finite and reset monthly, so a tier that is out of them
-        must not create a job against a label set with no capacity: it queues or
-        it fails, and either way the run says nothing about why. `exhausted`
-        turns that into a skip the gate can name.
+        A tier whose lever says `available` and whose labels are unset stays
+        absent, so an allowance cannot pull a provider into the ladder that the
+        repository never pointed at.
         """
-        tier = self.workflow["jobs"]["ladder-blacksmith"]
-        self.assertIn("vars.CI_RUNNER_BLACKSMITH_LABELS != ''", tier["if"])
-        self.assertIn("vars.CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted'", tier["if"])
-        self.assertEqual(tier["continue-on-error"], "true")
+        for tier, lever in SPEND_LEVERS.items():
+            if not lever or tier == "ladder-github-hosted":
+                continue
+            condition = self.workflow["jobs"][tier]["if"]
+            labels = lever.replace("_BUDGET", "_LABELS")
+            self.assertEqual(self.workflow["jobs"][tier]["runs-on"],
+                             "${{ fromJSON(vars.%s) }}" % labels, tier)
+            self.assertIn("vars.%s != ''" % labels, condition, tier)
 
-    def test_both_budget_levers_read_the_same_in_the_gate(self):
-        # The gate publishes the verdict and names why a tier is absent, so it
-        # has to branch on exactly what the tiers branch on. One lever wired into
-        # the jobs and not into the gate would make the account lie.
-        gate = self.workflow["jobs"]["ladder-gate"]["steps"][0]
-        self.assertEqual(gate["env"]["CLOUD_BUDGET"], "${{ vars.CI_RUNNER_CLOUD_BUDGET }}")
-        self.assertEqual(gate["env"]["BLACKSMITH_BUDGET"], "${{ vars.CI_RUNNER_BLACKSMITH_BUDGET }}")
+    def test_the_hosted_tier_is_free_on_a_public_repository_and_bounded_on_a_private_one(self):
+        """The one tier whose lever applies to half its callers.
 
-    def test_a_private_repository_never_starts_the_hosted_tier(self):
-        # An exhausted hosted budget refuses the job before any step runs, so
-        # the tier would publish neither a log nor a verdict and the chain would
-        # wait on it. A private repository therefore must not attempt it.
+        Standard runners are free and unlimited on a public repository, so a
+        budget must never stand them down there. Every private repository minute
+        is billed, so there the tier runs only while neither name of the hosted
+        lever is exhausted.
+        """
         hosted = self.workflow["jobs"]["ladder-github-hosted"]
-        self.assertIn("github.event.repository.private != true", hosted["if"])
+        condition = " ".join(hosted["if"].split())
+        for term in ("needs.ladder-preflight.outputs.github-hosted != 'refused'",
+                     "(github.event.repository.private != true || "
+                     "(vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && "
+                     "vars.CI_HOSTED_BUDGET != 'exhausted'))",
+                     caps.expression("github-hosted")):
+            self.assertIn(term, condition)
+        # Nothing may stand the tier down for a *public* repository's budget.
+        self.assertNotIn("private != true && ", condition)
         self.assertEqual(hosted["runs-on"], "ubuntu-24.04")
+
+    def test_blacksmith_refuses_a_user_owned_repository(self):
+        # Blacksmith provisions runners only inside an organisation, so a stray
+        # label variable on a personal repository must not create a job nothing
+        # can take.
+        condition = " ".join(self.workflow["jobs"]["ladder-blacksmith"]["if"].split())
+        self.assertIn("github.event.repository.owner.type == 'Organization'", condition)
+
+    def test_every_budget_lever_reads_the_same_in_the_gate(self):
+        # The gate publishes the verdict and names why a tier is absent, so it
+        # has to branch on exactly what the tiers branch on.
+        gate = self.workflow["jobs"]["ladder-gate"]["steps"][0]["env"]
+        self.assertEqual(gate["HOSTED_BUDGET"], "${{ vars.CI_RUNNER_HOSTED_BUDGET }}")
+        self.assertEqual(gate["HOSTED_LEGACY_BUDGET"], "${{ vars.CI_HOSTED_BUDGET }}")
+        self.assertEqual(gate["OWNER_TYPE"], "${{ github.event.repository.owner.type }}")
+        self.assertIn("github.event.repository.owner.type == 'Organization'",
+                      gate["BLACKSMITH_TIER"])
+        env_names = {"ladder-blacksmith": "BLACKSMITH_BUDGET", "ladder-sengi": "SENGI_BUDGET",
+                     "ladder-ubicloud": "UBICLOUD_BUDGET", "ladder-runcloud": "CLOUD_BUDGET"}
+        for tier, name in env_names.items():
+            self.assertEqual(gate[name], "${{ vars.%s }}" % SPEND_LEVERS[tier], tier)
 
     def test_closer_ends_the_run_only_when_nothing_else_is_left(self):
         # GitHub exposes no job-level cancel: `/actions/jobs/{id}/force-cancel`
@@ -687,12 +765,12 @@ class RunnerLadderTests(unittest.TestCase):
             {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
              "conclusion": "success",
              "steps": [{"name": "Run suite (github-hosted)", "conclusion": "success"}]},
-            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
-             "conclusion": "skipped", "steps": []},
-            {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
-             "conclusion": "skipped", "steps": []},
-            {"name": "CI / Runner ladder (self-hosted)", "status": "completed",
-             "conclusion": "skipped", "steps": []},
+        ] + [
+            # Every tier of the ladder, so a tier list that grows again cannot
+            # leave the gate looking for a job this payload never shows.
+            {"name": "CI / %s" % TIER_NAMES[tier], "status": "completed",
+             "conclusion": "skipped", "steps": []}
+            for tier in TIERS[1:]
         ]}
 
     @staticmethod
@@ -707,21 +785,21 @@ class RunnerLadderTests(unittest.TestCase):
             {"name": "Repository validation / Repository validation",
              "status": "completed", "conclusion": "failure",
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/9999"},
-            tier("Repository validation / Runner ladder (runcloud)",
+            tier("Repository validation / " + TIER_NAMES["ladder-github-hosted"],
                  "completed", "failure"),
-            tier("Repository validation / Runner ladder (github-hosted)",
-                 "completed", "failure"),
-            tier("Repository validation / Runner ladder (blacksmith)",
-                 "completed", "skipped"),
-            tier("Repository validation / Runner ladder (self-hosted)",
-                 "completed", "skipped"),
+        ] + [
+            # Every tier of the ladder, so a tier list that grows again cannot
+            # leave the gate looking for a job this payload never shows.
+            tier("Repository validation / " + TIER_NAMES[name], "completed", "skipped")
+            for name in TIERS[1:]
+        ] + [
             # This invocation: the gate job names its own caller chain.
             {"name": "Lint / Lint", "status": "in_progress", "conclusion": None,
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
-            tier("Lint / Runner ladder (runcloud)", "completed", "failure"),
-            tier("Lint / Runner ladder (github-hosted)", "completed", own_conclusion),
-            tier("Lint / Runner ladder (blacksmith)", "completed", "skipped"),
-            tier("Lint / Runner ladder (self-hosted)", "completed", "skipped"),
+            tier("Lint / " + TIER_NAMES["ladder-github-hosted"], "completed", own_conclusion),
+        ] + [
+            tier("Lint / " + TIER_NAMES[name], "completed", "skipped")
+            for name in TIERS[1:]
         ]}
 
     def test_gate_script_decides_a_nested_run(self):
@@ -748,9 +826,13 @@ class RunnerLadderTests(unittest.TestCase):
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
             {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
              "conclusion": "skipped", "steps": []},
-            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
-             "conclusion": "skipped", "steps": []},
             {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (sengi)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (ubicloud)", "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "CI / Runner ladder (runcloud)", "status": "completed",
              "conclusion": "skipped", "steps": []},
             waiting,
         ]}
@@ -784,7 +866,7 @@ class RunnerLadderTests(unittest.TestCase):
             "ladder-gate", "PY_GATE", self._spent_budget_payload(self.LABELS),
             extra_env=dict(self.STARVED_ENV))
         self.assertEqual(result.returncode, 1, result.stdout[-1500:])
-        self.assertIn("tier account (ladder order):", result.stdout)
+        self.assertIn("tier account (ladder order)", result.stdout)
         self.assertIn("never got a runner", self._account_line(result.stdout, "self-hosted"))
         self.assertIn("CI_RUNNER_CLOUD_BUDGET=exhausted",
                       self._account_line(result.stdout, "runcloud"))
@@ -793,7 +875,7 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertIn("tier did not start within 0m", result.stdout)
         # The account is published before the run is called stuck, so it is
         # readable while the run is still waiting too.
-        self.assertLess(result.stdout.index("tier account (ladder order):"),
+        self.assertLess(result.stdout.index("tier account (ladder order)"),
                         result.stdout.index("tier did not start within"))
 
     def test_a_tier_no_runner_ever_joined_is_named_a_scheduling_defect(self):

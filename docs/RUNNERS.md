@@ -32,10 +32,36 @@ that needs a newer toolchain.
 
 ## Provider priority
 
-Prefer, in order: GitHub-hosted runners (included minutes), the configured
-run.cloud pool, Blacksmith, and only then a private pool. Hosted is the default:
-leave `CI_RUNNER_MODE` empty or `github` unless a job genuinely needs the private
-image or the private network.
+The order is the operator's rule and it is one fact, held in one place: each
+tier's own wait, the gate's account, the closer, and the header of the ladder
+file all name it.
+
+| # | tier | enabled by | spent when | why here |
+| --- | --- | --- | --- | --- |
+| 1 | `github-hosted` | the repository is public, or a private one with an allowance left | `CI_RUNNER_HOSTED_BUDGET=exhausted` (private only) | free and unlimited on a public repository |
+| 2 | `blacksmith` | an organisation's `CI_RUNNER_BLACKSMITH_LABELS` | `CI_RUNNER_BLACKSMITH_BUDGET=exhausted` | 3,000 free minutes a month, per organisation |
+| 3 | `sengi` | `CI_RUNNER_SENGI_LABELS` | `CI_RUNNER_SENGI_BUDGET=exhausted` | 3,000 free credits a month |
+| 4 | `ubicloud` | `CI_RUNNER_UBICLOUD_LABELS` | `CI_RUNNER_UBICLOUD_BUDGET=exhausted` | 1,250 free minutes a month |
+| 5 | `runcloud` | `CI_RUNNER_CLOUD_LABELS` | `CI_RUNNER_CLOUD_BUDGET=exhausted` | bills a shared credit |
+| 6 | `self-hosted` | `CI_RUNNER_LABELS` | — | capacity-limited, always answers, so it is conserved and stays last |
+
+Two of those rows are not free choices. **Blacksmith is organisation-scoped** —
+it provisions runners only inside an organisation, so the tier refuses a
+user-owned repository outright, whatever its variables say: a stray label there
+would create a job nothing can ever take. And every tier is a machine with a
+platform, so a tier that provably cannot serve the job is **skipped before it is
+offered one**; the table that decides that is
+[`scripts/runner_capabilities.py`](../scripts/runner_capabilities.py), the
+ladder's inputs state the job's platform once, and a test fails if a tier's
+condition and that table ever disagree.
+
+Sengi is ahead of Ubicloud because its allowance is the larger of the two, and
+both are ahead of run.cloud because they are free until the allowance runs out.
+The private pool is the terminator: it is the one tier that always works and the
+one the fleet has least of, so nothing may be parked on it and nothing may reach
+it before every hosted option above has been tried. Hosted is the default: leave
+`CI_RUNNER_MODE` empty or `github` unless a job genuinely needs the private image
+or the private network.
 
 A private repository never falls back to hosted compute. The hosted default only
 applies to a public repository; for a private one every event outside the trusted
@@ -65,10 +91,10 @@ asserts tools only the private image carries (`actionlint`, `uv`, `trivy`,
 hosted spend, not to select a private pool.
 
 Where the reusable [runner ladder](../.github/workflows/runner-ladder.yml) is
-adopted, it tries GitHub-hosted first, then the run.cloud tier where
-`CI_RUNNER_CLOUD_LABELS` is set, then Blacksmith, then the private pool. That is
-the operator's order: hosted compute first, and a fallover only when hosted
-cannot run. No tier `needs` another, because every provider here can refuse a job
+adopted, it tries GitHub-hosted first, then Blacksmith, sengi and Ubicloud where
+their label variables are set, then run.cloud, and the private pool last. That is
+the operator's order: hosted compute first, the free managed allowances next, and
+a fallover to a paid or capacity-limited pool only when nothing free can run. No tier `needs` another, because every provider here can refuse a job
 and leave it queued with no log: an exhausted hosted allowance, a spent run.cloud
 credit, a suspended Blacksmith account, or the private pool behind another
 repository's work. Each tier instead reads the tiers ahead of it from the job
@@ -106,6 +132,21 @@ run.cloud mirror of `CI_HOSTED_BUDGET`, and `CI_RUNNER_BLACKSMITH_BUDGET` is the
 same lever for the monthly Blacksmith minutes: `exhausted` skips the tier, and
 the gate reads the same value, so the two never disagree about which pool can
 start.
+
+A run whose only remaining jobs are queued on a label no runner serves never
+closes, and with `cancel-in-progress: false` it then holds its concurrency group
+until somebody cancels it by hand while the board reads green. So the
+registration is read **before** a job exists: `ladder-preflight` stands on the
+control lane, checks each configured tier's label set against the repository's
+and the organisation's registered runners, and reports `refused` — with the label
+set and "no runner registered" — for a pool that names nothing. Every tier and
+the gate wait on that one job, which is safe because it stands on the control
+lane, always starts, and carries no condition beyond cancellation. A managed
+provider registers nothing until it claims a job, so a missing registration there
+is normal and those tiers are left to their budgets; a token that cannot read the
+runner inventory answers `unknown`, which attempts the tier, because this refuses
+what it can prove and never what it cannot see. The gate's account names the
+refusal in the same row as the tier it belongs to.
 
 The gate is also bounded. While nothing has passed and every remaining tier is
 still queued, it gives up after `queue-grace-minutes` (60 by default) and reports
@@ -181,20 +222,47 @@ Configure Actions variables in the **calling repository or its organization**:
   for approval, merging, CodeRabbit metadata requests and Renovate's bot tokens.
 - `CI_RUNNER_RELEASE_LABELS`: JSON array selecting a separate trusted pool for
   release orchestration, publication and verified vendor delivery.
-- `CI_RUNNER_CLOUD_LABELS`: JSON array selecting the shared run.cloud pool, the
-  tier after GitHub-hosted. It bills that provider, not the GitHub allowance, so
-  `CI_HOSTED_BUDGET` says nothing about it. Leaving it empty skips the tier.
-- `CI_RUNNER_CLOUD_BUDGET`: `available` (or absent) lets the run.cloud tier try,
-  `exhausted` skips it and moves the ladder to Blacksmith or the private pool.
-  Set it as an organisation variable where the repositories share one, otherwise
-  per repository, before the credit runs out rather than after jobs start to
-  queue. Nothing measures it for you: the provider's usage page is the source.
-- `CI_RUNNER_BLACKSMITH_BUDGET`: the same lever for Blacksmith's monthly
-  minutes, with the same two values and the same timing. `exhausted` skips the
-  tier by its own condition and the gate names the variable in its account, so a
-  spent month costs one skipped job instead of a run that queues against a label
-  set with no capacity left. `CI_RUNNER_BLACKSMITH_LABELS` still has to name the
-  pool: a budget never enables a tier, it only stands one down.
+- `CI_RUNNER_SENGI_LABELS`: JSON array selecting the sengi pool, for example
+  `["sengi-basic-2-ubuntu-2404"]`. sengi Basic is `$0.001`, `$0.002` and `$0.004`
+  a minute at 2, 4 and 8 vCPU, and Premium is exactly three times Basic at the
+  same size. Leaving it empty skips the tier; a budget never enables one.
+- `CI_RUNNER_UBICLOUD_LABELS`: JSON array selecting the Ubicloud pool, for
+  example `["ubicloud-standard-2"]`. The published labels are
+  `ubicloud-standard-{2,4,8,16,30}`, with an optional `-arm` and an optional
+  `-ubuntu-2204`/`-2404`/`-2604` suffix; billing is linear in vCPU, so a 4-vCPU
+  minute consumes two of the 2-vCPU minutes the allowance counts.
+- `CI_RUNNER_CLOUD_LABELS`: JSON array selecting the shared run.cloud pool. It
+  bills that provider, not the GitHub allowance, so `CI_HOSTED_BUDGET` says
+  nothing about it. Leaving it empty skips the tier.
+- `CI_RUNNER_HOSTED_BUDGET`: the lever for hosted compute, and the one that does
+  not apply to every caller. `CI_HOSTED_BUDGET` is the name this file carried
+  first and is still read: either one being `exhausted` stands a private
+  repository's hosted tier down, and the budget job writes both. A public repository's standard runners are free and
+  unlimited, so this value can never stand the hosted tier down there: a public
+  repository always attempts it. Every private-repository minute is billed, so a
+  private repository attempts the tier only while this is not `exhausted`.
+- `CI_RUNNER_BLACKSMITH_BUDGET`, `CI_RUNNER_SENGI_BUDGET`,
+  `CI_RUNNER_UBICLOUD_BUDGET`, `CI_RUNNER_CLOUD_BUDGET`: the same lever for each
+  managed pool's allowance. `available` (or absent) lets the tier try,
+  `exhausted` skips it by its own condition, and the gate names the variable in
+  its account, so a spent month costs one skipped job instead of a run that
+  queues against a label set with no capacity left. The tier's label variable
+  still has to name the pool: a budget never enables a tier, it only stands one
+  down.
+
+The four states those two values make are worth naming, because GitHub resolves a
+repository-level variable ahead of an organisation-level one:
+
+| organisation | repository | what happens |
+| --- | --- | --- |
+| `available` | unset | the tier runs: the organisation's value is the only one |
+| `exhausted` | unset | the tier is skipped in every repository of the organisation |
+| `available` | `exhausted` | this repository alone skips the tier |
+| `exhausted` | `available` | this repository alone runs it — the override that defeats a block |
+
+That last row is why the budget job below writes a block at **both** levels: an
+organisation-wide `exhausted` with a leftover repository-level `available` is a
+repository still spending an allowance the fleet has already spent.
 
 The names above are routing configuration, not runner registrations. Use labels
 that actually exist and are available to the caller. ARC scale sets use their
@@ -206,19 +274,28 @@ their behavior for private callers and override shared routing when provided.
 
 Spending a provider's allowance is a fleet event, so decide it once and write it
 everywhere before the jobs queue, one organisation variable where the
-repositories share one and one write per repository otherwise. Both levers have
+repositories share one and one write per repository otherwise. Every lever has
 the same shape, so a spent month is the same command with a different variable:
 
 ```sh
 for repo in $(gh repo list 4alvit --limit 300 --json name --jq '.[].name'); do
-  gh variable set CI_RUNNER_CLOUD_BUDGET --repo "4alvit/$repo" --body exhausted
-  gh variable set CI_RUNNER_BLACKSMITH_BUDGET --repo "4alvit/$repo" --body exhausted
+  gh variable set CI_RUNNER_SENGI_BUDGET --repo "4alvit/$repo" --body exhausted
+  gh variable set CI_RUNNER_UBICLOUD_BUDGET --repo "4alvit/$repo" --body exhausted
 done
 ```
 
 The ladder then skips each spent tier on the next run and every later tier still
 runs. Restore an allowance by setting the variable to `available`, or by deleting
 it, which the tiers read as `available`.
+
+## Measuring the allowance, and standing a tier down before it runs out
+
+Writing those levers by hand is the emergency path. The scheduled
+[runner budget](../.github/workflows/runner-budget.yml) job is the routine one: it
+sums what this UTC month actually ran, and at 90% of an allowance it writes
+`exhausted` for both levels of the account, then the first of the next month puts
+everything back. See [the allowance rules](RUNNER_BUDGET.md) for where the numbers
+come from and what the ledger records.
 
 `CI_METADATA_LABELS`: JSON array selecting a pool for metadata-only jobs. The
 change-scope classifier and the aggregate gate install no project toolchain and

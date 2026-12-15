@@ -1,0 +1,416 @@
+"""Hold the allowance arithmetic and the lever writes to their published rates."""
+
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "budget", Path(__file__).resolve().parents[1] / "scripts/runner_budget.py")
+budget = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(budget)
+
+
+class FamilyTests(unittest.TestCase):
+    def test_a_sengi_minute_costs_its_vcpu_and_premium_costs_three_times_basic(self):
+        self.assertEqual(budget.family("sengi-basic-2-ubuntu-2404"), ("sengi", 1))
+        self.assertEqual(budget.family("sengi-basic-4-ubuntu-2404"), ("sengi", 2))
+        self.assertEqual(budget.family("sengi-basic-8-ubuntu-2404"), ("sengi", 4))
+        self.assertEqual(budget.family("sengi-premium-2-ubuntu-2404"), ("sengi", 3))
+        self.assertEqual(budget.family("sengi-premium-4-ubuntu-2404"), ("sengi", 6))
+        self.assertEqual(budget.family("sengi-premium-8-ubuntu-2404"), ("sengi", 12))
+
+    def test_a_ubicloud_minute_costs_half_its_vcpu_count(self):
+        # Ubicloud bills $0.00125 a minute at 2 vCPU and $0.0025 at 4: the rate is
+        # linear in vCPU, so a size consumes half its vCPU count in the 2-vCPU
+        # minutes the allowance is written in.
+        self.assertEqual(budget.family("ubicloud-standard-2"), ("ubicloud", 1))
+        self.assertEqual(budget.family("ubicloud-standard-4"), ("ubicloud", 2))
+        self.assertEqual(budget.family("ubicloud-standard-8"), ("ubicloud", 4))
+        self.assertEqual(budget.family("ubicloud-standard-16"), ("ubicloud", 8))
+        self.assertEqual(budget.family("ubicloud-standard-30"), ("ubicloud", 15))
+
+    def test_an_ubicloud_label_with_the_os_or_arm_suffix_still_names_its_size(self):
+        self.assertEqual(budget.family("ubicloud-standard-4-arm"), ("ubicloud", 2))
+        self.assertEqual(budget.family("ubicloud-standard-8-ubuntu-2204"), ("ubicloud", 4))
+        self.assertEqual(budget.family("ubicloud-standard-2-arm-ubuntu-2404"), ("ubicloud", 1))
+
+    def test_hosted_minutes_carry_githubs_own_multipliers(self):
+        self.assertEqual(budget.family("ubuntu-24.04"), ("github-hosted", 1))
+        self.assertEqual(budget.family("windows-2025"), ("github-hosted", 2))
+        self.assertEqual(budget.family("macos-15-intel"), ("github-hosted", 10))
+
+    def test_the_other_managed_pools_cost_one_minute_a_minute(self):
+        self.assertEqual(budget.family("blacksmith-4vcpu-ubuntu-2604"), ("blacksmith", 1))
+        self.assertEqual(budget.family("runcloud-arm64-h7"), ("runcloud", 1))
+
+    def test_a_label_that_names_no_budgeted_provider_is_not_folded_into_one(self):
+        # Counting an unknown pool as somebody else's spend would block the wrong
+        # provider, so it is reported instead.
+        self.assertIsNone(budget.family("self-hosted"))
+        self.assertIsNone(budget.family("jit-ci-repository"))
+        self.assertIsNone(budget.family("ops-runner-7"))
+        self.assertIsNone(budget.family(""))
+
+    def test_a_published_family_with_an_unpublished_size_fails_loudly(self):
+        with self.assertRaises(budget.Failure):
+            budget.family("sengi-basic-16-ubuntu-2404")
+        with self.assertRaises(budget.Failure):
+            budget.family("ubicloud-standard-64")
+
+
+class MinuteTests(unittest.TestCase):
+    def test_a_minute_is_rounded_up_the_way_the_provider_rounds_it(self):
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", "2026-12-01T10:00:01Z"), 1)
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", "2026-12-01T10:01:00Z"), 1)
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", "2026-12-01T10:01:01Z"), 2)
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z"), 10)
+
+    def test_a_job_that_never_started_or_never_finished_bills_nothing_yet(self):
+        # A running job has no final figure, so the next pass measures it instead
+        # of recording a value that will grow.
+        self.assertEqual(budget.whole_minutes(None, None), 0)
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", None), 0)
+        self.assertEqual(budget.whole_minutes("2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z"), 0)
+
+
+class JobCostTests(unittest.TestCase):
+    def test_the_labels_a_job_carries_are_what_it_cost(self):
+        self.assertEqual(
+            budget.job_cost(["self-hosted", "sengi-basic-4-ubuntu-2404"], 10), {"sengi": 20})
+        self.assertEqual(
+            budget.job_cost(["ubuntu-24.04"], 10), {"github-hosted": 10})
+        self.assertEqual(budget.job_cost(["self-hosted", "linux", "x64"], 10), {})
+
+    def test_two_sizes_in_one_family_charge_the_dearer_one(self):
+        # A job ran on one machine, so the dearest label it carries is the one it
+        # was placed on; adding both would charge the same job twice.
+        self.assertEqual(
+            budget.job_cost(["sengi-basic-2-ubuntu-2404", "sengi-basic-8-ubuntu-2404"], 5),
+            {"sengi": 20})
+
+    def test_a_job_on_a_sengi_runner_is_not_also_charged_to_hosted(self):
+        self.assertEqual(
+            budget.job_cost(["self-hosted", "sengi-basic-2-ubuntu-2404"], 7), {"sengi": 7})
+
+
+class ThresholdTests(unittest.TestCase):
+    def verdicts(self, used, allowances=None, threshold=90.0):
+        minutes = {provider: 0 for provider in budget.ALLOWANCES}
+        return budget.verdicts_from(used, minutes, threshold, allowances)
+
+    def test_a_provider_below_the_threshold_is_held(self):
+        verdict = self.verdicts({"sengi": 2699})["sengi"]
+        self.assertEqual(verdict["percent"], 89.97)
+        self.assertEqual(verdict["decision"], "hold")
+
+    def test_the_threshold_itself_blocks(self):
+        # `at 90%` is the number the operator named: the tier is stood down when
+        # the month has used nine tenths of it, not once it has used all of it.
+        self.assertEqual(self.verdicts({"sengi": 2700})["sengi"]["decision"], "block")
+        self.assertEqual(self.verdicts({"sengi": 3000})["sengi"]["decision"], "block")
+
+    def test_ubicloud_blocks_on_its_own_allowance(self):
+        self.assertEqual(self.verdicts({"ubicloud": 1124})["ubicloud"]["decision"], "hold")
+        self.assertEqual(self.verdicts({"ubicloud": 1125})["ubicloud"]["decision"], "block")
+
+    def test_the_threshold_moves_with_the_variable(self):
+        self.assertEqual(self.verdicts({"sengi": 2400}, threshold=80.0)["sengi"]["decision"], "block")
+        self.assertEqual(self.verdicts({"sengi": 2400}, threshold=90.0)["sengi"]["decision"], "hold")
+
+    def test_the_report_records_the_jobs_the_scheduler_actually_recorded(self):
+        # The decision is made from measured usage, and the ledger carries the
+        # evidence beside it: a spent lever with no job this month was set by hand,
+        # a provider with jobs was really running.
+        verdicts = budget.verdicts_from({"sengi": 10}, {"sengi": 10}, 90.0,
+                                        jobs={"sengi": 3},
+                                        last={"sengi": "2026-12-15T10:00:00Z"})
+        self.assertEqual(verdicts["sengi"]["jobs"], 3)
+        self.assertEqual(verdicts["sengi"]["last_job"], "2026-12-15T10:00:00Z")
+        self.assertEqual(verdicts["ubicloud"]["jobs"], 0)
+        self.assertIsNone(verdicts["ubicloud"]["last_job"])
+
+    def test_a_provider_with_no_published_rate_is_measured_and_not_blocked(self):
+        verdict = self.verdicts({"runcloud": 5000})["runcloud"]
+        self.assertIsNone(verdict["allowance"])
+        self.assertIsNone(verdict["percent"])
+        self.assertEqual(verdict["decision"], "unmetered")
+
+
+class PlanTests(unittest.TestCase):
+    ORG = {"kind": "org", "name": "victron-venus", "levels": 2}
+    USER = {"kind": "user", "name": "4alvit", "levels": 1}
+
+    def plan(self, used, current=None, scope=None):
+        minutes = {provider: 0 for provider in budget.ALLOWANCES}
+        verdicts = budget.verdicts_from(used, minutes, 90.0)
+        return budget.plan(verdicts, current or {}, scope or self.ORG)
+
+    def test_a_spent_tier_is_written_at_both_levels(self):
+        # A repository-level value wins over an organisation-level one, so a block
+        # written only at the organisation would be defeated by any repository
+        # that carries its own lever.
+        planned = self.plan({"sengi": 2900})
+        self.assertEqual([entry["provider"] for entry in planned], ["sengi"])
+        self.assertEqual(planned[0]["value"], "exhausted")
+        self.assertEqual(planned[0]["lever"], "CI_RUNNER_SENGI_BUDGET")
+        self.assertEqual(planned[0]["scope"]["kind"], "org")
+        self.assertIn("96.67%", planned[0]["reason"])
+
+    def test_a_person_account_has_one_level_because_it_has_no_organisation(self):
+        planned = self.plan({"ubicloud": 1200}, scope=self.USER)
+        self.assertEqual(planned[0]["scope"]["kind"], "user")
+        self.assertNotIn("organisation", planned[0]["reason"])
+
+    def test_blacksmith_is_unavailable_to_a_user_account_rather_than_blocked(self):
+        # Blacksmith provisions runners only inside an organisation, so handing a
+        # personal repository its label would create a job nothing can take.
+        planned = self.plan({"blacksmith": 2999}, scope=self.USER)
+        self.assertEqual([entry["action"] for entry in planned], ["unavailable"])
+        self.assertEqual(planned[0]["writes"], 0)
+        self.assertIn("organisation-scoped", planned[0]["reason"])
+        self.assertEqual(self.plan({"blacksmith": 2999})[0]["action"], "block")
+
+    def test_the_hosted_lever_is_written_under_both_of_its_names(self):
+        client = FakeClient([], {}, {})
+        scope = {"kind": "org", "name": "victron-venus", "levels": 2}
+        plan = [{"provider": "github-hosted", "lever": "CI_RUNNER_HOSTED_BUDGET",
+                 "action": "block", "value": "exhausted", "scope": scope, "writes": 2,
+                 "reason": ""}]
+        budget.apply_plan(client, scope, plan, [], dry_run=False)
+        self.assertEqual(client.variables[("org", "victron-venus", "CI_RUNNER_HOSTED_BUDGET")],
+                         "exhausted")
+        self.assertEqual(client.variables[("org", "victron-venus", "CI_HOSTED_BUDGET")],
+                         "exhausted")
+
+    def test_either_name_of_the_hosted_lever_marks_it_spent(self):
+        client = FakeClient([], {}, {})
+        scope = {"kind": "org", "name": "victron-venus", "levels": 2}
+        client.variables[("org", "victron-venus", "CI_HOSTED_BUDGET")] = "exhausted"
+        values = [client.get_variable(scope, name)
+                  for name in ("CI_RUNNER_HOSTED_BUDGET", "CI_HOSTED_BUDGET")]
+        self.assertIn("exhausted", values)
+
+    def test_a_lever_already_spent_is_held_rather_than_rewritten(self):
+        planned = self.plan({"sengi": 2900}, current={"sengi": "exhausted"})
+        self.assertEqual(planned[0]["action"], "hold")
+        self.assertEqual(planned[0]["writes"], 0)
+
+    def test_nothing_under_the_threshold_restores_a_lever(self):
+        # A measurement must never undo a person's decision to stand a provider
+        # down; only the month's reset restores a lever.
+        self.assertEqual(self.plan({"sengi": 10}, current={"sengi": "exhausted"}), [])
+
+    def test_both_new_tiers_are_planned_together(self):
+        planned = self.plan({"sengi": 3000, "ubicloud": 1250})
+        self.assertEqual(sorted(entry["provider"] for entry in planned),
+                         ["sengi", "ubicloud"])
+
+
+class ResetTests(unittest.TestCase):
+    def test_the_reset_restores_every_lever_including_the_ones_it_did_not_spend(self):
+        writes = budget.restore({"kind": "org", "name": "victron-venus", "levels": 2})
+        self.assertEqual(sorted(entry["provider"] for entry in writes),
+                         sorted(budget.PROVIDERS))
+        for entry in writes:
+            self.assertEqual(entry["value"], "available")
+            self.assertEqual(entry["action"], "restore")
+
+    def test_the_reset_is_the_same_write_every_time(self):
+        # Idempotent by construction: it sets an absolute value rather than
+        # clearing one, so a second pass on the same day changes nothing.
+        scope = {"kind": "org", "name": "victron-venus", "levels": 2}
+        first, second = budget.restore(scope), budget.restore(scope)
+        self.assertEqual(first, second)
+
+
+class FakeClient:
+    """The REST surface `measure_account` uses, over a fixed set of runs."""
+
+    def __init__(self, repositories, runs, jobs):
+        self.repositories = repositories
+        self.runs = runs
+        self.jobs_by_run = jobs
+        self.job_calls = 0
+        self.calls = 0
+        self.variables = {}
+
+    def account_repositories(self, account):
+        return self.repositories
+
+    def runs_since(self, full_name, since, max_runs):
+        return self.runs.get(full_name, [])[:max_runs]
+
+    def jobs(self, full_name, run_id):
+        self.job_calls += 1
+        self.calls += 1
+        # The API sends the run as a number and the cache keys it as a string, so
+        # the fake answers for both rather than hiding the difference.
+        return self.jobs_by_run.get(run_id) or self.jobs_by_run.get(int(run_id), [])
+
+    def request(self, method, path, payload=None):
+        if path.endswith("/orgs/victron-venus"):
+            return {"login": "victron-venus"}
+        raise budget.Failure("HTTP 404 not found")
+
+    def get_variable(self, scope, name):
+        return self.variables.get((scope["kind"], scope["name"], name))
+
+    def set_variable(self, scope, name, value):
+        self.variables[(scope["kind"], scope["name"], name)] = value
+        return value
+
+
+def job(labels, minutes, completed=True):
+    return {"name": "CI", "labels": list(labels),
+            "started_at": "2026-12-01T10:00:00Z",
+            "completed_at": ("2026-12-01T%02d:%02d:00Z" % (10 + minutes // 60, minutes % 60)
+                             if completed else None)}
+
+
+class MeasureTests(unittest.TestCase):
+    def measure(self, repositories, runs, jobs, cache=None, threshold=90.0):
+        client = FakeClient(repositories, runs, jobs)
+        result = budget.measure_account(
+            client, threshold_percent=threshold, since="2026-12-01T00:00:00Z",
+            cache=cache if cache is not None else {}, allowances=budget.ALLOWANCES, max_runs=50,
+            repositories=repositories)
+        return client, result
+
+    def test_a_sengi_job_is_counted_in_credits_not_minutes(self):
+        _, result = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}],
+            {"victron-venus/a": [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"}]},
+            {1: [job(["sengi-premium-4-ubuntu-2404"], 5)]})
+        self.assertEqual(result["verdicts"]["sengi"]["used"], 30)
+        self.assertEqual(result["verdicts"]["sengi"]["unit"], "credits")
+        self.assertEqual(result["verdicts"]["sengi"]["unweighted_minutes"], 5)
+
+    def test_a_hosted_job_on_a_public_repository_costs_nothing(self):
+        # Standard runners on a public repository are free and unlimited, so
+        # counting them would stand the tier down for spending nothing.
+        _, result = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}],
+            {"victron-venus/a": [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"}]},
+            {1: [job(["ubuntu-24.04"], 40)]})
+        self.assertEqual(result["verdicts"]["github-hosted"]["used"], 0)
+
+    def test_a_hosted_job_on_a_private_repository_is_counted_once(self):
+        _, result = self.measure(
+            [{"full_name": "victron-venus/private", "private": True}],
+            {"victron-venus/private": [{"id": 2, "status": "completed", "created_at": "2026-12-01T10:00:00Z"}]},
+            {2: [job(["ubuntu-24.04"], 40)]})
+        self.assertEqual(result["verdicts"]["github-hosted"]["used"], 40)
+
+    def test_a_run_is_read_once_and_reused_by_the_next_pass(self):
+        cache = {}
+        runs = {"victron-venus/a": [{"id": 3, "status": "completed",
+                                     "created_at": "2026-12-01T10:00:00Z"}]}
+        jobs = {3: [job(["sengi-basic-2-ubuntu-2404"], 5)]}
+        client, first = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}], runs, jobs, cache=cache)
+        self.assertEqual(client.job_calls, 1)
+        self.assertEqual(first["verdicts"]["sengi"]["used"], 5)
+        second_client, second = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}], runs, jobs, cache=cache)
+        self.assertEqual(second_client.job_calls, 0)
+        self.assertEqual(second["verdicts"]["sengi"]["used"], 5)
+
+    def test_an_unfinished_run_is_measured_again_rather_than_frozen(self):
+        cache = {}
+        runs = {"victron-venus/a": [{"id": 4, "status": "in_progress",
+                                     "created_at": "2026-12-01T10:00:00Z"}]}
+        jobs = {4: [job(["sengi-basic-2-ubuntu-2404"], 5)]}
+        self.measure([{"full_name": "victron-venus/a", "private": False}], runs, jobs, cache=cache)
+        jobs[4] = [job(["sengi-basic-2-ubuntu-2404"], 9)]
+        client, result = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}], runs, jobs, cache=cache)
+        self.assertEqual(client.job_calls, 1)
+        self.assertEqual(result["verdicts"]["sengi"]["used"], 9)
+
+    def test_a_label_no_provider_owns_is_named_not_counted(self):
+        _, result = self.measure(
+            [{"full_name": "victron-venus/a", "private": False}],
+            {"victron-venus/a": [{"id": 5, "status": "completed", "created_at": "2026-12-01T10:00:00Z"}]},
+            {5: [job(["ops-runner-7"], 5)]})
+        self.assertEqual(result["verdicts"]["sengi"]["used"], 0)
+        self.assertEqual([entry["labels"] for entry in result["unmetered"]],
+                         [["ops-runner-7"]])
+
+
+class ApplyTests(unittest.TestCase):
+    def test_a_block_reaches_the_organisation_and_every_repository(self):
+        client = FakeClient([], {}, {})
+        scope = {"kind": "org", "name": "victron-venus", "levels": 2}
+        repositories = [{"full_name": "victron-venus/a"}, {"full_name": "victron-venus/b"}]
+        plan = [{"provider": "sengi", "lever": "CI_RUNNER_SENGI_BUDGET", "action": "block",
+                 "value": "exhausted", "scope": scope, "writes": 2, "reason": ""}]
+        budget.apply_plan(client, scope, plan, repositories, dry_run=False)
+        self.assertEqual(client.variables[("org", "victron-venus", "CI_RUNNER_SENGI_BUDGET")],
+                         "exhausted")
+        self.assertEqual(client.variables[("repo", "victron-venus/a", "CI_RUNNER_SENGI_BUDGET")],
+                         "exhausted")
+        self.assertEqual(client.variables[("repo", "victron-venus/b", "CI_RUNNER_SENGI_BUDGET")],
+                         "exhausted")
+        self.assertEqual(plan[0]["writes"], 3)
+
+    def test_a_dry_run_writes_nothing(self):
+        client = FakeClient([], {}, {})
+        scope = {"kind": "user", "name": "4alvit", "levels": 1}
+        plan = [{"provider": "ubicloud", "lever": "CI_RUNNER_UBICLOUD_BUDGET", "action": "block",
+                 "value": "exhausted", "scope": scope, "writes": 1, "reason": ""}]
+        budget.apply_plan(client, scope, plan,
+                          [{"full_name": "4alvit/a"}], dry_run=True)
+        self.assertEqual(client.variables, {})
+        self.assertTrue(plan[0]["dry_run"])
+
+    def test_a_person_account_is_written_once_per_repository_and_never_at_organisation_level(self):
+        client = FakeClient([], {}, {})
+        scope = {"kind": "user", "name": "4alvit", "levels": 1}
+        plan = [{"provider": "sengi", "lever": "CI_RUNNER_SENGI_BUDGET", "action": "block",
+                 "value": "exhausted", "scope": scope, "writes": 1, "reason": ""}]
+        budget.apply_plan(client, scope, plan,
+                          [{"full_name": "4alvit/a"}], dry_run=False)
+        self.assertEqual(sorted(client.variables), [("repo", "4alvit/a", "CI_RUNNER_SENGI_BUDGET")])
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        self.addCleanup(self.temporary.cleanup)
+        self.path = Path(self.temporary.name) / "runner-budget.json"
+
+    def test_a_missing_ledger_starts_empty(self):
+        self.assertEqual(budget.ledger_read(self.path), {"schema": 1, "months": {}})
+
+    def test_a_ledger_written_at_another_schema_is_refused(self):
+        self.path.write_text(json.dumps({"schema": 2, "months": {}}))
+        with self.assertRaises(budget.Failure):
+            budget.ledger_read(self.path)
+
+    def test_a_month_report_survives_a_round_trip(self):
+        document = {"schema": 1, "months": {}}
+        report = budget.month(document, "2026-12")["accounts"]
+        report["victron-venus"] = {"providers": {}, "decisions": [], "applied": True}
+        budget.ledger_write(self.path, document)
+        self.assertEqual(budget.ledger_read(self.path)["months"]["2026-12"]["accounts"],
+                         {"victron-venus": {"providers": {}, "decisions": [], "applied": True}})
+
+    def test_a_new_month_keeps_the_previous_months_history(self):
+        document = budget.ledger_read(self.path)
+        budget.month(document, "2026-11")["accounts"]["victron-venus"] = {"providers": {"sengi": {}}}
+        budget.month(document, "2026-12")["accounts"]["victron-venus"] = {"providers": {}}
+        self.assertIn("sengi", document["months"]["2026-11"]["accounts"]["victron-venus"]["providers"])
+
+
+class ScopeTests(unittest.TestCase):
+    def test_an_organisation_writes_at_two_levels_and_a_person_at_one(self):
+        self.assertEqual(budget.scope_for(FakeClient([], {}, {}), "victron-venus"),
+                         {"kind": "org", "name": "victron-venus", "levels": 2})
+        self.assertEqual(budget.scope_for(FakeClient([], {}, {}), "4alvit"),
+                         {"kind": "user", "name": "4alvit", "levels": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

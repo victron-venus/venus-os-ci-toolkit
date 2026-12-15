@@ -40,7 +40,7 @@ runner selection.
 | `ubuntu-*`, `windows-*`, `macos-*` | `github-hosted` | native architecture, non-root user, working native Docker daemon and a honoured bounded-container configuration |
 | `private-<scale-set-hash>-<profile>` | `arc` | an ARC scale set: native architecture, non-root user, working Docker daemon; the `ci` profile additionally promises the `-gvisor` sandbox, the `arm64` profile promises its native kernel |
 | `jit-<pool-name>` | `broker` | per-job broker identity: unsandboxed kernel, `jit-` runner name, `jit-<job>` pod name, no mounted service-account token, no Docker daemon, the accepted worker image payload with its guard CA fingerprint |
-| `runcloud-*`, `runs-on-*`, `blacksmith-*` | `cloud` | managed self-hosted pool: unsandboxed native kernel, native Docker daemon |
+| `runcloud-*`, `runs-on-*`, `blacksmith-*`, `sengi-*`, `ubicloud-*` | `cloud` | managed self-hosted pool: unsandboxed native kernel, native Docker daemon |
 
 `self-hosted` on its own names no pool. A label that names no pool, or labels
 that name two pools, fail the run with the label list printed — a label that
