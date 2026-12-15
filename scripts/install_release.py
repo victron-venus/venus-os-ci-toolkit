@@ -2238,6 +2238,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     files["docs/runner-preflight.md"] = (ROOT / "docs/runner-preflight.md").read_text()
     for name in (
         "version_plan",
+        "version_state",
         "version_receipt",
         "runner_preflight",
         "release_state",
