@@ -69,8 +69,8 @@ only, so personal-account repositories skip it.
 The gate and the closer stand on the last tier the repository can start, never on
 a provider that can refuse them: run.cloud bills a shared credit that runs out,
 and a gate left queued there cannot publish the verdict it owns, however many
-tiers passed. So they select, in this order, the private pool when
-`CI_RUNNER_MODE` selects one, then Blacksmith, then the run.cloud tier while its
+tiers passed. So they select, in this order, the private pool whose
+`CI_RUNNER_LABELS` names it, then Blacksmith, then the run.cloud tier while its
 credit lasts, and hosted compute only on a public repository — the same
 conditions the tiers themselves branch on. `CI_RUNNER_CLOUD_BUDGET` is the
 run.cloud mirror of `CI_HOSTED_BUDGET`: `exhausted` skips the shared tier, and
@@ -78,9 +78,9 @@ the gate reads the same value, so the two never disagree about which pool can
 start.
 
 A repository that sets no `CI_RUNNER_CLOUD_LABELS` keeps exactly the selection
-it had before this variable existed: the private pool when its mode selects one,
-its own private labels when it has them, and the fail-closed
-`private-runner-not-configured` selection when a private repository has neither.
+it had before this variable existed: its own private labels when it has them, and
+the fail-closed `private-runner-not-configured` selection when a private
+repository has neither.
 The new order only changes a repository that could reach more than one of those,
 and the budget verdict only changes one that has a cloud tier.
 
@@ -119,11 +119,15 @@ suite that needs a token other than `suite-token` keeps its own job.
 
 Configure Actions variables in the **calling repository or its organization**:
 
-- `CI_RUNNER_MODE`: empty or `github` keeps hosted runners. Explicit
-  `self-hosted` enables the configured pools; `k3s` is a compatibility alias.
-  Other values do not enable self-hosted routing.
 - `CI_RUNNER_LABELS`: JSON array selecting an isolated ephemeral Linux/x64 CI
-  pool. For example `["self-hosted","linux","x64","your-ci-label"]`.
+  pool. For example `["self-hosted","linux","x64","your-ci-label"]`. In the
+  ladder it is also what enables the last rung: a repository with labels has that
+  tier, one without them does not. No mode variable decides a tier.
+- `CI_RUNNER_MODE`: a router for jobs that are not ladders — the hand-written
+  `runs-on` expressions that read `mode == 'self-hosted' && CI_RUNNER_LABELS`.
+  Empty or `github` sends those to hosted runners; `self-hosted` (`k3s` is an
+  alias) sends them to the configured pool. It neither enables nor disables a
+  ladder rung, and setting it is not how a repository chooses a tier.
 - `CI_RUNNER_AUTOMATION_LABELS`: JSON array selecting a separate trusted pool
   for approval, merging, CodeRabbit metadata requests and Renovate's bot tokens.
 - `CI_RUNNER_RELEASE_LABELS`: JSON array selecting a separate trusted pool for
