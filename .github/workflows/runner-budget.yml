@@ -110,7 +110,7 @@ jobs:
           fetch-depth: 1
       - name: Restore this month's per-run measurement
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/runner-budget-cache.json
           key: runner-budget-cache-${{ github.run_id }}
@@ -150,7 +150,7 @@ jobs:
         run: bash .github/scripts/publish-ledger.sh "$LEDGER" "$LEDGER_BRANCH"
       - name: Keep this pass's measurement for the next one
         if: ${{ always() }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/runner-budget-cache.json
           key: runner-budget-cache-${{ github.run_id }}
