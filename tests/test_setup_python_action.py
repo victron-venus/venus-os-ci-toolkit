@@ -125,13 +125,17 @@ class NativePortabilityMatrixTests(unittest.TestCase):
                 (os, None) for os in ("ubuntu-latest", "macos-26-intel", "windows-latest")
             },
         }
-        self.assertEqual(set(workflow["jobs"]), set(expected))
+        self.assertEqual(set(workflow["jobs"]), set(expected) | {"platform-scope"})
         macos_targets = []
         for name, wanted in expected.items():
             with self.subTest(job=name):
                 job = workflow["jobs"][name]
                 self.assertEqual(job["runs-on"], "${{ matrix.os }}")
-                self.assertNotIn("if", job)
+                # The only way a native leg stands down is a recorded verdict.
+                self.assertEqual(job["needs"], "platform-scope")
+                self.assertIn(
+                    "needs.platform-scope.outputs.platform != 'false'", job["if"]
+                )
                 self.assertNotIn("continue-on-error", job)
                 self.assertFalse(job["strategy"]["fail-fast"])
                 matrix = job["strategy"]["matrix"]
