@@ -4,6 +4,10 @@
 The toolkit remains the source of truth. This command copies the complete job
 definition graph, while leaving pinned composite actions as ordinary steps.
 It never contacts GitHub, changes runner settings, or starts a workflow.
+
+A tree that has never carried a lock has no recorded source for the bundles its
+callers already use. `--adopt` is the one deliberate way in: it reads each
+caller's own pin, renders it, and writes the lock from that render.
 """
 
 from __future__ import annotations
@@ -25,6 +29,11 @@ WORKFLOWS = ".github/workflows/"
 LOCK = ".github/ci-toolkit-workflows.lock.json"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 NAME = re.compile(r"[A-Za-z0-9_-]+\.ya?ml\Z")
+BUNDLE = re.compile(r"toolkit-(.+)-([0-9a-f]{40})\.yml\Z")
+SOURCE = re.compile(
+    r"# Source: " + re.escape(UPSTREAM) + r"([A-Za-z0-9_-]+\.ya?ml)@([0-9a-f]{40})$",
+    re.MULTILINE,
+)
 
 
 def digest(text):
@@ -179,18 +188,36 @@ def declared_local_bundles(previous):
     return {patched for jobs in local.values() for patched in jobs.values()}
 
 
-def check_unrecorded_bundles(repository, directory, previous):
-    """Refuse a generated bundle that no lock entry and no caller owns.
+def declared_generated_bundles(previous):
+    """The bundle paths the recorded calls would render into this tree.
+
+    Adoption reads its ledger out of the tree before any lock exists, so the
+    bundle a caller already names is owned by the time the render reaches the
+    overwrite guard. Without this the guard would refuse the very file the
+    render is about to correct.
+    """
+    return {
+        WORKFLOWS + local_name(*expected)
+        for jobs in (previous.get("calls") or {}).values()
+        for source in jobs.values()
+        if (expected := remote_ref(source))
+    }
+
+
+def check_unrecorded_bundles(repository, directory, previous, rendered):
+    """Refuse a generated bundle that no lock entry, caller or render owns.
 
     A re-render retires the callers of an old bundle but only deletes a file the
     lock still records. A bundle left behind by an earlier render, a revert or a
     hand copy is invisible to the caller scan, so the tree would keep a file
-    nothing names, nothing verifies, and nothing ever removes.
+    nothing names, nothing verifies, and nothing ever removes. The bundle this
+    render is about to write is the one exception: it is being recorded now, and
+    the overwrite guard has already spoken for the file if it exists.
     """
     declared = declared_local_bundles(previous)
     for path in sorted(directory.glob("toolkit-*.yml")):
         relative = str(path.relative_to(repository))
-        if relative not in previous["files"] and relative not in declared:
+        if relative not in previous["files"] and relative not in declared and relative not in rendered:
             raise ValueError("Unrecorded generated workflow: " + relative)
 
 
@@ -230,16 +257,39 @@ def rewrite_caller(bundle, original, relative, previous):
     return bundle.dump(workflow) if changed else None, calls
 
 
-def render(repository, toolkit):
-    repository = Path(repository).resolve()
-    previous = read_lock(repository)
+def referenced_bundles(directory):
+    """The generated bundle paths this tree's own workflows name.
+
+    Adoption reads its ledger out of the tree, so a nested bundle is owned by
+    the bundle its caller names; without this the overwrite guard would refuse
+    a dependency of the very render that adoption asked for.
+    """
+    editor = yaml_editor()
+    paths = set()
+    for path in sorted(directory.glob("*.y*ml")):
+        workflow = editor.load(path.read_text())
+        jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+        if not isinstance(jobs, dict):
+            continue
+        for job in jobs.values():
+            reference = job.get("uses", "") if isinstance(job, dict) else ""
+            if isinstance(reference, str) and reference.startswith("./" + WORKFLOWS):
+                paths.add(reference[len("./"):])
+    return paths
+
+
+def render_files(repository, toolkit, previous):
     old_files = previous["files"]
     directory = safe_path(repository, WORKFLOWS.rstrip("/"))
+    owned = declared_generated_bundles(previous) | referenced_bundles(directory)
     bundle = WorkflowBundle(Path(toolkit).resolve())
     files, calls = {}, {}
     for path in sorted(directory.glob("*")):
         relative = str(path.relative_to(repository))
-        if relative in old_files or path.suffix not in {".yml", ".yaml"}:
+        # A generated bundle is a record of a render, never a caller: it is
+        # skipped by name so a tree without a lock is scanned for the workflows
+        # that call the toolkit, not for the files it has already vendored.
+        if relative in old_files or path.name.startswith("toolkit-") or path.suffix not in {".yml", ".yaml"}:
             continue
         safe_path(repository, relative)
         rewritten, job_calls = rewrite_caller(bundle, path.read_text(), relative, previous)
@@ -249,12 +299,13 @@ def render(repository, toolkit):
             calls[relative] = job_calls
     for relative in bundle.files:
         path = safe_path(repository, relative)
-        if path.exists() and relative not in old_files:
+        if path.exists() and relative not in old_files and relative not in owned:
             raise ValueError("Refusing to overwrite an unowned workflow")
-    # The caller scan speaks for every bundle a caller names, and the overwrite
-    # guard for every bundle this render would write. Whatever is left is a file
-    # nothing names: the residue of an earlier render, a revert or a hand copy.
-    check_unrecorded_bundles(repository, directory, previous)
+    # The caller scan speaks for every bundle a caller names, the overwrite
+    # guard for every bundle this render would write and the lock for every
+    # bundle an earlier render wrote. Whatever is left is a file nothing names:
+    # the residue of an earlier render, a revert or a hand copy.
+    check_unrecorded_bundles(repository, directory, previous, bundle.files)
     files.update(bundle.files)
     # The map is part of the lock schema: an empty object says "nothing is
     # locally patched", so a consumer can tell that from a generator which
@@ -268,20 +319,188 @@ def render(repository, toolkit):
     return files, stale
 
 
+def render(repository, toolkit):
+    repository = Path(repository).resolve()
+    return render_files(repository, toolkit, read_lock(repository))
+
+
+def toolkit_tree(toolkit, revision):
+    """The workflow names the toolkit publishes at one revision."""
+    executable = shutil.which("git")
+    if not executable:
+        raise ValueError("Git is required to read the pinned source")
+    # No shell, remote access or caller-controlled Git options; revision is bounded.
+    return subprocess.run(  # nosec B603
+        [executable, "-C", str(toolkit), "ls-tree", "--name-only",
+         f"{revision}:{WORKFLOWS.rstrip('/')}"],
+        capture_output=True, text=True,
+    )
+
+
+def published_source(toolkit, stem, revision):
+    """The upstream workflow a generated bundle's stem and revision name.
+
+    Adoption recovers the pin from the file a caller already uses, so the
+    workflow name has to come back from the toolkit itself. A reference the
+    toolkit does not publish is refused before any lock records it, and two
+    upstream files with the same stem are a choice nobody has made.
+    """
+    listed = toolkit_tree(toolkit, revision)
+    if listed.returncode:
+        raise ValueError("Unknown toolkit revision: " + revision)
+    names = [
+        entry for entry in listed.stdout.split()
+        if Path(entry).stem == stem and NAME.fullmatch(entry)
+    ]
+    if not names:
+        raise ValueError(f"Toolkit does not publish {stem} at {revision}")
+    if len(names) > 1:
+        raise ValueError(
+            f"Ambiguous upstream source for {stem} at {revision}: " + ", ".join(sorted(names))
+        )
+    return names[0], revision
+
+
+def bundle_source(toolkit, path):
+    """The immutable source a caller-local bundle names, or None for its own file.
+
+    A generated bundle carries its pin twice: in the file name the generator
+    writes and in the header it writes above the workflow. A file with neither
+    is a consumer's own workflow that happens to use the toolkit prefix, so it
+    is declared in the lock instead of being regenerated.
+    """
+    match = BUNDLE.fullmatch(path.name)
+    if match:
+        return published_source(toolkit, match.group(1), match.group(2))
+    header = SOURCE.search(path.read_text())
+    if header is None:
+        return None
+    return published_source(toolkit, Path(header.group(1)).stem, header.group(2))
+
+
+def adopt_ledger(repository, toolkit):
+    """The lock a tree that was never adopted already implies.
+
+    The callers are the only record such a tree has: every local reference
+    names the workflow and revision it was copied from, and every remote one
+    names them outright, so the ledger is read from the tree rather than
+    assumed. A reference that names no toolkit source is the caller's own file
+    and is declared in the lock's local map; two revisions of one workflow are
+    refused, because a disagreement is a decision nobody has made.
+    """
+    directory = safe_path(repository, WORKFLOWS.rstrip("/"))
+    editor = yaml_editor()
+    previous = {"schema": 1, "files": {}, "calls": {}, "local": {}}
+    sources = {}
+    for path in sorted(directory.glob("*")):
+        if path.suffix not in {".yml", ".yaml"} or path.name.startswith("toolkit-"):
+            continue
+        relative = str(path.relative_to(repository))
+        safe_path(repository, relative)
+        workflow = editor.load(path.read_text())
+        jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+        if not isinstance(jobs, dict):
+            raise ValueError("Invalid caller workflow: " + relative)
+        for job_id, job in jobs.items():
+            reference = job.get("uses", "") if isinstance(job, dict) else ""
+            if not isinstance(reference, str):
+                continue
+            if reference.startswith(UPSTREAM):
+                expected = remote_ref(reference)
+                if expected:
+                    sources.setdefault(expected[0], {}).setdefault(expected[1], []).append(relative)
+            elif reference.startswith("./" + WORKFLOWS + "toolkit-"):
+                referenced = reference[len("./"):]
+                target = safe_path(repository, referenced)
+                if not target.is_file():
+                    raise ValueError("Missing locally referenced workflow: " + referenced)
+                source = bundle_source(toolkit, target)
+                if source is None:
+                    previous["local"].setdefault(relative, {})[job_id] = referenced
+                    continue
+                if local_name(*source) != target.name:
+                    raise ValueError(
+                        "Locally referenced workflow is not named for its source: "
+                        + f"{referenced} would be " + WORKFLOWS + local_name(*source)
+                    )
+                sources.setdefault(source[0], {}).setdefault(source[1], []).append(relative)
+                previous["calls"].setdefault(relative, {})[job_id] = (
+                    UPSTREAM + source[0] + "@" + source[1]
+                )
+    for name, revisions in sorted(sources.items()):
+        if len(revisions) > 1:
+            raise ValueError(
+                "Callers disagree about " + name + ": " + "; ".join(
+                    revision + " in " + ", ".join(sorted(set(callers)))
+                    for revision, callers in sorted(revisions.items())
+                )
+            )
+    return previous
+
+
+def adopt(repository, toolkit):
+    """Render a tree that was never adopted, recording what its callers name.
+
+    This is the one deliberate way into the ledger, not a relaxation of the
+    caller check: generation and `--check` still refuse a local reference no
+    lock accounts for, and this mode refuses a tree that already has one. The
+    lock describes the render just made rather than the files it found, so a
+    hand-edited bundle is replaced with its pinned source instead of being
+    recorded as the tree's state.
+    """
+    repository = Path(repository).resolve()
+    if safe_path(repository, LOCK).exists():
+        raise ValueError("Adoption requires an unadopted tree: " + LOCK)
+    previous = adopt_ledger(repository, toolkit)
+    files, stale = render_files(repository, toolkit, previous)
+    return files, stale, previous
+
+
+def adoption_report(root, previous, changed):
+    """Say what an adoption captured, what it replaced and what it left alone."""
+    captured = sorted(
+        name for name in changed
+        if name.startswith(WORKFLOWS + "toolkit-") and not (root / name).exists()
+    )
+    replaced = sorted(name for name in changed if (root / name).exists())
+    declared = sorted(declared_local_bundles(previous))
+    lines = [
+        f"Adopted: captured {len(captured)} bundle(s), replaced {len(replaced)} "
+        f"file(s), declared {len(declared)} local bundle(s), recorded {LOCK}"
+    ]
+    lines += ["  captured " + name for name in captured]
+    lines += ["  replaced " + name for name in replaced]
+    lines += ["  declared " + name for name in declared]
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository", type=Path)
     parser.add_argument("--toolkit-repository", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--adopt", action="store_true",
+        help="record a tree that was never adopted, from the calls its own callers name",
+    )
     args = parser.parse_args()
+    if args.adopt and args.check:
+        parser.error("--adopt writes the lock and the bundles; --check only verifies")
     root = args.repository.resolve()
-    files, stale = render(root, args.toolkit_repository)
+    adopted = None
+    if args.adopt:
+        files, stale, adopted = adopt(root, args.toolkit_repository)
+    else:
+        files, stale = render(root, args.toolkit_repository)
     changed = {
         name: text for name, text in files.items()
         if not (root / name).exists() or (root / name).read_text() != text
     }
     if args.check and (changed or stale):
         parser.exit(1, "Workflow distribution requires regeneration\n")
+    if adopted is not None:
+        # Reported before the writes: what a file held is the evidence.
+        print(adoption_report(root, adopted, changed), end="")
     if not args.check:
         for name, text in changed.items():
             (root / name).write_text(text)
