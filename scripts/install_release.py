@@ -3132,8 +3132,14 @@ def check_vendored(directory: Path) -> dict[str, str]:
 def migrate_push_runtime(source):
     """Replace two known functions only; reject unreviewed consumer runtime drift."""
     canonical = (ROOT / RELEASE_VERSIONED_PATH).read_text()
-    names = {"prepare": "b42d3c1d833912fb01d1d9ec1f40a66a64df6559cf22ce069c5e5ed94bdc7404",
-             "scheduled_reuse": "c66212797408e7878d4e228e3cce8e75e9038dbe17e006f555a4404383e0c885"}
+    # Each accepted digest is one reviewed pre-admission shape: the historical
+    # runtime, and the same runtime with the state-aware base check.
+    names = {"prepare": {
+        "b42d3c1d833912fb01d1d9ec1f40a66a64df6559cf22ce069c5e5ed94bdc7404",
+        "ca58395291a8698a32297f88cc0a12b2877250bee256a03cc986a794527b8e8a",
+    }, "scheduled_reuse": {
+        "c66212797408e7878d4e228e3cce8e75e9038dbe17e006f555a4404383e0c885",
+    }}
     original = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
     desired = {node.name: node for node in ast.parse(canonical).body if isinstance(node, ast.FunctionDef)}
     if "automatic_test_push" in original:
@@ -3147,7 +3153,7 @@ def migrate_push_runtime(source):
         if node.decorator_list:
             raise ValueError("Push admission rejects decorated runtime functions")
         digest = hashlib.sha256(ast.get_source_segment(source, node).encode()).hexdigest()
-        if digest != names[name]:
+        if digest not in names[name]:
             raise ValueError("Push admission requires reviewed prepare/reuse runtime")
         replacement = ast.get_source_segment(canonical, desired[name]) + "\n"
         if name == "prepare":
