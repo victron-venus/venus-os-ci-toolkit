@@ -25,11 +25,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-if __package__:
-    from .async_process import resolve_executable
-else:
-    from async_process import resolve_executable
-
 WORKFLOW_FILE = "quality-gate.yml"
 # Present only when the gate classified the change as needing real validation, so
 # a documentation-only pass can never stand in for a full one.
@@ -49,6 +44,16 @@ READ_PATH_RE = re.compile(
     r"|actions/runs/[1-9]\d*/jobs\?per_page=100"
     r"|actions/workflows/quality-gate\.yml/runs\?status=success&per_page=\d{1,3})\Z"
 )
+
+
+def resolve_gh():
+    """Resolve the client only when a read happens, so the renderer needs no path."""
+    if __package__:
+        from .async_process import resolve_executable
+    else:
+        from async_process import resolve_executable
+
+    return resolve_executable("gh")
 
 
 def read_git(checkout, operation, revision=""):
@@ -94,7 +99,7 @@ def gh_json(path):
     if not READ_PATH_RE.fullmatch(path):
         raise ValueError("Unsupported read path")
     result = subprocess.run(  # nosec B603
-        [resolve_executable("gh"), "api", "--hostname", "github.com", "--", path],
+        [resolve_gh(), "api", "--hostname", "github.com", "--", path],
         check=False,
         capture_output=True,
         timeout=API_TIMEOUT,
