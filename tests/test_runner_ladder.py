@@ -374,8 +374,8 @@ class RunnerLadderTests(unittest.TestCase):
         that pool queued with neither a log nor a verdict - and the gate owns the
         run result, so a gate that never starts leaves every tier's verdict
         unread however many of them passed. It therefore selects the pool the
-        ladder itself reaches last: the private pool when the repository selects
-        one, then Blacksmith, then run.cloud while its credit lasts, and hosted
+        ladder itself reaches last: the private pool whose label variable names
+        it, then Blacksmith, then run.cloud while its credit lasts, and hosted
         compute only on a public repository. A private repository with nothing
         configured still fails closed instead of spending billed minutes.
         """
@@ -387,9 +387,11 @@ class RunnerLadderTests(unittest.TestCase):
             positions = [runner.index(token) for token in tokens]
             self.assertEqual(positions, sorted(positions), job)
             self.assertEqual(len(set(positions)), len(tokens), job)
-            # The private pool is a tier only when the mode selects it, and the
-            # last alternative a provider can refuse is read under the budget.
-            self.assertIn("CI_RUNNER_MODE == 'self-hosted'", runner, job)
+            # The private pool is a tier when its own label variable names it,
+            # and the last alternative a provider can refuse is read under the
+            # budget. No mode variable decides a tier.
+            self.assertIn("vars.CI_RUNNER_LABELS != ''", runner, job)
+            self.assertNotIn("CI_RUNNER_MODE", runner, job)
             self.assertIn("CI_RUNNER_CLOUD_BUDGET != 'exhausted'", runner, job)
             # The hosted image stays the public fallback only: a private
             # repository falls back to its own pool, never to billed minutes.
@@ -488,11 +490,18 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(result.posts, [])
         self.assertIn("Run left open", result.stdout)
 
-    def test_self_hosted_tier_needs_an_explicit_pool_and_a_declared_mode(self):
+    def test_self_hosted_tier_needs_its_own_label_variable(self):
+        """A tier is enabled by the labels that select it, never by a mode.
+
+        `CI_RUNNER_MODE` was a pin: a repository that set it to `github` could
+        never reach its own pool, and one that set it to `self-hosted` could be
+        read as choosing that tier over the three above it. Neither is a ladder.
+        """
         job = self.workflow["jobs"]["ladder-self-hosted"]
         self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
         self.assertIn("private-runner-not-configured", job["runs-on"])
-        self.assertIn("CI_RUNNER_MODE", job["if"])
+        self.assertIn("vars.CI_RUNNER_LABELS != ''", job["if"])
+        self.assertNotIn("CI_RUNNER_MODE", job["if"])
 
     def test_optional_tiers_are_skipped_when_their_label_is_unset(self):
         jobs = self.workflow["jobs"]

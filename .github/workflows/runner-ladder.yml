@@ -872,8 +872,11 @@ jobs:
     # job, so this tier reads the three tiers ahead under one bounded wait.
     if: >-
       !cancelled() &&
-      (vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s')
-    # Existing private pool only: missing labels still fail closed.
+      vars.CI_RUNNER_LABELS != ''
+    # The rung exists when its own label variable names a pool. No mode variable
+    # decides a tier: a pin that selects one tier is what turns a ladder into a
+    # single provider, and every tier above this one decides from its own
+    # condition. Missing labels still fail closed through the fallback.
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]') }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
     continue-on-error: true
@@ -1168,8 +1171,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(
         (github.event.repository.private != true && '["ubuntu-24.04"]') ||
-        ((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') &&
-         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS) ||
         (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
         (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
          vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
@@ -1204,7 +1206,7 @@ jobs:
           CLOUD_TIER: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' }}
           CLOUD_BUDGET: ${{ vars.CI_RUNNER_CLOUD_BUDGET }}
           BLACKSMITH_TIER: ${{ vars.CI_RUNNER_BLACKSMITH_LABELS != '' }}
-          SELF_HOSTED_TIER: ${{ vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s' }}
+          SELF_HOSTED_TIER: ${{ vars.CI_RUNNER_LABELS != '' }}
         run: |
           python3 - <<'PY_GATE'
           import json, os, time, urllib.request
@@ -1330,7 +1332,7 @@ jobs:
               if key == "blacksmith":
                   return ("CI_RUNNER_BLACKSMITH_LABELS is unset"
                           if not ENABLED[key] else "an earlier tier already passed")
-              return ("CI_RUNNER_MODE does not select a private pool"
+              return ("CI_RUNNER_LABELS is unset"
                       if not ENABLED[key] else "an earlier tier already passed")
 
           def account(rows):
@@ -1411,8 +1413,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(
         (github.event.repository.private != true && '["ubuntu-24.04"]') ||
-        ((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') &&
-         (vars.CI_RUNNER_LABELS || '["private-runner-not-configured"]')) ||
+        (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS) ||
         (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
         (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
          vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
