@@ -81,24 +81,38 @@ names the earliest tier that passed. A private repository skips the hosted tier
 altogether, so it has three tiers, and Blacksmith offers organization runners
 only, so personal-account repositories skip it.
 
-The gate and the closer stand on the last tier the repository can start, never on
-a provider that can refuse them: run.cloud bills a shared credit that runs out,
-and a gate left queued there cannot publish the verdict it owns, however many
-tiers passed. So they select, in this order, the private pool whose
-`CI_RUNNER_LABELS` names it, then Blacksmith, then the run.cloud tier while its
-credit lasts, and hosted compute only on a public repository — the same
-conditions the tiers themselves branch on. `CI_RUNNER_CLOUD_BUDGET` is the
+The gate and the closer stand on the control lane, never on a pool that serves
+work jobs: a gate spends its life waiting, so a work slot it holds is a slot the
+tier it supervises cannot use, and with the fleet's work ceiling reached the two
+wait for each other forever. Two runs stalled exactly that way
+(`4alvit/github-deploy-webhook` run 49587947342 and
+`4alvit/home-assistant-k3s` run 49587957232: each `Dependency validation` gate on
+a `jit-ci-*` work runner while the self-hosted tier of its own run queued for one
+of the same slots), and both were cancelled to free the fleet. The variable is
+`CI_RUNNER_CONTROL_LABELS`, and it names a pool by its labels exactly as every
+tier does — the broker's control lane is
+`["self-hosted","jit-control-<repository>"]`, metered against its own
+`max_concurrent_control` budget so a waiting job never spends a work slot. Unset,
+the gate and the closer take hosted compute, which serves no work job and always
+starts. Neither shape is ever an empty label list, and neither reads
+`CI_RUNNER_MODE`. `CI_RUNNER_CLOUD_BUDGET` is the
 run.cloud mirror of `CI_HOSTED_BUDGET`, and `CI_RUNNER_BLACKSMITH_BUDGET` is the
 same lever for the monthly Blacksmith minutes: `exhausted` skips the tier, and
 the gate reads the same value, so the two never disagree about which pool can
 start.
 
-A repository that sets no `CI_RUNNER_CLOUD_LABELS` keeps exactly the selection
-it had before this variable existed: its own private labels when it has them, and
-the fail-closed `private-runner-not-configured` selection when a private
-repository has neither.
-The new order only changes a repository that could reach more than one of those,
-and the budget verdict only changes one that has a cloud tier.
+The gate is also bounded. While nothing has passed and every remaining tier is
+still queued, it gives up after `queue-grace-minutes` (60 by default) and reports
+`tier did not start within 60m` as the run's outcome, with the labels that tier
+waited on and whether a runner ever registered on them. The two readings name two
+different repairs: a label set no runner ever joins is a scheduling defect (the
+label names no pool, the pool was never declared, or the broker that would admit
+it is not running), while a runner that registers on the same labels and never
+takes the job is a broker defect (the dispatcher did not match it). The
+registration comes from GitHub's runner inventory when the token may read it and
+from a recent job on the same labels when it may not; a token that can read
+neither says so instead of guessing. A gate that gives up is red — a hang belongs
+in a rollup, a fabricated pass does not.
 
 The gate also accounts for every tier in its own output, in ladder order: the
 tier that ran the suite, each tier that stood down with the variable that
@@ -124,9 +138,10 @@ another reusable workflow — are recorded per repository, together with the cos
 of each mechanism, in [which CI shapes the runner ladder
 serves](RUNNER_LADDER_SHAPES.md).
 
-The gate and the closer never take the hosted fallback on a private repository:
-hosted minutes are the resource that runs out first on a private one, so a job
-refused there publishes neither a log nor a verdict.
+The gate and the closer do not fall back to a tier's own pool. `CI_RUNNER_CONTROL_LABELS`
+is the whole selection; hosted compute is what an unset variable means. A private
+repository therefore spends a few hosted minutes on its gate rather than a work
+slot on the fleet, which is the trade the deadlock above settled.
 
 A host-local private pool is a single worker by design: `maxRunners` is per
 scale set, so every repository sharing that node serializes behind whichever job

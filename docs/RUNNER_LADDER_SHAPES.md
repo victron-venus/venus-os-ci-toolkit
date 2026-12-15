@@ -107,8 +107,14 @@ Two further costs are structural:
   prototype's choice), or pass `suite-token` and fetch it inside the suite with
   `${{ github.run_id }}` interpolated into the command, or rebuild its input.
 * **Every job gets its own gate budget.** `suite-timeout-minutes` bounds a tier,
-  but the gate waits up to `queue-grace-minutes` (60) and fails only after 150
-  minutes. A job that used to fail in 20 minutes can now fail in 150.
+  but the gate gives up after `queue-grace-minutes` (60) with `tier did not start
+  within 60m` when no tier has passed and none is running, and fails at 150
+  minutes otherwise. A job that used to fail in 20 minutes can now fail in 150.
+* **The gate and the closer cost one control slot, not a work slot.** They name
+  `CI_RUNNER_CONTROL_LABELS` (hosted compute when it is unset), so a repository
+  with a control lane set spends a 100m/512Mi control Pod while it waits instead
+  of one of the fleet's work slots — which is what made a gate and its own
+  self-hosted tier wait for each other.
 
 ### 3.3 The ladder invoked from an existing gate job
 

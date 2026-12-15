@@ -47,7 +47,11 @@ sequenceDiagram
 where supported by the shared selector). Each repository gets distinct JSON
 label variables: `CI_RUNNER_LABELS`, `CI_RUNNER_AUTOMATION_LABELS`, optional
 `CI_RUNNER_ARM64_LABELS`; `CI_RUNNER_RELEASE_LABELS`
-selects its reviewed release/deployment profile. Labels are deterministic hashes
+selects its reviewed release/deployment profile, and `CI_RUNNER_CONTROL_LABELS`
+selects the lane the ladder's gate and closer wait on (the broker's control class,
+`["self-hosted","jit-control-<repository>"]`; hosted compute when unset). A gate
+must never share a pool with a work job: it waits for the tier that needs one of
+those slots. Labels are deterministic hashes
 of the complete repository name and the profile, preventing accidental sharing
 between owners. Reusable workflow definitions are generated into each private
 consumer repository to avoid cross-owner self-hosted runner resolution limits;
