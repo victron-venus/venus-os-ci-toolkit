@@ -1,0 +1,101 @@
+# Prove a tier before the ladder is pointed at it, or prove the ladder itself.
+#
+# A tier's label is a claim about a pool: that a runner carries it, that it is on
+# the provider's account, and that it serves a job at all. This workflow is the
+# measurement of that claim, and it answers two different questions.
+#
+#   * `labels` set: one job on exactly those labels, printing the runner name, the
+#     labels GitHub recorded and the architecture. This is the direct proof that a
+#     provider serves work, and it is the run to quote when a tier is enabled.
+#   * `labels` empty: the shared ladder, called from this repository at this
+#     revision, with a suite that says which tier ran it. `skip-hosted` makes the
+#     hosted tier refuse the suite, which is how a fall-through is proved without
+#     waiting for a real outage: the tiers behind it must take over.
+#
+# It also runs on a `proof/**` branch, because a workflow that only a dispatch can
+# reach cannot prove anything about a revision that is not on the default branch
+# yet — and a new tier is exactly that.
+name: Runner tier proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      labels:
+        description: JSON array of placement labels; empty calls the ladder instead
+        type: string
+        default: ''
+      skip_hosted:
+        description: Make the hosted tier refuse the suite, to prove the fall-through
+        type: boolean
+        default: false
+  push:
+    branches:
+      - 'proof/**'
+
+permissions:
+  contents: read
+  # The ladder's gate reads this run's job list and its closer cancels a starved
+  # tier, so a caller has to grant both.
+  actions: write
+
+concurrency:
+  group: runner-tier-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  placement:
+    name: Prove a placement on the given labels
+    if: ${{ inputs.labels != '' }}
+    runs-on: ${{ fromJSON(inputs.labels) }}
+    timeout-minutes: 15
+    steps:
+      - name: Read the runner that answered
+        shell: bash
+        env:
+          REQUESTED: ${{ inputs.labels }}
+        run: |
+          set -euo pipefail
+          # The requested labels and the answering runner do not share a source:
+          # one is this dispatch, the other is what the job landed on.
+          echo "requested=${REQUESTED}"
+          echo "runner_name=${RUNNER_NAME}"
+          echo "runner_environment=${RUNNER_ENVIRONMENT}"
+          echo "runner_arch=${RUNNER_ARCH}"
+          echo "kernel=$(uname -srm)"
+          echo "cpu_count=$(nproc)"
+          if command -v docker >/dev/null 2>&1; then
+            echo "docker=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo none)"
+          fi
+      - name: Fail when nothing answered
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${RUNNER_NAME:-}" ]; then
+            echo "::error title=No runner name::the job ran with no runner identity, which is not a placement"
+            exit 1
+          fi
+
+  ladder:
+    name: Prove the ladder hands the suite to a tier behind a refusal
+    if: ${{ inputs.labels == '' }}
+    uses: ./.github/workflows/runner-ladder.yml
+    with:
+      gate-name: Runner tier proof
+      suite-timeout-minutes: 20
+      # The suite reads the tier it was handed to and prints its own name, which is
+      # the account of where the suite went. It refuses on the hosted tier only
+      # when this proof asked for a fall-through, because a hosted tier that keeps
+      # passing is a hosted tier no tier behind it can overtake.
+      #
+      # A push has no inputs, so the refusal also answers to
+      # `CI_RUNNER_PROOF_REFUSES_HOSTED`: that is how the same revision is proved
+      # twice, with the lever moved between the two runs and no commit in between.
+      suite-command: |
+        set -euo pipefail
+        echo "suite ran on tier=${RUNNER_TIER} runner=${RUNNER_NAME:-unknown}"
+        if [ "${RUNNER_TIER}" = github-hosted ] \
+           && [ "${{ inputs.skip_hosted || vars.CI_RUNNER_PROOF_REFUSES_HOSTED }}" = 'true' ]; then
+          echo "::error title=Hosted tier refused by this proof::the fall-through it proves needs the hosted tier not to pass"
+          exit 1
+        fi
+        echo "the suite passed on ${RUNNER_TIER}"
