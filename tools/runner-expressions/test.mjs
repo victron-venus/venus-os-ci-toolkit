@@ -73,6 +73,11 @@ equal('scope', vars, 'pull_request', { fork: true, inputs: { runner: 'forbidden'
 // A matrix row names a concrete runner image, so an untrusted event keeps that image.
 equal('browser', vars, 'push', {}, pool);
 equal('browser', vars, 'pull_request', {}, pool);
+// A row that is not the pool's row keeps its own image, pool labels or not.
+for (const os of ['windows-latest', 'macos-15', 'ubuntu-24.04']) {
+  equal('browser', vars, 'push', { os }, [os]);
+  equal('browser', vars, 'pull_request', { os }, [os]);
+}
 for (const event of ['merge_group', 'issue_comment', 'workflow_run', 'unknown']) equal('browser', vars, event, {}, ['ubuntu-latest']);
 equal('browser', vars, 'workflow_dispatch', { ref: 'refs/heads/feature' }, ['ubuntu-latest']);
 for (const os of ['ubuntu-latest', 'ubuntu-24.04', 'windows-2022', 'macos-15', 'macos-15-intel']) {
