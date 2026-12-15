@@ -27,6 +27,7 @@ FILES = (
     "tests/test_release_push_scope.py",
     "tests/test_merge_oci_archives.py",
     "tests/test_verified_publication.py",
+    "tests/test_version_state.py",
 )
 # A consumer's zero-findings gate is repo-local, so it sees whatever the
 # renderer writes into scripts/ and .github/release-tests/.
