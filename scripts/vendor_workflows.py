@@ -173,6 +173,27 @@ def check_local_patch(repository, previous, job_id, patched):
         raise ValueError("Missing locally patched bundle: " + patched)
 
 
+def declared_local_bundles(previous):
+    """The bundle paths the lock declares as locally patched, not generated."""
+    local = previous.get("local") or {}
+    return {patched for jobs in local.values() for patched in jobs.values()}
+
+
+def check_unrecorded_bundles(repository, directory, previous):
+    """Refuse a generated bundle that no lock entry and no caller owns.
+
+    A re-render retires the callers of an old bundle but only deletes a file the
+    lock still records. A bundle left behind by an earlier render, a revert or a
+    hand copy is invisible to the caller scan, so the tree would keep a file
+    nothing names, nothing verifies, and nothing ever removes.
+    """
+    declared = declared_local_bundles(previous)
+    for path in sorted(directory.glob("toolkit-*.yml")):
+        relative = str(path.relative_to(repository))
+        if relative not in previous["files"] and relative not in declared:
+            raise ValueError("Unrecorded generated workflow: " + relative)
+
+
 def caller_source(reference, previous, relative, job_id):
     """Resolve a caller reference to the upstream source the lock recorded."""
     if not reference.startswith("./" + WORKFLOWS + "toolkit-"):
@@ -213,9 +234,9 @@ def render(repository, toolkit):
     repository = Path(repository).resolve()
     previous = read_lock(repository)
     old_files = previous["files"]
+    directory = safe_path(repository, WORKFLOWS.rstrip("/"))
     bundle = WorkflowBundle(Path(toolkit).resolve())
     files, calls = {}, {}
-    directory = safe_path(repository, WORKFLOWS.rstrip("/"))
     for path in sorted(directory.glob("*")):
         relative = str(path.relative_to(repository))
         if relative in old_files or path.suffix not in {".yml", ".yaml"}:
@@ -230,6 +251,10 @@ def render(repository, toolkit):
         path = safe_path(repository, relative)
         if path.exists() and relative not in old_files:
             raise ValueError("Refusing to overwrite an unowned workflow")
+    # The caller scan speaks for every bundle a caller names, and the overwrite
+    # guard for every bundle this render would write. Whatever is left is a file
+    # nothing names: the residue of an earlier render, a revert or a hand copy.
+    check_unrecorded_bundles(repository, directory, previous)
     files.update(bundle.files)
     lock = {
         "schema": 1, "upstream": "victron-venus/venus-os-ci-toolkit",
