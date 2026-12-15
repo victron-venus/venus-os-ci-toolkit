@@ -91,6 +91,32 @@ class VersionStateTests(unittest.TestCase):
         with self.assertRaisesRegex(version_state.VersionStateError, "strict X.Y.Z"):
             version_state.read_authored(self.tree(base="0.0.0+state"), policy())
 
+    def test_base_version_reads_the_authored_file(self):
+        self.assertEqual(version_state.base_version(self.tree(), policy()), "1.2.3")
+
+    def test_base_version_falls_back_to_the_legacy_reader(self):
+        legacy = policy(
+            files=[{"path": "package.json", "format": "json", "field": "version", "value": "base"}],
+            state=False,
+        )
+        legacy["version_file"] = "package.json"
+        tree = self.tree()
+        (tree / "package.json").write_text('{"version": "2.5.42"}\n')
+        self.assertEqual(version_state.base_version(tree, legacy), "2.5.42")
+
+    def test_importing_without_scripts_on_the_path_works(self):
+        completed = subprocess.run(
+            [sys.executable, "-c",
+             "import importlib.util, sys; "
+             "spec = importlib.util.spec_from_file_location('probe', sys.argv[1]); "
+             "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
+             "print(module.base_version.__name__)",
+             str(ROOT / "scripts" / "version_state.py")],
+            capture_output=True, text=True, check=False,
+            env={"PATH": "/usr/bin:/bin", "PYTHONPATH": ""},
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_check_proves_placeholders(self):
         evidence = version_state.check(self.tree(), policy())
         self.assertEqual(evidence[0]["base_version"], "1.2.3")
