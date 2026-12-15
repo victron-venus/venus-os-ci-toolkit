@@ -43,11 +43,12 @@ class ResolverTests(unittest.TestCase):
         self.assertNotIn("CI_RUNNER_HOSTED_LABELS", line)
         self.assertIn("macos-15-intel", line)
 
-    def test_the_metadata_role_can_defeat_the_organisation_wide_label(self):
+    def test_the_metadata_role_ignores_the_organisation_wide_label(self):
+        # It holds a hosted label with visibility "all", so leaving it in the
+        # chain pinned every scope job to a runner this fleet cannot start.
         line = runner_tiers.resolver("metadata")
-        self.assertLess(line.index("CI_RUNNER_METADATA_LABELS"),
-                        line.index("CI_METADATA_LABELS"),
-                        "the role variable must win over the organisation-wide label")
+        self.assertIn("CI_RUNNER_METADATA_LABELS", line)
+        self.assertNotIn("vars.CI_METADATA_LABELS", line)
 
     def test_an_unknown_role_is_refused(self):
         with self.assertRaises(KeyError):
@@ -95,7 +96,7 @@ console.log(JSON.stringify(evaluate(p.runner)));
         for profile in ("ci", "automation", "release"):
             with self.subTest(profile=profile):
                 labels = self.resolved(fork, variables, runner_selection.runner_labels(profile))
-                self.assertEqual(["ubuntu-latest"], labels)
+                self.assertEqual(["ubuntu-24.04"], labels)
                 self.assertNotIn("private-automation", labels)
                 self.assertNotIn("private-ci", labels)
 

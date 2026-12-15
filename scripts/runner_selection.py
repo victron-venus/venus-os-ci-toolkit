@@ -125,7 +125,7 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
     trusted = {"ci": TRUSTED_EVENT, "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
-    fallback = "'[\"ubuntu-latest\"]'"
+    fallback = "'[\"ubuntu-24.04\"]'"
     if hosted_budget:
         trusted, fallback = _budget_boundary(profile, trusted, fallback)
     # The tier comes from the labels that select it, never from a mode override:
