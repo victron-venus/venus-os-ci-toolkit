@@ -57,12 +57,34 @@ cannot run. The hosted tier therefore has no upstream and nothing `needs` it —
 can stay queued on an exhausted allowance or an unpaid account — and every tier
 behind it reads the hosted verdict from the job list under a bounded grace,
 standing down with `outcome=deferred` when hosted already passed. The gate and
-the closer still run on the run.cloud pool, the one provider that starts whenever
-it is configured, because a provider that can refuse them at startup would leave
-the run unexplained; they list the tiers in ladder order, so the gate's
-`succeeded on <tier>` names the earliest tier that passed. A private repository
-skips the hosted tier altogether, so it has three tiers, and Blacksmith offers
-organization runners only, so personal-account repositories skip it.
+the closer list the tiers in ladder order, so the gate's `succeeded on <tier>`
+names the earliest tier that passed. A private repository skips the hosted tier
+altogether, so it has three tiers, and Blacksmith offers organization runners
+only, so personal-account repositories skip it.
+
+The gate and the closer stand on the last tier the repository can start, never on
+a provider that can refuse them: run.cloud bills a shared credit that runs out,
+and a gate left queued there cannot publish the verdict it owns, however many
+tiers passed. So they select, in this order, the private pool when
+`CI_RUNNER_MODE` selects one, then Blacksmith, then the run.cloud tier while its
+credit lasts, and hosted compute only on a public repository — the same
+conditions the tiers themselves branch on. `CI_RUNNER_CLOUD_BUDGET` is the
+run.cloud mirror of `CI_HOSTED_BUDGET`: `exhausted` skips the shared tier, and
+the gate reads the same value, so the two never disagree about which pool can
+start.
+
+A repository that sets no `CI_RUNNER_CLOUD_LABELS` keeps exactly the selection
+it had before this variable existed: the private pool when its mode selects one,
+its own private labels when it has them, and the fail-closed
+`private-runner-not-configured` selection when a private repository has neither.
+The new order only changes a repository that could reach more than one of those,
+and the budget verdict only changes one that has a cloud tier.
+
+The gate also accounts for every tier in its own output, in ladder order: the
+tier that ran the suite, each tier that stood down with the variable that
+decided it, and any tier that never got a runner. A run that is waiting on a
+runner therefore names the tier and the reason instead of showing an empty
+queue, on the first poll and again with the verdict.
 
 The shapes the ladder can and cannot serve — a Python matrix, a pipeline of
 several jobs, a macOS or Windows job, a container build, a job that delegates to
@@ -70,10 +92,9 @@ another reusable workflow — are recorded per repository, together with the cos
 of each mechanism, in [which CI shapes the runner ladder
 serves](RUNNER_LADDER_SHAPES.md).
 
-The gate and the closer never take the hosted fallback on a private repository
-either: they reuse the run.cloud pool when one is configured and the private pool
-otherwise. Both exist to report a verdict, so a provider that can refuse them at
-startup would leave the run unexplained.
+The gate and the closer never take the hosted fallback on a private repository:
+hosted minutes are the resource that runs out first on a private one, so a job
+refused there publishes neither a log nor a verdict.
 
 A host-local private pool is a single worker by design: `maxRunners` is per
 scale set, so every repository sharing that node serializes behind whichever job
@@ -103,6 +124,14 @@ Configure Actions variables in the **calling repository or its organization**:
   for approval, merging, CodeRabbit metadata requests and Renovate's bot tokens.
 - `CI_RUNNER_RELEASE_LABELS`: JSON array selecting a separate trusted pool for
   release orchestration, publication and verified vendor delivery.
+- `CI_RUNNER_CLOUD_LABELS`: JSON array selecting the shared run.cloud pool, the
+  tier after GitHub-hosted. It bills that provider, not the GitHub allowance, so
+  `CI_HOSTED_BUDGET` says nothing about it. Leaving it empty skips the tier.
+- `CI_RUNNER_CLOUD_BUDGET`: `available` (or absent) lets the run.cloud tier try,
+  `exhausted` skips it and moves the ladder to Blacksmith or the private pool.
+  Set it as an organisation variable where the repositories share one, otherwise
+  per repository, before the credit runs out rather than after jobs start to
+  queue. Nothing measures it for you: the provider's usage page is the source.
 
 The names above are routing configuration, not runner registrations. Use labels
 that actually exist and are available to the caller. ARC scale sets use their
@@ -111,6 +140,20 @@ an enabled profile produce an empty `runs-on` selection and fail admission;
 malformed JSON also fails. Neither case guesses a private pool or silently sends
 the job back to GitHub. Existing explicit `runner`/`runner-labels` inputs retain
 their behavior for private callers and override shared routing when provided.
+
+Spending the run.cloud credit is a fleet event, so decide it once and write it
+everywhere before the jobs queue, one organisation variable where the
+repositories share one and one write per repository otherwise:
+
+```sh
+for repo in $(gh repo list 4alvit --limit 300 --json name --jq '.[].name'); do
+  gh variable set CI_RUNNER_CLOUD_BUDGET --repo "4alvit/$repo" --body exhausted
+done
+```
+
+The ladder then skips the shared tier on the next run and every later tier still
+runs. Restore the credit by setting the variable to `available`, or by deleting
+it, which the tiers read as `available`.
 
 `CI_METADATA_LABELS`: JSON array selecting a pool for metadata-only jobs. The
 change-scope classifier and the aggregate gate install no project toolchain and
