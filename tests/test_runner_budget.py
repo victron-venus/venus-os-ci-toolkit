@@ -297,6 +297,36 @@ def job(labels, minutes, completed=True):
                              if completed else None)}
 
 
+class PaginationTests(unittest.TestCase):
+    """A `Link: rel=next` is an absolute URL, not a path to prefix an API to."""
+
+    class Page:
+        def __init__(self, payload, link=""):
+            self.payload = payload
+            self.headers = {"Link": link}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *rest):
+            return False
+
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+    def test_a_next_link_is_followed_as_it_arrives(self):
+        first = self.Page({"workflow_runs": [{"id": 1}]},
+                          '<https://api.github.com/repos/a/b/actions/runs?page=2>; rel="next"')
+        second = self.Page({"workflow_runs": [{"id": 2}]})
+        client = budget.Client("a-token")
+        with unittest.mock.patch.object(budget.urllib.request, "urlopen",
+                                        side_effect=[first, second]) as opened:
+            pages = list(client.pages("/repos/a/b/actions/runs", {"per_page": 1}))
+        self.assertEqual([page["workflow_runs"][0]["id"] for page in pages], [1, 2])
+        self.assertEqual(opened.call_args_list[1][0][0].full_url,
+                         "https://api.github.com/repos/a/b/actions/runs?page=2")
+
+
 class TransientNetworkTests(unittest.TestCase):
     """A pass reads thousands of listings; one dropped handshake is not an answer."""
 

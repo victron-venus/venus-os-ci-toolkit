@@ -394,8 +394,12 @@ class Client:
             url += "?" + query
         while url:
             self.calls += 1
+            # `Link: rel=next` arrives as an absolute URL, so prefixing the API
+            # base to it asks for `https://api.github.comhttps://api.github.com/...`
+            # — a hostname nothing resolves, which is how a page-two read looked
+            # like a network failure.
             request = urllib.request.Request(
-                self.api + url,
+                url if url.startswith("http") else self.api + url,
                 headers={"Authorization": "Bearer " + self.token,
                          "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": "2022-11-28"})
