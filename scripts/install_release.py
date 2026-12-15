@@ -1138,10 +1138,15 @@ def quality(policy, directory=None):
     if policy.get("mode", "release") == "release":
         jobs["release-contracts"] = release_contract_job(policy, directory)
         if policy.get("versioning"):
+            single_source = (policy.get("version_state") or {}).get("file")
             jobs["release-contracts"]["steps"].append(
                 {
                     "name": "Check every committed version field",
-                    "run": "python3 scripts/version_plan.py check-base",
+                    "run": (
+                        "python3 scripts/version_state.py check"
+                        if single_source
+                        else "python3 scripts/version_plan.py check-base"
+                    ),
                 }
             )
     scope_validation_jobs(jobs, always, policy.get("single_entry_ci"))
