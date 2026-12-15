@@ -2240,6 +2240,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
         "version_plan",
         "version_state",
         "version_receipt",
+        "apply_release_plan",
         "runner_preflight",
         "release_state",
         "release_versioned",
@@ -2256,6 +2257,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     for name in (
         "version_plan",
         "version_state",
+        "apply_release_plan",
         "versioned_release",
         "release_create",
         "prepare_version",
@@ -3795,7 +3797,8 @@ References: [GitHub schedules](https://docs.github.com/en/actions/reference/work
             "at its exact source "
             "commit. Restore the `version_plan` object from the published `release-manifest.json` "
             "as `.release-plan.json` in a disposable checkout. Apply the recorded version "
-            "fields with `python3 scripts/version_plan.py sync --root . --plan .release-plan.json` "
+            "fields with "
+            "`python3 scripts/apply_release_plan.py --root . --plan .release-plan.json` "
             "before `release.py package`; do not invent a tag or "
             "native counter locally. Ordinary development builds can use the project's native "
             "build command and explicitly local version identity.\n"

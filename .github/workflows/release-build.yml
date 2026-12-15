@@ -40,7 +40,7 @@ jobs:
           name: ${{ inputs.release_plan_artifact }}
           path: .
       - name: Apply frozen release version inputs
-        run: python3 scripts/version_plan.py sync --root . --plan .release-plan.json
+        run: python3 scripts/apply_release_plan.py --root . --plan .release-plan.json
       - name: Build exact candidate assets
         env:
           VERSION: ${{ inputs.version }}

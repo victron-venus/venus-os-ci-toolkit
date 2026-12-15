@@ -101,7 +101,7 @@ jobs:
       - name: Bind report to the release plan
         if: ${{ inputs.evidence-mode == 'release' }}
         run: |-
-          python3 scripts/version_plan.py sync --root . --plan .release-plan.json
+          python3 scripts/apply_release_plan.py --root . --plan .release-plan.json
           mkdir .fuzz-result
           cp "$RUNNER_TEMP/fuzz-evidence/fuzz-report.json" .fuzz-result/fuzz-report.json
           python3 scripts/stage_release_assets.py --target fuzz --pattern .fuzz-result/fuzz-report.json

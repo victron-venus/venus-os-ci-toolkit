@@ -86,19 +86,21 @@ class SigningWorkflowTests(unittest.TestCase):
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
             exec(compile(code, "generated-gate", "exec"), {})
 
-    def test_a_state_tree_stamps_the_plan_and_a_legacy_tree_syncs_it(self):
-        self.assertEqual(
-            release_signing_workflow.apply_plan_step({"version_state": {"file": "VERSION"}}),
-            "python3 scripts/version_state.py stamp --plan .release-plan.json",
-        )
-        self.assertEqual(
-            release_signing_workflow.apply_plan_step({"versioning": {"version_state": {"file": "VERSION"}}}),
-            "python3 scripts/version_state.py stamp --plan .release-plan.json",
-        )
-        self.assertEqual(
-            release_signing_workflow.apply_plan_step({"versioning": {"schema": 1}}),
-            "python3 scripts/version_plan.py sync --root . --plan .release-plan.json",
-        )
+    def test_one_command_applies_the_plan_for_either_tree_shape(self):
+        # The dispatcher chooses between stamping a single-source tree and syncing
+        # a legacy one, so the rendered step is the same bytes for every policy.
+        for policy in (
+            {"version_state": {"file": "VERSION"}},
+            {"versioning": {"version_state": {"file": "VERSION"}}},
+            {"versioning": {"schema": 1}},
+        ):
+            with self.subTest(policy=policy):
+                self.assertEqual(
+                    release_signing_workflow.apply_plan_step(policy),
+                    "python3 scripts/apply_release_plan.py --root . --plan .release-plan.json",
+                )
+        with self.assertRaisesRegex(ValueError, "Policy must be a JSON object"):
+            release_signing_workflow.apply_plan_step(None)
 
     def test_unsigned_legacy_behavior_is_unchanged(self):
         del self.policy["sign_releases"]
