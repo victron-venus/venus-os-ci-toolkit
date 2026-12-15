@@ -632,6 +632,7 @@
  "tests/test_release_strategy_notes.py",
  "tests/test_release_validation.py",
  "tests/test_render_change_scope.py",
+ "tests/test_render_import_closure.py",
  "tests/test_renovate_completion_wrapper.py",
  "tests/test_renovate_post_commands.py",
  "tests/test_renovate_schedule_gate.py",
