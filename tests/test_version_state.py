@@ -125,6 +125,13 @@ class VersionStateTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_a_declared_input_that_is_also_the_authored_file_is_not_a_placeholder(self):
+        config = policy(files=[{"path": "VERSION", "format": "text", "value": "package"}])
+        tree = self.tree()
+        evidence = version_state.check(tree, config)
+        self.assertEqual(evidence[0]["base_version"], "1.2.3")
+        self.assertEqual(evidence[0]["placeholders"], [{"path": "VERSION", "authored": True}])
+
     def test_check_proves_placeholders(self):
         evidence = version_state.check(self.tree(), policy())
         self.assertEqual(evidence[0]["base_version"], "1.2.3")
