@@ -53,10 +53,14 @@ Where the reusable [runner ladder](../.github/workflows/runner-ladder.yml) is
 adopted, it tries GitHub-hosted first, then the run.cloud tier where
 `CI_RUNNER_CLOUD_LABELS` is set, then Blacksmith, then the private pool. That is
 the operator's order: hosted compute first, and a fallover only when hosted
-cannot run. The hosted tier therefore has no upstream and nothing `needs` it — it
-can stay queued on an exhausted allowance or an unpaid account — and every tier
-behind it reads the hosted verdict from the job list under a bounded grace,
-standing down with `outcome=deferred` when hosted already passed. The gate and
+cannot run. No tier `needs` another, because every provider here can refuse a job
+and leave it queued with no log: an exhausted hosted allowance, a spent run.cloud
+credit, a suspended Blacksmith account, or the private pool behind another
+repository's work. Each tier instead reads the tiers ahead of it from the job
+list under one bounded wait — a queue grace for an attempt that never gets a
+runner, `hosted-priority-minutes` for a running one — and stands down with
+`outcome=deferred` when one of them already passed. A refused tier therefore
+costs minutes, never the run. The gate and
 the closer list the tiers in ladder order, so the gate's `succeeded on <tier>`
 names the earliest tier that passed. A private repository skips the hosted tier
 altogether, so it has three tiers, and Blacksmith offers organization runners
