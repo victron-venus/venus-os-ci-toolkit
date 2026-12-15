@@ -15,6 +15,21 @@ secret or Actions variable is created by the toolkit. The existing reusable
 workflows evaluate routing directly when GitHub dispatches each job, including
 the nested change-scope classifier and coverage uploader.
 
+## The default label is `ubuntu-24.04`, and it was measured
+
+Measured on 2026-12-15 across the 26 selected `victron-venus` repositories, over
+one hour of jobs: `ubuntu-latest` completed 31 jobs and left **72 queued**, while
+`ubuntu-24.04` completed 8 and left 3. Both are GitHub-hosted runners. The
+resolver's default therefore names `ubuntu-24.04` — the label with headroom —
+rather than the moving `ubuntu-latest`.
+
+This is a deliberate, dated choice, not a preference. `ubuntu-24.04` is a pinned
+image, so the default does not silently follow a moving tag, and it is retired on
+a published schedule rather than without notice. The chain keeps it overridable
+per repository (`CI_RUNNER_PIN_<ROLE>`, `CI_RUNNER_<ROLE>_LABELS`), for a suite
+that needs a newer toolchain.
+
+
 ## Provider priority
 
 Prefer, in order: GitHub-hosted runners (included minutes), the configured

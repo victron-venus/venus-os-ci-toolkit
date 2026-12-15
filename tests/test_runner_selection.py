@@ -91,7 +91,7 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
         self.assertEqual(rendered[python], python.read_text())
         workflow = yaml.load(rendered[python], Loader=yaml.BaseLoader)
         self.assertEqual(workflow["jobs"]["ci"]["runs-on"],
-                         runner_labels("ci").replace('["ubuntu-latest"]', '["ubuntu-24.04"]'))
+                         runner_labels("ci").replace('["ubuntu-24.04"]', '["ubuntu-24.04"]'))
         go = ROOT / ".github/workflows/go-ci.yml"
         go_workflow = yaml.load(rendered[go], Loader=yaml.BaseLoader)
         self.assertEqual(go_workflow["jobs"]["ci"]["runs-on"], runner_labels("ci"))
@@ -125,7 +125,7 @@ console.log(JSON.stringify([evaluate(p.condition), evaluate(p.runner)]));
         # answer: the pool is selected wherever the event boundary allows it.
         cases = [(github, 'self-hosted', True, ['candidate-ci']),
                  (github, 'github', True, ['candidate-ci']),
-                 (github | {'ref': 'refs/heads/topic'}, 'self-hosted', False, ['ubuntu-latest']),
+                 (github | {'ref': 'refs/heads/topic'}, 'self-hosted', False, ['ubuntu-24.04']),
                  (github | {'event_name': 'schedule'}, 'self-hosted', False, ['candidate-ci']),
                  (github | {'event': github['event'] | {'inputs': {'channel': 'beta'}}},
                   'self-hosted', False, ['candidate-ci']),
