@@ -858,26 +858,6 @@ def source_has_publisher_successor(source: str) -> bool:
     return any(receipts.digest(body) == layer["after_sha256"] for layer in layers)
 
 
-VERSION_STATE_PROBE = "def version_state_file(policy: object) -> str | None:"
-
-
-def _version_state_hunks() -> list[dict[str, str]]:
-    """Return the reviewed single-source version layer for the plan adapter."""
-    specification = json.loads(DELTA.read_text(encoding="utf-8"))["files"][PLAN]
-    return list(specification.get("version_state_hunks", []))
-
-
-def _before_version_state(source: str) -> str:
-    """Reverse only the reviewed single-source version layer."""
-    if VERSION_STATE_PROBE not in source:
-        return source
-    for hunk in reversed(_version_state_hunks()):
-        if source.count(hunk["after"]) != 1:
-            raise ValueError("Version-state layer context changed")
-        source = source.replace(hunk["after"], hunk["before"], 1)
-    return source
-
-
 def previous_canonical_source(source: str, name: str) -> str:
     """Reverse only a known inventory delta for the immutable earlier migration oracle."""
     if name == receipts.SIGNER:
@@ -892,9 +872,6 @@ def previous_canonical_source(source: str, name: str) -> str:
     current = receipts.digest(source)
     if current not in specification["current"]:
         raise ValueError("Unknown current inventory source")
-    if name == PLAN:
-        source = _before_version_state(source)
-        specification = json.loads(DELTA.read_text(encoding="utf-8"))["files"][PLAN]
     original = source
     for hunk in reversed(specification["hunks"]):
         if original.count(hunk["after"]) != 1:
