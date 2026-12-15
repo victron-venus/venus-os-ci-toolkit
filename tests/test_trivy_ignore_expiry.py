@@ -103,6 +103,26 @@ class TrivyIgnoreExpiryTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("DS-0002 expired on 2026-12-03", stderr)
 
+    def test_an_expired_disposition_names_its_date_age_and_remedy(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-03")
+        status, _stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn("expired on 2026-12-03 (1 day(s) ago", stderr)
+        self.assertIn("unsuppressed again", stderr)
+        self.assertIn("Renew it with a fresh review of the finding", stderr)
+        self.assertNotIn("days left", stderr)
+
+    def test_a_disposition_inside_the_window_names_the_renewal(self):
+        self.dockerfile("trivy:ignore:DS-0002:exp:2026-12-17")
+        status, _stdout, stderr = run_main(self.root)
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "expires on 2026-12-17 (13 days left, minimum 14)", stderr
+        )
+        self.assertIn(
+            "renew it with a fresh review of the finding before that date", stderr
+        )
+
     def test_unusable_expiration_is_reported(self):
         for expiration in ("2026-02-31", "soon", "2026-2-3"):
             with self.subTest(expiration=expiration):

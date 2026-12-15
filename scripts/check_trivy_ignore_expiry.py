@@ -135,7 +135,8 @@ def _disposition_problem(where, check, expiration, today, min_days, max_days):
     if expiration is None:
         return (
             f"{where}: {check} has no exp:<yyyy-mm-dd>; an undated "
-            "disposition would never come back for review"
+            "disposition would never come back for review. Give it a reviewed "
+            "expiry, or repair the finding so the directive can go"
         )
     expires = _parse_expiration(expiration)
     if expires is None:
@@ -144,17 +145,32 @@ def _disposition_problem(where, check, expiration, today, min_days, max_days):
             f"{expiration!r}; write exp:<yyyy-mm-dd>"
         )
     remaining = (expires - today).days
-    if remaining < min_days:
-        state = "expired" if remaining < 0 else "expires"
+    if remaining < 0:
+        # Trivy stops honouring the directive on its own date, so this is the day
+        # the accepted finding comes back fatal with nothing in the file changed.
+        # The message says when it lapsed, in days rather than a negative
+        # "-N days left", and what renews or retires it.
         return (
-            f"{where}: {check} {state} on {expiration} "
-            f"({remaining} days left, minimum {min_days})"
+            f"{where}: {check} expired on {expiration} "
+            f"({-remaining} day(s) ago, minimum {min_days} days of headroom); "
+            "the finding it accepted is unsuppressed again, so every gate that "
+            "scans this file fails on the unchanged file. Renew it with a fresh "
+            "review of the finding and a new exp:<yyyy-mm-dd>, or repair the "
+            "finding and delete the directive"
+        )
+    if remaining < min_days:
+        return (
+            f"{where}: {check} expires on {expiration} "
+            f"({remaining} days left, minimum {min_days}); renew it with a fresh "
+            "review of the finding before that date, or repair the finding and "
+            "delete the directive"
         )
     if max_days and remaining > max_days:
         return (
             f"{where}: {check} is accepted until {expiration}, "
             f"{remaining} days away, beyond the {max_days}-day maximum; "
-            "a dated acceptance must return for review sooner"
+            "a dated acceptance must return for review sooner. Re-review it for "
+            "a nearer date rather than accepting the same risk for years"
         )
     return None
 
