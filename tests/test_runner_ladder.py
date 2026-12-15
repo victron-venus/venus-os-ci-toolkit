@@ -151,6 +151,19 @@ class RunnerLadderTests(unittest.TestCase):
         # The closer still follows the gate: a decided run has nothing to wait on.
         self.assertEqual(jobs["ladder-run-closer"]["needs"], ["ladder-gate"])
 
+    def test_the_gate_reads_the_same_capability_table_the_tiers_do(self):
+        """The gate names a capability refusal, so its copy cannot drift.
+
+        The gate lane has no checkout and cannot import the module, so the six
+        expressions are repeated in its environment. They must stay the ones the
+        tiers' own conditions carry, which is what scripts/runner_capabilities.py
+        renders.
+        """
+        env = self.workflow["jobs"]["ladder-gate"]["steps"][0]["env"]["CAPABILITY"]
+        for tier in ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud",
+                     "self-hosted"):
+            self.assertIn(caps.expression(tier), env, tier)
+
     def test_the_preflight_always_starts_and_never_holds_a_work_slot(self):
         """The preflight is what a tier may wait on, so it must always arrive.
 
