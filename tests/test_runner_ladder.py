@@ -37,6 +37,41 @@ SPEND_LEVERS = {"ladder-github-hosted": "CI_RUNNER_HOSTED_BUDGET",
 INSTANT = "steps.priority.outputs.deferred != 'true'"
 
 
+class IfTheProofCallsTheLadderTests(unittest.TestCase):
+    """The proof workflow is the ladder's own instrument: it must call it validly."""
+
+    def setUp(self):
+        self.proof = yaml.load((ROOT / ".github/workflows/runner-tier-proof.yml").read_text(),
+                               Loader=yaml.BaseLoader)
+        self.ladder = yaml.load(LADDER.read_text(), Loader=yaml.BaseLoader)
+
+    def test_every_number_input_is_passed_a_number(self):
+        """A number-typed input given a string fails the call before any job exists.
+
+        GitHub refuses the whole reusable-workflow call at plan time, so the
+        symptom is a run that failed with only its unrelated jobs listed and no
+        ladder job at all — the shape a dispatch with `platform-cores: '0'`
+        produced on 2026-12-15 (run 49667531245). A dispatch input is always a
+        string, so a number input has to be converted where it is passed.
+        """
+        declared = self.ladder["on"]["workflow_call"]["inputs"]
+        passed = {key: value for key, value in self.proof["jobs"]["ladder"]["with"].items()
+                  if key in declared}
+        numbers = {key: value for key, value in passed.items()
+                   if declared[key]["type"] == "number"}
+        self.assertTrue(numbers, "the proof passes no number-typed input at all")
+        for key, value in numbers.items():
+            text = str(value).strip()
+            numeric = text.replace(".", "", 1).isdigit()
+            self.assertTrue(numeric or text.startswith("${{ fromJSON("),
+                            "%s is a number input passed %r" % (key, value))
+
+    def test_every_input_it_passes_exists_on_the_ladder(self):
+        declared = self.ladder["on"]["workflow_call"]["inputs"]
+        unknown = sorted(set(self.proof["jobs"]["ladder"]["with"]) - set(declared))
+        self.assertEqual(unknown, [])
+
+
 class RunnerLadderTests(unittest.TestCase):
     def setUp(self):
         self.text = LADDER.read_text()
