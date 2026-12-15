@@ -3374,7 +3374,10 @@ def render(directory: Path) -> dict[str, str]:
     files.update(coverage_adapters(directory, policy))
     if is_consumer(directory, policy):
         files.update(sonar_configuration(directory, files))
-    validate_published_scripts(directory, files)
+    # A toolkit render writes into the toolkit's own checkout, where every module
+    # its own workflows name is its own code; only a consumer depends on delivery.
+    if is_consumer(directory):
+        validate_published_scripts(directory, files)
     # Consumers use different format/type policies. These copies are verified by
     # the toolkit's tests and the mandatory Release tooling contracts job.
     return prepare_consumer_files(directory, files)
