@@ -54,9 +54,13 @@
 # names every tier and why in its own output, so a run that is waiting on a
 # runner says which one.
 #
-# `CI_RUNNER_CLOUD_BUDGET` is the run.cloud mirror of `CI_HOSTED_BUDGET`:
-# `available` (or absent) lets the tier try, `exhausted` skips it, and the gate
-# reads the same value so the two never disagree about which tier can start.
+# `CI_RUNNER_CLOUD_BUDGET` and `CI_RUNNER_BLACKSMITH_BUDGET` are the ladder's two
+# budget levers: `available` (or absent) lets the tier try, `exhausted` skips it,
+# and the gate reads the same value so the two never disagree about which tier
+# can start. The first is the run.cloud mirror of `CI_HOSTED_BUDGET`; the second
+# stands the monthly Blacksmith minutes down the same way, so a spent month is a
+# skip with a name on it rather than a job that queues against a label set with
+# no capacity left.
 #
 # A closer job ends the run after that verdict when a tier is still queued:
 # GitHub exposes no job-level cancel, so the run is the only lever, and it pulls
@@ -597,7 +601,8 @@ jobs:
     # makes a spent credit cost minutes rather than the run.
     if: >-
       !cancelled() &&
-      vars.CI_RUNNER_BLACKSMITH_LABELS != ''
+      vars.CI_RUNNER_BLACKSMITH_LABELS != '' &&
+      vars.CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted'
     continue-on-error: true
     runs-on: ${{ fromJSON(vars.CI_RUNNER_BLACKSMITH_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -1172,7 +1177,8 @@ jobs:
       ${{ fromJSON(
         (github.event.repository.private != true && '["ubuntu-24.04"]') ||
         (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS) ||
-        (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
+        (vars.CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted' &&
+         vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
         (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
          vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
         (github.event.repository.private &&
@@ -1206,6 +1212,7 @@ jobs:
           CLOUD_TIER: ${{ vars.CI_RUNNER_CLOUD_LABELS != '' }}
           CLOUD_BUDGET: ${{ vars.CI_RUNNER_CLOUD_BUDGET }}
           BLACKSMITH_TIER: ${{ vars.CI_RUNNER_BLACKSMITH_LABELS != '' }}
+          BLACKSMITH_BUDGET: ${{ vars.CI_RUNNER_BLACKSMITH_BUDGET }}
           SELF_HOSTED_TIER: ${{ vars.CI_RUNNER_LABELS != '' }}
         run: |
           python3 - <<'PY_GATE'
@@ -1237,6 +1244,7 @@ jobs:
               )
           }
           CLOUD_BUDGET = (os.environ.get("CLOUD_BUDGET") or "available").strip() or "available"
+          BLACKSMITH_BUDGET = (os.environ.get("BLACKSMITH_BUDGET") or "available").strip() or "available"
           OWN_JOB = gate_name
           repo = os.environ["REPO"]
           api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
@@ -1330,8 +1338,11 @@ jobs:
                       return "CI_RUNNER_CLOUD_BUDGET=exhausted"
                   return "an earlier tier already passed"
               if key == "blacksmith":
-                  return ("CI_RUNNER_BLACKSMITH_LABELS is unset"
-                          if not ENABLED[key] else "an earlier tier already passed")
+                  if not ENABLED[key]:
+                      return "CI_RUNNER_BLACKSMITH_LABELS is unset"
+                  if BLACKSMITH_BUDGET == "exhausted":
+                      return "CI_RUNNER_BLACKSMITH_BUDGET=exhausted"
+                  return "an earlier tier already passed"
               return ("CI_RUNNER_LABELS is unset"
                       if not ENABLED[key] else "an earlier tier already passed")
 
@@ -1414,7 +1425,8 @@ jobs:
       ${{ fromJSON(
         (github.event.repository.private != true && '["ubuntu-24.04"]') ||
         (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS) ||
-        (vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
+        (vars.CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted' &&
+         vars.CI_RUNNER_BLACKSMITH_LABELS != '' && vars.CI_RUNNER_BLACKSMITH_LABELS) ||
         (vars.CI_RUNNER_CLOUD_BUDGET != 'exhausted' &&
          vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS) ||
         (github.event.repository.private &&
