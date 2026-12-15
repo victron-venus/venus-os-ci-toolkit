@@ -41,6 +41,10 @@ on:
         description: JSON array of exact paths that always require full validation
         type: string
         default: '[]'
+      platform-paths:
+        description: JSON array of exact paths and directory prefixes a platform leg observes
+        type: string
+        default: '[]'
     outputs:
       run:
         description: Whether full validation is required
@@ -48,6 +52,12 @@ on:
       reason:
         description: Classifier reason without repository file contents
         value: ${{ jobs.scope.outputs.reason }}
+      platform:
+        description: Whether a declared platform surface is reached by the change
+        value: ${{ jobs.scope.outputs.platform }}
+      platform_reason:
+        description: Platform verdict reason without repository file contents
+        value: ${{ jobs.scope.outputs.platform_reason }}
 permissions:
   contents: read
 jobs:
@@ -58,6 +68,8 @@ jobs:
     outputs:
       run: ${{ steps.classify.outputs.run }}
       reason: ${{ steps.classify.outputs.reason }}
+      platform: ${{ steps.classify.outputs.platform }}
+      platform_reason: ${{ steps.classify.outputs.platform_reason }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: @HARDEN_RUNNER@
@@ -76,6 +88,7 @@ jobs:
           FORCE_FULL: ${{ inputs.force-full }}
           DOCUMENTATION_PATHS: ${{ inputs.documentation-paths }}
           REQUIRED_PATHS: ${{ inputs.required-paths }}
+          PLATFORM_PATHS: ${{ inputs.platform-paths }}
         run: |
 @RUN@
 """
@@ -90,7 +103,8 @@ def render(source: str) -> str:
     command = (
         'args=(--repo "$GITHUB_WORKSPACE" '
         '--documentation-paths-json "$DOCUMENTATION_PATHS" '
-        '--required-paths-json "$REQUIRED_PATHS")\n'
+        '--required-paths-json "$REQUIRED_PATHS" '
+        '--platform-paths-json "$PLATFORM_PATHS")\n'
         'if [ "$FORCE_FULL" = true ]; then args+=(--force); fi\n'
         f"python3 - \"${{args[@]}}\" <<'{DELIMITER}'\n" + source + DELIMITER + "\n"
     )

@@ -50,17 +50,26 @@ class ReusableScopeContracts(unittest.TestCase):
         self.assertNotIn("github.workflow_sha", command)
         self.assertNotIn("curl ", command)
 
-    def test_scope_fetches_consumer_history_and_exposes_both_outputs(self):
-        """Make complete history and both scope outputs part of the public contract."""
+    def test_scope_fetches_consumer_history_and_exposes_every_output(self):
+        """Make complete history and every scope output part of the public contract."""
         data = workflow("change-scope.yml")
         call = data["on"]["workflow_call"]
         self.assertEqual(call["inputs"]["force-full"]["default"], "false")
-        self.assertEqual(set(call["outputs"]), {"run", "reason"})
+        self.assertEqual(
+            set(call["outputs"]), {"run", "reason", "platform", "platform_reason"}
+        )
         job = data["jobs"]["scope"]
         self.assertEqual(job["timeout-minutes"], "5")
         self.assertEqual(job["outputs"]["run"], "${{ steps.classify.outputs.run }}")
         self.assertEqual(
             job["outputs"]["reason"], "${{ steps.classify.outputs.reason }}"
+        )
+        self.assertEqual(
+            job["outputs"]["platform"], "${{ steps.classify.outputs.platform }}"
+        )
+        self.assertEqual(
+            job["outputs"]["platform_reason"],
+            "${{ steps.classify.outputs.platform_reason }}",
         )
         checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
         self.assertEqual(checkout["if"], "${{ !inputs.force-full }}")
@@ -224,6 +233,7 @@ class ReusableScopeExecution(unittest.TestCase):
             FORCE_FULL="false",
             DOCUMENTATION_PATHS="[]",
             REQUIRED_PATHS="[]",
+            PLATFORM_PATHS="[]",
         )
         env.update(overrides)
         result = subprocess.run(
@@ -238,15 +248,40 @@ class ReusableScopeExecution(unittest.TestCase):
         value = json.loads(result.stdout)
         self.assertEqual(
             output.read_text(),
-            f"run={str(value['run']).lower()}\nreason={value['reason']}\n",
+            f"run={str(value['run']).lower()}\nreason={value['reason']}\n"
+            f"platform={str(value['platform']).lower()}\n"
+            f"platform_reason={value['platform_reason']}\n",
         )
         self.assertFalse(self.marker.exists())
         return value
 
     def test_docs_only_uses_pinned_inline_source_not_consumer_script(self):
         """Ignore even an executable-looking classifier supplied by the consumer."""
+        value = self.classify()
+        self.assertEqual((value["run"], value["reason"]), (False, "documentation-only"))
+
+    def test_platform_verdict_follows_the_declared_surface(self):
+        """Both directions through the generated shell, not just the function."""
+        # This fixture only touches README.md between the two revisions.
+        outside = self.classify(PLATFORM_PATHS='["actions/setup-python/"]')
         self.assertEqual(
-            self.classify(), {"run": False, "reason": "documentation-only"}
+            (outside["platform"], outside["platform_reason"]),
+            (False, "outside-platform-surface"),
+        )
+        inside = self.classify(PLATFORM_PATHS='["README.md"]')
+        self.assertEqual(
+            (inside["platform"], inside["platform_reason"]),
+            (True, "platform-surface-change"),
+        )
+        undeclared = self.classify()
+        self.assertEqual(
+            (undeclared["platform"], undeclared["platform_reason"]),
+            (True, "no-platform-surface"),
+        )
+        malformed = self.classify(PLATFORM_PATHS='["../escape/"]')
+        self.assertEqual(
+            (malformed["platform"], malformed["platform_reason"]),
+            (True, "invalid-platform-paths"),
         )
 
     def test_code_and_required_documentation_request_full_validation(self):
@@ -259,13 +294,15 @@ class ReusableScopeExecution(unittest.TestCase):
     def test_manual_and_forced_calls_do_not_read_diff(self):
         """Manual or release qualification remains full even without Git inputs."""
         self.assertTrue(self.classify(GITHUB_EVENT_NAME="workflow_dispatch")["run"])
+        forced = self.classify(
+            FORCE_FULL="true",
+            GITHUB_EVENT_PATH="missing",
+            GITHUB_WORKSPACE="missing",
+        )
+        self.assertEqual((forced["run"], forced["reason"]), (True, "forced"))
         self.assertEqual(
-            self.classify(
-                FORCE_FULL="true",
-                GITHUB_EVENT_PATH="missing",
-                GITHUB_WORKSPACE="missing",
-            ),
-            {"run": True, "reason": "forced"},
+            (forced["platform"], forced["platform_reason"]),
+            (True, "forced"),
         )
 
     def test_invalid_policy_stays_literal_and_requests_full_validation(self):

@@ -22,8 +22,8 @@ CLASSIFIER = "scripts/change_scope.py"
 # Exact vendored copies before/after the import-comment spacing correction.
 # Pin both sides: later classifier changes require a separate review.
 CLASSIFIER_FORMAT_UPGRADE = (
-    "174e460603f2efe87cf6e5cde1b8682f0a0f2d35c4c129aafe3cde8801299be8",
-    "476c08a97b98c4fb0d8a489ce706d160c10eb9acc09508c9d96711c69d86b96f",
+    "3be222826908bf8f7937563a97dbcd6a6183deca933873631545820dd90f2bfd",
+    "bbe924d8a807a0bfb0c8560b81c7664571568a6ee067fcad290821eef504ebc6",
 )
 SCOPE_FIELDS = ("DOCUMENTATION_PATHS", "REQUIRED_PATHS", "FORCE_FULL")
 
