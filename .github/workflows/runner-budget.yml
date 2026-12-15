@@ -182,6 +182,9 @@ jobs:
                       verdict["allowance"] if verdict["allowance"] is not None else "unmetered",
                       ("%.2f%%" % verdict["percent"]) if verdict["percent"] is not None else "-",
                       verdict["decision"]))
+              for entry in report.get("unread_levers", []):
+                  print("* could not read `%s`: %s" % (
+                      entry["lever"], entry["reason"].splitlines()[0]))
               for decision in report.get("decisions", []):
                   print("* %s: `%s` -> `%s` (%s, %d writes)" % (
                       decision["provider"], decision["lever"], decision["value"],

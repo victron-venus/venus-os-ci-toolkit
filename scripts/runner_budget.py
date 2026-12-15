@@ -242,7 +242,7 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
     return out
 
 
-def plan(verdicts, current, scope, providers=PROVIDERS):
+def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
     """The writes the verdicts call for, and why each one happens.
 
     A block is the only decision this ever writes. Restoring a spent lever is the
@@ -252,7 +252,7 @@ def plan(verdicts, current, scope, providers=PROVIDERS):
     planned = []
     for provider in providers:
         verdict = verdicts.get(provider)
-        if not verdict:
+        if not verdict or provider in unread:
             continue
         spent = "%s of %s %s" % (verdict["used"], verdict["allowance"], verdict["unit"])
         if verdict["decision"] != "block":
@@ -640,6 +640,31 @@ def apply_plan(client, scope, planned, repositories, dry_run):
     return written
 
 
+def read_levers(client, scope, providers):
+    """Each provider's lever as it stands, and the ones this token cannot see.
+
+    Reading an organisation's variables needs `admin:org`, which the workflow's
+    own token does not carry. A pass that cannot read a lever measures anyway and
+    says which lever it could not see: a missing read must not cost the month's
+    measurement, and it must not be mistaken for a lever that is unset.
+    """
+    current, unread = {}, []
+    for provider in providers:
+        try:
+            values = [client.get_variable(scope, name)
+                      for name in (LEVERS[provider],) + ALIASES.get(provider, ())]
+        except Failure as error:
+            unread.append({"provider": provider, "lever": LEVERS[provider],
+                           "reason": str(error)})
+            print("::warning title=Lever unread::%s at %s could not be read (%s); this "
+                  "pass measures, reports it, and does not act on it"
+                  % (LEVERS[provider], scope["name"], str(error).splitlines()[0][:200]))
+            continue
+        spent = [value for value in values if (value or "").strip() == "exhausted"]
+        current[provider] = spent[0] if spent else (values[0] or "")
+    return current, unread
+
+
 def ledger_read(path):
     if not Path(path).is_file():
         return {"schema": SCHEMA, "months": {}}
@@ -730,19 +755,16 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
                 allowances=allowances, max_runs=options.max_runs,
                 workers=options.workers, api_budget=options.api_budget,
                 repositories=narrowed)
-            current = {}
-            for provider in PROVIDERS:
-                values = [client.get_variable(scope, name)
-                          for name in (LEVERS[provider],) + ALIASES.get(provider, ())]
-                spent = [value for value in values if (value or "").strip() == "exhausted"]
-                current[provider] = spent[0] if spent else (values[0] or "")
-            planned = plan(measured["verdicts"], current, scope, providers)
+            current, unread = read_levers(client, scope, providers)
+            planned = plan(measured["verdicts"], current, scope, providers,
+                           unread={entry["provider"] for entry in unread})
             report = {"providers": measured["verdicts"],
                       "unmetered": measured["unmetered"],
                       "repositories": measured["repositories"],
                       "complete": measured["complete"],
                       "unread_runs": measured["unread_runs"],
-                      "api_calls": measured["api_calls"]}
+                      "api_calls": measured["api_calls"],
+                      "unread_levers": unread}
         report["scope"] = {"kind": scope["kind"], "name": scope["name"]}
         report["decisions"] = apply_plan(client, scope, planned, repositories,
                                          dry_run=not options.apply)

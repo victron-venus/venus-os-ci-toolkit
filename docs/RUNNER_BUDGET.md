@@ -88,6 +88,13 @@ A personal account has no organisation scope at all, so every lever there is
 written per repository. An account with no `admin:org` on the token fails loudly
 on its first organisation write rather than reporting a block it never applied.
 
+Reading an organisation's variables needs that same permission, so a pass behind
+a token that lacks it records the lever as **unread** — the variable, the reason
+and the provider — measures the month anyway, and plans nothing for that
+provider. It is never mistaken for a lever that is unset, and a value the pass
+could not read is never written over blind. The job summary lists each one, so a
+missing permission reads as a missing permission rather than as a quiet month.
+
 ## The ledger
 
 `runner-budget.json` records the month, the measured usage per provider, the
