@@ -128,14 +128,17 @@ class VersionStateTests(unittest.TestCase):
         )
 
     def test_check_rejects_a_publishable_tree(self):
+        root = self.tree(placeholders=False)
+        config = policy()
         with self.assertRaisesRegex(version_state.VersionStateError, "placeholder"):
-            version_state.check(self.tree(placeholders=False), policy())
+            version_state.check(root, config)
 
     def test_check_rejects_a_mixed_tree(self):
         root = self.tree()
         (root / "package.json").write_text(json.dumps({"version": "1.2.3"}) + "\n")
+        config = policy()
         with self.assertRaisesRegex(version_state.VersionStateError, "0.0.0-state"):
-            version_state.check(root, policy())
+            version_state.check(root, config)
 
     def test_bump_changes_one_file(self):
         root = self.tree()
@@ -274,8 +277,8 @@ class VersionStateTests(unittest.TestCase):
         root, head = self.prepare_fixture()
         with mock.patch.object(
             prepare_version, "_validate_preparation_checkout",
-            lambda root, policy: ("example/product", "main", head),
-        ), mock.patch.object(prepare_version, "advertised_tags", lambda root: ([], set())):
+            return_value=("example/product", "main", head),
+        ), mock.patch.object(prepare_version, "advertised_tags", return_value=([], set())):
             result = prepare_version.prepare(root, bump="minor", dry_run=True)
         self.assertEqual(result["files"], ["VERSION"])
         self.assertEqual(result["version"], "1.3.0")
@@ -285,8 +288,8 @@ class VersionStateTests(unittest.TestCase):
         before = (root / "pyproject.toml").read_bytes()
         with mock.patch.object(
             prepare_version, "_validate_preparation_checkout",
-            lambda root, policy: ("example/product", "main", head),
-        ), mock.patch.object(prepare_version, "advertised_tags", lambda root: ([], set())):
+            return_value=("example/product", "main", head),
+        ), mock.patch.object(prepare_version, "advertised_tags", return_value=([], set())):
             result = prepare_version.prepare(root, bump="minor")
         self.assertEqual(result["version"], "1.3.0")
         self.assertEqual([item["path"] for item in result["files"]], ["VERSION"])
