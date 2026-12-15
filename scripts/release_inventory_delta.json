@@ -291,6 +291,28 @@
               "after": "        automatic = (run[\"event\"], channel) in {(\"push\", \"beta\"), (\"schedule\", \"nightly\")}\n        _require_source_snapshot(automatic, source_ref, info, run)\n"
             }
           ]
+        },
+        {
+          "before_sha256": "5d23e02b73c163f09208e33c2d860f57b46ef4af21fb3661e609babb40dceeae",
+          "after_sha256": "eb3d696ca465218480a55961803e890c360446d3321a4ee34bb5d23c0b7c9083",
+          "hunks": [
+            {
+              "before": "    from . import version_plan\n    from .release_state import (",
+              "after": "    from . import version_plan\n    from . import version_state\n    from .release_state import ("
+            },
+            {
+              "before": "    import version_plan\n    from release_state import (",
+              "after": "    import version_plan\n    import version_state\n    from release_state import ("
+            },
+            {
+              "before": "def prepare(args: argparse.Namespace) -> dict[str, object]:",
+              "after": "def check_plan_base(root: Path, policy: dict[str, object], base: str) -> None:\n    \"\"\"Prove the plan's base version is the one this checkout is allowed to build.\n\n    A single-source tree carries placeholders in every declared input, so the\n    committed fields cannot equal the plan; the authored file is the one place\n    that can, and it is what the stamp writes from.\n    \"\"\"\n    if version_state.state_file(policy) is None:\n        version_plan.check_base_versions(root, policy, base)\n        return\n    rc.require(\n        version_state.read_authored(root, policy) == base,\n        \"The authored version and the plan base disagree\",\n    )\n\n\ndef prepare(args: argparse.Namespace) -> dict[str, object]:"
+            },
+            {
+              "before": "    version_plan.check_base_versions(Path.cwd(), policy, base)",
+              "after": "    check_plan_base(Path.cwd(), policy, base)"
+            }
+          ]
         }
       ]
     }
