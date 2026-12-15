@@ -128,14 +128,17 @@ class VersionStateTests(unittest.TestCase):
         )
 
     def test_check_rejects_a_publishable_tree(self):
+        root = self.tree(placeholders=False)
+        config = policy()
         with self.assertRaisesRegex(version_state.VersionStateError, "placeholder"):
-            version_state.check(self.tree(placeholders=False), policy())
+            version_state.check(root, config)
 
     def test_check_rejects_a_mixed_tree(self):
         root = self.tree()
         (root / "package.json").write_text(json.dumps({"version": "1.2.3"}) + "\n")
+        config = policy()
         with self.assertRaisesRegex(version_state.VersionStateError, "0.0.0-state"):
-            version_state.check(root, policy())
+            version_state.check(root, config)
 
     def test_bump_changes_one_file(self):
         root = self.tree()
@@ -185,6 +188,31 @@ class VersionStateTests(unittest.TestCase):
                 info.size = len(payload)
                 archive.addfile(info, io.BytesIO(payload))
             self.assertEqual(version_state.artifact_version(artifact), "1.2.3")
+
+    def test_an_artifact_path_with_a_traversal_component_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "dist").mkdir()
+            artifact = root / "dist" / "demo-1.0.0.tar.gz"
+            with tarfile.open(artifact, "w:gz") as archive:
+                payload = json.dumps({"version": "1.0.0"}).encode()
+                info = tarfile.TarInfo("package/package.json")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with self.assertRaisesRegex(version_state.VersionStateError, "traversal"):
+                version_state.confined_artifact("../demo-1.0.0.tar.gz", root)
+            self.assertEqual(
+                version_state.confined_artifact("dist/demo-1.0.0.tar.gz", root),
+                artifact.resolve(),
+            )
+
+    def test_an_artifact_outside_the_tree_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as other:
+            root = Path(temporary)
+            outside = Path(other) / "demo-1.0.0.tar.gz"
+            outside.write_bytes(b"")
+            with self.assertRaisesRegex(version_state.VersionStateError, "outside"):
+                version_state.confined_artifact(str(outside), root)
 
     def test_bump_refuses_a_placeholder(self):
         root = self.tree()
@@ -249,8 +277,8 @@ class VersionStateTests(unittest.TestCase):
         root, head = self.prepare_fixture()
         with mock.patch.object(
             prepare_version, "_validate_preparation_checkout",
-            lambda root, policy: ("example/product", "main", head),
-        ), mock.patch.object(prepare_version, "advertised_tags", lambda root: ([], set())):
+            return_value=("example/product", "main", head),
+        ), mock.patch.object(prepare_version, "advertised_tags", return_value=([], set())):
             result = prepare_version.prepare(root, bump="minor", dry_run=True)
         self.assertEqual(result["files"], ["VERSION"])
         self.assertEqual(result["version"], "1.3.0")
@@ -260,8 +288,8 @@ class VersionStateTests(unittest.TestCase):
         before = (root / "pyproject.toml").read_bytes()
         with mock.patch.object(
             prepare_version, "_validate_preparation_checkout",
-            lambda root, policy: ("example/product", "main", head),
-        ), mock.patch.object(prepare_version, "advertised_tags", lambda root: ([], set())):
+            return_value=("example/product", "main", head),
+        ), mock.patch.object(prepare_version, "advertised_tags", return_value=([], set())):
             result = prepare_version.prepare(root, bump="minor")
         self.assertEqual(result["version"], "1.3.0")
         self.assertEqual([item["path"] for item in result["files"]], ["VERSION"])
