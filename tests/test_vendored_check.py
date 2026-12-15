@@ -1,5 +1,6 @@
 """The read-only vendored drift check must fit every consumer."""
 import importlib
+import subprocess
 import io
 import json
 from pathlib import Path
@@ -34,6 +35,25 @@ POLICY_TEXT = (
 
 class RecordRevisionTests(unittest.TestCase):
     """A recorded revision must follow the pins the workflows actually execute."""
+
+    def setUp(self):
+        """Answer the default-branch query as a full checkout would."""
+
+        def git(_directory, *arguments):
+            given = tuple(arguments)
+            if given == ("rev-parse", "--is-inside-work-tree"):
+                return subprocess.CompletedProcess(["git"], 0, "true\n", "")
+            if given and given[0] == "symbolic-ref":
+                return subprocess.CompletedProcess(["git"], 0, "refs/remotes/origin/main\n", "")
+            if given and given[0] == "rev-parse":
+                return subprocess.CompletedProcess(["git"], 0, PIN + "\n", "")
+            if given and given[0] in {"cat-file", "merge-base"}:
+                return subprocess.CompletedProcess(["git"], 0, "", "")
+            return subprocess.CompletedProcess(["git"], 128, "", "unsupported query")
+
+        patcher = patch.object(installer, "_git", git)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def consumer(self, directory, workflows, policy=POLICY_TEXT):
         root = Path(directory)
