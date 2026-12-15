@@ -368,50 +368,53 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertIn("conclusion", script)
         self.assertIn("gate-name", self.text)
 
-    def test_gate_and_closer_stand_on_the_last_tier_the_ladder_can_start(self):
-        """The gate may not stand on a pool a provider can refuse.
+    def test_gate_and_closer_stand_on_the_control_lane(self):
+        """A gate may not stand on a pool that serves work jobs.
 
-        run.cloud bills one shared credit, so a spent budget leaves a job on
-        that pool queued with neither a log nor a verdict - and the gate owns the
-        run result, so a gate that never starts leaves every tier's verdict
-        unread however many of them passed. It therefore selects the pool the
-        ladder itself reaches last: the private pool whose label variable names
-        it, then Blacksmith, then run.cloud while its credit lasts, and hosted
-        compute only on a public repository. A private repository with nothing
-        configured still fails closed instead of spending billed minutes.
+        A gate mostly waits, so with the fleet's work ceiling reached a gate on
+        the work pool and the self-hosted tier of its own run wait for each other
+        forever: the tier needs a slot the gate is holding, and the gate needs the
+        tier that slot can never start. Two runs stalled exactly that way
+        (`4alvit/github-deploy-webhook` run 49587947342 and
+        `4alvit/home-assistant-k3s` run 49587957232), each cancelled to free the
+        fleet. So the gate and the closer name the control lane and nothing else:
+        `CI_RUNNER_CONTROL_LABELS` when the repository sets one, hosted compute
+        otherwise - a lane that serves no work job and always starts. Never the
+        private pool, never another tier's labels, never a mode variable, and
+        never an empty selection: a label list with nothing in it matches no
+        runner, so the job queues forever and the run it owns publishes no
+        verdict at all.
         """
+        landings = {}
         for job in ("ladder-gate", "ladder-run-closer"):
             runner = self.workflow["jobs"][job]["runs-on"]
-            # The order of the alternatives is the ladder's own order reversed.
-            tokens = ("CI_RUNNER_LABELS", "CI_RUNNER_BLACKSMITH_LABELS",
-                      "CI_RUNNER_CLOUD_LABELS")
-            positions = [runner.index(token) for token in tokens]
-            self.assertEqual(positions, sorted(positions), job)
-            self.assertEqual(len(set(positions)), len(tokens), job)
-            # The private pool is a tier when its own label variable names it,
-            # and the last alternative a provider can refuse is read under the
-            # budget. No mode variable decides a tier.
-            self.assertIn("vars.CI_RUNNER_LABELS != ''", runner, job)
-            self.assertNotIn("CI_RUNNER_MODE", runner, job)
-            self.assertIn("CI_RUNNER_CLOUD_BUDGET != 'exhausted'", runner, job)
-            # A spent Blacksmith month must not hold the gate on a label set with
-            # no capacity either: the job that owns the verdict cannot start on a
-            # tier this lever has stood down.
-            self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted'", runner, job)
-            # The hosted image stays the public fallback only: a private
-            # repository falls back to its own pool, never to billed minutes.
-            self.assertIn("ubuntu-24.04", runner, job)
-            self.assertIn("github.event.repository.private", runner, job)
-            self.assertIn("private-runner-not-configured", runner, job)
-            # A repository that sets no cloud labels lands where it always did:
-            # its own private pool when it has one, and a fail-closed selection
-            # when it has neither that nor a cloud tier - never hosted minutes,
-            # and never a tier that disappears because a variable is absent.
-            self.assertIn(
-                "(vars.CI_RUNNER_LABELS || \'[\"private-runner-not-configured\"]\'))",
-                runner, job)
             self.assertTrue(runner.startswith("${{ fromJSON("), job)
             self.assertTrue(runner.endswith(") }}"), job)
+            self.assertIn("vars.CI_RUNNER_CONTROL_LABELS", runner, job)
+            # The control default: hosted compute, never the work pool.
+            self.assertIn("""|| '["ubuntu-24.04"]'""", runner, job)
+            for other in ("CI_RUNNER_LABELS", "CI_RUNNER_CLOUD_LABELS",
+                          "CI_RUNNER_BLACKSMITH_LABELS", "CI_RUNNER_MODE"):
+                self.assertNotIn("vars." + other, runner, job)
+            self.assertNotIn("'[]'", runner, job)
+            landings[job] = runner
+        self.assertEqual(landings["ladder-gate"], landings["ladder-run-closer"])
+
+    def test_the_gate_gives_up_after_sixty_minutes(self):
+        """A bound on the wait, with the number the operator chose.
+
+        The gate waits for a tier to settle, and a cycle has no timeout of its
+        own, so this bound is what turns a deadlock into a reported outcome. The
+        default lives in the input and the gate reads it rather than a literal,
+        so one write at the call site moves the bound and the sentence it prints.
+        """
+        inputs = self.workflow["on"]["workflow_call"]["inputs"]
+        self.assertEqual(inputs["queue-grace-minutes"]["default"], "60")
+        env = self.workflow["jobs"]["ladder-gate"]["steps"][0]["env"]
+        self.assertEqual(env["QUEUE_GRACE_MINUTES"], "${{ inputs.queue-grace-minutes }}")
+        script = "\n".join(step.get("run", "")
+                           for step in self.workflow["jobs"]["ladder-gate"]["steps"])
+        self.assertIn("tier did not start within %s", script)
 
     def test_the_cloud_tier_stands_down_when_its_credit_is_spent(self):
         """`CI_RUNNER_CLOUD_BUDGET` is the run.cloud mirror of `CI_HOSTED_BUDGET`.
@@ -687,9 +690,19 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertIn("succeeded on github-hosted", result.stdout)
 
     @staticmethod
-    def _spent_budget_payload():
-        """The credit is spent: the shared tier stands down, the private one waits."""
-        return {"jobs": [
+    def _spent_budget_payload(labels=(), runners=None):
+        """The credit is spent: the shared tier stands down, the private one waits.
+
+        `labels` is what the waiting tier asked for, as GitHub records it on the
+        job, and `runners` is the repository's runner inventory: a list is what
+        the inventory answered, and omitting it leaves the inventory unreadable,
+        which is what a token without repository administration gets.
+        """
+        waiting = {"name": "CI / Runner ladder (self-hosted)", "status": "queued",
+                   "conclusion": None, "steps": []}
+        if labels:
+            waiting["labels"] = list(labels)
+        payload = {"jobs": [
             {"name": "CI / CI", "status": "in_progress", "conclusion": None,
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
             {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
@@ -698,14 +711,27 @@ class RunnerLadderTests(unittest.TestCase):
              "conclusion": "skipped", "steps": []},
             {"name": "CI / Runner ladder (blacksmith)", "status": "completed",
              "conclusion": "skipped", "steps": []},
-            {"name": "CI / Runner ladder (self-hosted)", "status": "queued",
-             "conclusion": None, "steps": []},
+            waiting,
         ]}
+        if runners is not None:
+            payload["runners"] = runners
+        return payload
+
+    @staticmethod
+    def _pool_runner(name, labels, status="online", busy=False):
+        return {"id": 7, "name": name, "status": status, "busy": busy,
+                "labels": [{"id": index, "name": label, "type": "custom"}
+                           for index, label in enumerate(labels, start=1)]}
 
     @staticmethod
     def _account_line(stdout, tier):
         lines = [line for line in stdout.splitlines() if line.strip().startswith(tier + " ")]
         return " | ".join(lines)
+
+    LABELS = ("self-hosted", "jit-ci-o-r")
+    STARVED_ENV = {"HOSTED_TIER": "false", "CLOUD_TIER": "true",
+                   "CLOUD_BUDGET": "exhausted", "BLACKSMITH_TIER": "false",
+                   "SELF_HOSTED_TIER": "true", "QUEUE_GRACE_MINUTES": "0"}
 
     def test_gate_names_the_tier_that_never_got_a_runner(self):
         """A run left waiting must say which tier and why, not show an empty queue.
@@ -714,10 +740,8 @@ class RunnerLadderTests(unittest.TestCase):
         the shared tier never ran, and the private pool has not been picked up.
         """
         result = self._run_embedded_script(
-            "ladder-gate", "PY_GATE", self._spent_budget_payload(),
-            extra_env={"HOSTED_TIER": "false", "CLOUD_TIER": "true",
-                       "CLOUD_BUDGET": "exhausted", "BLACKSMITH_TIER": "false",
-                       "SELF_HOSTED_TIER": "true", "QUEUE_GRACE_MINUTES": "0"})
+            "ladder-gate", "PY_GATE", self._spent_budget_payload(self.LABELS),
+            extra_env=dict(self.STARVED_ENV))
         self.assertEqual(result.returncode, 1, result.stdout[-1500:])
         self.assertIn("tier account (ladder order):", result.stdout)
         self.assertIn("never got a runner", self._account_line(result.stdout, "self-hosted"))
@@ -725,12 +749,51 @@ class RunnerLadderTests(unittest.TestCase):
                       self._account_line(result.stdout, "runcloud"))
         self.assertIn("CI_RUNNER_BLACKSMITH_LABELS is unset",
                       self._account_line(result.stdout, "blacksmith"))
-        self.assertIn("No runner picked up the remaining tiers", result.stdout)
-        self.assertIn("self-hosted never started", result.stdout)
+        self.assertIn("tier did not start within 0m", result.stdout)
         # The account is published before the run is called stuck, so it is
         # readable while the run is still waiting too.
         self.assertLess(result.stdout.index("tier account (ladder order):"),
-                        result.stdout.index("No runner picked up"))
+                        result.stdout.index("tier did not start within"))
+
+    def test_a_tier_no_runner_ever_joined_is_named_a_scheduling_defect(self):
+        """Register-never: the labels exist and nothing ever joined them.
+
+        A label set that no runner ever registers on is a scheduling defect, and
+        the gate says so in those words with the labels in front of it. It is the
+        half of the pair that sends the next person to the label or the broker's
+        admission, not to its dispatcher.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._spent_budget_payload(self.LABELS, runners=[]),
+            extra_env=dict(self.STARVED_ENV))
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("tier did not start within 0m", result.stdout)
+        self.assertIn("self-hosted waited on labels [self-hosted, jit-ci-o-r]", result.stdout)
+        self.assertIn("no runner registered on those labels: scheduling defect",
+                      result.stdout)
+        self.assertNotIn("broker defect", result.stdout)
+
+    def test_a_registered_runner_that_never_took_the_job_is_a_broker_defect(self):
+        """Register-then-timeout: a runner joined the labels and stayed idle.
+
+        The registration exists and the job is still queued, so the pool is not
+        the problem: the dispatcher that would match the job to that registration
+        did not. The gate names the runner it read rather than reporting a second
+        kind of hang under the first kind's words.
+        """
+        runners = [self._pool_runner("jit-broker-152696999947-091f79", self.LABELS)]
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._spent_budget_payload(self.LABELS, runners=runners),
+            extra_env=dict(self.STARVED_ENV))
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("tier did not start within 0m", result.stdout)
+        self.assertIn("a runner registered on those labels and never took the job: "
+                      "broker defect", result.stdout)
+        self.assertIn("jit-broker-152696999947-091f79 status=online busy=False",
+                      result.stdout)
+        self.assertNotIn("scheduling defect", result.stdout)
 
     def test_gate_names_a_spent_blacksmith_month(self):
         """The account names the lever that stood the tier down, not a mystery skip.
