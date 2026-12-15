@@ -61,6 +61,15 @@ these in-range updates. Out-of-range updates keep the normal replacement
 behavior and remain subject to each consumer's version bounds and review.
 Coupled exports run after lock-only changes as well as manifest changes.
 
+Two requirement locks are generated output rather than an input:
+`.github/requirements-workflow-contracts.txt` and
+`.github/requirements-generator.txt`. The full-fleet preset disables
+`pip_requirements` updates on both, because a consumer's copy is compared with the
+bytes its recorded toolkit revision renders — a bot edit moves one copy and
+reddens the vendored drift check without changing anything the toolkit produces.
+Regenerate them with the reviewed command in their header with uv 0.13.4, and let
+a re-render carry the new pin to consumers.
+
 Application updates form a separate group, with major updates separated from
 minor/patch updates. Defaults permit two open ordinary PRs and one new ordinary
 PR per hour per repository. Renovate reads GitHub vulnerability alerts for

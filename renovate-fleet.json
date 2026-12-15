@@ -101,6 +101,17 @@
         "minor"
       ],
       "enabled": false
+    },
+    {
+      "description": "The renderer owns the two requirement locks it ships, so a bot edit desynchronises a consumer from the revision that rendered it: the vendored drift check then reports the file the bot moved. Regenerate them with the reviewed command in their header instead.",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchFileNames": [
+        ".github/requirements-workflow-contracts.txt",
+        ".github/requirements-generator.txt"
+      ],
+      "enabled": false
     }
   ]
 }
