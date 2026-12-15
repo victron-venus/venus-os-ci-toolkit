@@ -37,6 +37,7 @@ import release_inventory_migration  # pylint: disable=wrong-import-position
 import release_attempt_workflow  # pylint: disable=wrong-import-position
 import release_attempt_migration  # pylint: disable=wrong-import-position
 import release_push_scope  # pylint: disable=wrong-import-position
+import release_proven_head  # pylint: disable=wrong-import-position
 from workflow_hardening import harden_jobs  # pylint: disable=wrong-import-position
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1777,6 +1778,21 @@ def release(policy):
     # Adapters add jobs, not publication concurrency: the policy owns that one
     # block, so a `single` declaration survives the closed-build adapter.
     workflow["concurrency"] = pipeline_concurrency(policy)
+    # A channel wrapper proves its own tiers, a signer waits on `checks`, and a
+    # legacy policy has no versioned gate to answer: only the versioned pipeline
+    # whose gate is the shared one can be satisfied by a recorded proof.
+    if (
+        policy.get("versioning")
+        and release_validation.channel_workflows(policy) is None
+        and not release_signing_workflow.enabled(policy)
+    ):
+        release_proven_head.apply(
+            workflow,
+            runners=runner_labels("release"),
+            upload=UPLOAD,
+            checkout=CHECKOUT,
+            token=GITHUB_TOKEN,
+        )
     return workflow
 
 

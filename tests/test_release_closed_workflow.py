@@ -41,7 +41,9 @@ class ClosedWorkflowTests(unittest.TestCase):
         result = installer.release(config)
         jobs = result["jobs"]
         self.assertEqual(jobs["gate"], baseline["jobs"]["gate"])
-        self.assertEqual(jobs["gate"]["needs"], ["prepare", "checks", "build", "fuzz"])
+        self.assertEqual(
+            jobs["gate"]["needs"], ["prepare", "checks", "build", "fuzz", "proven"]
+        )
         for name in ("checks", "build", "fuzz"):
             self.assertEqual(jobs[name], baseline["jobs"][name])
         for name in ("candidate", "final"):
