@@ -611,6 +611,7 @@
   "tests/test_public_inventory.py",
   "tests/test_public_reserve.py",
   "tests/test_public_runner_image.py",
+  "tests/test_published_scripts.py",
   "tests/test_python_hashed_requirements.py",
   "tests/test_python_locked_dependencies.py",
   "tests/test_python_system_dependencies.py",
