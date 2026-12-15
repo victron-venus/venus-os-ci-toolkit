@@ -1,0 +1,126 @@
+"""The one place a rendered job names the tier it runs on.
+
+Every rendered workflow used to choose its runner with a `CI_RUNNER_MODE` test
+plus a hosted-label fallback. Two things were wrong with that. A mode test is not
+a tier choice: it answers "may this repository use the private pool", and the
+ladder already answers that from the labels that select the pool. And the
+fallback named a hosted label outright, so a repository whose organisation cannot
+start a hosted runner queued forever with nothing to fall back to.
+
+This module resolves a job's runner from variables alone, in a fixed order:
+
+1. `CI_RUNNER_PIN_<ROLE>` — a deliberate pin for this role in this repository.
+2. The role's own label variable (`CI_RUNNER_RELEASE_LABELS`, `CI_METADATA_LABELS`,
+   …), which is how a repository already says where that kind of work runs.
+3. `CI_RUNNER_LABELS` — the private pool this repository opted into.
+4. `CI_RUNNER_HOSTED_LABELS` — the labels the organisation's hosted tier means.
+5. `ubuntu-latest`.
+
+The `docker` role stops at step 4: the private worker carries no Docker daemon,
+so a container job must never resolve onto the pool. The `macos` role keeps its
+own platform in step 5, because no pool can serve it.
+
+Nothing here replaces the ladder. The ladder is the ordered attempt — a job per
+tier, each one standing down when a tier ahead of it passed. This resolver is for
+the jobs the ladder cannot carry and, as a last resort, it is what keeps a job
+off a label that can never match.
+"""
+
+import json
+
+DEFAULT = ["ubuntu-latest"]
+MACOS = ["macos-15-intel"]
+HOSTED = ["ubuntu-24.04"]
+
+ROLES = {
+    "ci": ("CI_RUNNER_CI_LABELS", True),
+    "metadata": ("CI_RUNNER_METADATA_LABELS", True),
+    "release": ("CI_RUNNER_RELEASE_LABELS", True),
+    "security": ("CI_RUNNER_SECURITY_LABELS", True),
+    "automation": ("CI_RUNNER_AUTOMATION_LABELS", True),
+    "docs": ("CI_RUNNER_DOCS_LABELS", True),
+    "browser": ("CI_RUNNER_BROWSER_LABELS", True),
+    "docker": ("CI_RUNNER_DOCKER_LABELS", False),
+    "macos": ("CI_RUNNER_MACOS_LABELS", False),
+    # The ladder's own hosted tier: the same source, so an organisation that
+    # means something else by "hosted" changes it in one variable.
+    "hosted": ("CI_RUNNER_HOSTED_LABELS", False),
+    # The stuck-queue closer is the one job that unsticks everything else, so it
+    # keeps its own labels and the run.cloud tier it already preferred.
+    "closer": ("CI_CLOSER_LABELS", True),
+}
+
+
+def _variables(role: str) -> list[str]:
+    try:
+        role_variable, pool_eligible = ROLES[role]
+    except KeyError:
+        raise KeyError("unknown runner role %r; known roles are %s"
+                       % (role, ", ".join(sorted(ROLES))))
+    names = ["CI_RUNNER_PIN_" + role.upper(), role_variable]
+    if role == "closer":
+        names.append("CI_RUNNER_CLOUD_LABELS")
+    if role == "metadata":
+        # The organisation-wide metadata label predates this resolver and holds a
+        # hosted label. It stays in the chain below the role variable, so setting
+        # CI_RUNNER_METADATA_LABELS is what defeats it without touching a template.
+        names.append("CI_METADATA_LABELS")
+    if pool_eligible:
+        names.append("CI_RUNNER_LABELS")
+    if role not in ("macos", "hosted"):
+        # A macOS job must never resolve onto a Linux label, so its chain ends at
+        # its own default rather than at the organisation's hosted labels.
+        names.append("CI_RUNNER_HOSTED_LABELS")
+    return names
+
+
+def chain(role: str, trusted: str | None = None) -> str:
+    """The terms of a role's resolution, in order, without the JSON wrapper.
+
+    `trusted` is the event boundary that guards the private pool: a fork pull
+    request or an unknown event must not reach it. Without one the pool term is
+    still present but ungated, which is only correct for a job the ladder has
+    already bounded by its own event conditions.
+    """
+    role_variable, pool_eligible = ROLES[role]
+
+    def guarded(term):
+        """A term that names private infrastructure is reachable only from a
+        trusted event. A fork pull request on a public repository must never be
+        able to resolve onto hardware inside the LAN by setting a variable."""
+        return "(%s && %s)" % (trusted, term) if trusted else term
+
+    terms = [guarded("(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
+                     % (role.upper(), role.upper())),
+             guarded("(vars.%s != '' && vars.%s)" % (role_variable, role_variable))]
+    if role == "metadata":
+        terms.append(guarded("(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS)"))
+    if role == "closer":
+        terms.append(guarded("(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS)"))
+    if pool_eligible:
+        terms.append(guarded("(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)"))
+    if role != "macos":
+        terms.append("(vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)")
+    return " || ".join(terms)
+
+
+def resolver(role: str, indent: int = 4) -> str:
+    """The `runs-on` line a rendered job of this role carries."""
+    default = MACOS if role == "macos" else HOSTED if role == "hosted" else DEFAULT
+    return '%sruns-on: ${{ fromJSON(%s || \'%s\') }}' % (
+        " " * indent, chain(role), json.dumps(default))
+
+
+def role_for_line(line: str) -> str:
+    """The role a rendered `runs-on` line belongs to, when it predates the resolver."""
+    if "CI_RUNNER_MODE" not in line:
+        return ""
+    for role, (variable, _) in ROLES.items():
+        if variable in line:
+            return role
+    return "ci"
+
+
+def resolves(line: str, role: str) -> bool:
+    """True when this line is exactly the resolver a rendered job of this role needs."""
+    return line.strip() == resolver(role).strip()

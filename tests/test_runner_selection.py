@@ -49,7 +49,7 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             return json.loads(result.stdout)
 
         self.assertEqual(selected(github, variables), ["reviewed-ci"])
-        for changed in ({"CI_RUNNER_LABELS": ""}, {"CI_RUNNER_MODE": "github"}):
+        for changed in ({"CI_RUNNER_LABELS": ""},):
             self.assertEqual(selected(github, variables | changed), [])
         public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
         self.assertEqual(selected(public, variables), [])
@@ -76,7 +76,8 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             workflow = yaml.load(expected, Loader=yaml.BaseLoader)
             for job in workflow["jobs"].values():
                 if "runs-on" in job:
-                    self.assertIn("vars.CI_RUNNER_MODE", job["runs-on"])
+                    self.assertNotIn("vars.CI_RUNNER_MODE", job["runs-on"])
+                    self.assertIn("CI_RUNNER_HOSTED_LABELS", job["runs-on"])
                 elif job.get("uses") == "./.github/workflows/change-scope.yml":
                     self.assertNotIn("runner", job.get("with", {}))
         classifier = yaml.load((ROOT / ".github/workflows/change-scope.yml").read_text(), Loader=yaml.BaseLoader)
@@ -120,8 +121,10 @@ console.log(JSON.stringify([evaluate(p.condition), evaluate(p.runner)]));
 """
         github = {'event_name': 'workflow_dispatch', 'ref': 'refs/heads/main', 'repository': 'owner/project',
                   'event': {'inputs': {'channel': 'rc'}, 'repository': {'private': False, 'default_branch': 'main'}}}
+        # The tier follows the labels, so a mode value no longer changes the
+        # answer: the pool is selected wherever the event boundary allows it.
         cases = [(github, 'self-hosted', True, ['candidate-ci']),
-                 (github, 'github', True, ['ubuntu-latest']),
+                 (github, 'github', True, ['candidate-ci']),
                  (github | {'ref': 'refs/heads/topic'}, 'self-hosted', False, ['ubuntu-latest']),
                  (github | {'event_name': 'schedule'}, 'self-hosted', False, ['candidate-ci']),
                  (github | {'event': github['event'] | {'inputs': {'channel': 'beta'}}},
