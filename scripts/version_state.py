@@ -241,12 +241,29 @@ def artifact_version(path):
     raise VersionStateError(f"Unsupported artifact: {path.name}")
 
 
+def confined_artifact(artifact, root=None):
+    """Return the artifact path only when it resolves inside the working tree.
+
+    The guard is fed paths from a command line, so a path is untrusted input:
+    a traversal component or a target outside the tree is refused before any
+    archive is opened.
+    """
+    base = Path(root or Path.cwd()).resolve()
+    candidate = Path(artifact)
+    require(".." not in candidate.parts,
+            f"Refusing an artifact path with a traversal component: {artifact}")
+    resolved = (candidate if candidate.is_absolute() else base / candidate).resolve()
+    require(resolved.is_relative_to(base),
+            f"Refusing an artifact outside {base}: {artifact}")
+    require(resolved.is_file(), f"Missing artifact: {artifact}")
+    return resolved
+
+
 def guard(artifacts, expected):
     """Fail closed on any artifact that carries a placeholder instead of a release."""
     checked = []
     for path in artifacts:
-        path = Path(path)
-        require(path.is_file(), f"Missing artifact: {path}")
+        path = confined_artifact(path)
         version = artifact_version(path)
         require(PLACEHOLDER.search(version) is None and "+" not in version,
                 f"{path.name} carries the tree placeholder {version!r}; stamp from the "
