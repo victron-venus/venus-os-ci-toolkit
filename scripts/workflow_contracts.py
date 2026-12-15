@@ -715,19 +715,6 @@ def validate_sonar_organization(directory: Path, repository: str) -> None:
         raise ValueError("\n".join(problems))
 
 
-def validate_proven_head(workflow) -> None:
-    """Reject a release pipeline whose recorded proof the renderer did not write."""
-    import importlib.util  # pylint: disable=import-outside-toplevel
-
-    if not workflow:
-        return
-    path = Path(__file__).resolve().with_name("release_proven_head.py")
-    spec = importlib.util.spec_from_file_location("release_proven_head", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.validate_workflow(workflow)
-
-
 def validate_platform_scope(workflows) -> None:
     """A native-runner leg stands down only for a verdict the classifier recorded."""
     workflow = workflows.get(NATIVE_LEGS)
@@ -777,7 +764,7 @@ def validate(directory: Path, *, actions_only=False) -> None:
     validate_automatic_push_admission(policy, workflows)
     validate_platform_scope(workflows)
     # A pipeline that records a proof must record it the way the renderer wrote it.
-    # Loaded by path: the toolkit is also read from a copied tree with no import path.
+    from release_proven_head import validate_workflow as validate_proven_head
     validate_proven_head(workflows.get(RELEASE_PIPELINE, {}))
     visited = validate_graph(workflows, policy["validation_workflows"])
     for filename, workflow in workflows.items():
