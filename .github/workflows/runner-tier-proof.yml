@@ -28,6 +28,29 @@ on:
         description: Make the hosted tier refuse the suite, to prove the fall-through
         type: boolean
         default: false
+      # The job's platform, passed straight to the ladder. A requirement no tier
+      # publishes a ceiling for is the case the capability table exists to refuse,
+      # and it can only be proved by asking for one.
+      platform-os:
+        description: Operating system the suite needs
+        type: string
+        default: linux
+      platform-arch:
+        description: Architecture the suite needs
+        type: string
+        default: x64
+      platform-cores:
+        description: Cores the suite needs
+        type: string
+        default: '0'
+      platform-memory-gb:
+        description: Memory in GiB the suite needs
+        type: string
+        default: '0'
+      platform-docker:
+        description: The suite needs a Docker daemon
+        type: boolean
+        default: false
   push:
     branches:
       - 'proof/**'
@@ -82,6 +105,11 @@ jobs:
     with:
       gate-name: Runner tier proof
       suite-timeout-minutes: 20
+      platform-os: ${{ inputs['platform-os'] || 'linux' }}
+      platform-arch: ${{ inputs['platform-arch'] || 'x64' }}
+      platform-cores: ${{ inputs['platform-cores'] || 0 }}
+      platform-memory-gb: ${{ inputs['platform-memory-gb'] || 0 }}
+      platform-docker: ${{ inputs['platform-docker'] || false }}
       # The suite reads the tier it was handed to and prints its own name, which is
       # the account of where the suite went. It refuses on the hosted tier only
       # when this proof asked for a fall-through, because a hosted tier that keeps
