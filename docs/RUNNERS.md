@@ -88,7 +88,8 @@ tiers passed. So they select, in this order, the private pool whose
 `CI_RUNNER_LABELS` names it, then Blacksmith, then the run.cloud tier while its
 credit lasts, and hosted compute only on a public repository — the same
 conditions the tiers themselves branch on. `CI_RUNNER_CLOUD_BUDGET` is the
-run.cloud mirror of `CI_HOSTED_BUDGET`: `exhausted` skips the shared tier, and
+run.cloud mirror of `CI_HOSTED_BUDGET`, and `CI_RUNNER_BLACKSMITH_BUDGET` is the
+same lever for the monthly Blacksmith minutes: `exhausted` skips the tier, and
 the gate reads the same value, so the two never disagree about which pool can
 start.
 
@@ -155,6 +156,12 @@ Configure Actions variables in the **calling repository or its organization**:
   Set it as an organisation variable where the repositories share one, otherwise
   per repository, before the credit runs out rather than after jobs start to
   queue. Nothing measures it for you: the provider's usage page is the source.
+- `CI_RUNNER_BLACKSMITH_BUDGET`: the same lever for Blacksmith's monthly
+  minutes, with the same two values and the same timing. `exhausted` skips the
+  tier by its own condition and the gate names the variable in its account, so a
+  spent month costs one skipped job instead of a run that queues against a label
+  set with no capacity left. `CI_RUNNER_BLACKSMITH_LABELS` still has to name the
+  pool: a budget never enables a tier, it only stands one down.
 
 The names above are routing configuration, not runner registrations. Use labels
 that actually exist and are available to the caller. ARC scale sets use their
@@ -164,18 +171,20 @@ malformed JSON also fails. Neither case guesses a private pool or silently sends
 the job back to GitHub. Existing explicit `runner`/`runner-labels` inputs retain
 their behavior for private callers and override shared routing when provided.
 
-Spending the run.cloud credit is a fleet event, so decide it once and write it
+Spending a provider's allowance is a fleet event, so decide it once and write it
 everywhere before the jobs queue, one organisation variable where the
-repositories share one and one write per repository otherwise:
+repositories share one and one write per repository otherwise. Both levers have
+the same shape, so a spent month is the same command with a different variable:
 
 ```sh
 for repo in $(gh repo list 4alvit --limit 300 --json name --jq '.[].name'); do
   gh variable set CI_RUNNER_CLOUD_BUDGET --repo "4alvit/$repo" --body exhausted
+  gh variable set CI_RUNNER_BLACKSMITH_BUDGET --repo "4alvit/$repo" --body exhausted
 done
 ```
 
-The ladder then skips the shared tier on the next run and every later tier still
-runs. Restore the credit by setting the variable to `available`, or by deleting
+The ladder then skips each spent tier on the next run and every later tier still
+runs. Restore an allowance by setting the variable to `available`, or by deleting
 it, which the tiers read as `available`.
 
 `CI_METADATA_LABELS`: JSON array selecting a pool for metadata-only jobs. The
