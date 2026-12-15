@@ -23,7 +23,10 @@
 #   * each of those is read from the job list under one bounded wait — a queue
 #     grace for an attempt that never gets a runner, `hosted-priority-minutes`
 #     for a running one — and a tier that already passed makes the ones behind it
-#     stand down with `outcome=deferred`;
+#     stand down with `outcome=deferred`, recorded green because a stand-aside has
+#     no verdict of its own to publish (a red check there reddens the pull request
+#     for the pass that caused it, on every repository with a higher tier); the
+#     gate names the tier that ran the suite, never the one that stood aside;
 #   * the gate reads the tier conclusions back from the API and owns the verdict,
 #     and the closer ends the run after it.
 #
@@ -584,9 +587,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${DEFERRED:-false}" = 'true' ]; then
+            # A tier that stood aside has no verdict to give, and saying so
+            # is its whole outcome: the check reports `deferred` and the job
+            # is green. Exiting non-zero here reddens a pull request for the
+            # pass that made this tier stand aside, on every repository
+            # where a higher tier is available. The gate does not read this
+            # green as a pass: it names the tier that ran the suite.
             echo "tier=runcloud outcome=deferred"
-            echo "::notice title=Runcloud tier deferred::the hosted tier holds priority, so this tier did not run the suite"
-            exit 1
+            echo "::notice title=Runcloud tier deferred::an earlier tier already passed, so this tier did not run the suite"
+            exit 0
           fi
           # The suite step carries continue-on-error, so the job list
           # reports it as a success even when its outcome is a failure:
@@ -869,9 +878,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${DEFERRED:-false}" = 'true' ]; then
+            # A tier that stood aside has no verdict to give, and saying so
+            # is its whole outcome: the check reports `deferred` and the job
+            # is green. Exiting non-zero here reddens a pull request for the
+            # pass that made this tier stand aside, on every repository
+            # where a higher tier is available. The gate does not read this
+            # green as a pass: it names the tier that ran the suite.
             echo "tier=blacksmith outcome=deferred"
-            echo "::notice title=Blacksmith tier deferred::the hosted tier holds priority, so this tier did not run the suite"
-            exit 1
+            echo "::notice title=Blacksmith tier deferred::an earlier tier already passed, so this tier did not run the suite"
+            exit 0
           fi
           # The suite step carries continue-on-error, so the job list
           # reports it as a success even when its outcome is a failure:
@@ -1149,9 +1164,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${DEFERRED:-false}" = 'true' ]; then
+            # A tier that stood aside has no verdict to give, and saying so
+            # is its whole outcome: the check reports `deferred` and the job
+            # is green. Exiting non-zero here reddens a pull request for the
+            # pass that made this tier stand aside, on every repository
+            # where a higher tier is available. The gate does not read this
+            # green as a pass: it names the tier that ran the suite.
             echo "tier=self-hosted outcome=deferred"
-            echo "::notice title=Self-hosted tier deferred::the hosted tier holds priority, so this tier did not run the suite"
-            exit 1
+            echo "::notice title=Self-hosted tier deferred::an earlier tier already passed, so this tier did not run the suite"
+            exit 0
           fi
           # The suite step carries continue-on-error, so the job list
           # reports it as a success even when its outcome is a failure:
@@ -1321,6 +1342,12 @@ jobs:
                   waited[key] = {
                       "labels": [str(label) for label in job.get("labels") or []],
                       "runner": str(job.get("runner_name") or ""),
+                      # Whether this tier ran the suite at all. A tier that stood
+                      # aside for an earlier pass is green with this step skipped,
+                      # and the gate must not report it as the tier that passed.
+                      "suite": str(next(
+                          (step.get("conclusion") or "" for step in job.get("steps") or []
+                           if str(step.get("name") or "").startswith("Run suite")), "")),
                   }
               return rows, waited
 
@@ -1447,17 +1474,20 @@ jobs:
               return ("CI_RUNNER_LABELS is unset"
                       if not ENABLED[key] else "an earlier tier already passed")
 
-          def account(rows):
+          def account(rows, waited):
               # One line per tier, in ladder order, every time the gate speaks.
               # A run that never concluded is otherwise an empty queue: this says
               # which tier ran the suite, which stood down, and which was never
               # picked up, with the variable that decided it.
               print("tier account (ladder order):")
               for key, status, conclusion in rows:
+                  # A stand-aside is green by its own record step and ran no
+                  # suite, so the verdict it publishes is `deferred`, not a pass.
+                  ran = waited[key]["suite"] in ("success", "failure")
                   if conclusion == "success":
-                      line = "ran the suite, passed"
+                      line = "ran the suite, passed" if ran else "stood down, an earlier tier already passed"
                   elif conclusion == "failure":
-                      line = "ran the suite, failed"
+                      line = "ran the suite, failed" if ran else "failed without running the suite"
                   elif conclusion == "deferred":
                       line = "stood down, an earlier tier already passed"
                   elif conclusion == "skipped":
@@ -1479,18 +1509,22 @@ jobs:
               if first:
                   # Published on the first poll, so a person watching a run that
                   # is still waiting sees the cause before the gate concludes.
-                  account(rows)
+                  account(rows, waited)
                   first = False
               passed = [key for key, _status, conclusion in rows if conclusion == "success"]
               if passed:
-                  print("%s succeeded on %s" % (gate_name, passed[0]))
-                  account(rows)
+                  # Report the earliest tier that ran the suite: a tier behind it
+                  # records `deferred` as a green, and naming that would tell the
+                  # reader a machine passed a suite it never started.
+                  ran = [key for key in passed if waited[key]["suite"] in ("success", "failure")]
+                  print("%s succeeded on %s" % (gate_name, (ran or passed)[0]))
+                  account(rows, waited)
                   raise SystemExit(0)
               pending = [(key, status) for key, status, conclusion in rows
                          if status != "completed"]
               if not pending:
                   print("::error title=No runner tier passed::every configured tier failed or was skipped")
-                  account(rows)
+                  account(rows, waited)
                   raise SystemExit(1)
               # Nothing is running and nothing has passed: the chain is waiting on
               # a runner that may never come. Give up rather than hang on it, but
@@ -1507,14 +1541,14 @@ jobs:
                                 "labels [%s]; %s"
                                 % (bound, key, ", ".join(waited[key]["labels"]),
                                    registered(key, waited)))
-                      account(rows)
+                      account(rows, waited)
                       raise SystemExit(1)
               else:
                   queued_since = None
               if time.time() >= deadline:
                   print("::error title=Runner ladder timed out::no tier passed within %s minutes"
                         % os.environ.get("HARD_LIMIT_MINUTES", "150"))
-                  account(rows)
+                  account(rows, waited)
                   raise SystemExit(1)
               time.sleep(float(os.environ.get("POLL_SECONDS", "20")))
           PY_GATE
