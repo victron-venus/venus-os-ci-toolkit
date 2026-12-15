@@ -151,9 +151,31 @@ class ObservedPoolTests(unittest.TestCase):
                 observed, _ = smoke.observed_pool(facts(pool))
                 self.assertEqual(observed, pool)
 
+    def test_a_cloud_class_name_is_observed_without_a_docker_daemon(self):
+        # The homelab and OCI lanes say what they are in the scale-set name and
+        # publish no daemon; the class is identity, not Docker.
+        observed, reason = smoke.observed_pool(
+            facts("cloud", runner_name="runcloud-arm64-h7-runner-k9x2p",
+                  hostname="runcloud-arm64-h7-runner-k9x2p", docker=None,
+                  docker_error="no daemon"))
+        self.assertEqual(observed, "cloud")
+        self.assertIn("cloud-class scale-set name", reason)
+
+    def test_an_unsandboxed_lane_is_not_read_as_a_sandbox(self):
+        evidence = smoke.evaluate(
+            ["self-hosted", "runcloud-arm64-h7"],
+            facts("cloud", runner_name="runcloud-arm64-h7-runner-k9x2p",
+                  hostname="runcloud-arm64-h7-runner-k9x2p", kernel="5.15.0-1081-oracle",
+                  architecture="aarch64", docker=None, docker_error="no daemon"),
+            profile="arm64", requires_docker=False,
+        )
+        self.assertTrue(evidence["passed"], evidence.get("error"))
+        self.assertEqual(evidence["observed_pool"], "cloud")
+
     def test_an_unknown_host_names_no_pool(self):
         observed, reason = smoke.observed_pool(
-            facts("cloud", docker=None, docker_error="no daemon"))
+            facts("cloud", runner_name="ops-runner-7", hostname="ops-7",
+                  docker=None, docker_error="no daemon"))
         self.assertIsNone(observed)
         self.assertIn("neither", reason)
 
