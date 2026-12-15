@@ -304,10 +304,11 @@ class ShippedWorkflowTests(unittest.TestCase):
             "build": {"result": "success"},
             "fuzz": {"result": "skipped"},
         }
+        gate = compile(body, "release-gate", "exec")
         with mock.patch.dict(
             "os.environ", {"RESULTS": json.dumps(needs), "FUZZ_REQUIRED": "false"}
         ):
-            exec(compile(body, "release-gate", "exec"), {})  # noqa: S102 - reviewed gate text
+            exec(gate, {})  # noqa: S102 - reviewed gate text
 
     def test_a_skipped_gate_without_a_proof_blocks_the_release(self):
         import pathlib
@@ -324,11 +325,12 @@ class ShippedWorkflowTests(unittest.TestCase):
             "build": {"result": "success"},
             "fuzz": {"result": "skipped"},
         }
+        gate = compile(body, "release-gate", "exec")
         with mock.patch.dict(
             "os.environ", {"RESULTS": json.dumps(needs), "FUZZ_REQUIRED": "false"}
         ):
             with self.assertRaises(SystemExit):
-                exec(compile(body, "release-gate", "exec"), {})  # noqa: S102
+                exec(gate, {})  # noqa: S102
 
     def test_the_gate_still_refuses_when_the_proof_never_ran(self):
         import pathlib
@@ -344,12 +346,22 @@ class ShippedWorkflowTests(unittest.TestCase):
             "build": {"result": "success"},
             "fuzz": {"result": "skipped"},
         }
+        gate = compile(body, "release-gate", "exec")
         with mock.patch.dict(
             "os.environ", {"RESULTS": json.dumps(needs), "FUZZ_REQUIRED": "false"}
         ):
             with self.assertRaises(SystemExit):
-                exec(compile(body, "release-gate", "exec"), {})  # noqa: S102
+                exec(gate, {})  # noqa: S102
 
+
+    def test_the_evidence_file_must_be_a_plain_name(self):
+        with mock.patch.dict("os.environ", {"RUNNER_TEMP": "/tmp"}):
+            self.assertEqual(str(proven.evidence_path("proven-head.json")),
+                             "/tmp/proven-head.json")
+            self.assertIsNone(proven.evidence_path(""))
+            for name in ("../escape.json", "/etc/passwd", "a/b.json", ".hidden"):
+                with self.subTest(name=name), self.assertRaises(SystemExit):
+                    proven.evidence_path(name)
 
 if __name__ == "__main__":
     unittest.main()

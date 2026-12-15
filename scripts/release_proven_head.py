@@ -22,6 +22,7 @@ import os
 import re
 import subprocess  # nosec B404: fixed read-only Git argv, shell is never enabled
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__:
@@ -242,7 +243,7 @@ def prove(repo, head, tree, now=None):
     """Answer for one already-resolved head and tree."""
     try:
         return evaluate(head, tree, *gather(repo, tree, now or datetime.now(timezone.utc)))
-    except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return decision("api-unavailable", head=head, tree=tree)
 
 
@@ -285,7 +286,7 @@ def proof_job(runners, upload, checkout, token, condition):
                 "env": {"GH_TOKEN": token},
                 "run": (
                     'python3 scripts/release_proven_head.py --repo "$GITHUB_REPOSITORY" '
-                    '--output "$RUNNER_TEMP/proven-head.json"'
+                    '--output proven-head.json'
                 ),
             },
             {
@@ -398,6 +399,16 @@ def current(repo, checkout, default_branch):
     return prove(repo, head, tree)
 
 
+def evidence_path(name):
+    """Accept a plain evidence file name, never a path that leaves the temp directory."""
+    if not name:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name):
+        raise SystemExit("Evidence needs a plain file name")
+    root = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
+    return root / name
+
+
 def emit(result, output):
     """Write the evidence file and, under Actions, the job outputs."""
     if output is not None:
@@ -427,7 +438,7 @@ def main(argv=None):
     if not REPO_RE.fullmatch(arguments.repo):
         raise SystemExit("Expected OWNER/REPO")
     result = current(arguments.repo, arguments.directory, arguments.default_branch)
-    emit(result, Path(arguments.output) if arguments.output else None)
+    emit(result, evidence_path(arguments.output))
     return 0
 
 
