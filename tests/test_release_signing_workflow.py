@@ -86,6 +86,20 @@ class SigningWorkflowTests(unittest.TestCase):
         with patch.dict(os.environ, {"RESULTS": json.dumps(results)}):
             exec(compile(code, "generated-gate", "exec"), {})
 
+    def test_a_state_tree_stamps_the_plan_and_a_legacy_tree_syncs_it(self):
+        self.assertEqual(
+            release_signing_workflow.apply_plan_step({"version_state": {"file": "VERSION"}}),
+            "python3 scripts/version_state.py stamp --plan .release-plan.json",
+        )
+        self.assertEqual(
+            release_signing_workflow.apply_plan_step({"versioning": {"version_state": {"file": "VERSION"}}}),
+            "python3 scripts/version_state.py stamp --plan .release-plan.json",
+        )
+        self.assertEqual(
+            release_signing_workflow.apply_plan_step({"versioning": {"schema": 1}}),
+            "python3 scripts/version_plan.py sync --root . --plan .release-plan.json",
+        )
+
     def test_unsigned_legacy_behavior_is_unchanged(self):
         del self.policy["sign_releases"]
         self.assertNotIn("sign", install_release.release(self.policy)["jobs"])
