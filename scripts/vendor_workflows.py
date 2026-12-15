@@ -324,44 +324,28 @@ def render(repository, toolkit):
     return render_files(repository, toolkit, read_lock(repository))
 
 
-def toolkit_tree(toolkit, revision):
-    """The workflow names the toolkit publishes at one revision."""
-    if not SHA.fullmatch(revision):
-        raise ValueError("Revisions must be a full immutable commit SHA")
-    executable = shutil.which("git")
-    if not executable:
-        raise ValueError("Git is required to read the pinned source")
-    # No shell, remote access or caller-controlled Git options; the revision is
-    # one validated argument and the path is a fixed one.
-    return subprocess.run(  # nosec B603
-        [executable, "--no-pager", "-C", str(toolkit), "ls-tree", "-r", "--name-only",
-         revision, "--", WORKFLOWS.rstrip("/")],
-        capture_output=True, text=True,
-    )
-
-
 def published_source(toolkit, stem, revision):
     """The upstream workflow a generated bundle's stem and revision name.
 
     Adoption recovers the pin from the file a caller already uses, so the
-    workflow name has to come back from the toolkit itself. A reference the
-    toolkit does not publish is refused before any lock records it, and two
-    upstream files with the same stem are a choice nobody has made.
+    workflow name has to come back from the toolkit itself, read from the
+    pinned source with the same reader generation uses. A reference the toolkit
+    does not publish is refused before any lock records it, and two upstream
+    files with the same stem are a choice nobody has made.
     """
-    listed = toolkit_tree(toolkit, revision)
-    if listed.returncode:
-        raise ValueError("Unknown toolkit revision: " + revision)
-    prefix = WORKFLOWS.rstrip("/") + "/"
-    names = [
-        entry[len(prefix):] for entry in listed.stdout.split()
-        if entry.startswith(prefix) and Path(entry).stem == stem
-        and NAME.fullmatch(entry[len(prefix):])
-    ]
+    reader = WorkflowBundle(Path(toolkit).resolve())
+    names = []
+    for suffix in (".yml", ".yaml"):
+        try:
+            reader.read_source(stem + suffix, revision)
+        except subprocess.CalledProcessError:
+            continue
+        names.append(stem + suffix)
     if not names:
         raise ValueError(f"Toolkit does not publish {stem} at {revision}")
     if len(names) > 1:
         raise ValueError(
-            f"Ambiguous upstream source for {stem} at {revision}: " + ", ".join(sorted(names))
+            f"Ambiguous upstream source for {stem} at {revision}: " + ", ".join(names)
         )
     return names[0], revision
 
@@ -406,19 +390,10 @@ def adopt_call(repository, toolkit, reference):
     return source, None
 
 
-def adopt_ledger(repository, toolkit):
-    """The lock a tree that was never adopted already implies.
-
-    The callers are the only record such a tree has: every local reference
-    names the workflow and revision it was copied from, and every remote one
-    names them outright, so the ledger is read from the tree rather than
-    assumed. A reference that names no toolkit source is the caller's own file
-    and is declared in the lock's local map; two revisions of one workflow are
-    refused, because a disagreement is a decision nobody has made.
-    """
+def adopt_references(repository, toolkit, previous):
+    """Record every caller's pin in the ledger adoption is building."""
     directory = safe_path(repository, WORKFLOWS.rstrip("/"))
     editor = yaml_editor()
-    previous = {"schema": 1, "files": {}, "calls": {}, "local": {}}
     sources = {}
     for path in sorted(directory.glob("*")):
         if path.suffix not in {".yml", ".yaml"} or path.name.startswith("toolkit-"):
@@ -430,12 +405,19 @@ def adopt_ledger(repository, toolkit):
         if not isinstance(jobs, dict):
             raise ValueError("Invalid caller workflow: " + relative)
         for job_id, job in jobs.items():
-            source, declared = adopt_call(repository, toolkit, job.get("uses", "") if isinstance(job, dict) else "")
+            source, declared = adopt_call(
+                repository, toolkit, job.get("uses", "") if isinstance(job, dict) else ""
+            )
             if declared:
                 previous["local"].setdefault(relative, {})[job_id] = declared
             elif source:
                 sources.setdefault(source[0], {}).setdefault(source[1], []).append(relative)
                 previous["calls"].setdefault(relative, {})[job_id] = UPSTREAM + source[0] + "@" + source[1]
+    return sources
+
+
+def check_disagreement(sources):
+    """Refuse one workflow named at two revisions: that decision is nobody's."""
     for name, revisions in sorted(sources.items()):
         if len(revisions) > 1:
             raise ValueError(
@@ -444,6 +426,20 @@ def adopt_ledger(repository, toolkit):
                     for revision, callers in sorted(revisions.items())
                 )
             )
+
+
+def adopt_ledger(repository, toolkit):
+    """The lock a tree that was never adopted already implies.
+
+    The callers are the only record such a tree has: every local reference
+    names the workflow and revision it was copied from, and every remote one
+    names them outright, so the ledger is read from the tree rather than
+    assumed. A reference that names no toolkit source is the caller's own file
+    and is declared in the lock's local map; two revisions of one workflow are
+    refused, because a disagreement is a decision nobody has made.
+    """
+    previous = {"schema": 1, "files": {}, "calls": {}, "local": {}}
+    check_disagreement(adopt_references(repository, toolkit, previous))
     return previous
 
 

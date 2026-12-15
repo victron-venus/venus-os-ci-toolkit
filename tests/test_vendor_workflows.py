@@ -232,12 +232,12 @@ class VendorWorkflowsTests(Fixture, unittest.TestCase):
 class AdoptionTests(Fixture, unittest.TestCase):
     """Prove the one deliberate way into a ledger, and what it refuses."""
 
-    def unadopted(self):
+    def _unadopted(self):
         """A tree carrying the bundles a render wrote, with no lock beside them."""
         self.apply()
         (self.consumer / vendor.LOCK).unlink()
 
-    def local(self, name="ci.yml", job="ci", pinned="parent.yml", revision=None):
+    def _local(self, name="ci.yml", job="ci", pinned="parent.yml", revision=None):
         """Point a caller at a bundle by its generated name."""
         (self.consumer / ".github/workflows" / name).write_text(
             f"on: push\njobs:\n  {job}:\n    uses: ./" + vendor.WORKFLOWS
@@ -245,7 +245,7 @@ class AdoptionTests(Fixture, unittest.TestCase):
         )
 
     def test_adopt_records_the_calls_the_callers_already_name(self):
-        self.unadopted()
+        self._unadopted()
         with self.assertRaisesRegex(ValueError, "Untracked generated workflow reference"):
             vendor.render(self.consumer, self.source)
         files, stale, ledger = vendor.adopt(self.consumer, self.source)
@@ -261,7 +261,7 @@ class AdoptionTests(Fixture, unittest.TestCase):
         self.assertIn("captured 0 bundle(s), replaced 0 file(s)", report)
 
     def test_adopted_tree_checks_clean_and_a_second_run_is_a_no_op(self):
-        self.unadopted()
+        self._unadopted()
         files, _, _ = vendor.adopt(self.consumer, self.source)
         for name, text in files.items():
             (self.consumer / name).write_text(text)
@@ -276,7 +276,7 @@ class AdoptionTests(Fixture, unittest.TestCase):
         self.assertEqual(json.loads(second[vendor.LOCK]), first)
 
     def test_adopt_regenerates_a_hand_edited_bundle(self):
-        self.unadopted()
+        self._unadopted()
         path = self.consumer / vendor.WORKFLOWS / vendor.local_name("parent.yml", self.revision)
         edited = path.read_text() + "# hand edited in the consumer\n"
         path.write_text(edited)
@@ -318,12 +318,14 @@ class AdoptionTests(Fixture, unittest.TestCase):
             vendor.adopt(self.consumer, self.source)
         self.assertFalse((self.consumer / vendor.LOCK).exists())
 
-    def test_adopt_refuses_a_revision_the_toolkit_does_not_hold(self):
+    def test_adopt_refuses_a_revision_the_toolkit_cannot_read(self):
         unknown = vendor.WORKFLOWS + vendor.local_name("parent.yml", "c" * 40)
         (self.consumer / unknown).write_text("on: workflow_call\njobs: {}\n")
         (self.consumer / ".github/workflows/absent.yml").write_text(
             "on: push\njobs:\n  absent:\n    uses: ./" + unknown + "\n")
-        with self.assertRaisesRegex(ValueError, "Unknown toolkit revision: " + "c" * 40):
+        # A revision the clone does not hold is unreadable, not adoptable: the
+        # refusal names the workflow and the revision that was asked for.
+        with self.assertRaisesRegex(ValueError, "does not publish parent at " + "c" * 40):
             vendor.adopt(self.consumer, self.source)
 
     def test_adopt_refuses_a_reference_to_a_file_that_is_not_there(self):
@@ -340,8 +342,8 @@ class AdoptionTests(Fixture, unittest.TestCase):
         for revision in (self.revision, second):
             (self.consumer / vendor.WORKFLOWS / vendor.local_name("parent.yml", revision)).write_text(
                 "on: workflow_call\njobs: {}\n")
-        self.local()
-        self.local(name="second.yml", job="second", revision=second)
+        self._local()
+        self._local(name="second.yml", job="second", revision=second)
         with self.assertRaisesRegex(ValueError, "Callers disagree about parent.yml"):
             vendor.adopt(self.consumer, self.source)
 
@@ -356,7 +358,7 @@ class AdoptionTests(Fixture, unittest.TestCase):
             vendor.adopt(self.consumer, self.source)
 
     def test_adopt_refuses_an_unrecorded_bundle_instead_of_adopting_around_it(self):
-        self.unadopted()
+        self._unadopted()
         orphan = self.consumer / vendor.WORKFLOWS / ("toolkit-orphan-" + "d" * 40 + ".yml")
         orphan.write_text("on: workflow_call\njobs: {}\n")
         with self.assertRaisesRegex(ValueError, "Unrecorded generated workflow"):
