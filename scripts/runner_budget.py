@@ -252,9 +252,29 @@ def plan(verdicts, current, scope, providers=PROVIDERS):
     planned = []
     for provider in providers:
         verdict = verdicts.get(provider)
-        if not verdict or verdict["decision"] != "block":
+        if not verdict:
             continue
         spent = "%s of %s %s" % (verdict["used"], verdict["allowance"], verdict["unit"])
+        if verdict["decision"] != "block":
+            if current.get(provider) == "exhausted":
+                # A lever a person set by hand outlives this measurement: it is
+                # reported as the disagreement it is, never restored, because the
+                # account's own count and GitHub's job records can differ while
+                # both are true (an allowance spent before this month, a plan
+                # limit, a person's decision).
+                planned.append({
+                    "provider": provider, "lever": LEVERS[provider], "action": "held",
+                    "value": "exhausted",
+                    "scope": {"kind": scope["kind"], "name": scope["name"],
+                              "levels": scope["levels"]},
+                    "writes": 0,
+                    "reason": "%s measured, %.2f%% of the %s allowance, under the %s%% "
+                              "threshold, and the lever reads exhausted: that is somebody's "
+                              "stand-down, so this pass reports it and leaves it in place"
+                              % (spent, verdict["percent"], verdict["unit"],
+                                 verdict["threshold_percent"]),
+                })
+            continue
         if provider in ORGANISATION_ONLY and scope["kind"] != "org":
             planned.append({
                 "provider": provider, "lever": LEVERS[provider], "action": "unavailable",
