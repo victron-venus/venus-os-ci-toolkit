@@ -42,6 +42,7 @@ RELEASE = re.compile(
 )
 OCI_LABEL = "org.opencontainers.image.version"
 EVIDENCE = ".release-inputs.json"
+MAX_MEMBER_BYTES = 8_000_000
 
 
 class VersionStateError(ValueError):
@@ -168,34 +169,57 @@ def _metadata_version(path):
     return match.group(1).strip()
 
 
+def _read_member(archive, member, limit=MAX_MEMBER_BYTES):
+    """Read one member's bytes without trusting its declared name or size."""
+    name = member.name
+    pure = Path(name)
+    require(not name.startswith(("/", "\\")) and not pure.is_absolute()
+            and ".." not in pure.parts,
+            f"Refusing an archive member with an unsafe path: {name}")
+    require(member.isfile(), f"Refusing a non-regular archive member: {name}")
+    require(member.size <= limit,
+            f"Refusing an archive member larger than {limit} bytes: {name}")
+    handle = archive.extractfile(member)
+    require(handle is not None, f"Cannot read the archive member {name}")
+    payload = handle.read(limit + 1)
+    require(len(payload) <= limit,
+            f"Refusing an archive member larger than {limit} bytes: {name}")
+    return payload
+
+
+def _single_member(archive, suffix, label):
+    """Return the one member whose name ends with `suffix`, inspected by name only."""
+    candidates = [m for m in archive.getmembers() if m.isfile() and m.name.endswith(suffix)]
+    require(len(candidates) == 1,
+            f"Expected exactly one {label} entry, found {len(candidates)}")
+    return candidates[0]
+
+
 def _sdist_version(path):
-    with tarfile.open(path) as archive:
-        member = next(m for m in archive.getmembers() if m.name.endswith("PKG-INFO"))
-        text = archive.extractfile(member).read().decode()
+    with tarfile.open(path, "r:*") as archive:
+        member = _single_member(archive, "PKG-INFO", "PKG-INFO")
+        text = _read_member(archive, member).decode()
     match = re.search(r"^Version: (.+)$", text, re.M)
     require(match is not None, f"{path.name} has no Version field")
     return match.group(1).strip()
 
 
 def _npm_version(path):
-    with tarfile.open(path) as archive:
-        member = next(m for m in archive.getmembers() if m.name.endswith("package/package.json"))
-        return str(json.loads(archive.extractfile(member).read()).get("version"))
+    with tarfile.open(path, "r:*") as archive:
+        member = _single_member(archive, "package/package.json", "package/package.json")
+        return str(json.loads(_read_member(archive, member)).get("version"))
 
 
 def _oci_label(path):
-    with tarfile.open(path) as archive:
+    with tarfile.open(path, "r:*") as archive:
         for member in archive.getmembers():
-            if not member.isfile() or member.size > 8_000_000:
+            if not member.isfile() or member.size > MAX_MEMBER_BYTES:
                 continue
             if not member.name.endswith((".json", ".jsonl")) and "blobs/" not in member.name:
                 continue
-            handle = archive.extractfile(member)
-            if handle is None:
-                continue
             try:
-                document = json.loads(handle.read())
-            except (json.JSONDecodeError, UnicodeDecodeError):
+                document = json.loads(_read_member(archive, member))
+            except (VersionStateError, json.JSONDecodeError, UnicodeDecodeError):
                 continue
             labels = (document.get("config") or {}).get("Labels") if isinstance(document, dict) else None
             if isinstance(labels, dict) and OCI_LABEL in labels:
