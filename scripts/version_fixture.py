@@ -12,13 +12,13 @@ gets both of them wrong sooner or later:
 * a checkout whose declared inputs carry a real base, for fixtures that exercise
   the legacy reader or synchronizer, written over proven placeholders so the
   fixture cannot quietly start from a release number.
+
+Both answers are returned as data. The helper reads and validates paths through
+the planner's own confinement and never writes: the fixture owns its scratch tree.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -46,47 +46,31 @@ def input_paths(policy):
     return ([authored] if authored else []) + sorted(declared - {authored})
 
 
-def copy_inputs(source, destination, policy):
-    """Copy the authored file and every declared input into a scratch checkout."""
-    source = Path(source).resolve(strict=True)
-    destination = Path(destination)
-    destination.mkdir(parents=True, exist_ok=True)
-    destination = destination.resolve()
-    copied = []
-    for name in input_paths(policy):
-        origin = version_plan._path(source, name)
-        if origin.is_symlink() or not origin.is_file():
-            raise version_state.VersionStateError(
-                f"Version input is not a regular file: {name}"
-            )
-        target = destination.joinpath(*version_plan._relative(name).parts)
-        version_plan.require(
-            target.resolve().is_relative_to(destination),
-            f"Fixture path must stay inside the scratch checkout: {name}",
-        )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(origin, target)
-        copied.append(name)
-    return copied
+def input_bytes(source, policy):
+    """Return the authored file and every declared input as bytes, keyed by path."""
+    source = Path(source)
+    return {
+        name: version_plan._path(source, name).read_bytes()
+        for name in input_paths(policy)
+    }
 
 
-def materialize(root, policy, base):
-    """Write a real committed base over the placeholders a scratch checkout carries.
+def materialized_inputs(root, policy, base):
+    """Return declared inputs carrying a real committed base where a placeholder sits.
 
-    Counters keep their placeholder: only a frozen plan allocates a build number.
+    A counter keeps its placeholder: only a frozen plan allocates a build number.
+    Only inputs that change are returned.
     """
     version_plan.validate_policy(policy)
     version_state.require(
         version_plan.BASE.fullmatch(str(base)) is not None,
         "Fixture base must be strict X.Y.Z",
     )
-    root = Path(root).resolve(strict=True)
-    written = []
+    result = {}
     for declaration in policy["versioning"]["files"]:
-        expected = version_state.placeholder(declaration)
         name = declaration["path"]
-        path = version_plan._path(root, name)
-        raw = path.read_bytes()
+        raw = version_plan._path(Path(root), name).read_bytes()
+        expected = version_state.placeholder(declaration)
         checked, old = version_plan._edit(raw, declaration, expected)
         version_state.require(
             checked == raw and old and all(value == expected for value in old),
@@ -96,45 +80,5 @@ def materialize(root, policy, base):
             continue
         edited, _ = version_plan._edit(raw, declaration, str(base))
         if edited != raw:
-            path.write_bytes(edited)
-            written.append(name)
-    return written
-
-
-def main(argv=None):
-    """Run one fixture helper command against explicit directories."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("committed-base", "copy", "materialize"):
-        command = commands.add_parser(name)
-        command.add_argument("--policy", type=Path, default=Path(".release-policy.json"))
-    commands.choices["committed-base"].add_argument("--root", type=Path, required=True)
-    commands.choices["copy"].add_argument("--source", type=Path, required=True)
-    commands.choices["copy"].add_argument("--destination", type=Path, required=True)
-    commands.choices["materialize"].add_argument("--root", type=Path, required=True)
-    commands.choices["materialize"].add_argument("--base", required=True)
-    options = parser.parse_args(argv)
-    try:
-        policy_root = options.source if options.command == "copy" else options.root
-        policy = json.loads((Path(policy_root) / options.policy).read_bytes())
-        if options.command == "committed-base":
-            result = {"base_version": committed_base(options.root, policy)}
-        elif options.command == "copy":
-            result = {"copied": copy_inputs(options.source, options.destination, policy)}
-        else:
-            result = {"materialized": materialize(options.root, policy, options.base)}
-        print(json.dumps(result, indent=2))
-        return 0
-    except (
-        version_state.VersionStateError,
-        version_plan.VersionError,
-        OSError,
-        json.JSONDecodeError,
-        KeyError,
-    ) as error:
-        print(f"version-fixture: {error}", file=sys.stderr)
-        return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+            result[name] = edited
+    return result
