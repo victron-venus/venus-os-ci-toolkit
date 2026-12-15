@@ -161,7 +161,14 @@ jobs:
           python3 - "$LEDGER" <<'PY_SUMMARY'
           import json, os, sys
           document = json.load(open(sys.argv[1]))
-          name = max(document.get("months") or {"": {}})
+          months = document.get("months") or {}
+          if not months:
+              print("## Runner budget")
+              print("")
+              print("No measurement in the ledger: read the `Measure and decide` step, "
+                    "which failed before it wrote one.")
+              raise SystemExit(0)
+          name = max(months)
           print("## Runner budget, %s" % name)
           print("")
           for account, report in sorted(document["months"][name]["accounts"].items()):
