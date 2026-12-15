@@ -168,6 +168,50 @@ class LocalCITests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Declared workflow is missing"):
             installer.render(self.root)
 
+    def test_a_manual_workflow_may_call_a_bundle_this_repository_vendors(self):
+        """A smoke test must exercise the bundle that ships, not a copy of it."""
+        self.self_hosted()
+        bundle = ".github/workflows/toolkit-runner-smoke-" + "a" * 40 + ".yml"
+        (self.root / ".github/ci-toolkit-workflows.lock.json").write_text(
+            json.dumps({"schema": 1, "files": {bundle: {"source_sha": "a" * 40}}})
+        )
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
+            f"    uses: ./{bundle}\n    with:\n      profile: ci\n",
+        )
+        self.assertEqual(len(installer.render(self.root)), 3)
+
+    def test_a_manual_workflow_still_refuses_a_remote_it_does_not_carry(self):
+        """Vendored code is the exception; a remote pin is what the rule forbids."""
+        self.self_hosted()
+        (self.root / ".github/ci-toolkit-workflows.lock.json").write_text(
+            json.dumps({"schema": 1, "files": {}})
+        )
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
+            "    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/"
+            "runner-smoke.yml@" + "b" * 40 + "\n",
+        )
+        with self.assertRaisesRegex(ValueError, "does not carry"):
+            installer.render(self.root)
+
+    def test_a_manual_workflow_refuses_a_local_file_the_lock_does_not_record(self):
+        """A hand copy beside the vendored bundles is still uncarried code."""
+        self.self_hosted()
+        (self.root / ".github/ci-toolkit-workflows.lock.json").write_text(
+            json.dumps({"schema": 1, "files": {}})
+        )
+        self.workflow("bespoke.yml", "on:\n  workflow_call: {}\njobs:\n  work:\n    runs-on: [self-hosted, ci]\n")
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
+            "    uses: ./.github/workflows/bespoke.yml\n",
+        )
+        with self.assertRaisesRegex(ValueError, "does not carry"):
+            installer.render(self.root)
+
     def test_self_hosted_refuses_a_hosted_manual_workflow(self):
         """A manual job on a hosted runner still leaves the private pool."""
         self.self_hosted()
