@@ -71,11 +71,23 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertNotEqual(jobs[tier]["name"], "${{ inputs.gate-name }}", tier)
 
     def test_no_tier_waits_on_a_tier_that_can_stay_queued(self):
+        """No tier, and not the gate, may `needs` another tier.
+
+        Every provider in this ladder can refuse a job before its first step and
+        leave it queued forever: hosted on an exhausted allowance, run.cloud on a
+        spent credit, Blacksmith on a suspended account, the private pool behind
+        a job that never ends. `needs` on any of them turns one refusal into a
+        hung run, and on the gate it turns it into a run with no verdict at all,
+        so the wait is a bounded read of the job list instead.
+        """
         jobs = self.workflow["jobs"]
-        # The gate must not use `needs` on hosted/blacksmith/self-hosted: a job
-        # that never gets a runner stays queued forever and would hang the run.
-        self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-runcloud"])
-        self.assertNotIn("ladder-github-hosted", jobs["ladder-gate"]["needs"])
+        self.assertIsNone(jobs["ladder-gate"].get("needs"))
+        for tier in TIERS:
+            self.assertIsNone(jobs[tier].get("needs"), tier)
+            self.assertNotIn("needs.", str(jobs[tier].get("if", "")), tier)
+        self.assertNotIn("needs.", str(jobs["ladder-gate"].get("if", "")))
+        # The closer still follows the gate: a decided run has nothing to wait on.
+        self.assertEqual(jobs["ladder-run-closer"]["needs"], ["ladder-gate"])
 
     @staticmethod
     def _condition(job):
@@ -106,28 +118,28 @@ class RunnerLadderTests(unittest.TestCase):
             positions = [script.index('"%s"' % TIER_NAMES[tier]) for tier in TIERS]
             self.assertEqual(positions, sorted(positions), job)
 
-    def test_only_the_guaranteed_tiers_carry_needs_edges(self):
-        """No tier may wait on a tier that can stay queued.
+    def test_every_tier_names_the_tiers_ahead_in_ladder_order(self):
+        """The order is held by each tier's own wait, so each must name it.
 
-        GitHub-hosted and the private pool are the two ends of the ladder and the
-        two that can sit queued forever, so `needs` reaches neither one. This is
-        also the shape a reorder keeps: a helper that hops through the tiers
-        without noticing which of them can queue reintroduces the hang.
+        A tier waits on every tier ahead of it, in the operator's order, and on
+        nothing else: a missing name would let a later tier run the suite beside
+        an earlier one, and an extra name would make it wait on a provider that
+        is not in front of it. The first tier names nothing, which is what makes
+        its queue harmless.
         """
-        jobs = self.workflow["jobs"]
-        self.assertIsNone(jobs["ladder-github-hosted"].get("needs"))
-        self.assertIsNone(jobs["ladder-runcloud"].get("needs"))
-        self.assertEqual(jobs["ladder-blacksmith"]["needs"], ["ladder-runcloud"])
-        self.assertEqual(jobs["ladder-self-hosted"]["needs"],
-                         ["ladder-runcloud", "ladder-blacksmith"])
-        for tier in TIERS:
-            needs = jobs[tier].get("needs") or []
-            self.assertNotIn("ladder-github-hosted", needs, tier)
-            self.assertNotIn("ladder-self-hosted", needs, tier)
-            # A condition that reads a tier it does not `need` is the same hang
-            # written differently.
-            self.assertNotIn("needs.ladder-github-hosted",
-                             str(jobs[tier].get("if", "")), tier)
+        expected = {
+            "ladder-runcloud": ["ladder-github-hosted"],
+            "ladder-blacksmith": ["ladder-github-hosted", "ladder-runcloud"],
+            "ladder-self-hosted": ["ladder-github-hosted", "ladder-runcloud",
+                                   "ladder-blacksmith"],
+        }
+        for tier, ahead in expected.items():
+            step = self._priority_step(tier)
+            names = [line.strip() for line in
+                     step["env"]["AHEAD_NAMES"].strip().splitlines()]
+            self.assertEqual(names, [TIER_NAMES[name] for name in ahead], tier)
+        self.assertNotIn("priority", [step.get("id") for step in
+                                      self.workflow["jobs"]["ladder-github-hosted"]["steps"]])
 
     def test_each_tier_still_starts_when_the_tier_ahead_was_skipped(self):
         """A skipped `needs` job silently skips the job behind it.
@@ -154,20 +166,20 @@ class RunnerLadderTests(unittest.TestCase):
         opening = "<<'%s'\n" % marker
         return script[script.index(opening) + len(opening):].split(marker, 1)[0]
 
-    def test_every_tier_behind_hosted_reads_the_hosted_verdict_itself(self):
-        """Hosted first is held by a wait inside each tier that follows it.
+    def test_every_tier_behind_hosted_reads_the_tiers_ahead_itself(self):
+        """A tier ahead is read from the job list, never waited on with `needs`.
 
-        No tier can `needs` the hosted job, so each one polls the hosted verdict
-        under the same two bounds the operator asked for: a queue grace for an
-        attempt that never gets a runner, and a priority window for a running one.
-        The body is one script; three copies that drifted apart would give the
-        tiers three different priority rules.
+        Each tier polls the tiers in front of it under the same two bounds the
+        operator asked for: a queue grace for an attempt that never gets a
+        runner, and a priority window for a running one. The body is one script;
+        copies that drifted apart would give the tiers different rules, and a
+        tier that trusted `needs` would hang on a refused provider.
         """
         bodies = {}
         for tier in TIERS[1:]:
             step = self._priority_step(tier)
             env = step["env"]
-            self.assertEqual(env["HOSTED_NAME"], TIER_NAMES["ladder-github-hosted"], tier)
+            self.assertIn("AHEAD_NAMES", env, tier)
             self.assertEqual(env["OWN_NAME"], TIER_NAMES[tier], tier)
             self.assertEqual(env["JOB_CHECK_RUN_ID"], "${{ job.check_run_id }}", tier)
             self.assertEqual(env["WAIT_MINUTES"], "${{ inputs.hosted-priority-minutes }}", tier)
@@ -175,15 +187,12 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertEqual(env["GH_TOKEN"], "${{ github.token }}", tier)
             bodies[tier] = self._embedded(step, "PY_PRIORITY")
             for bound in ('status == "missing" or (status == "queued" and not began)',
-                          "if time.time() >= deadline:"):
+                          "if time.time() >= until:"):
                 self.assertIn(bound, bodies[tier], tier)
             # An unreadable run must not dead-end the tier that holds the suite.
             self.assertIn("def read_listing", bodies[tier], tier)
             self.assertIn("check_run_url", bodies[tier], tier)
         self.assertEqual(len(set(bodies.values())), 1, "the stand-down script diverged")
-        # The first tier waits on nothing: that is what makes its queue harmless.
-        self.assertNotIn("priority", [step.get("id")
-                                      for step in self.workflow["jobs"]["ladder-github-hosted"]["steps"]])
 
     def test_a_post_suite_step_cannot_decide_the_tier_verdict(self):
         """The verdict comes from the suite, never from a step after it.
@@ -231,14 +240,19 @@ class RunnerLadderTests(unittest.TestCase):
                     continue
                 self.assertIn(INSTANT, str(step.get("if", "")), (tier, name))
 
-    def test_the_tier_behind_a_deferred_tier_is_skipped_outright(self):
-        """A tier that stood down must not cost the next provider a machine."""
-        blacksmith = self._condition(self.workflow["jobs"]["ladder-blacksmith"])
-        self.assertIn("needs.ladder-runcloud.outputs.deferred != 'true'", blacksmith)
-        self_hosted = self._condition(self.workflow["jobs"]["ladder-self-hosted"])
-        for ahead in ("ladder-runcloud", "ladder-blacksmith"):
-            self.assertIn("needs.%s.outputs.deferred != 'true'" % ahead, self_hosted)
-            self.assertIn("needs.%s.outputs.result != 'success'" % ahead, self_hosted)
+    def test_a_tier_that_stood_down_is_read_as_passed_by_the_tier_behind(self):
+        """A deferred tier leaves the suite to the one that passed, not to the
+        next provider: the tier behind reads it as a success and stands down in
+        turn, so a pass never costs a second machine."""
+        result = self._watch(
+            {"name": "Lint / " + TIER_NAMES["ladder-github-hosted"],
+             "status": "completed", "conclusion": "success",
+             "steps": [{"started_at": "2026-12-14T00:00:00Z"}]},
+            own="ladder-blacksmith",
+            AHEAD_NAMES="\n".join([TIER_NAMES["ladder-github-hosted"],
+                                   TIER_NAMES["ladder-runcloud"]]))
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.outputs.get("deferred"), "true")
 
     def _watched_payload(self, hosted, own="ladder-runcloud"):
         return {"jobs": [
@@ -248,13 +262,13 @@ class RunnerLadderTests(unittest.TestCase):
             hosted,
         ]}
 
-    def _watch(self, hosted, own="ladder-runcloud", **extra):
-        environment = {"HOSTED_NAME": TIER_NAMES["ladder-github-hosted"],
+    def _watch(self, watched, own="ladder-runcloud", **extra):
+        environment = {"AHEAD_NAMES": TIER_NAMES["ladder-github-hosted"],
                        "OWN_NAME": TIER_NAMES[own], "WAIT_MINUTES": "1",
                        "QUEUE_GRACE_MINUTES": "1"}
         environment.update(extra)
         return self._run_embedded_script(
-            own, "PY_PRIORITY", self._watched_payload(hosted, own),
+            own, "PY_PRIORITY", self._watched_payload(watched, own),
             extra_env=environment)
 
     def test_a_tier_stands_down_when_the_hosted_attempt_passed(self):
@@ -274,7 +288,7 @@ class RunnerLadderTests(unittest.TestCase):
                              QUEUE_GRACE_MINUTES="0")
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertEqual(result.outputs.get("deferred"), "false")
-        self.assertIn("never started", result.stdout)
+        self.assertIn("no runner picked up", result.stdout)
 
     def test_a_tier_takes_over_when_the_hosted_attempt_failed(self):
         result = self._watch({"name": "Lint / " + TIER_NAMES["ladder-github-hosted"],
@@ -282,7 +296,7 @@ class RunnerLadderTests(unittest.TestCase):
                               "steps": [{"started_at": "2026-12-14T00:00:00Z"}]})
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertEqual(result.outputs.get("deferred"), "false")
-        self.assertIn("running the suite here", result.stdout)
+        self.assertIn("asking the next tier ahead", result.stdout)
 
     def test_a_tier_takes_over_when_the_hosted_attempt_outlasts_the_window(self):
         result = self._watch({"name": "Lint / " + TIER_NAMES["ladder-github-hosted"],
@@ -291,7 +305,34 @@ class RunnerLadderTests(unittest.TestCase):
                              WAIT_MINUTES="0")
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertEqual(result.outputs.get("deferred"), "false")
-        self.assertIn("waiting limit reached", result.stdout)
+        self.assertIn("outlasted its window", result.stdout)
+
+    def test_a_refused_tier_is_passed_through_to_the_one_behind(self):
+        """This is the hang the chain had: a refused provider must cost minutes.
+
+        run.cloud refuses a job before its first step when its credit is spent,
+        and a refused job stays `queued` forever. With `needs` the tier behind it
+        never started; here it waits out the grace and runs the suite itself.
+        """
+        payload = {"jobs": [
+            {"name": "Lint / " + TIER_NAMES["ladder-self-hosted"], "status": "queued",
+             "conclusion": None, "steps": [],
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            {"name": "Lint / " + TIER_NAMES["ladder-github-hosted"], "status": "completed",
+             "conclusion": "skipped", "steps": []},
+            {"name": "Lint / " + TIER_NAMES["ladder-runcloud"], "status": "queued",
+             "conclusion": None, "steps": []},
+        ]}
+        result = self._run_embedded_script(
+            "ladder-self-hosted", "PY_PRIORITY", payload,
+            extra_env={"AHEAD_NAMES": "\n".join([TIER_NAMES["ladder-github-hosted"],
+                                                 TIER_NAMES["ladder-runcloud"]]),
+                       "OWN_NAME": TIER_NAMES["ladder-self-hosted"],
+                       "WAIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.outputs.get("deferred"), "false")
+        self.assertIn("no runner picked up", result.stdout)
+        self.assertIn(TIER_NAMES["ladder-runcloud"], result.stdout)
 
     def test_a_tier_takes_over_when_the_run_cannot_be_read(self):
         # The tier that holds the suite must never dead-end on an unreadable run.
