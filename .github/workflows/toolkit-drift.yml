@@ -1,11 +1,9 @@
-# Canonical consumer vendor drift check.
+# Toolkit source vendor drift check.
 #
-# This file is `workflow_call` only. Copy it into the consumer's
-# `.github/workflows/` and call it from a declared consumer workflow; GitHub does
-# not run it on its own. It reads `versioning.toolkit_revision` from
-# `.release-policy.json`, checks out that exact toolkit commit and runs the
-# pinned renderer's `--vendored-check --check`. Adoption steps are in
-# ../CONSUMER_GUIDE.md.
+# This file is `workflow_call` only. The toolkit repository is the source its
+# record names, so this checkout is compared with its own renderer: a consumer
+# compares its files with the revision it recorded, while a change here is red
+# only when the tree disagrees with what this renderer produces.
 name: Toolkit vendor drift
 on:
   workflow_call: {}
@@ -24,21 +22,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the recorded toolkit revision
-        id: revision
-        run: |
-          revision=$(python3 -c 'import json; print(json.load(open(".release-policy.json"))["versioning"]["toolkit_revision"])')
-          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: victron-venus/venus-os-ci-toolkit
-          ref: ${{ steps.revision.outputs.revision }}
-          path: .toolkit
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install the renderer's locked YAML dependencies
-        run: "python3 -m pip install --require-hashes --only-binary=:all: -r .toolkit/.github/requirements-generator.txt -r .toolkit/.github/requirements-workflow-contracts.txt"
-      - name: Compare the vendored files with the recorded toolkit revision
-        run: python3 .toolkit/scripts/install_release.py "$GITHUB_WORKSPACE" --vendored-check --check
+        run: "python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-generator.txt -r .github/requirements-workflow-contracts.txt"
+      - name: Compare the toolkit's own tree with its renderer
+        run: python3 scripts/install_release.py "$GITHUB_WORKSPACE" --vendored-check --check
