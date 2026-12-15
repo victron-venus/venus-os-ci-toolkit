@@ -107,8 +107,11 @@ jobs:
       suite-timeout-minutes: 20
       platform-os: ${{ inputs['platform-os'] || 'linux' }}
       platform-arch: ${{ inputs['platform-arch'] || 'x64' }}
-      platform-cores: ${{ inputs['platform-cores'] || 0 }}
-      platform-memory-gb: ${{ inputs['platform-memory-gb'] || 0 }}
+      # A dispatch input is a string, and the ladder declares these two as
+      # numbers: handing a number input a string fails the call at plan time, so
+      # the run never starts and no job lists why.
+      platform-cores: ${{ fromJSON(inputs['platform-cores'] || '0') }}
+      platform-memory-gb: ${{ fromJSON(inputs['platform-memory-gb'] || '0') }}
       platform-docker: ${{ inputs['platform-docker'] || false }}
       # The suite reads the tier it was handed to and prints its own name, which is
       # the account of where the suite went. It refuses on the hosted tier only
