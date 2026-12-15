@@ -1,0 +1,732 @@
+#!/usr/bin/env python3
+"""Keep every runner provider inside its free monthly allowance.
+
+GitHub already knows what this fleet ran: every job records the labels it was
+placed on, the second it started and the second it finished. That is enough to
+measure a provider's month exactly from our side, so this module never asks a
+provider for a usage endpoint and never needs a provider key. A provider that
+does publish one is a cross-check at best: the figure that decides a block is the
+one the scheduler itself recorded.
+
+    python3 scripts/runner_budget.py measure --accounts victron-venus
+    python3 scripts/runner_budget.py measure --accounts 4alvit --apply
+    python3 scripts/runner_budget.py reset --accounts victron-venus,4alvit
+
+`measure` sums this UTC month's minutes per provider by label family, converts
+them to the unit the allowance is written in — a sengi credit costs one Basic
+2-vCPU minute, so a job's credits are its minutes times its vCPU and Premium
+multipliers — and, at the threshold, writes `exhausted` at the organisation and
+the repository level. `reset` restores every lever to `available`.
+
+Three facts decide the arithmetic, and each is a published rate rather than a
+guess:
+
+* A provider rounds a job up to a whole minute, and so does this module, so the
+  two figures are comparable. The safety margin belongs in the threshold, never
+  in the arithmetic.
+* A minute is not a unit of size. Ubicloud bills linearly from 2 vCPU, so a
+  4-vCPU minute consumes two of the 2-vCPU minutes its allowance counts; sengi
+  Basic doubles per vCPU step and Premium is three times Basic at the same size.
+* GitHub counts a private-repository hosted minute and nothing else: standard
+  runners on a public repository are free and unlimited, so counting them would
+  stand a tier down for spending nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import math
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = 1
+LEDGER = "runner-budget.json"
+
+# What each allowance is written in. A sengi credit is one Basic 2-vCPU minute;
+# the other providers publish minutes.
+ALLOWANCES = {
+    "sengi": {"allowance": 3000, "unit": "credits"},
+    "ubicloud": {"allowance": 1250, "unit": "minutes"},
+    "blacksmith": {"allowance": 3000, "unit": "minutes"},
+    "github-hosted": {"allowance": 2000, "unit": "minutes"},
+    # run.cloud bills a dollar credit and no published rate turns it into
+    # minutes, so the month is measured and recorded but held rather than
+    # blocked: a threshold over a number nobody published is a guess wearing a
+    # budget's clothes.
+    "runcloud": {"allowance": None, "unit": "minutes"},
+}
+# The tiers whose allowance is spent by private repositories only, because the
+# same minutes are free and unlimited on a public one.
+PRIVATE_ONLY = ("github-hosted",)
+LEVERS = {
+    "sengi": "CI_RUNNER_SENGI_BUDGET",
+    "ubicloud": "CI_RUNNER_UBICLOUD_BUDGET",
+    "blacksmith": "CI_RUNNER_BLACKSMITH_BUDGET",
+    "github-hosted": "CI_RUNNER_HOSTED_BUDGET",
+    "runcloud": "CI_RUNNER_CLOUD_BUDGET",
+}
+# `CI_HOSTED_BUDGET` is the name the ladder carried before the hosted lever was
+# named like the others, and repositories still hold it. The index and the tier
+# both read it and this module writes it alongside the canonical name, so a
+# leftover hand-set value can never disagree with a measured one.
+ALIASES = {"github-hosted": ("CI_HOSTED_BUDGET",)}
+# Blacksmith provisions runners only inside an organisation, so a user-owned
+# repository has no such tier and must never be handed its label — a stray
+# variable there would queue forever with nothing able to take the job.
+ORGANISATION_ONLY = ("blacksmith",)
+LABEL_VARIABLES = {
+    "sengi": "CI_RUNNER_SENGI_LABELS",
+    "ubicloud": "CI_RUNNER_UBICLOUD_LABELS",
+    "blacksmith": "CI_RUNNER_BLACKSMITH_LABELS",
+    "runcloud": "CI_RUNNER_CLOUD_LABELS",
+}
+PROVIDERS = ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud")
+
+# A sengi Basic minute at 2 vCPU is one credit and the rate is linear in vCPU
+# from there. Premium is $0.003 against Basic's $0.001 at the same size, so it
+# costs three times as much and therefore three credits a minute.
+SENGI_WEIGHT = {"basic": {"2": 1, "4": 2, "8": 4}, "premium": {"2": 3, "4": 6, "8": 12}}
+# Ubicloud bills $0.00125 a minute at 2 vCPU, $0.0025 at 4 and $0.005 at 8: linear
+# in vCPU, so a size costs half its vCPU count in 2-vCPU minutes. Its premium
+# machines bill 1.6 times the standard rate but keep the `ubicloud-standard-*`
+# label, so an account with premium enabled consumes 1.6 times these figures and
+# the threshold carries that margin.
+UBICLOUD_WEIGHT = {"2": 1, "4": 2, "8": 4, "16": 8, "30": 15}
+# GitHub's own multipliers for a private-repository hosted minute.
+HOSTED_WEIGHT = {"windows": 2, "macos": 10}
+SENGI = re.compile(r"sengi-(basic|premium)-(\d+)(?:-[a-z0-9][a-z0-9.-]*)?\Z")
+UBICLOUD = re.compile(r"ubicloud-standard-(\d+)(?:-arm)?(?:-ubuntu-\d+)?\Z")
+BLACKSMITH = re.compile(r"blacksmith-[a-z0-9][a-z0-9.-]*\Z")
+RUNCLOUD = re.compile(r"runcloud-[a-z0-9][a-z0-9.-]*\Z")
+HOSTED = re.compile(r"(ubuntu|windows|macos)-[a-z0-9][a-z0-9.-]*\Z")
+
+
+MISSING = "HTTP 404"
+
+
+class Failure(Exception):
+    """A measurement or a write that cannot be completed or cannot be trusted."""
+
+
+def ledger_path(value):
+    """A ledger path this tool is allowed to touch.
+
+    `--ledger` and `--cache` are command-line paths, so they are resolved and
+    confined to the checkout this runs in and the runner's own temporary
+    directory: a scheduled job has no business writing a ledger anywhere else,
+    and a path that leaves both is refused rather than followed.
+    """
+    candidate = Path(value).expanduser().resolve()
+    roots = [Path.cwd().resolve()]
+    if os.environ.get("RUNNER_TEMP"):
+        roots.append(Path(os.environ["RUNNER_TEMP"]).resolve())
+    if not any(candidate == root or root in candidate.parents for root in roots):
+        raise Failure("refusing to write %s: it is outside %s"
+                      % (candidate, ", ".join(str(root) for root in roots)))
+    return candidate
+
+
+def family(label):
+    """The provider a label names and what one minute on it costs, or None.
+
+    A label that names no measured family is skipped rather than counted under
+    the nearest one: a job on an unknown pool is a pool nobody budgeted for, and
+    counting it as somebody else's spend would block the wrong provider.
+    """
+    label = str(label or "").strip().lower()
+    match = SENGI.match(label)
+    if match:
+        tier, cpu = match.group(1), match.group(2)
+        weight = SENGI_WEIGHT[tier].get(cpu)
+        if weight is None:
+            raise Failure("sengi label names no published size: %s" % label)
+        return "sengi", weight
+    match = UBICLOUD.match(label)
+    if match:
+        weight = UBICLOUD_WEIGHT.get(match.group(1))
+        if weight is None:
+            raise Failure("ubicloud label names no published size: %s" % label)
+        return "ubicloud", weight
+    if BLACKSMITH.match(label):
+        return "blacksmith", 1
+    if RUNCLOUD.match(label):
+        return "runcloud", 1
+    match = HOSTED.match(label)
+    if match:
+        return "github-hosted", HOSTED_WEIGHT.get(match.group(1), 1)
+    return None
+
+
+def job_cost(labels, minutes):
+    """What one job cost, per provider, from its labels and its whole minutes."""
+    cost = {}
+    for label in labels:
+        named = family(label)
+        if named is None:
+            continue
+        provider, weight = named
+        # A job carries one placement label per family, so the dearest reading of
+        # its own labels is what it consumed: two sizes in one family cannot both
+        # have been the machine it ran on.
+        cost[provider] = max(cost.get(provider, 0), weight * int(minutes))
+    return cost
+
+
+def whole_minutes(started, completed):
+    """A job's minutes, rounded up the way the provider rounds them.
+
+    A job that never started billed nothing and one still running has no final
+    figure yet: both return 0, so the next pass measures the run rather than
+    recording a value that will grow.
+    """
+    if not started or not completed:
+        return 0
+    began, ended = _instant(started), _instant(completed)
+    if ended <= began:
+        return 0
+    return max(1, int(math.ceil((ended - began).total_seconds() / 60.0)))
+
+
+def _instant(value):
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def month_of(moment=None):
+    return (moment or datetime.now(timezone.utc)).strftime("%Y-%m")
+
+
+def month_start(moment=None):
+    return (moment or datetime.now(timezone.utc)).strftime("%Y-%m-01T00:00:00Z")
+
+
+def decision_for(allowance, percent, threshold_percent):
+    """What a measured figure means for its tier, in one place."""
+    if not allowance:
+        return "unmetered"
+    return "block" if percent >= float(threshold_percent) else "hold"
+
+
+def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, last=None):
+    """Turn per-provider totals into the published verdict on each provider.
+
+    `jobs` and `last` are what the scheduler recorded rather than what a variable
+    claims: a provider with a spent lever and no job this month was stood down by
+    hand, and a provider with jobs and an unspent lever is really running. The
+    decision is always made from `used`, never from a lever somebody set.
+    """
+    table = allowances or ALLOWANCES
+    out = {}
+    for provider, entry in table.items():
+        allowance = entry.get("allowance")
+        percent = round(100.0 * used.get(provider, 0) / float(allowance), 2) if allowance else None
+        out[provider] = {
+            "unit": entry.get("unit", "minutes"),
+            "allowance": allowance,
+            "used": used.get(provider, 0),
+            "unweighted_minutes": minutes.get(provider, 0),
+            "jobs": (jobs or {}).get(provider, 0),
+            "last_job": (last or {}).get(provider),
+            "percent": percent,
+            "threshold_percent": threshold_percent,
+            "decision": decision_for(allowance, percent, threshold_percent),
+        }
+    return out
+
+
+def plan(verdicts, current, scope, providers=PROVIDERS):
+    """The writes the verdicts call for, and why each one happens.
+
+    A block is the only decision this ever writes. Restoring a spent lever is the
+    reset's job and no measurement may undo a person's decision to stand a
+    provider down, so a provider under its threshold keeps whatever value it has.
+    """
+    planned = []
+    for provider in providers:
+        verdict = verdicts.get(provider)
+        if not verdict or verdict["decision"] != "block":
+            continue
+        spent = "%s of %s %s" % (verdict["used"], verdict["allowance"], verdict["unit"])
+        if provider in ORGANISATION_ONLY and scope["kind"] != "org":
+            planned.append({
+                "provider": provider, "lever": LEVERS[provider], "action": "unavailable",
+                "value": "exhausted", "scope": {"kind": scope["kind"], "name": scope["name"],
+                                                "levels": 0},
+                "writes": 0,
+                "reason": "%s is organisation-scoped and %s is a %s account, so the tier "
+                          "has no meaning there" % (provider, scope["name"], scope["kind"]),
+            })
+            continue
+        already_spent = current.get(provider) == "exhausted"
+        planned.append({
+            "provider": provider,
+            "lever": LEVERS[provider],
+            "action": "hold" if already_spent else "block",
+            "value": "exhausted",
+            "scope": {"kind": scope["kind"], "name": scope["name"],
+                      "levels": scope["levels"]},
+            "writes": 0 if already_spent else scope["levels"],
+            "reason": "%s measured, %.2f%% of the %s allowance, at or over the %s%% threshold"
+                      % (spent, verdict["percent"], verdict["unit"],
+                         verdict["threshold_percent"]),
+        })
+    return planned
+
+
+def restore(scope, providers=PROVIDERS):
+    """The writes that put every lever back: the reset, in one shape.
+
+    `providers` narrows it for a person restoring one allowance. The monthly job
+    restores all of them, which is what makes a month boundary a clean slate.
+    """
+    return [{"provider": provider, "lever": LEVERS[provider], "action": "restore",
+             "value": "available", "writes": scope["levels"],
+             "scope": {"kind": scope["kind"], "name": scope["name"],
+                       "levels": scope["levels"]},
+             "reason": "the first of the month resets every allowance"}
+            for provider in providers]
+
+
+class Client:
+    """The smallest REST surface this needs, with the token in one place."""
+
+    def __init__(self, token, api=None, timeout=30):
+        self.token = token
+        self.api = (api or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+        self.timeout = timeout
+        self.calls = 0
+        self._login = ""
+
+    def request(self, method, path, payload=None):
+        body = json.dumps(payload).encode() if payload is not None else None
+        request = urllib.request.Request(
+            self.api + path, data=body, method=method,
+            headers={"Authorization": "Bearer " + self.token,
+                     "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28",
+                     "Content-Type": "application/json"})
+        self.calls += 1
+        for attempt in (1, 2):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    raw = response.read()
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as error:
+                detail = error.read().decode("utf-8", "replace")[:400]
+                remaining = error.headers.get("x-ratelimit-remaining", "")
+                reset = error.headers.get("x-ratelimit-reset", "")
+                # A secondary limit or an exhausted hour is a pause, not a
+                # failure: waiting once to the published reset is cheaper than a
+                # half-measured month. A second refusal is a real failure.
+                if error.code in (403, 429) and remaining.strip() == "0" \
+                        and reset.isdigit() and attempt == 1:
+                    wait = max(0, int(reset) - int(time.time())) + 5
+                    print("::warning title=Rate limited::waiting %ds for the API's next window"
+                          % wait)
+                    time.sleep(min(wait, 3600))
+                    continue
+                raise Failure("%s %s: HTTP %s %s" % (method, path, error.code, detail)) from error
+        raise Failure("%s %s: still rate limited after waiting" % (method, path))
+
+    def pages(self, path, params=None):
+        """Every page of one listing, following `Link: rel=next`."""
+        url = path
+        query = urllib.parse.urlencode(params or {})
+        if query:
+            url += "?" + query
+        while url:
+            self.calls += 1
+            request = urllib.request.Request(
+                self.api + url,
+                headers={"Authorization": "Bearer " + self.token,
+                         "Accept": "application/vnd.github+json",
+                         "X-GitHub-Api-Version": "2022-11-28"})
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    payload = json.load(response)
+                    link = response.headers.get("Link", "")
+            except urllib.error.HTTPError as error:
+                detail = error.read().decode("utf-8", "replace")[:400]
+                raise Failure("GET %s: HTTP %s %s" % (url, error.code, detail)) from error
+            yield payload
+            url = next((part.split(";")[0].strip()[1:-1] for part in link.split(",")
+                        if 'rel="next"' in part), "")
+
+    def login(self):
+        if not self._login:
+            self._login = self.request("GET", "/user")["login"]
+        return self._login
+
+    def account_repositories(self, account):
+        """Every repository in an account, with the visibility this measures by.
+
+        An organisation lists through its own endpoint. A person has no
+        organisation: their private repositories are visible only through
+        `/user/repos`, so a token that does not own the account is refused rather
+        than measured against its public half.
+        """
+        try:
+            listed = []
+            for page in self.pages("/orgs/%s/repos" % account, {"per_page": 100, "type": "all"}):
+                listed.extend(page)
+        except Failure as error:
+            if MISSING not in str(error):
+                raise
+            if self.login() != account:
+                raise Failure("%s is a user account this token does not own, so its private "
+                              "repositories cannot be enumerated" % account) from error
+            listed = []
+            for page in self.pages("/user/repos", {"per_page": 100, "affiliation": "owner"}):
+                listed.extend(page)
+        return [{"full_name": repo["full_name"], "private": bool(repo.get("private"))}
+                for repo in listed]
+
+    def runs_since(self, full_name, since, max_runs):
+        """One repository's runs created this month, bounded."""
+        listed, page = [], 1
+        while True:
+            payload = self.request(
+                "GET", "/repos/%s/actions/runs?per_page=100&page=%d&created=%s"
+                % (full_name, page, urllib.parse.quote(">=" + since)))
+            batch = payload.get("workflow_runs") or []
+            listed.extend(batch)
+            if len(listed) >= max_runs or len(batch) < 100:
+                return listed[:max_runs]
+            page += 1
+
+    def is_public(self, full_name):
+        """Whether a named repository is public, so a narrowed run counts hosted
+        minutes the way the tier bills them."""
+        return not bool(self.request("GET", "/repos/%s" % full_name).get("private"))
+
+    def jobs(self, full_name, run_id):
+        listed = []
+        for page in self.pages("/repos/%s/actions/runs/%s/jobs" % (full_name, run_id),
+                               {"per_page": 100, "filter": "all"}):
+            listed.extend(page.get("jobs") or [])
+        return listed
+
+    def get_variable(self, scope, name):
+        path = ("/orgs/%s/actions/variables/%s" if scope["kind"] == "org"
+                else "/repos/%s/actions/variables/%s") % (scope["name"], name)
+        try:
+            return self.request("GET", path).get("value")
+        except Failure as error:
+            if MISSING in str(error):
+                return None
+            raise
+
+    def set_variable(self, scope, name, value):
+        """Write one lever, creating it where the scope does not carry it yet."""
+        collection = ("/orgs/%s/actions/variables" if scope["kind"] == "org"
+                      else "/repos/%s/actions/variables") % scope["name"]
+        payload = {"name": name, "value": value}
+        if scope["kind"] == "org":
+            # A new organisation variable has to say who can see it or it defaults
+            # to a private visibility the repositories would then not read.
+            payload["visibility"] = "all"
+        try:
+            self.request("PATCH", collection + "/" + name, payload)
+        except Failure as error:
+            if MISSING not in str(error):
+                raise
+            self.request("POST", collection, payload)
+        return value
+
+
+def totals(cache, repositories):
+    """The month's spend, its whole minutes, its job count and its last job.
+
+    A provider whose allowance is a private-repository allowance counts only
+    private jobs, which is the whole difference between a hosted minute that is
+    free and one that is billed.
+    """
+    used = dict.fromkeys(ALLOWANCES, 0)
+    minutes = dict.fromkeys(ALLOWANCES, 0)
+    jobs = dict.fromkeys(ALLOWANCES, 0)
+    last = {}
+    for repo in repositories:
+        for entry in (cache.get(repo["full_name"]) or {}).values():
+            add_entry(entry, used, minutes, jobs, last)
+    return used, minutes, jobs, last
+
+
+def add_entry(entry, used, minutes, jobs, last):
+    """Fold one cached run into the month's totals, or skip what it cannot bill."""
+    if entry.get("cost") is None:
+        return
+    for provider, amount in entry["cost"].items():
+        if provider not in used:
+            continue
+        if provider in PRIVATE_ONLY and not entry.get("private"):
+            continue
+        used[provider] += amount
+        minutes[provider] += (entry.get("minutes") or {}).get(provider, 0)
+        jobs[provider] += (entry.get("jobs") or {}).get(provider, 0)
+        finished = (entry.get("last") or {}).get(provider) or ""
+        if finished > (last.get(provider) or ""):
+            last[provider] = finished
+
+
+def _measure_run(client, full_name, run, private, unmetered):  # NOSONAR - one run's jobs, read top to bottom
+    """One run's jobs, as the total per provider that the cache keeps."""
+    run_id = str(run.get("id"))
+    cost, minutes, counts, latest = {}, {}, {}, {}
+    for job in client.jobs(full_name, run_id):
+        spent = whole_minutes(job.get("started_at"), job.get("completed_at"))
+        if not spent:
+            continue
+        labels = [str(label) for label in job.get("labels") or []]
+        found = job_cost(labels, spent)
+        if not found:
+            unmetered.append({"repository": full_name, "run": run_id,
+                              "job": job.get("name"), "labels": labels,
+                              "reason": "label names no budgeted provider"})
+            continue
+        for provider, amount in found.items():
+            cost[provider] = cost.get(provider, 0) + amount
+            minutes[provider] = minutes.get(provider, 0) + spent
+            counts[provider] = counts.get(provider, 0) + 1
+            finished = job.get("completed_at") or ""
+            if finished > (latest.get(provider) or ""):
+                latest[provider] = finished
+    return run_id, {"day": (run.get("created_at") or "")[:10], "private": private,
+                    "cost": cost, "minutes": minutes, "jobs": counts, "last": latest}
+
+
+def measure_account(client, *, threshold_percent, since, cache, allowances,
+                    max_runs, workers=8, api_budget=4000, repositories=None):
+    """One account's month: every completed job of every run, by label family.
+
+    The per-run total is cached, so a scheduled pass reads only the runs it has
+    not seen and a rerun of the same day costs a repository listing. A run is
+    re-read while it is unfinished, which is what keeps a long job's minutes from
+    being frozen at the value it had when it was first seen.
+
+    A month of runs is thousands of job listings on a busy account, so the reads
+    run a few at a time. The bound is deliberate: GitHub's hourly quota, not the
+    wall clock, is what a wider fan-out would spend.
+
+    `api_budget` is the other half of that: a first backfill over a busy
+    organisation asks for more than one hour's quota, so a pass stops cleanly
+    when it has spent its share and the cache carries what it measured into the
+    next pass. A partial month can only under-report, and this module only ever
+    writes `exhausted`, so a partial pass delays a block and can never cause one.
+    The report says it was partial, with the runs it did not reach.
+    """
+    if repositories is None:
+        raise Failure("measure_account needs the repository list the account resolved")
+    unmetered = []
+    pending_total = 0
+    for repo in repositories:
+        known = cache.setdefault(repo["full_name"], {})
+        # An unfinished run is read again on the next pass: its jobs have not
+        # finished billing, so the total it has now is not the month's total.
+        pending = [run for run in client.runs_since(repo["full_name"], since, max_runs)
+                   if not known.get(str(run.get("id"))) or run.get("status") != "completed"]
+        if pending and client.calls + len(pending) + 100 > api_budget:
+            # Stop before the quota instead of crashing into it: what is left is
+            # carried by the next pass, and the report says so.
+            pending_total += len(pending)
+            print("::warning title=Partial pass::stopped after %d API calls with %d runs of %s "
+                  "not yet read; the next pass continues from the cache"
+                  % (client.calls, len(pending), repo["full_name"]))
+            pending = []
+        if pending:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                for future in [pool.submit(_measure_run, client, repo["full_name"], run,
+                                           repo["private"], unmetered) for run in pending]:
+                    run_id, entry = future.result()
+                    known[run_id] = entry
+    used, minutes, jobs, last = totals(cache, repositories)
+    return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last),
+            # A label that names no budgeted provider is a fact about the fleet,
+            # not a figure: it is reported beside the usage, never added to it.
+            "unmetered": unmetered[:50],
+            "repositories": len(repositories),
+            "complete": pending_total == 0,
+            "unread_runs": pending_total,
+            "api_calls": client.calls}
+
+
+def scope_for(client, account, kind=None):
+    """How this account's levers are written, and at how many levels.
+
+    An organisation has an organisation-level variable and a repository-level
+    one per repository. A user account has no organisation scope at all, so every
+    repository carries its own; both are written because GitHub resolves a
+    repository value ahead of an organisation one.
+    """
+    determined = kind or ("org" if _is_organisation(client, account) else "user")
+    return {"kind": determined, "name": account, "levels": 2 if determined == "org" else 1}
+
+
+def _is_organisation(client, account):
+    try:
+        client.request("GET", "/orgs/%s" % account)
+        return True
+    except Failure as error:
+        if MISSING in str(error):
+            return False
+        raise
+
+
+def apply_plan(client, scope, planned, repositories, dry_run):
+    """Write every planned action at every level that can override it."""
+    written = []
+    for action in planned:
+        if action["action"] == "unavailable" or not action["writes"]:
+            written.append(action)
+            continue
+        names = (action["lever"],) + ALIASES.get(action["provider"], ())
+        if dry_run:
+            action["writes"] = 0
+            action["dry_run"] = True
+            written.append(action)
+            continue
+        count = 0
+        for name in names:
+            if scope["kind"] == "org":
+                client.set_variable(scope, name, action["value"])
+                count += 1
+            for repo in repositories:
+                client.set_variable({"kind": "repo", "name": repo["full_name"]},
+                                    name, action["value"])
+                count += 1
+        action["writes"] = count
+        written.append(action)
+    return written
+
+
+def ledger_read(path):
+    if not Path(path).is_file():
+        return {"schema": SCHEMA, "months": {}}
+    document = json.loads(Path(path).read_text())
+    if document.get("schema") != SCHEMA:
+        raise Failure("%s is written at schema %s, not %s" % (path, document.get("schema"), SCHEMA))
+    document.setdefault("months", {})
+    return document
+
+
+def ledger_write(path, document):
+    Path(path).write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+
+
+def month(document, name):
+    return document["months"].setdefault(name, {"accounts": {}})
+
+
+def main(argv=None):  # NOSONAR - a command line reads as a list, not as six helpers
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (("measure", "sum this month and act on the threshold"),
+                            ("reset", "put every lever back on the first of the month")):
+        command = subparsers.add_parser(name, help=help_text)
+        command.add_argument("--accounts", required=True,
+                             help="comma-separated organisations and user accounts")
+        command.add_argument("--ledger", default=LEDGER)
+        command.add_argument("--threshold", type=float, default=90.0,
+                             help="percentage of the allowance that stands a provider down")
+        command.add_argument("--apply", action="store_true",
+                             help="write the variables; without this nothing is written")
+        command.add_argument("--cache", default="",
+                             help="per-run measurement carried between passes")
+        command.add_argument("--max-runs", type=int, default=2000,
+                             help="runs read per repository and pass")
+        command.add_argument("--workers", type=int, default=8,
+                             help="job listings read at once")
+        command.add_argument("--api-budget", type=int, default=4000,
+                             help="REST calls one pass may spend before it stops and "
+                                  "leaves the rest to the next pass")
+        command.add_argument("--repository", action="append", default=[],
+                             help="measure only this owner/name instead of the whole account")
+        command.add_argument("--provider", action="append", default=[],
+                             help="act on this provider only, instead of every one")
+        command.add_argument("--allowance", action="append", default=[],
+                             help="override an allowance: provider=value or account:provider=value")
+        command.add_argument("--since", default="", help="ISO instant; defaults to the UTC month start")
+    options = parser.parse_args(argv)
+
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise Failure("GH_TOKEN is unset: measuring and writing both need a token")
+    client = Client(token)
+    options.ledger = str(ledger_path(options.ledger))
+    if options.cache:
+        options.cache = str(ledger_path(options.cache))
+    document = ledger_read(options.ledger)  # NOSONAR - options.ledger came through ledger_path()
+    cache = {}
+    if options.cache and Path(options.cache).is_file():
+        cache = json.loads(Path(options.cache).read_text())
+    allowances = {provider: dict(entry) for provider, entry in ALLOWANCES.items()}
+    for override in options.allowance:
+        target, _, value = override.partition("=")
+        account_name, _, provider = target.rpartition(":")
+        if provider not in allowances:
+            raise Failure("no such provider in the allowance table: %s" % provider)
+        if account_name and account_name not in [a.strip() for a in options.accounts.split(",")]:
+            continue
+        allowances[provider]["allowance"] = None if value.lower() in ("", "none") else float(value)
+
+    providers = tuple(options.provider) or PROVIDERS
+    unknown = [name for name in providers if name not in PROVIDERS]
+    if unknown:
+        raise Failure("no such provider: %s" % ", ".join(unknown))
+
+    reports = {}
+    for account in [one.strip() for one in options.accounts.split(",") if one.strip()]:
+        scope = scope_for(client, account)
+        repositories = client.account_repositories(account)
+        if options.command == "reset":
+            planned = restore(scope, providers)
+            report = {"accounts": {}, "repositories": len(repositories)}
+        else:
+            narrowed = [{"full_name": name, "private": not client.is_public(name)}
+                        for name in options.repository] or None
+            measured = measure_account(
+                client, threshold_percent=options.threshold,
+                since=options.since or month_start(), cache=cache.setdefault(account, {}),
+                allowances=allowances, max_runs=options.max_runs,
+                workers=options.workers, api_budget=options.api_budget,
+                repositories=narrowed)
+            current = {}
+            for provider in PROVIDERS:
+                values = [client.get_variable(scope, name)
+                          for name in (LEVERS[provider],) + ALIASES.get(provider, ())]
+                spent = [value for value in values if (value or "").strip() == "exhausted"]
+                current[provider] = spent[0] if spent else (values[0] or "")
+            planned = plan(measured["verdicts"], current, scope, providers)
+            report = {"providers": measured["verdicts"],
+                      "unmetered": measured["unmetered"],
+                      "repositories": measured["repositories"],
+                      "complete": measured["complete"],
+                      "unread_runs": measured["unread_runs"],
+                      "api_calls": measured["api_calls"]}
+        report["scope"] = {"kind": scope["kind"], "name": scope["name"]}
+        report["decisions"] = apply_plan(client, scope, planned, repositories,
+                                         dry_run=not options.apply)
+        report["applied"] = bool(options.apply)
+        month(document, month_of())["accounts"][account] = report
+        reports[account] = report
+
+    if options.cache:
+        Path(options.cache).write_text(json.dumps(cache, sort_keys=True) + "\n")
+    ledger_write(options.ledger, document)  # NOSONAR - confined by ledger_path()
+    print(json.dumps(reports, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Failure as failure:
+        print("::error title=Runner budget::%s" % failure)
+        sys.exit(1)
