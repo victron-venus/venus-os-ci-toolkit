@@ -83,16 +83,22 @@ def chain(role: str, trusted: str | None = None) -> str:
     already bounded by its own event conditions.
     """
     role_variable, pool_eligible = ROLES[role]
-    terms = ["(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
-             % (role.upper(), role.upper()),
-             "(vars.%s != '' && vars.%s)" % (role_variable, role_variable)]
+
+    def guarded(term):
+        """A term that names private infrastructure is reachable only from a
+        trusted event. A fork pull request on a public repository must never be
+        able to resolve onto hardware inside the LAN by setting a variable."""
+        return "(%s && %s)" % (trusted, term) if trusted else term
+
+    terms = [guarded("(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
+                     % (role.upper(), role.upper())),
+             guarded("(vars.%s != '' && vars.%s)" % (role_variable, role_variable))]
     if role == "metadata":
-        terms.append("(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS)")
+        terms.append(guarded("(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS)"))
     if role == "closer":
-        terms.append("(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS)")
+        terms.append(guarded("(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS)"))
     if pool_eligible:
-        pool = "(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)"
-        terms.append("(%s && %s)" % (trusted, pool) if trusted else pool)
+        terms.append(guarded("(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)"))
     if role != "macos":
         terms.append("(vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)")
     return " || ".join(terms)

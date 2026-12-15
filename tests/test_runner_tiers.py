@@ -54,6 +54,68 @@ class ResolverTests(unittest.TestCase):
             runner_tiers.resolver("gpu")
 
 
+class UntrustedEventTests(unittest.TestCase):
+    """A fork pull request must never resolve onto private infrastructure."""
+
+    JAVASCRIPT = """
+const p = JSON.parse(process.argv[1]);
+const evaluate = source => new Function('github', 'vars', 'fromJSON', 'contains', 'format', 'inputs',
+  'return ' + source)(p.github, p.vars, JSON.parse,
+  (values, value) => values.includes(value), (s, value) => s.replace('{0}', value), p.inputs);
+console.log(JSON.stringify(evaluate(p.runner)));
+"""
+
+    def resolved(self, event, variables, runner):
+        import json
+        import subprocess
+        payload = json.dumps({
+            "github": event, "vars": variables, "inputs": {},
+            "runner": runner.removeprefix("${{ ").removesuffix(" }}"),
+        })
+        result = subprocess.run(["node", "-e", self.JAVASCRIPT, payload],
+                                capture_output=True, text=True, check=True)
+        return json.loads(result.stdout)
+
+    def test_a_fork_pull_request_cannot_reach_the_automation_labels_or_the_pool(self):
+        import runner_selection
+        variables = {
+            "CI_RUNNER_AUTOMATION_LABELS": '["private-automation"]',
+            "CI_RUNNER_LABELS": '["private-ci"]',
+            "CI_RUNNER_RELEASE_LABELS": '["private-release"]',
+        }
+        fork = {
+            "event_name": "pull_request",
+            "ref": "refs/pull/1/merge",
+            "repository": "owner/project",
+            "event": {
+                "repository": {"private": False, "default_branch": "main"},
+                "pull_request": {"head": {"repo": {"full_name": "other/fork"}}},
+            },
+        }
+        for profile in ("ci", "automation", "release"):
+            with self.subTest(profile=profile):
+                labels = self.resolved(fork, variables, runner_selection.runner_labels(profile))
+                self.assertEqual(["ubuntu-latest"], labels)
+                self.assertNotIn("private-automation", labels)
+                self.assertNotIn("private-ci", labels)
+
+    def test_a_same_repository_pull_request_still_reaches_the_pool(self):
+        import runner_selection
+        variables = {"CI_RUNNER_AUTOMATION_LABELS": '["private-automation"]'}
+        same_repository = {
+            "event_name": "pull_request",
+            "ref": "refs/pull/1/merge",
+            "repository": "owner/project",
+            "event": {
+                "repository": {"private": False, "default_branch": "main"},
+                "pull_request": {"head": {"repo": {"full_name": "owner/project"}}},
+            },
+        }
+        labels = self.resolved(same_repository, variables,
+                              runner_selection.runner_labels("automation"))
+        self.assertEqual(["private-automation"], labels)
+
+
 class RenderedWorkflowTests(unittest.TestCase):
     def test_no_job_chooses_a_runner_from_the_mode(self):
         offenders = [name for name, line in job_runner_lines() if "CI_RUNNER_MODE" in line]
