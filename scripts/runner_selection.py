@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import release_validation
+import runner_tiers
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ".github/workflows"
@@ -123,15 +124,13 @@ def metadata_labels():
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
-    variable = PROFILES[profile]
     trusted = {"ci": TRUSTED_EVENT, "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
     fallback = "'[\"ubuntu-latest\"]'"
     if hosted_budget:
         trusted, fallback = _budget_boundary(profile, trusted, fallback)
-    managed = (
-        "(vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && "
-        f"{trusted} && (vars.{variable} || '[]')"
-    )
+    # The tier comes from the labels that select it, never from a mode override:
+    # see scripts/runner_tiers.py for the order and the roles that refuse the pool.
+    managed = runner_tiers.chain(profile, trusted)
     if browser_matrix:
         # A matrix row names a concrete runner image, so it keeps that image
         # rather than the private pool: the row is already an explicit choice.
@@ -139,6 +138,9 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
             managed + " || " + fallback, fallback, profile, explicit_input, hosted_budget
         )
     else:
+        # A private repository never falls back to paid hosted compute: an
+        # event outside the trusted boundary refuses the job instead, so a fork
+        # pull request cannot put unreviewed code on a hosted island.
         managed = managed + " || " + private_refusal() + " || " + fallback
     if explicit_input is not None:
         managed = _explicit_input_selection(
