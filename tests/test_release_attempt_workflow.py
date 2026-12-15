@@ -132,6 +132,32 @@ class AttemptWorkflowTests(unittest.TestCase):
             self.assertEqual(steps[0]["with"]["name"], "release-assets-linux" + attempts.SUFFIX)
             self.assertEqual(steps[1], child["jobs"]["build"]["steps"][1])
 
+    def test_vendored_toolkit_bundle_is_not_a_consumer_build_adapter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            bundle = "toolkit-typescript-ci-" + "a" * 40 + ".yml"
+            parent = {"on": {"workflow_call": {}}, "jobs": {
+                "browser-release": {"uses": "./.github/workflows/" + bundle}}}
+            vendored = {"on": {"workflow_call": {}}, "jobs": {"browser": {"steps": [
+                {"uses": "actions/upload-artifact@pin", "with": {
+                    "name": "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}"}},
+            ]}}}
+            (workflows / "release-build.yml").write_text(json.dumps(parent))
+            (workflows / bundle).write_text(json.dumps(vendored))
+            documents, producers = install_release.adapter_documents(
+                root, False, install_release.coverage_yaml()[0])
+            self.assertEqual(set(documents), {".github/workflows/release-build.yml"})
+            self.assertEqual(producers, set())
+            self.assertEqual(install_release.attempt_scoped_build_adapters(root, {}), {})
+            # A consumer-authored adapter with the same selector is still refused.
+            (workflows / "browser-release.yml").write_text(json.dumps(vendored))
+            parent["jobs"]["browser-release"]["uses"] = "./.github/workflows/browser-release.yml"
+            (workflows / "release-build.yml").write_text(json.dumps(parent))
+            with self.assertRaisesRegex(ValueError, "explicit lineage"):
+                install_release.attempt_scoped_build_adapters(root, {})
+
     def test_native_intermediates_cannot_be_reused_by_a_new_assembly_attempt(self):
         native = {"jobs": {"native": {"steps": [
             {"uses": "actions/upload-artifact@pin", "with": {"name": "container-platform-${{ matrix.arch }}"}},
