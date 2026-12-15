@@ -394,6 +394,10 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn("vars.CI_RUNNER_LABELS != ''", runner, job)
             self.assertNotIn("CI_RUNNER_MODE", runner, job)
             self.assertIn("CI_RUNNER_CLOUD_BUDGET != 'exhausted'", runner, job)
+            # A spent Blacksmith month must not hold the gate on a label set with
+            # no capacity either: the job that owns the verdict cannot start on a
+            # tier this lever has stood down.
+            self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted'", runner, job)
             # The hosted image stays the public fallback only: a private
             # repository falls back to its own pool, never to billed minutes.
             self.assertIn("ubuntu-24.04", runner, job)
@@ -425,6 +429,27 @@ class RunnerLadderTests(unittest.TestCase):
         # the tier still runs the suite nowhere else, so a stale `available`
         # costs a refused job and never a silently red suite.
         self.assertEqual(tier["continue-on-error"], "true")
+
+    def test_the_blacksmith_tier_stands_down_when_its_minutes_are_spent(self):
+        """A spent Blacksmith month skips the tier by its own condition.
+
+        The minutes are finite and reset monthly, so a tier that is out of them
+        must not create a job against a label set with no capacity: it queues or
+        it fails, and either way the run says nothing about why. `exhausted`
+        turns that into a skip the gate can name.
+        """
+        tier = self.workflow["jobs"]["ladder-blacksmith"]
+        self.assertIn("vars.CI_RUNNER_BLACKSMITH_LABELS != ''", tier["if"])
+        self.assertIn("vars.CI_RUNNER_BLACKSMITH_BUDGET != 'exhausted'", tier["if"])
+        self.assertEqual(tier["continue-on-error"], "true")
+
+    def test_both_budget_levers_read_the_same_in_the_gate(self):
+        # The gate publishes the verdict and names why a tier is absent, so it
+        # has to branch on exactly what the tiers branch on. One lever wired into
+        # the jobs and not into the gate would make the account lie.
+        gate = self.workflow["jobs"]["ladder-gate"]["steps"][0]
+        self.assertEqual(gate["env"]["CLOUD_BUDGET"], "${{ vars.CI_RUNNER_CLOUD_BUDGET }}")
+        self.assertEqual(gate["env"]["BLACKSMITH_BUDGET"], "${{ vars.CI_RUNNER_BLACKSMITH_BUDGET }}")
 
     def test_a_private_repository_never_starts_the_hosted_tier(self):
         # An exhausted hosted budget refuses the job before any step runs, so
@@ -706,6 +731,25 @@ class RunnerLadderTests(unittest.TestCase):
         # readable while the run is still waiting too.
         self.assertLess(result.stdout.index("tier account (ladder order):"),
                         result.stdout.index("No runner picked up"))
+
+    def test_gate_names_a_spent_blacksmith_month(self):
+        """The account names the lever that stood the tier down, not a mystery skip.
+
+        A skipped Blacksmith row is already not a failure; what was missing was
+        the reason, so the same run reports `CI_RUNNER_BLACKSMITH_BUDGET=exhausted`
+        instead of implying the tier was never configured.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", self._spent_budget_payload(),
+            extra_env={"HOSTED_TIER": "false", "CLOUD_TIER": "true",
+                       "CLOUD_BUDGET": "exhausted", "BLACKSMITH_TIER": "true",
+                       "BLACKSMITH_BUDGET": "exhausted", "SELF_HOSTED_TIER": "true",
+                       "QUEUE_GRACE_MINUTES": "0"})
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET=exhausted",
+                      self._account_line(result.stdout, "blacksmith"))
+        self.assertNotIn("CI_RUNNER_BLACKSMITH_LABELS is unset",
+                         self._account_line(result.stdout, "blacksmith"))
 
     def test_gate_accounts_for_every_tier_on_a_pass(self):
         result = self._run_embedded_script(

@@ -83,9 +83,12 @@ def _browser_matrix_selection(managed, fallback, profile, explicit_input, hosted
     matrix_fallback = "format('[\"{0}\"]', matrix.os)"
     if hosted_budget:
         matrix_fallback = "(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[]' || " + matrix_fallback + ")"
-    return "matrix.os == 'ubuntu-latest' && " + managed.removesuffix(
+    # The guard has to cover the whole chain: `&&` binds tighter than `||`, so an
+    # unparenthesised chain leaves every term but the first outside it and a
+    # Windows or macOS row resolves onto the Linux pool.
+    return ("matrix.os == 'ubuntu-latest' && (" + managed.removesuffix(
         " || " + fallback
-    ) + " || " + matrix_fallback
+    ) + ") || " + matrix_fallback)
 
 
 def _explicit_input_selection(managed, trusted, explicit_input, scalar, hosted_budget):

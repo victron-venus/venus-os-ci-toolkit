@@ -60,17 +60,18 @@ class UntrustedEventTests(unittest.TestCase):
 
     JAVASCRIPT = """
 const p = JSON.parse(process.argv[1]);
-const evaluate = source => new Function('github', 'vars', 'fromJSON', 'contains', 'format', 'inputs',
-  'return ' + source)(p.github, p.vars, JSON.parse,
+const evaluate = source => new Function('github', 'vars', 'matrix', 'fromJSON', 'contains', 'format', 'inputs',
+  'return ' + source)(p.github, p.vars, p.matrix, JSON.parse,
   (values, value) => values.includes(value), (s, value) => s.replace('{0}', value), p.inputs);
 console.log(JSON.stringify(evaluate(p.runner)));
 """
 
-    def resolved(self, event, variables, runner):
+    def resolved(self, event, variables, runner, matrix=None):
         import json
         import subprocess
         payload = json.dumps({
             "github": event, "vars": variables, "inputs": {},
+            "matrix": matrix or {"os": "ubuntu-latest"},
             "runner": runner.removeprefix("${{ ").removesuffix(" }}"),
         })
         result = subprocess.run(["node", "-e", self.JAVASCRIPT, payload],
@@ -115,6 +116,31 @@ console.log(JSON.stringify(evaluate(p.runner)));
         labels = self.resolved(same_repository, variables,
                               runner_selection.runner_labels("automation"))
         self.assertEqual(["private-automation"], labels)
+
+    def test_a_windows_or_macos_matrix_row_never_resolves_onto_the_linux_pool(self):
+        """A concrete row image outranks the pool, always.
+
+        The browser expression guards the managed chain with
+        `matrix.os == 'ubuntu-latest' && (...)`, and `&&` binds tighter than `||`:
+        without the parentheses only the chain's first term was guarded, so a
+        repository that sets `CI_RUNNER_LABELS` resolved a Windows or macOS row
+        onto the Linux pool. No pool can serve those rows.
+        """
+        import runner_selection
+        variables = {"CI_RUNNER_LABELS": '["private-ci"]'}
+        push = {
+            "event_name": "push",
+            "ref": "refs/heads/main",
+            "repository": "owner/project",
+            "event": {"repository": {"private": False, "default_branch": "main"}},
+        }
+        browser = runner_selection.runner_labels(browser_matrix=True)
+        for row in ("windows-latest", "windows-2022", "macos-15", "macos-15-intel", "ubuntu-24.04"):
+            with self.subTest(row=row):
+                self.assertEqual(
+                    [row], self.resolved(push, variables, browser, matrix={"os": row}))
+        # The one row a pool may serve is the one the guard names.
+        self.assertEqual(["private-ci"], self.resolved(push, variables, browser))
 
 
 class RenderedWorkflowTests(unittest.TestCase):
