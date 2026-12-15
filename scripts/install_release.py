@@ -59,6 +59,9 @@ DOWNLOAD = ACTION_REFS["actions/download-artifact"]
 TOOLKIT = "victron-venus/venus-os-ci-toolkit"
 WORKFLOWS = ".github/workflows"
 POLICY_FILE = ".release-policy.json"
+# A generated job names its module in the command it runs; the toolkit's own path
+# appears beside it in the generated header comment, which runs nothing.
+SCRIPT_CALL = re.compile(r"\bpython3?\s+scripts/([A-Za-z_][A-Za-z0-9_]*)\.py\b")
 # A consumer either calls a toolkit workflow at an immutable revision or runs
 # the bundle the toolkit rendered under that revision's name.
 TOOLKIT_PIN = re.compile(
@@ -2306,6 +2309,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
         "version_fixture",
         "version_receipt",
         "apply_release_plan",
+        "release_proven_head",
         "runner_preflight",
         "release_state",
         "release_versioned",
@@ -3281,6 +3285,40 @@ def render_release_push_admission(directory: Path) -> dict[str, str]:
     return prepared
 
 
+def validate_published_scripts(directory: Path, files: dict[str, str]) -> None:
+    """Refuse a rendered workflow that runs a script the render does not deliver.
+
+    A generated job names its module with a literal `scripts/<name>.py`, and nothing
+    compared those names with what the render writes. #776 shipped a `proven` job
+    calling `release_proven_head.py` into every versioned policy while no published
+    list carried that module, so 27 repositories could not take the revision that
+    added it: the artifact was right and its delivery was not. A consumer-owned
+    script is neither the render's to publish nor this check's to demand, so a name
+    that already sits in the checkout is accepted.
+    """
+    delivered = {
+        name for name in files if name.startswith("scripts/") and name.endswith(".py")
+    }
+    referenced = {}
+    for name, text in sorted(files.items()):
+        if not name.endswith((".yml", ".yaml", ".sh")):
+            continue
+        for script in SCRIPT_CALL.findall(text):
+            if f"scripts/{script}.py" in delivered:
+                continue
+            if (directory / "scripts" / f"{script}.py").is_file():
+                continue
+            referenced.setdefault(f"scripts/{script}.py", set()).add(name)
+    if referenced:
+        raise ValueError(
+            "Generated workflow calls an unpublished script: "
+            + ", ".join(
+                f"{script} (named by {', '.join(sorted(where))})"
+                for script, where in sorted(referenced.items())
+            )
+        )
+
+
 def render(directory: Path) -> dict[str, str]:
     """Validate adapters and assemble generated workflows, clients and operator docs."""
     policy = json.loads((directory / POLICY_FILE).read_text())
@@ -3336,6 +3374,7 @@ def render(directory: Path) -> dict[str, str]:
     files.update(coverage_adapters(directory, policy))
     if is_consumer(directory, policy):
         files.update(sonar_configuration(directory, files))
+    validate_published_scripts(directory, files)
     # Consumers use different format/type policies. These copies are verified by
     # the toolkit's tests and the mandatory Release tooling contracts job.
     return prepare_consumer_files(directory, files)
