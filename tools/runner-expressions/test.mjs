@@ -38,34 +38,47 @@ function equal(kind, variables, event, options, expectedResult) {
   assert.deepEqual(evaluate(kind, variables, event, options), expectedResult, `${kind}/${event}/${JSON.stringify(options)}`);
   checks++;
 }
-const vars = { CI_RUNNER_MODE: 'self-hosted', CI_RUNNER_LABELS: '["self-hosted","linux","x64","isolated-ci"]', CI_RUNNER_AUTOMATION_LABELS: '["isolated-automation"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' };
-for (const kind of ['ci', 'browser', 'automation', 'release', 'legacy', 'scope']) {
-  for (const mode of ['', 'github', 'typo']) equal(kind, { ...vars, CI_RUNNER_MODE: mode }, 'push', {}, ['ubuntu-latest']);
-  equal(kind, {}, 'push', {}, ['ubuntu-latest']);
-  for (const event of ['pull_request', 'pull_request_target', 'pull_request_review']) equal(kind, vars, event, { fork: true }, ['ubuntu-latest']);
-  for (const event of ['merge_group', 'issue_comment', 'workflow_run', 'unknown']) equal(kind, vars, event, {}, ['ubuntu-latest']);
-  equal(kind, vars, 'workflow_dispatch', { ref: 'refs/heads/feature' }, ['ubuntu-latest']);
+// The tier is named by the variable that selects it, never by a mode override;
+// the ladder's own hosted rung is the measured label, not `ubuntu-latest`.
+const hosted = ['ubuntu-24.04'];
+const vars = { CI_RUNNER_LABELS: '["self-hosted","linux","x64","isolated-ci"]', CI_RUNNER_AUTOMATION_LABELS: '["isolated-automation"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' };
+const pool = ['self-hosted', 'linux', 'x64', 'isolated-ci'];
+for (const kind of ['ci', 'automation', 'release', 'legacy', 'scope']) {
+  equal(kind, {}, 'push', {}, hosted);
+  for (const mode of ['', 'self-hosted', 'k3s', 'github', 'typo']) equal(kind, { CI_RUNNER_MODE: mode }, 'push', {}, hosted);
+  for (const event of ['pull_request', 'pull_request_target', 'pull_request_review']) equal(kind, vars, event, { fork: true }, hosted);
+  for (const event of ['merge_group', 'issue_comment', 'workflow_run', 'unknown']) equal(kind, vars, event, {}, hosted);
+  equal(kind, vars, 'workflow_dispatch', { ref: 'refs/heads/feature' }, hosted);
 }
-for (const mode of ['self-hosted', 'k3s']) {
-  for (const event of ['push', 'schedule', 'workflow_dispatch', 'pull_request']) {
-    equal('ci', { ...vars, CI_RUNNER_MODE: mode }, event, {}, ['self-hosted', 'linux', 'x64', 'isolated-ci']);
-    equal('automation', { ...vars, CI_RUNNER_MODE: mode }, event, {}, ['isolated-automation']);
-    equal('release', { ...vars, CI_RUNNER_MODE: mode }, event, {}, event === 'pull_request' ? ['ubuntu-latest'] : ['isolated-release']);
-  }
+for (const event of ['push', 'schedule', 'workflow_dispatch', 'pull_request']) {
+  equal('ci', vars, event, {}, pool);
+  equal('automation', vars, event, {}, ['isolated-automation']);
+  equal('release', vars, event, {}, event === 'pull_request' ? hosted : ['isolated-release']);
 }
-equal('ci', vars, 'pull_request_target', {}, ['ubuntu-latest']);
+// A role's pin beats its own label variable, which beats the repository pool.
+equal('ci', { ...vars, CI_RUNNER_PIN_CI: '["pinned-ci"]' }, 'push', {}, ['pinned-ci']);
+equal('automation', { ...vars, CI_RUNNER_PIN_AUTOMATION: '["pinned-automation"]' }, 'push', {}, ['pinned-automation']);
+equal('release', { CI_RUNNER_PIN_RELEASE: '["pinned-release"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' }, 'push', {}, ['pinned-release']);
+equal('ci', { CI_RUNNER_LABELS: '' }, 'push', {}, hosted);
+equal('ci', { CI_RUNNER_HOSTED_LABELS: '["org-hosted"]' }, 'push', {}, ['org-hosted']);
+equal('ci', vars, 'pull_request_target', {}, hosted);
 equal('automation', vars, 'pull_request_target', {}, ['isolated-automation']);
+// A private repository refuses the run rather than falling back to paid hosted compute.
+equal('ci', vars, 'pull_request', { fork: true, private: true }, []);
+// An explicit caller input stays, and cannot carry a fork pull request to the pool.
 equal('legacy', {}, 'pull_request_target', { private: true, fork: true, inputs: { 'runner-labels': '["existing-private"]' } }, ['existing-private']);
-equal('legacy', vars, 'pull_request_target', { fork: true, inputs: { 'runner-labels': '["forbidden"]' } }, ['ubuntu-latest']);
+equal('legacy', vars, 'pull_request_target', { fork: true, inputs: { 'runner-labels': '["forbidden"]' } }, hosted);
 equal('scope', {}, 'workflow_dispatch', { private: true, inputs: { runner: 'existing-private' } }, 'existing-private');
-equal('scope', vars, 'pull_request', { fork: true, inputs: { runner: 'forbidden' } }, ['ubuntu-latest']);
-equal('ci', { CI_RUNNER_MODE: 'self-hosted' }, 'push', {}, []); // invalid runs-on: fails admission, never guesses a pool
-equal('browser', vars, 'push', {}, ['self-hosted', 'linux', 'x64', 'isolated-ci']);
-equal('browser', { CI_RUNNER_MODE: 'self-hosted' }, 'push', {}, []);
-for (const os of ['ubuntu-24.04', 'windows-2022', 'macos-15', 'macos-15-intel']) {
+equal('scope', vars, 'pull_request', { fork: true, inputs: { runner: 'forbidden' } }, hosted);
+// A matrix row names a concrete runner image, so an untrusted event keeps that image.
+equal('browser', vars, 'push', {}, pool);
+equal('browser', vars, 'pull_request', {}, pool);
+for (const event of ['merge_group', 'issue_comment', 'workflow_run', 'unknown']) equal('browser', vars, event, {}, ['ubuntu-latest']);
+equal('browser', vars, 'workflow_dispatch', { ref: 'refs/heads/feature' }, ['ubuntu-latest']);
+for (const os of ['ubuntu-latest', 'ubuntu-24.04', 'windows-2022', 'macos-15', 'macos-15-intel']) {
   for (const event of ['push', 'pull_request', 'workflow_dispatch']) {
-    equal('browser', vars, event, { os }, [os]);
-    equal('browser', vars, event, { os, fork: true }, [os]);
+    equal('browser', {}, event, { os }, [os]);
+    equal('browser', {}, event, { os, fork: true }, [os]);
   }
 }
 assert.throws(() => evaluate('ci', { ...vars, CI_RUNNER_LABELS: 'not json' }));
