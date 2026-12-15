@@ -104,6 +104,7 @@
  ".github/workflows/security-scan.yml",
  ".github/workflows/stuck-queue-closer.yml",
  ".github/workflows/terraform-ci.yml",
+ ".github/workflows/toolkit-drift.yml",
  ".github/workflows/typescript-ci.yml",
  ".github/workflows/vendor-update.yml",
  ".gitignore",

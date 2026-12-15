@@ -37,6 +37,15 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
             str(path.relative_to(root))
             for path in (root / "docs").glob("RUNNER_ADVISORY_REVIEW_*.json")
         )
+        # Every shipped workflow file, because the extracted tree is a working
+        # checkout and its own tests read these: `test_toolkit_drift_gate` reads
+        # `.github/workflows/toolkit-drift.yml`, which was the one file the
+        # inventory had never declared, so the packager's acceptance run died on
+        # a FileNotFoundError instead of on the render.
+        required.update(
+            str(path.relative_to(root))
+            for path in (root / ".github" / "workflows").glob("*.yml")
+        )
         self.assertFalse(required - declared, f"Unshipped source or acceptance input: {sorted(required - declared)}")
 
     def test_source_archive_ships_admission_and_migration_inputs(self):
