@@ -113,7 +113,7 @@ def metadata_labels():
     another pool for these jobs; when it is unset the previous selection stays,
     so a deployment without the variable keeps the exact reviewed behaviour.
     """
-    managed = runner_labels()
+    managed = runner_labels("metadata")
     inner = managed[len("${{ fromJSON("):-len(") }}")]
     return (
         "${{ fromJSON(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || "
@@ -124,7 +124,8 @@ def metadata_labels():
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
-    trusted = {"ci": TRUSTED_EVENT, "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
+    trusted = {"ci": TRUSTED_EVENT, "metadata": METADATA_EVENT,
+               "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
     fallback = "'[\"ubuntu-24.04\"]'"
     if hosted_budget:
         trusted, fallback = _budget_boundary(profile, trusted, fallback)
