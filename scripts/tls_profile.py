@@ -1,21 +1,34 @@
 """Opt-in strict HTTPS settings for toolkit-owned Python download paths."""
 
 import os
+import re
 import ssl
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+MINIMUM_OPENSSL_MAJOR = 3
+
+
+def openssl_major():
+    """Return the OpenSSL major version, or None for any other TLS library."""
+    match = re.match(r"OpenSSL (\d+)\.", ssl.OPENSSL_VERSION)
+    return int(match.group(1)) if match else None
+
 
 def urlopen_options():
-    """Require OpenSSL 3 and conservative key strength when explicitly selected."""
+    """Require OpenSSL 3 or newer and conservative key strength when selected."""
     value = os.environ.get("VENUS_STRICT_TLS", "0")
     if value not in {"0", "1"}:
         raise ValueError("VENUS_STRICT_TLS must be 0 or 1")
     if value == "0":
         return {}
-    if not ssl.OPENSSL_VERSION.startswith("OpenSSL 3."):
-        raise RuntimeError("Strict TLS requires OpenSSL 3")
+    major = openssl_major()
+    if major is None or major < MINIMUM_OPENSSL_MAJOR:
+        raise RuntimeError(
+            f"Strict TLS requires OpenSSL {MINIMUM_OPENSSL_MAJOR} or newer, "
+            f"not {ssl.OPENSSL_VERSION}"
+        )
     context = ssl.create_default_context()
     if context.minimum_version < ssl.TLSVersion.TLSv1_2:
         context.minimum_version = ssl.TLSVersion.TLSv1_2

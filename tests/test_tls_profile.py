@@ -135,9 +135,18 @@ class StrictTLSProfileTests(unittest.TestCase):
         with patch.dict(os.environ, {'VENUS_STRICT_TLS': 'invalid'}):
             with self.assertRaises(ValueError):
                 tls_profile.urlopen_options()
-        with self.strict(), patch.object(ssl, 'OPENSSL_VERSION', 'LibreSSL 1.0'):
-            with self.assertRaises(RuntimeError):
-                tls_profile.urlopen_options()
+        for version in ('LibreSSL 1.0', 'BoringSSL 1.1', 'OpenSSL 1.1.1w', 'OpenSSL 2.0.20'):
+            with self.subTest(version=version), self.strict(), \
+                    patch.object(ssl, 'OPENSSL_VERSION', version):
+                with self.assertRaises(RuntimeError):
+                    tls_profile.urlopen_options()
+
+    def test_newer_openssl_major_is_accepted(self):
+        for version in ('OpenSSL 3.0.13 30 Jan 2024', 'OpenSSL 4.1.1 1 Dec 2026'):
+            with self.subTest(version=version), self.strict(), \
+                    patch.object(ssl, 'OPENSSL_VERSION', version):
+                context = tls_profile.urlopen_options()['context']
+                self.assertGreaterEqual(context.security_level, 3)
 
     def test_profile_keeps_validation_and_stricter_defaults(self):
         with self.strict():

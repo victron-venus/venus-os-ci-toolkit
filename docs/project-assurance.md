@@ -43,7 +43,7 @@ signature and rejection of tampered content; it is never an operational key.
 configuration for generation, validation and GitHub source-release operations:
 verified GitHub CLI/Go with `GODEBUG=fips140=on`, and `VENUS_STRICT_TLS=1` for the
 two toolkit-owned Python HTTPS callers. The Python profile retains ordinary
-chain/hostname verification, requires OpenSSL 3, TLS 1.2+, forward-secret cipher
+chain/hostname verification, requires OpenSSL 3 or newer, TLS 1.2+, forward-secret cipher
 selection and security level at least 3. It prohibits plaintext redirects and
 cross-origin forwarding of Authorization. Normal compatibility defaults remain
 available outside this opt-in profile.
