@@ -455,20 +455,25 @@ def totals(cache, repositories):
     last = {}
     for repo in repositories:
         for entry in (cache.get(repo["full_name"]) or {}).values():
-            if entry.get("cost") is None:
-                continue
-            for provider, amount in entry["cost"].items():
-                if provider not in used:
-                    continue
-                if provider in PRIVATE_ONLY and not entry.get("private"):
-                    continue
-                used[provider] += amount
-                minutes[provider] += (entry.get("minutes") or {}).get(provider, 0)
-                jobs[provider] += (entry.get("jobs") or {}).get(provider, 0)
-                finished = (entry.get("last") or {}).get(provider) or ""
-                if finished > (last.get(provider) or ""):
-                    last[provider] = finished
+            add_entry(entry, used, minutes, jobs, last)
     return used, minutes, jobs, last
+
+
+def add_entry(entry, used, minutes, jobs, last):
+    """Fold one cached run into the month's totals, or skip what it cannot bill."""
+    if entry.get("cost") is None:
+        return
+    for provider, amount in entry["cost"].items():
+        if provider not in used:
+            continue
+        if provider in PRIVATE_ONLY and not entry.get("private"):
+            continue
+        used[provider] += amount
+        minutes[provider] += (entry.get("minutes") or {}).get(provider, 0)
+        jobs[provider] += (entry.get("jobs") or {}).get(provider, 0)
+        finished = (entry.get("last") or {}).get(provider) or ""
+        if finished > (last.get(provider) or ""):
+            last[provider] = finished
 
 
 def _measure_run(client, full_name, run, private, unmetered):  # NOSONAR - one run's jobs, read top to bottom
