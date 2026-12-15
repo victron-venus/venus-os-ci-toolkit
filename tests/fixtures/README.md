@@ -39,6 +39,19 @@ Minimal Go module: one package, one test, `go.mod`.
 **Validates in the current contract workflow:** `go-ci.yml` — lint, vulnerability
 checks, tests and coverage artifacts.
 
+### `base_reads/legacy-cli/`
+
+A single-source consumer that reads its release base from the planner's command
+line instead of the state layer, which is the shape that passed review on
+2026-12-15 and failed the default branch. `scripts/ci.sh` runs
+`version_plan.py check-base` through a wrapper path and `.github/workflows/ci.yml`
+runs it as `-m version_plan`, and the tree itself is a genuine single-source tree:
+`python3 scripts/version_plan.py check-base` in it dies on `Committed base source
+must contain strict X.Y.Z` while `python3 scripts/version_state.py check`
+succeeds. `tests/test_check_base_reads.py` copies the fixture, requires
+`scripts/check_base_reads.py` to name both call sites, corrects them, and requires
+the same tree to pass.
+
 ## Updating a standalone consumer
 
 Changing only a historical SHA is insufficient: review the new workflow's inputs,
