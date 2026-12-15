@@ -390,6 +390,30 @@ assert.equal(Object.hasOwn(fleetConfig.vulnerabilityAlerts, 'enabled'), false);
 assert.equal(fleetConfig.vulnerabilityAlerts.dependencyDashboardApproval, false);
 console.log('Full-fleet policy extracts Python application dependencies and keeps application updates separate from atomic CI updates.');
 
+// The renderer owns the two requirement locks it ships. A bot that moves one of
+// them desynchronises the consumer from the revision that rendered it, and the
+// vendored drift check then reports the file the bot edited. A consumer that
+// keeps its own source exclusions must not reopen them either.
+const { applyPackageRules: applyFleetRules } = await moduleAt('util/package-rules/index');
+for (const packageFile of [
+  '.github/requirements-workflow-contracts.txt',
+  '.github/requirements-generator.txt',
+]) {
+  for (const preset of [fleetConfig, mergeChildConfig(fleetConfig, { pip_requirements: { ignorePaths: ['**/vendor/**'] } })]) {
+    const generated = await applyFleetRules({
+      ...preset, manager: 'pip_requirements', packageFile,
+      depName: 'PyYAML', packageName: 'PyYAML',
+    }, 'lookup');
+    assert.equal(generated.enabled, false, packageFile + ' is rendered by the toolkit, not updated by a bot');
+  }
+}
+const ordinaryLock = await applyFleetRules({
+  ...fleetConfig, manager: 'pip_requirements', packageFile: '.github/requirements-fuzz.in',
+  depName: 'atheris', packageName: 'atheris',
+}, 'lookup');
+assert.notEqual(ordinaryLock.enabled, false, 'A hand-maintained requirement input keeps updating');
+console.log('Full-fleet policy leaves the renderer\'s two requirement locks to the reviewed regeneration command and keeps every other requirement input updating.');
+
 // The shared merger, not Renovate itself, owns approval and CI enforcement.
 // Exercise actual grouped branch configuration, including application majors.
 const { branchifyUpgrades } = await moduleAt('workers/repository/updates/branchify');
