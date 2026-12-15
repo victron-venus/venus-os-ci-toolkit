@@ -2034,6 +2034,17 @@ jobs:
           # The job's own platform, so the account can name a tier that was skipped
           # for a capability rather than for its allowance or an earlier pass.
           PREFLIGHT_REFUSED: ${{ needs.ladder-preflight.outputs.refused }}
+          # What each tier's own capability condition resolves to for this job,
+          # rendered from the same table the tiers carry. The gate has no checkout
+          # on its lane, so it cannot import scripts/runner_capabilities.py; the
+          # expressions are repeated here and a test refuses any drift.
+          CAPABILITY: >-
+            {"github-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch)) }}}
+             "blacksmith": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4) }}
+             "sengi": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 8 && inputs.platform-memory-gb <= 32) }}
+             "ubicloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch) && inputs.platform-cores <= 30 && inputs.platform-memory-gb <= 120) }}
+             "runcloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch)) }}
+             "self-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 6 && !inputs.platform-docker) }}
           PLATFORM: >-
             ${{ inputs.platform-os }}/${{ inputs.platform-arch }}
             ${{ inputs.platform-cores }} cores, ${{ inputs.platform-memory-gb }} GiB,
@@ -2102,6 +2113,9 @@ jobs:
               "self-hosted": "CI_RUNNER_LABELS",
           }
           REFUSED = (os.environ.get("PREFLIGHT_REFUSED") or "").strip()
+          # Whether each tier can serve this job at all, from the same table the
+          # tiers' own conditions come from.
+          CAPABLE = json.loads(os.environ.get("CAPABILITY") or "{}")
           OWNER_TYPE = (os.environ.get("OWNER_TYPE") or "").strip()
           PLATFORM = " ".join((os.environ.get("PLATFORM") or "").split())
           OWN_JOB = gate_name
@@ -2296,30 +2310,39 @@ jobs:
 
           def not_attempted(key, passed):
               # Why the API shows `skipped` for this tier, in the words of the
-              # tier's own condition. A tier this says was never configured is
-              # not a failure, and one it says was stood down is not either.
+              # tier's own condition. Every reason that applies is named, so a tier
+              # that is both out of allowance and unable to serve the platform does
+              # not hide the second fact behind the first.
+              cannot = ("the tier's declared capability does not cover %s "
+                        "(see scripts/runner_capabilities.py)" % PLATFORM)
+              reasons = []
               if key == "github-hosted":
                   # The first tier, so "an earlier tier passed" is never its reason.
-                  if (os.environ.get("HOSTED_PRIVATE") or "").strip().lower() == "true"                           and BUDGETS[key] == "exhausted":
-                      return "a hosted budget is exhausted on a private repository"
-                  return "the run was cancelled before this tier started"
+                  if (os.environ.get("HOSTED_PRIVATE") or "").strip().lower() == "true" \
+                          and BUDGETS[key] == "exhausted":
+                      reasons.append("a hosted budget is exhausted on a private repository")
+                  if CAPABLE.get(key) is False:
+                      reasons.append(cannot)
+                  return ("; ".join(reasons) if reasons
+                          else "the run was cancelled before this tier started")
               if key == "blacksmith" and OWNER_TYPE and OWNER_TYPE != "Organization":
-                  return ("Blacksmith is organisation-scoped and this repository's "
-                          "owner is a %s account" % OWNER_TYPE)
+                  reasons.append("Blacksmith is organisation-scoped and this "
+                                 "repository's owner is a %s account" % OWNER_TYPE)
               refused = [entry for entry in REFUSED.split("; ")
                          if entry.startswith(key + ": ")]
               if refused:
-                  return "refused: " + refused[0][len(key) + 2:]
+                  reasons.append("refused: " + refused[0][len(key) + 2:])
               if not ENABLED[key]:
-                  return LABEL_VARIABLES[key] + " is unset"
+                  reasons.append(LABEL_VARIABLES[key] + " is unset")
               if key in BUDGETS and BUDGETS[key] == "exhausted":
-                  return BUDGET_VARIABLES[key] + "=exhausted"
-              if not passed:
-                  # Enabled, unspent, and still not attempted: the only condition
-                  # left is the platform the job declared.
-                  return ("the tier's declared capability does not cover %s "
-                          "(see scripts/runner_capabilities.py)" % PLATFORM)
-              return "an earlier tier already passed"
+                  reasons.append(BUDGET_VARIABLES[key] + "=exhausted")
+              if CAPABLE.get(key) is False:
+                  reasons.append(cannot)
+              if reasons:
+                  return "; ".join(reasons)
+              if passed:
+                  return "an earlier tier already passed"
+              return cannot
 
           def account(rows, waited):
               # One line per tier, in ladder order, every time the gate speaks.
