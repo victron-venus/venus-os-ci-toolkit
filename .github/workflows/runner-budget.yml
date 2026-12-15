@@ -1,0 +1,228 @@
+# Measure every provider's month from GitHub's own job records, and stand a tier
+# down before its free allowance runs out.
+#
+# The source of truth is the scheduler: every job records the labels it was
+# placed on, when it started, when it finished and which runner took it. So this
+# needs no provider key and no provider usage endpoint, it works for an
+# organisation and for a personal account alike, and the figure it acts on is
+# the one GitHub itself will bill. A provider that publishes usage is a
+# cross-check at best.
+#
+# Two schedules, deliberately independent:
+#
+#   * the measurement, every six hours, which sums this UTC month's minutes per
+#     provider and sets `exhausted` at 90% of a spent allowance;
+#   * the reset, at 00:00 UTC on the first of the month, which puts every lever
+#     back to `available` and starts the ledger's next month.
+#
+# The reset carries no `needs` and its own condition, so a measurement that
+# failed cannot keep the allowances closed, and it writes the same values every
+# time it runs, so running it twice is the same run twice.
+#
+# A block has to be written at two levels. GitHub resolves a repository-level
+# variable ahead of an organisation-level one, so a repository that carries its
+# own `CI_RUNNER_*_BUDGET` would silently defeat an organisation-wide block. The
+# script writes the organisation and every repository, and the reset restores
+# both. `scripts/runner_budget.py` holds the arithmetic and the rules;
+# `docs/RUNNER_BUDGET.md` states them for the person reading the ledger.
+name: Runner budget
+
+on:
+  schedule:
+    # Minutes are summed from completed jobs, so a pass every six hours keeps the
+    # figure within one pass of the truth without reading the same runs twice.
+    - cron: '17 3,9,15,21 * * *'
+    # The allowance month is UTC, so the reset is too: the first second of day 1.
+    - cron: '0 0 1 * *'
+  workflow_dispatch:
+    inputs:
+      accounts:
+        description: Comma-separated organisations and user accounts to measure
+        type: string
+        default: victron-venus,ha-homelab,open-ott-play,4alvit
+      dry_run:
+        description: Measure and report, but write no variable
+        type: boolean
+        default: true
+      reset:
+        description: Restore every lever instead of measuring
+        type: boolean
+        default: false
+      threshold_percent:
+        description: Percentage of an allowance that stands a provider down
+        type: string
+        default: '90'
+      allowance:
+        description: >-
+          Override an allowance for this run, as `provider=value` or
+          `account:provider=value`. Used to prove a crossing without waiting for
+          one; an empty value (`sengi=`) measures the month without a ceiling.
+        type: string
+        default: ''
+
+# One pass at a time: two passes over the same runs would both write the levers
+# and both publish a ledger, and the second would record the first's work as its
+# own measurement.
+concurrency:
+  group: runner-budget
+  cancel-in-progress: false
+
+# No workflow-level grant: each job asks for exactly what it does, so a reader of
+# one job can see the whole of its reach. A publisher writes one file on one
+# branch, and a measurement reads this repository's own job list.
+
+env:
+  ACCOUNTS: ${{ inputs.accounts || 'victron-venus,ha-homelab,open-ott-play,4alvit' }}
+  THRESHOLD: ${{ inputs.threshold_percent || '90' }}
+  ALLOWANCE: ${{ inputs.allowance || '' }}
+  LEDGER: runner-budget.json
+  # The ledger is history, not a working file: it lives on its own branch so a
+  # scheduled job never writes to the default branch and never becomes a
+  # merge-queue entry for a person to clean up.
+  LEDGER_BRANCH: ci-runner-budget-ledger
+  # Enumerating repositories needs `repo` (or `public_repo` for a public-only
+  # account) and writing an organisation variable needs `admin:org`. A token
+  # without `admin:org` fails loudly on the first organisation write instead of
+  # reporting a block it never applied.
+  GH_TOKEN: ${{ secrets.RUNNER_BUDGET_TOKEN || secrets.BOT_PAT }}
+
+jobs:
+  measure:
+    permissions:
+      contents: write
+      actions: read
+    name: Measure this month's allowance
+    # The reset cron does not measure, and a manual reset does not either: the
+    # two jobs must never race for the same levers.
+    if: >-
+      ${{ github.event.schedule != '0 0 1 * *' &&
+          !inputs.reset }}
+    # Hosted compute by default, and it must stay a lane this job cannot stand
+    # down: a measurement that ran on a provider it measures could be skipped by
+    # the very lever it writes, and the month would then go unmeasured. The
+    # variable exists for an operator who wants the pass somewhere else.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_BUDGET_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Restore this month's per-run measurement
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/runner-budget-cache.json
+          key: runner-budget-cache-${{ github.run_id }}
+          restore-keys: |
+            runner-budget-cache-
+      - name: Load the ledger from its own branch
+        run: |
+          set -euo pipefail
+          if gh api "/repos/$GITHUB_REPOSITORY/contents/$LEDGER?ref=$LEDGER_BRANCH" \
+              --jq .content > "$RUNNER_TEMP/ledger.b64" 2>/dev/null; then
+            base64 --decode < "$RUNNER_TEMP/ledger.b64" > "$LEDGER"
+            echo "Ledger read from $LEDGER_BRANCH ($(wc -c < "$LEDGER") bytes)."
+          else
+            echo '{"schema": 1, "months": {}}' > "$LEDGER"
+            echo "No ledger on $LEDGER_BRANCH yet: starting one."
+          fi
+      - name: Measure and decide
+        env:
+          APPLY: ${{ inputs.dry_run && 'false' || 'true' }}
+          CACHE: ${{ runner.temp }}/runner-budget-cache.json
+        run: |
+          set -euo pipefail
+          arguments=(measure --accounts "$ACCOUNTS" --ledger "$LEDGER"
+                     --threshold "$THRESHOLD" --cache "$CACHE")
+          if [ -n "$ALLOWANCE" ]; then
+            arguments+=(--allowance "$ALLOWANCE")
+          fi
+          # A scheduled pass acts; a manual one is a dry run unless it says
+          # otherwise, so a person can read the month before changing a lever.
+          if [ "$APPLY" = 'true' ]; then
+            arguments+=(--apply)
+          else
+            echo '::notice title=Dry run::no variable is written by this pass'
+          fi
+          python3 scripts/runner_budget.py "${arguments[@]}"
+      - name: Publish the ledger
+        run: bash .github/scripts/publish-ledger.sh "$LEDGER" "$LEDGER_BRANCH"
+      - name: Keep this pass's measurement for the next one
+        if: ${{ always() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/runner-budget-cache.json
+          key: runner-budget-cache-${{ github.run_id }}
+      - name: Summarise
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          python3 - "$LEDGER" <<'PY_SUMMARY'
+          import json, os, sys
+          document = json.load(open(sys.argv[1]))
+          name = max(document.get("months") or {"": {}})
+          print("## Runner budget, %s" % name)
+          print("")
+          for account, report in sorted(document["months"][name]["accounts"].items()):
+              print("**%s** (%s)" % (account, report.get("scope", {}).get("kind", "?")))
+              print("")
+              print("| provider | used | allowance | percent | decision |")
+              print("| --- | --- | --- | --- | --- |")
+              for provider, verdict in sorted(report.get("providers", {}).items()):
+                  print("| %s | %s %s | %s | %s | %s |" % (
+                      provider, verdict["used"], verdict["unit"],
+                      verdict["allowance"] if verdict["allowance"] is not None else "unmetered",
+                      ("%.2f%%" % verdict["percent"]) if verdict["percent"] is not None else "-",
+                      verdict["decision"]))
+              for decision in report.get("decisions", []):
+                  print("* %s: `%s` -> `%s` (%s, %d writes)" % (
+                      decision["provider"], decision["lever"], decision["value"],
+                      decision["reason"], decision.get("writes", 0)))
+              print("")
+          PY_SUMMARY
+
+  reset:
+    permissions:
+      contents: write
+      actions: read
+    name: Restore every lever on the first of the month
+    # Independent of the measurement on purpose: a failed measurement must not
+    # leave the fleet with every allowance closed for another month.
+    if: >-
+      ${{ github.event.schedule == '0 0 1 * *' ||
+          inputs.reset }}
+    # Hosted compute by default, and it must stay a lane this job cannot stand
+    # down: a measurement that ran on a provider it measures could be skipped by
+    # the very lever it writes, and the month would then go unmeasured. The
+    # variable exists for an operator who wants the pass somewhere else.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_BUDGET_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Load the ledger from its own branch
+        run: |
+          set -euo pipefail
+          if gh api "/repos/$GITHUB_REPOSITORY/contents/$LEDGER?ref=$LEDGER_BRANCH" \
+              --jq .content > "$RUNNER_TEMP/ledger.b64" 2>/dev/null; then
+            base64 --decode < "$RUNNER_TEMP/ledger.b64" > "$LEDGER"
+          else
+            echo '{"schema": 1, "months": {}}' > "$LEDGER"
+          fi
+      - name: Restore every lever
+        env:
+          APPLY: ${{ inputs.dry_run && 'false' || 'true' }}
+        run: |
+          set -euo pipefail
+          arguments=(reset --accounts "$ACCOUNTS" --ledger "$LEDGER" --threshold "$THRESHOLD")
+          if [ "$APPLY" = 'true' ]; then
+            arguments+=(--apply)
+          else
+            echo '::notice title=Dry run::no variable is written by this pass'
+          fi
+          python3 scripts/runner_budget.py "${arguments[@]}"
+      - name: Publish the ledger
+        run: bash .github/scripts/publish-ledger.sh "$LEDGER" "$LEDGER_BRANCH"

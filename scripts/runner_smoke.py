@@ -52,14 +52,15 @@ NEUTRAL_LABELS = frozenset({"self-hosted", "linux", "x64", "amd64", "arm64"})
 HOSTED_LABEL = re.compile(r"(?:ubuntu|windows|macos)-(?:latest|\d[\w.-]*)\Z")
 ARC_LABEL = re.compile(r"private-[0-9a-f]{6,16}(?:-[a-z0-9]+)*\Z")
 BROKER_LABEL = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
-CLOUD_LABEL = re.compile(r"(?:runcloud|runs-on|runs_on|blacksmith)-[a-z0-9][a-z0-9-]*\Z")
+CLOUD_LABEL = re.compile(
+    r"(?:runcloud|runs-on|runs_on|blacksmith|sengi|ubicloud)-[a-z0-9][a-z0-9-]*\Z")
 ARC_RUNNER = re.compile(r"private-[0-9a-f]{6,16}-[a-z0-9-]*runner-[a-z0-9]+\Z")
 # A self-hosted pool that says what it is in its own scale-set name. The cloud
 # class means "managed, self-hosted, unsandboxed": the two surviving homelab and
 # OCI lanes run on the host kernel with no gVisor, so they carry this class and
 # are never read as a sandbox they do not provide.
-CLOUD_RUNNER = re.compile(r"(?:runcloud|runs-on|runs_on|blacksmith)-[a-z0-9][a-z0-9-]*"
-                          r"(?:-runner-[a-z0-9]+)?\Z")
+CLOUD_RUNNER = re.compile(r"(?:runcloud|runs-on|runs_on|blacksmith|sengi|ubicloud)"
+                          r"-[a-z0-9][a-z0-9-]*(?:-runner-[a-z0-9]+)?\Z")
 BROKER_RUNNER = re.compile(r"jit-[a-z0-9][a-z0-9-]*\Z")
 BROKER_POD = re.compile(r"jit-\d+\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
