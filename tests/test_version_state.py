@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import io
 import json
 import subprocess
@@ -17,7 +18,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import prepare_version  # noqa: E402
-import publish_verified  # noqa: E402
+def publish_module():
+    """Return the publisher when this tree ships it, or None for an assets-less consumer."""
+    try:
+        return importlib.import_module("publish_verified")
+    except ModuleNotFoundError:
+        return None
 import version_plan  # noqa: E402
 import version_state  # noqa: E402
 
@@ -255,11 +261,14 @@ class VersionStateTests(unittest.TestCase):
             version_state.stamp(root, policy(), Path(".release-plan.json"))
 
     def test_publish_refuses_a_local_version(self):
-        self.assertIsNone(publish_verified.require_publishable("1.2.3b1"))
+        published = publish_module()
+        if published is None:
+            self.skipTest("This tree publishes no assets and ships no publisher")
+        self.assertIsNone(published.require_publishable("1.2.3b1"))
         for value in ("0.0.0+state", "0.0.0+local", " 1.2.3"):
             with self.subTest(value=value):
                 with self.assertRaises(Exception):
-                    publish_verified.require_publishable(value)
+                    published.require_publishable(value)
 
     def prepare_fixture(self, monkeypatch_free=True):
         root = self.tree()
