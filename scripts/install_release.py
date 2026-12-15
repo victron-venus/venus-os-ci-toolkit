@@ -3120,10 +3120,12 @@ def check_vendored(directory: Path) -> dict[str, str]:
     Every consumer is compared with its own full render, so the check does not
     need a per-repository allow list. The mode only reads: drift is reported and
     nothing is written. A consumer that records a toolkit revision is compared
-    only from that revision.
+    only from that revision; the toolkit's own checkout is the source that
+    revision names, so it is compared with its own renderer instead.
     """
     require_record_matches_workflows(directory)
-    require_recorded_revision(directory)
+    if is_consumer(directory):
+        require_recorded_revision(directory)
     return render(directory)
 
 
@@ -3271,15 +3273,70 @@ def render(directory: Path) -> dict[str, str]:
     return prepare_consumer_files(directory, files)
 
 
+def source_drift_workflow(source: str) -> str:
+    """Return the toolkit's own drift check, which renders the checkout it runs in.
+
+    The toolkit repository is the source the recorded revision names, not a
+    consumer of it. Comparing its tree with a checkout of the record made every
+    change to a rendered file red on its own pull request, so the source variant
+    runs this checkout's renderer and drops the record's checkout.
+    """
+    header = (
+        "# Canonical consumer vendor drift check.\n"
+        "#\n"
+        "# This file is `workflow_call` only. Copy it into the consumer's\n"
+        "# `.github/workflows/` and call it from a declared consumer workflow; GitHub does\n"
+        "# not run it on its own. It reads `versioning.toolkit_revision` from\n"
+        "# `.release-policy.json`, checks out that exact toolkit commit and runs the\n"
+        "# pinned renderer's `--vendored-check --check`. Adoption steps are in\n"
+        "# ../CONSUMER_GUIDE.md.\n"
+    )
+    own = (
+        "# Toolkit source vendor drift check.\n"
+        "#\n"
+        "# This file is `workflow_call` only. The toolkit repository is the source its\n"
+        "# record names, so this checkout is compared with its own renderer: a consumer\n"
+        "# compares its files with the revision it recorded, while a change here is red\n"
+        "# only when the tree disagrees with what this renderer produces.\n"
+    )
+    if not source.startswith(header):
+        raise ValueError("The canonical drift workflow changed shape; update source_drift_workflow")
+    source = own + source[len(header):]
+    start = source.find("      - name: Read the recorded toolkit revision\n")
+    end = source.find("      - uses: actions/setup-python@", start)
+    if start < 0 or end < start:
+        raise ValueError("The canonical drift workflow changed shape; update source_drift_workflow")
+    source = source[:start] + source[end:]
+    for replacement, expected in (
+        (".toolkit/.github/requirements-generator.txt", 1),
+        (".toolkit/.github/requirements-workflow-contracts.txt", 1),
+        ("name: Compare the vendored files with the recorded toolkit revision", 1),
+        ("python3 .toolkit/scripts/install_release.py", 1),
+    ):
+        if source.count(replacement) != expected:
+            raise ValueError("The canonical drift workflow changed shape; update source_drift_workflow")
+    return (source
+            .replace(".toolkit/.github/requirements-generator.txt", ".github/requirements-generator.txt")
+            .replace(".toolkit/.github/requirements-workflow-contracts.txt",
+                     ".github/requirements-workflow-contracts.txt")
+            .replace("name: Compare the vendored files with the recorded toolkit revision",
+                     "name: Compare the toolkit's own tree with its renderer")
+            .replace("python3 .toolkit/scripts/install_release.py",
+                     "python3 scripts/install_release.py"))
+
+
 def drift_workflow(policy: dict) -> str:
     """Return the canonical drift check, reading the record where this policy keeps it.
 
     A repository with version files records under `versioning`; one that versions
     nothing records its provenance. The canonical example reads `versioning`, so a
     provenance repository gets the same check with that one expression widened —
-    every other byte stays canonical.
+    every other byte stays canonical. The toolkit's own policy gets the source
+    variant, which never compares itself with a checkout of its own record.
     """
     source = (ROOT / TOOLKIT_DRIFT_SOURCE).read_text()
+    if policy.get("repository") == TOOLKIT_REPOSITORY:
+        return source_drift_workflow(source)
     if isinstance(policy.get("versioning"), dict):
         return source
     recorded = 'json.load(open(".release-policy.json"))["versioning"]["toolkit_revision"]'
