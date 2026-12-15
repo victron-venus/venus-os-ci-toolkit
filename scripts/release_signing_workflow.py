@@ -13,13 +13,13 @@ ARTIFACT = "release-assets-signature"
 def apply_plan_step(policy):
     """Return the command that writes the reviewed plan over the tree.
 
-    A tree that declares single-source version state carries placeholders, and
-    the legacy `sync` reads those as a disagreement with the plan; the state
-    layer stamps the planned identity over them instead.
+    A tree that declares single-source version state carries placeholders, so the
+    one command that applies a plan dispatches: it stamps the state tree and
+    syncs the legacy one. The rendered step therefore carries no policy branch.
     """
-    if (policy.get("version_state") or (policy.get("versioning") or {}).get("version_state")):
-        return "python3 scripts/version_state.py stamp --plan .release-plan.json"
-    return "python3 scripts/version_plan.py sync --root . --plan .release-plan.json"
+    if not isinstance(policy, dict):
+        raise ValueError("Policy must be a JSON object")
+    return "python3 scripts/apply_release_plan.py --root . --plan .release-plan.json"
 
 
 def enabled(policy: dict) -> bool:
