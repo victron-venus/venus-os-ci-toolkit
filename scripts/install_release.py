@@ -3285,6 +3285,27 @@ def render_release_push_admission(directory: Path) -> dict[str, str]:
     return prepared
 
 
+CONTRACT_MODULES = ("release_proven_head", "async_process")
+
+
+def deliver_contract_modules(files: dict[str, str]) -> None:
+    """Ship the modules the contracts script imports on its main path.
+
+    `validate_published_scripts` compares a generated job's `scripts/<name>.py`
+    with what the render writes, but nothing compared a *script's* own imports
+    with it: `workflow_contracts.validate()` imports the proof validator, and the
+    render delivered `workflow_contracts.py` to a validation-only tree without
+    `release_proven_head.py`, so four repositories could not take the revision
+    that added the import. What the contracts import is delivery, not policy, so
+    it travels wherever the contracts do.
+    """
+    if WORKFLOW_CONTRACTS_PATH not in files:
+        return
+    for name in CONTRACT_MODULES:
+        relative = f"scripts/{name}.py"
+        files.setdefault(relative, (ROOT / relative).read_text())
+
+
 def validate_published_scripts(directory: Path, files: dict[str, str]) -> None:
     """Refuse a rendered workflow that runs a script the render does not deliver.
 
@@ -3377,6 +3398,7 @@ def render(directory: Path) -> dict[str, str]:
     # A toolkit render writes into the toolkit's own checkout, where every module
     # its own workflows name is its own code; only a consumer depends on delivery.
     if is_consumer(directory):
+        deliver_contract_modules(files)
         validate_published_scripts(directory, files)
     # Consumers use different format/type policies. These copies are verified by
     # the toolkit's tests and the mandatory Release tooling contracts job.
