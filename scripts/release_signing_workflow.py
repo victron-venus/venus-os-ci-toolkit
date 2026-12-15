@@ -10,6 +10,18 @@ COSIGN_SOURCE = "11926fa5bbbbde47e88fc006b625a17769b743b2"
 ARTIFACT = "release-assets-signature"
 
 
+def apply_plan_step(policy):
+    """Return the command that writes the reviewed plan over the tree.
+
+    A tree that declares single-source version state carries placeholders, and
+    the legacy `sync` reads those as a disagreement with the plan; the state
+    layer stamps the planned identity over them instead.
+    """
+    if (policy.get("version_state") or (policy.get("versioning") or {}).get("version_state")):
+        return "python3 scripts/version_state.py stamp --plan .release-plan.json"
+    return "python3 scripts/version_plan.py sync --root . --plan .release-plan.json"
+
+
 def enabled(policy: dict) -> bool:
     """Reject ambiguous opt-ins or unsupported publication contracts."""
     value = policy.get("sign_releases", False)
@@ -64,8 +76,7 @@ def apply(workflow: dict, policy: dict, pins: dict) -> None:
             *installer(pins),
             {"uses": pins["actions/download-artifact"], "with": {
                 "name": "${{ needs.prepare.outputs.plan_artifact }}", "path": "."}},
-            {"name": "Apply the reviewed frozen version plan", "run":
-             "python3 scripts/version_plan.py sync --root . --plan .release-plan.json"},
+            {"name": "Apply the reviewed frozen version plan", "run": apply_plan_step(policy)},
             {"uses": pins["actions/download-artifact"], "with": {
                 "pattern": policy.get("artifact_pattern", "release-assets*"),
                 "path": ".release-download", "merge-multiple": False}},
