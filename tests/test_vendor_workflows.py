@@ -120,6 +120,55 @@ class VendorWorkflowsTests(Fixture, unittest.TestCase):
             vendor.render(self.consumer, self.source)
         self.assertEqual(self.caller.read_text(), before)
 
+    def policy_pinned(self):
+        """A consumer whose release policy calls the fuzz workflow at one revision."""
+        self.write_source("fuzz.yml", "on: {workflow_call: {}}\njobs:\n  fuzz:\n"
+                                      "    runs-on: ubuntu-latest\n")
+        revision = self.commit()
+        (self.consumer / ".release-policy.json").write_text(
+            json.dumps({"fuzzing": {"toolkit_ref": revision}}))
+        pipeline = self.consumer / ".github/workflows/release-pipeline.yml"
+        pipeline.write_text(
+            "on: workflow_dispatch\njobs:\n  fuzz:\n    uses: " + vendor.UPSTREAM + "fuzz.yml@"
+            + revision + "\n    with:\n      toolkit-ref: " + revision + "\n")
+        return revision, pipeline
+
+    def test_a_policy_pinned_workflow_stays_remote(self):
+        revision, pipeline = self.policy_pinned()
+        before = pipeline.read_text()
+        files, stale = vendor.render(self.consumer, self.source)
+        self.assertNotIn(vendor.WORKFLOWS + vendor.local_name("fuzz.yml", revision), files)
+        self.assertNotIn(".github/workflows/release-pipeline.yml", files)
+        self.assertNotIn(".github/workflows/release-pipeline.yml",
+                         json.loads(files[vendor.LOCK])["calls"])
+        self.assertEqual(stale, set())
+        self.assertEqual(pipeline.read_text(), before)
+
+    def test_a_policy_pinned_workflow_cannot_be_vendored(self):
+        revision, pipeline = self.policy_pinned()
+        bundle = vendor.WORKFLOWS + vendor.local_name("fuzz.yml", revision)
+        # An adopted tree whose ledger already records the vendored copy: the
+        # caller resolves, and the policy pin is the thing that refuses it.
+        self.apply()
+        lock = json.loads((self.consumer / vendor.LOCK).read_text())
+        lock["calls"][".github/workflows/release-pipeline.yml"] = {
+            "fuzz": vendor.UPSTREAM + "fuzz.yml@" + revision,
+        }
+        (self.consumer / vendor.LOCK).write_text(json.dumps(lock))
+        (self.consumer / bundle).write_text("on: workflow_call\njobs: {}\n")
+        pipeline.write_text("on: workflow_dispatch\njobs:\n  fuzz:\n    uses: ./" + bundle
+                            + "\n    with:\n      toolkit-ref: " + revision + "\n")
+        with self.assertRaisesRegex(ValueError, "must stay remote at its policy revision"):
+            vendor.render(self.consumer, self.source)
+
+    def test_a_policy_pinned_workflow_cannot_be_called_elsewhere(self):
+        _, pipeline = self.policy_pinned()
+        pipeline.write_text(
+            "on: workflow_dispatch\njobs:\n  fuzz:\n    uses: " + vendor.UPSTREAM
+            + "fuzz.yml@" + self.revision + "\n")
+        with self.assertRaisesRegex(ValueError, "must stay remote at its policy revision"):
+            vendor.render(self.consumer, self.source)
+
     def test_retired_calls_only_remove_owned_files(self):
         first = self.apply()
         self.caller.write_text("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps: [{run: true}]\n")
@@ -236,6 +285,9 @@ class AdoptionTests(Fixture, unittest.TestCase):
         """A tree carrying the bundles a render wrote, with no lock beside them."""
         self.apply()
         (self.consumer / vendor.LOCK).unlink()
+
+    _policy_pinned = VendorWorkflowsTests.policy_pinned
+    _change_set = Fixture.change_set
 
     def _local(self, name="ci.yml", job="ci", pinned="parent.yml", revision=None):
         """Point a caller at a bundle by its generated name."""
@@ -364,6 +416,16 @@ class AdoptionTests(Fixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unrecorded generated workflow"):
             vendor.adopt(self.consumer, self.source)
         self.assertTrue(orphan.is_file())
+
+    def test_adopt_leaves_a_policy_pinned_workflow_remote(self):
+        revision, _ = self._policy_pinned()
+        files, _, ledger = vendor.adopt(self.consumer, self.source)
+        lock = json.loads(files[vendor.LOCK])
+        self.assertNotIn(vendor.WORKFLOWS + vendor.local_name("fuzz.yml", revision), lock["files"])
+        self.assertNotIn(".github/workflows/release-pipeline.yml", lock["calls"])
+        for name, text in files.items():
+            (self.consumer / name).write_text(text)
+        self.assertEqual(self._change_set(), set())
 
     def test_adopt_refuses_a_tree_that_already_has_a_lock(self):
         self.apply()

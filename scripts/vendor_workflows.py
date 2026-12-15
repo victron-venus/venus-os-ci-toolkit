@@ -27,6 +27,14 @@ from runner_selection import yaml_editor
 UPSTREAM = "victron-venus/venus-os-ci-toolkit/.github/workflows/"
 WORKFLOWS = ".github/workflows/"
 LOCK = ".github/ci-toolkit-workflows.lock.json"
+POLICY = ".release-policy.json"
+# The workflows each policy section names, as the consumer's own
+# scripts/workflow_contracts.py reads it: fuzzing calls fuzz.yml, and a coverage
+# report calls its uploader and the producer for its format at one revision.
+POLICY_PINNED = {
+    "fuzzing": ("fuzz.yml",),
+    "coverage": ("coverage-upload.yml", "python-ci.yml", "go-ci.yml"),
+}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 NAME = re.compile(r"[A-Za-z0-9_-]+\.ya?ml\Z")
 BUNDLE = re.compile(r"toolkit-(.+)-([0-9a-f]{40})\.yml\Z")
@@ -240,7 +248,34 @@ def caller_source(reference, previous, relative, job_id):
     return source
 
 
-def rewrite_caller(bundle, original, relative, previous):
+def policy_pins(repository):
+    """Toolkit workflows the consumer's release policy calls at its own revision.
+
+    `scripts/install_release.py` writes the fuzz and coverage call as a remote
+    reference at the revision `.release-policy.json` records, because that
+    revision is the policy's own fact and the consumer's contracts check requires
+    the wrapper and the policy to name it together. A vendored copy would be a
+    second record of the same fact, which is exactly the drift that check
+    exists to refuse.
+    """
+    path = safe_path(repository, POLICY)
+    if not path.is_file():
+        return {}
+    policy = json.loads(path.read_text())
+    pins = {}
+    for section, names in POLICY_PINNED.items():
+        configuration = policy.get(section)
+        if not isinstance(configuration, dict):
+            continue
+        reference = configuration.get("toolkit_ref")
+        if not isinstance(reference, str) or not SHA.fullmatch(reference):
+            raise ValueError("Release policy toolkit_ref must be a full commit SHA")
+        for name in names:
+            pins[name] = reference
+    return pins
+
+
+def rewrite_caller(bundle, original, relative, previous, pins):
     workflow = bundle.editor.load(original)
     if not isinstance(workflow, dict) or not isinstance(workflow.get("jobs"), dict):
         raise ValueError("Invalid caller workflow: " + relative)
@@ -249,11 +284,19 @@ def rewrite_caller(bundle, original, relative, previous):
         reference = job.get("uses", "")
         source = caller_source(reference, previous, relative, job_id)
         dependency = remote_ref(source)
-        if dependency:
-            calls[job_id] = source
-            target = bundle.add(*dependency)
-            changed = changed or reference != target
-            job["uses"] = target
+        if not dependency:
+            continue
+        pinned = pins.get(dependency[0])
+        if pinned is not None:
+            if dependency[1] != pinned or reference != source:
+                raise ValueError(
+                    f"Policy-pinned workflow must stay remote at its policy revision: {dependency[0]}"
+                )
+            continue
+        calls[job_id] = source
+        target = bundle.add(*dependency)
+        changed = changed or reference != target
+        job["uses"] = target
     return bundle.dump(workflow) if changed else None, calls
 
 
@@ -283,6 +326,7 @@ def render_files(repository, toolkit, previous):
     directory = safe_path(repository, WORKFLOWS.rstrip("/"))
     owned = declared_generated_bundles(previous) | referenced_bundles(directory)
     bundle = WorkflowBundle(Path(toolkit).resolve())
+    pins = policy_pins(repository)
     files, calls = {}, {}
     for path in sorted(directory.glob("*")):
         relative = str(path.relative_to(repository))
@@ -292,7 +336,7 @@ def render_files(repository, toolkit, previous):
         if relative in old_files or path.name.startswith("toolkit-") or path.suffix not in {".yml", ".yaml"}:
             continue
         safe_path(repository, relative)
-        rewritten, job_calls = rewrite_caller(bundle, path.read_text(), relative, previous)
+        rewritten, job_calls = rewrite_caller(bundle, path.read_text(), relative, previous, pins)
         if rewritten is not None:
             files[relative] = rewritten
         if job_calls:

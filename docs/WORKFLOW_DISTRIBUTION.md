@@ -59,6 +59,15 @@ every other declaration in the map, and delete the bundle only when no caller
 declares it any more; the regenerated lock then carries `"local": {}` once no
 declaration remains.
 
+A toolkit workflow the consumer's release policy pins is not distributed this
+way. `scripts/install_release.py` writes the fuzz and coverage call as a remote
+reference at the revision `.release-policy.json` records, and the consumer's
+vendored `scripts/workflow_contracts.py` requires the wrapper, the runtime and
+the policy to name one revision. The generator therefore leaves such a reference
+exactly as written, refuses one that names another revision, and refuses a
+vendored copy of that workflow: the policy is where that revision lives, and a
+second record of it is the drift the contracts check exists to catch.
+
 For an upgrade, change the **caller job's** local `uses` back to the reviewed
 upstream reference with its new full SHA, then regenerate. The generator updates
 the lock, follows the new complete dependency graph and retires unused copies.
