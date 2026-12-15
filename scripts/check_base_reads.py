@@ -84,9 +84,11 @@ def findings(root: Path) -> list[dict[str, object]]:
         for number, line in enumerate(
             path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1
         ):
-            if any(pattern.search(line) for pattern in COMMAND):
-                found.append(problem(relative, number, line))
-            elif not aware and CALL.search(line):
+            # A command line is a base read in any file; a Python call only counts
+            # where nothing in the file chooses the reader from the policy.
+            if any(pattern.search(line) for pattern in COMMAND) or (
+                not aware and CALL.search(line)
+            ):
                 found.append(problem(relative, number, line))
     return found
 
