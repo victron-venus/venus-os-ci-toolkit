@@ -296,6 +296,43 @@ def job(labels, minutes, completed=True):
                              if completed else None)}
 
 
+class LeverReadTests(unittest.TestCase):
+    """A lever the token cannot read is reported, never guessed and never overwritten."""
+
+    def setUp(self):
+        self.scope = {"kind": "org", "name": "victron-venus", "levels": 2}
+
+    def test_a_lever_this_token_cannot_read_is_named_and_left_out_of_the_plan(self):
+        class Blind(FakeClient):
+            def get_variable(self, scope, name):
+                raise budget.Failure(
+                    "GET /orgs/victron-venus/actions/variables/%s: HTTP 403 "
+                    "You must be an org admin" % name)
+
+        client = Blind([], {}, {})
+        current, unread = budget.read_levers(client, self.scope, ["sengi"])
+        self.assertEqual(current, {})
+        self.assertEqual(unread[0]["provider"], "sengi")
+        self.assertEqual(unread[0]["lever"], "CI_RUNNER_SENGI_BUDGET")
+        self.assertIn("org admin", unread[0]["reason"])
+        planned = budget.plan({"sengi": 3000}, current, self.scope, ["sengi"],
+                              unread={"sengi"})
+        self.assertEqual(planned, [])
+
+    def test_a_lever_that_reads_is_carried_as_it_stands(self):
+        client = FakeClient([], {}, {})
+        client.variables[("org", "victron-venus", "CI_RUNNER_SENGI_BUDGET")] = "exhausted"
+        current, unread = budget.read_levers(client, self.scope, ["sengi"])
+        self.assertEqual(current, {"sengi": "exhausted"})
+        self.assertEqual(unread, [])
+
+    def test_either_name_of_the_hosted_lever_is_read(self):
+        client = FakeClient([], {}, {})
+        client.variables[("org", "victron-venus", "CI_HOSTED_BUDGET")] = "exhausted"
+        current, _ = budget.read_levers(client, self.scope, ["github-hosted"])
+        self.assertEqual(current, {"github-hosted": "exhausted"})
+
+
 class WhatAPassMeasuresTests(unittest.TestCase):
     """The scheduled pass names no repository, so the account list is the default."""
 
