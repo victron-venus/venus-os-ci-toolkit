@@ -29,6 +29,13 @@ SHARED_RUNTIME = 'victron-reserve'
 EXCLUSIVE_RUNTIME = 'victron-private-exclusive'
 SANDBOX_RUNTIMES = (SHARED_RUNTIME, EXCLUSIVE_RUNTIME)
 NUC_RUNTIME = 'victron-private-nuc-kvm'
+# The broker's container lane runs a Pod of the same gVisor runtime class that is
+# not an ARC worker: no EphemeralRunner, no ARC identity labels and the broker's
+# own ServiceAccount. Exactly this namespace and this runtime class are delegated
+# to the broker container policy that k3s-self-healing records in
+# `deployments/10-private-runners/nuc-capacity`; every other namespace keeps the
+# complete contract below.
+BROKER_NAMESPACE = 'jit-runner-broker'
 SCOPE_LABEL = 'private-runners.github.io/scope'
 ARCH_LABEL = 'kubernetes.io/arch'
 ADMISSION_API = 'admissionregistration.k8s.io/v1'
@@ -1302,9 +1309,18 @@ def nuc_worker_guard(private, config, values_by_target):
     guard['spec']['matchConstraints'].pop('namespaceSelector')
     runtime_match, runtime_in_request = nuc_runtime_match()
     selected_in_request = ' || '.join(nuc_scope_matches(config))
+    # One delegation, by namespace and runtime class only. The broker container
+    # lane is a Pod of this class with no ARC identity at all, so no worker
+    # validation can describe it; it is admitted by its own sealed policy, which
+    # is applied before this guard and states the whole Pod. Nothing else moves:
+    # a Pod in this namespace without this runtime class, and a Pod of this
+    # runtime class in any other namespace, still matches every rule below.
+    broker_delegation = (f'(request.namespace == {json.dumps(BROKER_NAMESPACE)} && '
+                         f'has(object.spec.runtimeClassName) && '
+                         f'object.spec.runtimeClassName == {json.dumps(NUC_RUNTIME)})')
     guard['spec']['matchConditions'] = [{
         'name': 'nuc-runtime-or-selected-scope',
-        'expression': f'({runtime_in_request}) || ({selected_in_request})'}]
+        'expression': f'(({runtime_in_request}) || ({selected_in_request})) && !({broker_delegation})'}]
     # PodStatusStrategy resets spec/ownerReferences, but leaves labels mutable.
     # Run the complete contract on status writes, not only ordinary Pod updates.
     guard['spec']['matchConstraints']['resourceRules'].append({

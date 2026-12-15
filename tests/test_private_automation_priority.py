@@ -17,11 +17,12 @@ SELECTED = 'example/heavy'
 # Re-recorded for the sealed memory declaration: every private worker gained one
 # RUNNER_PRIVATE_MEMORY_CONTRACT entry and the worker guard bound it; resources,
 # routing, quotas and every other rule are unchanged.
+# Re-pinned when the NUC worker guard learned its broker-container delegation.
 DEFAULT_GOLDENS = {
-    'default': '934e47712b58434a3811cd913718999377df44e4e4c3fd1bf486b83b25b55d58',
-    'low_share': '86460a5f44596bef9c5816b0ca94f632c9eb005aed6b937136aed2319324c041',
-    'full_memory': '9847eb757761a3667cd4f778a93a3b6d714bf04cfd48fdd1f744a68948b4fa25',
-    'opportunistic': 'bdef4d610b9627054befa11f2a8a13a9c71e9f35a9f47912cb279794074821d0',
+    'default': '1f833a4cfe38e0b5b60d6b0cb30e46a6aafc338de7786cd8c332cbf27e5c49fe',
+    'low_share': '8468650f41a30dccdc2cf8a3b583e1c5fac7dec22f4d41cce7c0231bce997e55',
+    'full_memory': '77f250cf4eb7a94d16255a033672c31b6a5b053536741011f851d66022a7b59b',
+    'opportunistic': '9ae3ed6633c70457d508d1b8c2f3740049bc6a2e3a87eda67024c8e2b682375b',
 }
 
 

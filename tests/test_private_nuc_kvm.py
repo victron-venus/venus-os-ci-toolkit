@@ -390,6 +390,46 @@ class NucKvmTests(unittest.TestCase):
         self.assertFalse(identity_expression(match, {'object': foreign, 'oldObject': foreign,
                                                      'request': {'namespace': 'arc-private-ci'}}))
 
+    def test_broker_container_pod_is_delegated_and_nothing_else_is(self):
+        # The broker's container lane is a Pod of this runtime class with no ARC
+        # identity: no EphemeralRunner, no scope or profile label, the broker's
+        # own ServiceAccount. No worker rule can describe it, so exactly one
+        # (namespace, runtime class) pair is delegated to the broker container
+        # policy. The delegation must not become a route out of the contract for
+        # any other Pod.
+        old, match, rules = self.identity_policy()
+
+        def context(namespace, runtime=arc.NUC_RUNTIME, operation='CREATE'):
+            pod = copy.deepcopy(old)
+            pod['metadata']['namespace'] = namespace
+            pod['metadata'].pop('ownerReferences', None)
+            pod['metadata']['labels'] = {}
+            if runtime is None:
+                pod['spec'].pop('runtimeClassName', None)
+            else:
+                pod['spec']['runtimeClassName'] = runtime
+            return {'object': pod, 'oldObject': None,
+                    'request': {'operation': operation, 'namespace': namespace}}
+
+        self.assertFalse(identity_expression(match, context(arc.BROKER_NAMESPACE)))
+        self.assertTrue(identity_expression(match, context('arc-private-automation')))
+        self.assertTrue(identity_expression(match, context('arc-private-ci')))
+        self.assertTrue(identity_expression(match, context('default')))
+        # The delegation is by namespace and runtime class only, so a broker Pod
+        # cannot leave it by carrying a worker scope label - and the broker
+        # policy is the only guard in that pair, which its own contract denies
+        # for every shape it does not describe.
+        borrowed = context(arc.BROKER_NAMESPACE)
+        borrowed['object']['metadata']['labels'] = {arc.SCOPE_LABEL: arc.name(ROW['name'], 'scope')}
+        self.assertFalse(identity_expression(match, borrowed))
+        # Delegation is not a rule change: every worker validation is untouched.
+        self.assertEqual(rules['gVisor is mandatory'],
+                         'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '
+                         + json.dumps(arc.NUC_RUNTIME))
+        self.assertIn(arc.BROKER_NAMESPACE, match)
+        self.assertEqual(match.count('request.namespace =='), 1 + match.count(
+            'request.namespace == "arc-private-'), 'delegation names one namespace')
+
     def test_network_policies_cannot_add_old_guard_access_to_nuc_scope(self):
         items = render()['foundations.json']['items']
         policies = [x for x in items if x['kind'] == 'NetworkPolicy'
@@ -540,7 +580,7 @@ class NucKvmTests(unittest.TestCase):
         # Entire pre-change output, including the existing ARC worker guard,
         # RuntimeClass, bindings, namespaces and resource limits.
         self.assertEqual(hashlib.sha256(payload).hexdigest(),
-                         '870f6f9464630caa421e3becae1810b17d199b4d4f55449d69117af6ac6d30da')
+                         'b9b35500bfa3b33f4fa7c622f78d93b78d0fdbcac0b79bd4ace094661196892f')
 
     def test_host_assets_select_complete_versioned_bundle_and_reuse_guard(self):
         directory = ROOT / 'deploy/arc-private'
