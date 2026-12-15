@@ -223,11 +223,29 @@ class LocalCITests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hosted workflow"):
             installer.render(self.root)
 
+    def test_a_manual_workflow_makes_a_vendored_bundle_reachable(self):
+        """The smoke test that calls the shipped bundle keeps it reached."""
+        self.self_hosted()
+        bundle = "toolkit-runner-smoke-" + "a" * 40 + ".yml"
+        (self.root / ".github/ci-toolkit-workflows.lock.json").write_text(
+            json.dumps({"schema": 1, "files": {f".github/workflows/{bundle}": {}}})
+        )
+        self.workflow(
+            bundle,
+            "on:\n  workflow_call:\njobs:\n  smoke:\n    runs-on: [self-hosted, ci]\n",
+        )
+        self.workflow(
+            "runner-smoke.yml",
+            "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
+            f"    uses: ./.github/workflows/{bundle}\n",
+        )
+        self.assertEqual(len(installer.render(self.root)), 3)
+
     def test_self_hosted_requires_a_caller_for_a_reusable_workflow(self):
-        """An archived reusable workflow must stay reachable from a declared file."""
+        """A reusable workflow no file calls at all is still refused."""
         self.self_hosted()
         self.workflow("reusable.yml", "on:\n  workflow_call:\njobs:\n  work:\n    runs-on: [self-hosted, ci]\n")
-        with self.assertRaisesRegex(ValueError, "not called by a declared workflow"):
+        with self.assertRaisesRegex(ValueError, "not called by any workflow"):
             installer.render(self.root)
         self.workflow(
             "auto-approve.yml",
