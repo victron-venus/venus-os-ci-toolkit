@@ -297,6 +297,29 @@ def job(labels, minutes, completed=True):
                              if completed else None)}
 
 
+class UnreadableRunTests(unittest.TestCase):
+    """One run that will not be read costs its own minutes, never the pass."""
+
+    def test_a_run_that_cannot_be_read_is_reported_and_the_month_is_still_measured(self):
+        class HalfBroken(FakeClient):
+            def jobs(self, full_name, run_id):
+                if str(run_id) == "2":
+                    raise budget.Failure("GET /repos/a/b/actions/runs/2/jobs: HTTP 502")
+                return super().jobs(full_name, run_id)
+
+        repositories = [{"full_name": "a/b", "private": False}]
+        runs = {"a/b": [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"},
+                        {"id": 2, "status": "completed", "created_at": "2026-12-01T11:00:00Z"}]}
+        jobs = {1: [job(["sengi-basic-2-ubuntu-2404"], 5)]}
+        measured = budget.measure_account(
+            HalfBroken(repositories, runs, jobs), threshold_percent=90.0,
+            since="2026-12-01T00:00:00Z", cache={}, allowances=budget.ALLOWANCES,
+            max_runs=50, repositories=repositories)
+        self.assertEqual(measured["verdicts"]["sengi"]["jobs"], 1)
+        self.assertEqual(measured["failed_runs"][0]["run"], "2")
+        self.assertIn("502", measured["failed_runs"][0]["reason"])
+
+
 class PaginationTests(unittest.TestCase):
     """A `Link: rel=next` is an absolute URL, not a path to prefix an API to."""
 
@@ -365,6 +388,16 @@ class TransientNetworkTests(unittest.TestCase):
             with self.assertRaises(budget.Failure) as caught:
                 self.client.request("GET", "/user")
         self.assertIn("after 4 attempts", str(caught.exception))
+
+    def test_a_server_error_is_retried_because_the_server_did_not_decide(self):
+        broken = budget.urllib.error.HTTPError("https://api.github.com/user", 502,
+                                              "Server Error", {}, None)
+        with unittest.mock.patch.object(budget.urllib.request, "urlopen",
+                                        side_effect=[broken, TransientNetworkTests.Response(
+                                            {"login": "victron-venus"})]), \
+                unittest.mock.patch.object(budget.time, "sleep") as slept:
+            self.assertEqual(self.client.request("GET", "/user"), {"login": "victron-venus"})
+        self.assertEqual(slept.call_count, 1)
 
     def test_an_http_status_is_not_retried_here(self):
         refused = budget.urllib.error.HTTPError("https://api.github.com/user", 401,

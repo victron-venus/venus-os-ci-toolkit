@@ -374,8 +374,15 @@ class Client:
         for attempt in range(1, attempts + 1):
             try:
                 return urllib.request.urlopen(request, timeout=self.timeout)
-            except urllib.error.HTTPError:
-                raise
+            except urllib.error.HTTPError as error:
+                # A 5xx is the server saying it did not decide, which is the same
+                # class as a dropped connection; every other status is an answer.
+                if error.code < 500 or attempt == attempts:
+                    raise
+                print("::warning title=Retrying::%s (HTTP %s); attempt %d of %d"
+                      % (request.full_url, error.code, attempt, attempts))
+                time.sleep(pause)
+                pause *= 2
             except self.TRANSIENT as error:
                 if attempt == attempts:
                     raise Failure("GET %s: %s after %d attempts"
@@ -593,6 +600,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
     if repositories is None:
         raise Failure("measure_account needs the repository list the account resolved")
     unmetered = []
+    unread = []
     pending_total = 0
     for repo in repositories:
         known = cache.setdefault(repo["full_name"], {})
@@ -610,9 +618,19 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
             pending = []
         if pending:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                for future in [pool.submit(_measure_run, client, repo["full_name"], run,
-                                           repo["private"], unmetered) for run in pending]:
-                    run_id, entry = future.result()
+                for run, future in [(run, pool.submit(_measure_run, client, repo["full_name"],
+                                                      run, repo["private"], unmetered))
+                                    for run in pending]:
+                    try:
+                        run_id, entry = future.result()
+                    except Exception as error:  # one unreadable run is not the month
+                        unread.append({"repository": repo["full_name"],
+                                       "run": str(run.get("id")),
+                                       "reason": str(error).splitlines()[0][:200]})
+                        print("::warning title=Run unread::%s run %s could not be read (%s); "
+                              "the next pass tries it again"
+                              % (repo["full_name"], run.get("id"), str(error).splitlines()[0][:120]))
+                        continue
                     known[run_id] = entry
     used, minutes, jobs, last = totals(cache, repositories)
     return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last),
@@ -622,6 +640,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
             "repositories": len(repositories),
             "complete": pending_total == 0,
             "unread_runs": pending_total,
+            "failed_runs": unread[:50],
             "api_calls": client.calls}
 
 
