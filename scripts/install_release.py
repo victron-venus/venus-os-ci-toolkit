@@ -1139,7 +1139,8 @@ def quality(policy, directory=None):
         jobs["release-contracts"] = release_contract_job(policy, directory)
         if policy.get("versioning"):
             single_source = (policy.get("version_state") or {}).get("file")
-            jobs["release-contracts"]["steps"].append(
+            steps = jobs["release-contracts"]["steps"]
+            steps.append(
                 {
                     "name": "Check every committed version field",
                     "run": (
@@ -1149,6 +1150,13 @@ def quality(policy, directory=None):
                     ),
                 }
             )
+            if single_source:
+                steps.append(
+                    {
+                        "name": "Check the base is read through the state",
+                        "run": "python3 scripts/check_base_reads.py .",
+                    }
+                )
     scope_validation_jobs(jobs, always, policy.get("single_entry_ci"))
     jobs.update(coverage_jobs(policy))
     jobs["gate"] = {
@@ -2239,6 +2247,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
     for name in (
         "version_plan",
         "version_state",
+        "check_base_reads",
         "version_fixture",
         "version_receipt",
         "apply_release_plan",
