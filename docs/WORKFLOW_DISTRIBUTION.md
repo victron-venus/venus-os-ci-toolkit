@@ -40,6 +40,14 @@ regeneration and `--check` reject content drift, untracked collisions and
 symlinks. Old generated files are removed only when their hash still matches the
 lock and no caller uses them.
 
+A `toolkit-<workflow>-<source-SHA>.yml` file that the lock does not record and
+that no caller names — the residue of an earlier render, a revert or a hand copy
+— is refused by both modes with `Unrecorded generated workflow: <path>`, and it
+is named rather than deleted. The caller and overwrite checks can only speak for
+a bundle something points at; this one speaks for the file nothing does. Delete
+it deliberately, or add it to the lock's `local` map if it carries a reviewed
+correction.
+
 A caller that needs a reviewed correction inside a generated bundle keeps that
 bundle local: it is neither pinned upstream nor tracked as generated. Declare it
 in the lock's `local` map as `{"<caller>": {"<job id>": "<generated path>"}}` and
