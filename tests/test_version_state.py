@@ -211,7 +211,7 @@ class VersionStateTests(unittest.TestCase):
             root = Path(temporary)
             outside = Path(other) / "demo-1.0.0.tar.gz"
             outside.write_bytes(b"")
-            with self.assertRaisesRegex(version_state.VersionStateError, "outside"):
+            with self.assertRaisesRegex(version_state.VersionStateError, "must be inside"):
                 version_state.confined_artifact(str(outside), root)
 
     def test_bump_refuses_a_placeholder(self):
