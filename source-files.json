@@ -657,6 +657,7 @@
   "tests/test_release_validation.py",
   "tests/test_render_change_scope.py",
   "tests/test_render_import_closure.py",
+  "tests/test_render_record.py",
   "tests/test_rendered_docs_format.py",
   "tests/test_renovate_completion_wrapper.py",
   "tests/test_renovate_post_commands.py",

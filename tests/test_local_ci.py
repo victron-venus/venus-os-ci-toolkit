@@ -23,6 +23,16 @@ def load(name):
 local = load("local_ci")
 installer = load("install_release")
 
+# What a local or self-hosted consumer render emits: the client, the runbook, the
+# Sonar settings and the record of the bytes the render delivered. Named rather
+# than counted, so a file nobody reviewed cannot arrive unnoticed.
+LOCAL_RENDER = {
+    ".github/toolkit-render.json",
+    ".sonarcloud.properties",
+    "docs/release-workflow.md",
+    "scripts/release.py",
+}
+
 
 class LocalCITests(unittest.TestCase):
     """Exercise real local commands, failure propagation and workflow removal."""
@@ -129,7 +139,7 @@ class LocalCITests(unittest.TestCase):
         files = installer.render(self.root)
         self.assertEqual(
             set(files),
-            {".sonarcloud.properties", "scripts/release.py", "docs/release-workflow.md"},
+            LOCAL_RENDER,
         )
         self.assertIn("sonar.organization=owner", files[".sonarcloud.properties"])
         self.assertIn('"self-hosted"', files["scripts/release.py"])
@@ -148,7 +158,7 @@ class LocalCITests(unittest.TestCase):
             "      ${{ (vars.CI_RUNNER_MODE == 'self-hosted') && fromJSON(vars.CI_RUNNER_LABELS) }}\n"
             "    steps:\n      - run: true\n",
         )
-        self.assertEqual(len(installer.render(self.root)), 3)
+        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
 
     def test_the_awkward_local_shape_renders_end_to_end(self):
         """One fixture for every rule the local shape touches, run through render().
@@ -218,7 +228,7 @@ class LocalCITests(unittest.TestCase):
             "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
             f"    uses: ./{bundle}\n    with:\n      profile: ci\n",
         )
-        self.assertEqual(len(installer.render(self.root)), 3)
+        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
 
     def test_a_manual_workflow_still_refuses_a_remote_it_does_not_carry(self):
         """Vendored code is the exception; a remote pin is what the rule forbids."""
@@ -277,7 +287,7 @@ class LocalCITests(unittest.TestCase):
             "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
             f"    uses: ./.github/workflows/{bundle}\n",
         )
-        self.assertEqual(len(installer.render(self.root)), 3)
+        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
 
     def test_self_hosted_requires_a_caller_for_a_reusable_workflow(self):
         """A reusable workflow no file calls at all is still refused."""
@@ -292,7 +302,7 @@ class LocalCITests(unittest.TestCase):
         )
         self.policy["validation_workflows"].append("auto-approve.yml")
         self.save()
-        self.assertEqual(len(installer.render(self.root)), 3)
+        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
 
     def test_self_hosted_render_refuses_a_hosted_quality_gate(self):
         """A leftover hosted gate would claim a status this policy does not have."""
@@ -310,7 +320,7 @@ class LocalCITests(unittest.TestCase):
         files = installer.render(self.root)
         self.assertEqual(
             set(files),
-            {".sonarcloud.properties", "scripts/release.py", "docs/release-workflow.md"},
+            LOCAL_RENDER,
         )
         self.assertIn("sonar.organization=owner", files[".sonarcloud.properties"])
         self.assertIn(
