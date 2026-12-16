@@ -268,6 +268,17 @@ class VendorWorkflowsTests(Fixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing locally patched bundle"):
             vendor.render(self.consumer, self.source)
 
+    def test_the_rendered_drift_gate_is_not_mistaken_for_a_bundle(self):
+        """`toolkit-drift.yml` shares the prefix and carries no revision, so it is no bundle."""
+        self.apply()
+        gate = self.consumer / vendor.WORKFLOWS / "toolkit-drift.yml"
+        gate.write_text("name: Toolkit vendor drift\non: {workflow_call: {}}\njobs: {}\n")
+        files, stale = vendor.render(self.consumer, self.source)
+        self.assertIn(vendor.LOCK, files)
+        self.assertFalse(stale)
+        self.assertNotIn(vendor.WORKFLOWS + "toolkit-drift.yml", files)
+        self.assertTrue(gate.is_file())
+
     def test_lock_always_carries_the_local_map(self):
         """An empty map, not a missing key, records a tree with no local patches."""
         first = self.apply()

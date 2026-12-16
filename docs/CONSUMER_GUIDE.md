@@ -539,29 +539,35 @@ consumer revision with its actual GitHub Actions checks before adoption.
 ### Vendored release files
 
 The pin also fixes the release-distribution files that the full renderer
-writes. Copy the canonical
-[`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into the
-consumer's `.github/workflows/` and call it from a declared consumer workflow. The example is `workflow_call` only,
-so GitHub does not run it on its own:
+writes. **Declare `toolkit-drift.yml` in `validation_workflows` and re-render**:
+the render writes the canonical
+[`docs/examples/toolkit-drift.yml`](examples/toolkit-drift.yml) into
+`.github/workflows/`, so the check cannot drift from the workflow it is supposed
+to run and no hand copy exists to keep in step. A hosted consumer's quality gate
+calls it in the same render. A `ci_execution: self-hosted` consumer renders no
+quality gate, so the same job arrives with its own triggers — a pull request
+against the default branch and a manual run. Only the `on:` block and the
+one-line runner differ: a `self-hosted` repository's budget can stand hosted
+compute down, so its gate runs on the control lane
+(`CI_RUNNER_CONTROL_LABELS`, hosted `ubuntu-24.04` when that variable is unset)
+exactly as the ladder's own gate does. Every job, step, timeout and permission
+stays canonical.
 
-```yaml
-jobs:
-  toolkit-drift:
-    uses: ./.github/workflows/toolkit-drift.yml
-```
-
-Keep that caller in `validation_workflows` when `ci_execution` is `local` or
-`self-hosted`; the renderer rejects an undeclared caller. The job reads
-`versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
-toolkit commit, installs its hash-locked YAML dependencies and runs
+The job reads the toolkit revision the repository records — `versioning` or
+`provenance` in `.release-policy.json`, and, for a repository that vendors the
+toolkit without a release policy at all, the `source_sha` its
+`.github/ci-toolkit-workflows.lock.json` records — checks out that exact toolkit
+commit, installs its hash-locked YAML dependencies and runs
 `--vendored-check --check`. A file that is changed, missing or partly
 migrated fails the job with exit status 1. A repository that carries a
 `.github/ci-toolkit-workflows.lock.json` then runs the pinned
 `vendor_workflows.py --check` too, so a bundle, a lock or a pinned-source digest
 table the pin left behind fails this pull request rather than the consumer's own
 suite on the next push; a repository without a lock pins the toolkit remotely,
-has nothing vendored to compare, and says so instead of passing silently. The
-check writes nothing and does not
+has nothing vendored to compare, and says so instead of passing silently. A tree
+with no `.release-policy.json` has no render to compare, and the renderer step
+says exactly that rather than failing on a missing file — the bundle comparison
+is the whole check for such a tree. The check writes nothing and does not
 change the pin. It also refuses to compare from another toolkit checkout: it reads
 the recorded revision and fails with both revisions when the running checkout is
 different. An older pin therefore reports its own revision instead of another
@@ -581,4 +587,4 @@ The pinned revision must contain `install_release.py --vendored-check`. An older
 pin fails the job with an unknown option, so adopt the workflow together with a
 pin update. The mode is read-only: it compares every consumer with its own full
 render and never writes a file. Run the check locally against the candidate pin
-before you add the caller.
+before you declare it.

@@ -248,6 +248,12 @@ def check_unrecorded_bundles(repository, directory, previous, rendered):
     """
     declared = declared_local_bundles(previous)
     for path in sorted(directory.glob("toolkit-*.yml")):
+        if not BUNDLE.fullmatch(path.name):
+            # A generated bundle's name carries the revision it was rendered
+            # from. `toolkit-drift.yml` shares the prefix and is a validator this
+            # renderer writes under its own stable name, not a bundle, so it is
+            # not this guard's subject — the same reason the caller scan skips it.
+            continue
         relative = str(path.relative_to(repository))
         if relative not in previous["files"] and relative not in declared and relative not in rendered:
             raise ValueError("Unrecorded generated workflow: " + relative)
