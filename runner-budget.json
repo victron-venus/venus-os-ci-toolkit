@@ -1,0 +1,1599 @@
+{
+  "months": {
+    "2026-12": {
+      "accounts": {
+        "4alvit": {
+          "api_calls": 4413,
+          "applied": true,
+          "complete": false,
+          "cross_check": [
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "blacksmith",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://docs.github.com/en/rest/billing/usage",
+              "endpoint": "/users/4alvit/settings/billing/usage?year=2026&month=12",
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "github-hosted",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "the billing usage report answered: GET /users/4alvit/settings/billing/usage?year=2026&month=12: HTTP 404 {\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/billing/usage#get-billing-usage-report-for-a-user\",\"status\":\"404\"}",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "unmetered",
+              "delta": null,
+              "documented": "https://docs.run.cloud/cli/latest",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "runcloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://sengi.run/docs/enterprise",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "sengi",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+              "status": "unverified",
+              "unit": "credits"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "ubicloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            }
+          ],
+          "decisions": [],
+          "providers": {
+            "blacksmith": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "blacksmith",
+                "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+                  "endpoint": null,
+                  "kind": "command"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "github-hosted": {
+              "agreement": "unverified",
+              "allowance": 2000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "github-hosted",
+                "reason": "the billing usage report answered: GET /users/4alvit/settings/billing/usage?year=2026&month=12: HTTP 404 {\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/billing/usage#get-billing-usage-report-for-a-user\",\"status\":\"404\"}",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.github.com/en/rest/billing/usage",
+                  "endpoint": "/users/4alvit/settings/billing/usage?year=2026&month=12",
+                  "kind": "github"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "runcloud": {
+              "agreement": "unverified",
+              "allowance": null,
+              "decided_by": null,
+              "decided_percent": null,
+              "decided_used": 0,
+              "decision": "unmetered",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": null,
+              "provider": {
+                "detail": {},
+                "provider": "runcloud",
+                "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.run.cloud/cli/latest",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "sengi": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "sengi",
+                "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+                "source": {
+                  "at": null,
+                  "documented": "https://sengi.run/docs/enterprise",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "credits",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "credits",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "ubicloud": {
+              "agreement": "unverified",
+              "allowance": 1250,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "ubicloud",
+                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+                  "endpoint": null,
+                  "kind": "http"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            }
+          },
+          "repositories": 40,
+          "scope": {
+            "kind": "user",
+            "name": "4alvit"
+          },
+          "unmetered": [],
+          "unread_levers": [],
+          "unread_runs": 17612
+        },
+        "ha-homelab": {
+          "api_calls": 4102,
+          "applied": true,
+          "complete": false,
+          "cross_check": [
+            {
+              "agreement": "disagree",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": 192.0,
+              "documented": "https://docs.github.com/en/rest/billing/usage",
+              "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
+              "free_minutes_excluded": 86276.0,
+              "free_repositories_excluded": 31,
+              "github": 0,
+              "provider": "github-hosted",
+              "provider_used": 192.0,
+              "read_at": "2026-12-16T14:39:19Z",
+              "reason": "",
+              "status": "read",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "blacksmith",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "unmetered",
+              "delta": null,
+              "documented": "https://docs.run.cloud/cli/latest",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "runcloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://sengi.run/docs/enterprise",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "sengi",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+              "status": "unverified",
+              "unit": "credits"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "ubicloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            }
+          ],
+          "decisions": [],
+          "providers": {
+            "blacksmith": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "blacksmith",
+                "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+                  "endpoint": null,
+                  "kind": "command"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "github-hosted": {
+              "agreement": "disagree",
+              "allowance": 2000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": 192.0,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {
+                  "free_minutes_excluded": 86276.0,
+                  "free_repositories_excluded": 31,
+                  "period": "2026-12",
+                  "private_repositories": 4,
+                  "skus": {
+                    "Actions Linux": 192.0
+                  },
+                  "unknown_skus": []
+                },
+                "provider": "github-hosted",
+                "reason": "",
+                "source": {
+                  "at": "2026-12-16T14:39:19Z",
+                  "documented": "https://docs.github.com/en/rest/billing/usage",
+                  "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
+                  "kind": "github"
+                },
+                "status": "read",
+                "unit": "minutes",
+                "used": 192.0
+              },
+              "provider_percent": 9.6,
+              "provider_used": 192.0,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "runcloud": {
+              "agreement": "unverified",
+              "allowance": null,
+              "decided_by": null,
+              "decided_percent": null,
+              "decided_used": 0,
+              "decision": "unmetered",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": null,
+              "provider": {
+                "detail": {},
+                "provider": "runcloud",
+                "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.run.cloud/cli/latest",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "sengi": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "sengi",
+                "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+                "source": {
+                  "at": null,
+                  "documented": "https://sengi.run/docs/enterprise",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "credits",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "credits",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "ubicloud": {
+              "agreement": "unverified",
+              "allowance": 1250,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "ubicloud",
+                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+                  "endpoint": null,
+                  "kind": "http"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            }
+          },
+          "repositories": 35,
+          "scope": {
+            "kind": "org",
+            "name": "ha-homelab"
+          },
+          "unmetered": [],
+          "unread_levers": [],
+          "unread_runs": 21988
+        },
+        "open-ott-play": {
+          "api_calls": 4204,
+          "applied": true,
+          "complete": false,
+          "cross_check": [
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "blacksmith",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "unmetered",
+              "delta": null,
+              "documented": "https://docs.run.cloud/cli/latest",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "runcloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://sengi.run/docs/enterprise",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "sengi",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+              "status": "unverified",
+              "unit": "credits"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "ubicloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "agree",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": 0.0,
+              "documented": "https://docs.github.com/en/rest/billing/usage",
+              "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
+              "free_minutes_excluded": 72948.0,
+              "free_repositories_excluded": 10,
+              "github": 0,
+              "provider": "github-hosted",
+              "provider_used": 0.0,
+              "read_at": "2026-12-16T14:46:29Z",
+              "reason": "",
+              "status": "read",
+              "unit": "minutes"
+            }
+          ],
+          "decisions": [],
+          "providers": {
+            "blacksmith": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "blacksmith",
+                "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+                  "endpoint": null,
+                  "kind": "command"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "github-hosted": {
+              "agreement": "agree",
+              "allowance": 2000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": 0.0,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {
+                  "free_minutes_excluded": 72948.0,
+                  "free_repositories_excluded": 10,
+                  "period": "2026-12",
+                  "private_repositories": 0,
+                  "skus": {},
+                  "unknown_skus": []
+                },
+                "provider": "github-hosted",
+                "reason": "",
+                "source": {
+                  "at": "2026-12-16T14:46:29Z",
+                  "documented": "https://docs.github.com/en/rest/billing/usage",
+                  "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
+                  "kind": "github"
+                },
+                "status": "read",
+                "unit": "minutes",
+                "used": 0.0
+              },
+              "provider_percent": 0.0,
+              "provider_used": 0.0,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "runcloud": {
+              "agreement": "unverified",
+              "allowance": null,
+              "decided_by": null,
+              "decided_percent": null,
+              "decided_used": 0,
+              "decision": "unmetered",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": null,
+              "provider": {
+                "detail": {},
+                "provider": "runcloud",
+                "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.run.cloud/cli/latest",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "sengi": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "sengi",
+                "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+                "source": {
+                  "at": null,
+                  "documented": "https://sengi.run/docs/enterprise",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "credits",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "credits",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "ubicloud": {
+              "agreement": "unverified",
+              "allowance": 1250,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {},
+                "provider": "ubicloud",
+                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+                  "endpoint": null,
+                  "kind": "http"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            }
+          },
+          "repositories": 10,
+          "scope": {
+            "kind": "org",
+            "name": "open-ott-play"
+          },
+          "unmetered": [],
+          "unread_levers": [],
+          "unread_runs": 8638
+        },
+        "victron-venus": {
+          "api_calls": 3851,
+          "applied": true,
+          "complete": false,
+          "cross_check": [
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 1596,
+              "provider": "blacksmith",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "unmetered",
+              "delta": null,
+              "documented": "https://docs.run.cloud/cli/latest",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 0,
+              "provider": "runcloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://sengi.run/docs/enterprise",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 162,
+              "provider": "sengi",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+              "status": "unverified",
+              "unit": "credits"
+            },
+            {
+              "agreement": "unverified",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": null,
+              "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+              "endpoint": null,
+              "free_minutes_excluded": null,
+              "free_repositories_excluded": null,
+              "github": 320.0,
+              "provider": "ubicloud",
+              "provider_used": null,
+              "read_at": null,
+              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "status": "unverified",
+              "unit": "minutes"
+            },
+            {
+              "agreement": "agree",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": 0.0,
+              "documented": "https://docs.github.com/en/rest/billing/usage",
+              "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
+              "free_minutes_excluded": 189950.0,
+              "free_repositories_excluded": 28,
+              "github": 0,
+              "provider": "github-hosted",
+              "provider_used": 0.0,
+              "read_at": "2026-12-16T14:21:21Z",
+              "reason": "",
+              "status": "read",
+              "unit": "minutes"
+            }
+          ],
+          "decisions": [
+            {
+              "action": "held",
+              "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
+              "provider": "blacksmith",
+              "reason": "1596 of 3000 minutes measured, 53.20% of the minutes allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "exhausted",
+              "writes": 0
+            }
+          ],
+          "providers": {
+            "blacksmith": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 53.2,
+              "decided_used": 1596,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 226,
+              "last_job": "2026-12-15T22:01:37Z",
+              "percent": 53.2,
+              "provider": {
+                "detail": {},
+                "provider": "blacksmith",
+                "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+                  "endpoint": null,
+                  "kind": "command"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 798,
+              "used": 1596
+            },
+            "github-hosted": {
+              "agreement": "agree",
+              "allowance": 2000,
+              "decided_by": null,
+              "decided_percent": 0.0,
+              "decided_used": 0,
+              "decision": "hold",
+              "delta": 0.0,
+              "jobs": 0,
+              "last_job": null,
+              "percent": 0.0,
+              "provider": {
+                "detail": {
+                  "free_minutes_excluded": 189950.0,
+                  "free_repositories_excluded": 28,
+                  "period": "2026-12",
+                  "private_repositories": 0,
+                  "skus": {},
+                  "unknown_skus": []
+                },
+                "provider": "github-hosted",
+                "reason": "",
+                "source": {
+                  "at": "2026-12-16T14:21:21Z",
+                  "documented": "https://docs.github.com/en/rest/billing/usage",
+                  "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
+                  "kind": "github"
+                },
+                "status": "read",
+                "unit": "minutes",
+                "used": 0.0
+              },
+              "provider_percent": 0.0,
+              "provider_used": 0.0,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "runcloud": {
+              "agreement": "unverified",
+              "allowance": null,
+              "decided_by": null,
+              "decided_percent": null,
+              "decided_used": 0,
+              "decision": "unmetered",
+              "delta": null,
+              "jobs": 0,
+              "last_job": null,
+              "percent": null,
+              "provider": {
+                "detail": {},
+                "provider": "runcloud",
+                "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
+                "source": {
+                  "at": null,
+                  "documented": "https://docs.run.cloud/cli/latest",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 0,
+              "used": 0
+            },
+            "sengi": {
+              "agreement": "unverified",
+              "allowance": 3000,
+              "decided_by": null,
+              "decided_percent": 5.4,
+              "decided_used": 162,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 18,
+              "last_job": "2026-12-16T13:38:36Z",
+              "percent": 5.4,
+              "provider": {
+                "detail": {},
+                "provider": "sengi",
+                "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
+                "source": {
+                  "at": null,
+                  "documented": "https://sengi.run/docs/enterprise",
+                  "endpoint": null,
+                  "kind": "none"
+                },
+                "status": "unverified",
+                "unit": "credits",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "credits",
+              "unweighted_minutes": 81,
+              "used": 162
+            },
+            "ubicloud": {
+              "agreement": "unverified",
+              "allowance": 1250,
+              "decided_by": null,
+              "decided_percent": 25.6,
+              "decided_used": 320.0,
+              "decision": "hold",
+              "delta": null,
+              "jobs": 18,
+              "last_job": "2026-12-16T13:42:00Z",
+              "percent": 25.6,
+              "provider": {
+                "detail": {},
+                "provider": "ubicloud",
+                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "source": {
+                  "at": null,
+                  "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+                  "endpoint": null,
+                  "kind": "http"
+                },
+                "status": "unverified",
+                "unit": "minutes",
+                "used": null
+              },
+              "provider_percent": null,
+              "provider_used": null,
+              "threshold_percent": 90.0,
+              "unit": "minutes",
+              "unweighted_minutes": 100,
+              "used": 320.0
+            }
+          },
+          "repositories": 30,
+          "scope": {
+            "kind": "org",
+            "name": "victron-venus"
+          },
+          "unmetered": [
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49811245612"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49725069122"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49725069309"
+            },
+            {
+              "job": "Change scope",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49807076262"
+            },
+            {
+              "job": "prepare",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49807076262"
+            },
+            {
+              "job": "Proven quality gate",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49807076262"
+            },
+            {
+              "job": "checks / Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49807076262"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720477502"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720485453"
+            },
+            {
+              "job": "request-review / Request CodeRabbit Review",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720476806"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720476789"
+            },
+            {
+              "job": "Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720477033"
+            },
+            {
+              "job": "CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49720477033"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713107676"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713108152"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49708391905"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49708391673"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49705387886"
+            },
+            {
+              "job": "Change scope",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "prepare",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "Proven quality gate",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "checks / Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "checks / CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "Release gate",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49713098041"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701596892"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701596935"
+            },
+            {
+              "job": "CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49705388037"
+            },
+            {
+              "job": "Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49705388037"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701465571"
+            },
+            {
+              "job": "request-review / Request CodeRabbit Review",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701457898"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701457736"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663995043"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701457719"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663994677"
+            },
+            {
+              "job": "Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701457771"
+            },
+            {
+              "job": "CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49701457771"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49658402504"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49656670487"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49656289943"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49654532225"
+            },
+            {
+              "job": "CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49656289574"
+            },
+            {
+              "job": "Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49656289574"
+            },
+            {
+              "job": "Change scope",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "prepare",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "Proven quality gate",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "checks / CI configuration contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "checks / Release tooling contracts",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "Release gate",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49663980285"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49654151550"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "self-hosted",
+                "jit-ci-dbus-mqtt-battery"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/dbus-mqtt-battery",
+              "run": "49654134625"
+            }
+          ],
+          "unread_levers": [],
+          "unread_runs": 19551
+        }
+      }
+    }
+  },
+  "schema": 1
+}
