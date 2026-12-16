@@ -28,6 +28,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runner_selection import metadata_labels, render_consumer, runner_labels  # pylint: disable=wrong-import-position
 import release_validation  # pylint: disable=wrong-import-position
+import source_revision  # pylint: disable=wrong-import-position
 import release_fuzz  # pylint: disable=wrong-import-position
 import release_signing_workflow  # pylint: disable=wrong-import-position
 import release_gh_workflow  # pylint: disable=wrong-import-position
@@ -2929,18 +2930,16 @@ def render_release_inventory(directory: Path) -> dict[str, str]:
 
 
 def toolkit_revision() -> str | None:
-    """Return this toolkit checkout's commit, or None when it is not proven."""
+    """Return the revision this toolkit tree is, or None when it states none.
+
+    A released source archive is a supported shape - it is what a consumer
+    unpacks - and it is not a checkout, so git cannot name it. The packager
+    states the revision it built from inside the archive, and a render taken
+    there records that; a tree that states nothing still cannot be recorded.
+    """
     if not (ROOT / "source-files.json").is_file():
         return None
-    try:
-        completed = subprocess.run(  # nosec B603,B607 -- fixed argv without a shell
-            ["git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD"],
-            check=True, capture_output=True, text=True, timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    revision = completed.stdout.strip()
-    return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
+    return source_revision.current(ROOT)
 
 
 def recorded_revision(directory: Path) -> str | None:
@@ -3392,14 +3391,17 @@ def render_record(files: dict[str, str], revision: str | None = None) -> str:
 
     A consumer cannot tell render output from a copy somebody carried in unless
     the producer says which files it wrote and which bytes it wrote for them:
-    that is this record. `revision` defaults to the toolkit checkout the render
-    runs from, so the same call that writes the files writes their provenance.
+    that is this record. `revision` defaults to the toolkit tree the render runs
+    from - a checkout's own commit, or the revision a released archive states it
+    was built from - so the same call that writes the files writes their
+    provenance.
     """
     revision = revision or toolkit_revision()
     if revision is None:
         raise ValueError(
             "Cannot record a render without the revision it came from: run the "
-            "renderer from the toolkit checkout, or name the revision"
+            "renderer from the toolkit checkout or an unpacked source archive, "
+            "or name the revision"
         )
     record = {
         "schema": 1,
