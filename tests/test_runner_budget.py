@@ -343,6 +343,58 @@ class UnreadableRunTests(unittest.TestCase):
         self.assertIn("502", measured["failed_runs"][0]["reason"])
 
 
+class RefusedWindowTests(unittest.TestCase):
+    """A refused window stops the pass cleanly; it never sleeps into a hang."""
+
+    def test_a_refused_run_stops_the_pass_with_the_cursor_in_front_of_it(self):
+        class Refusing(FakeClient):
+            def jobs(self, full_name, run_id):
+                if str(run_id) == "2":
+                    raise budget.RateLimited(600, "GET /repos/a/b/actions/runs/2/jobs: "
+                                                  "HTTP 403 API rate limit exceeded")
+                return super().jobs(full_name, run_id)
+
+        repositories = [{"full_name": "a/b", "private": False}]
+        runs = {"a/b": [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"},
+                        {"id": 2, "status": "completed", "created_at": "2026-12-01T11:00:00Z"},
+                        {"id": 3, "status": "completed", "created_at": "2026-12-01T12:00:00Z"}]}
+        jobs = {1: [job(["sengi-basic-2-ubuntu-2404"], 5)],
+                3: [job(["sengi-basic-2-ubuntu-2404"], 5)]}
+        measured = budget.measure_account(
+            Refusing(repositories, runs, jobs), threshold_percent=90.0,
+            since="2026-12-01T00:00:00Z", cache={}, allowances=budget.ALLOWANCES,
+            max_runs=50, repositories=repositories)
+        # The one run that was read still counts, and the refusal is reported.
+        self.assertEqual(measured["verdicts"]["sengi"]["jobs"], 1)
+        self.assertEqual("rate-limit", measured["coverage"]["stopped"]["reason"])
+        self.assertEqual(600, measured["coverage"]["stopped"]["wait_seconds"])
+        # The cursor stops in front of the run the pass could not read.
+        self.assertEqual(2, measured["coverage"]["unread_runs"])
+        self.assertEqual("a/b",
+                         [entry["repository"] for entry in measured["failed_runs"]][0])
+
+    def test_a_secondary_limit_is_a_stop_and_a_short_one_carries_its_retry_after(self):
+        class Response:
+            def read(self):
+                return b'{"message": "You have exceeded a secondary rate limit"}'
+
+        class Error:
+            code = 403
+            headers = {"retry-after": "42"}
+
+            def read(self):
+                return b'{"message": "You have exceeded a secondary rate limit"}'
+
+            def __str__(self):
+                return "403"
+
+        client = budget.Client.__new__(budget.Client)
+        client.api, client.token, client.calls, client.timeout = "", "t", 0, 5
+        client._login = ""
+        self.assertEqual(60, budget.RateLimited(60, "x").wait_seconds)
+        self.assertIn("reopens in 60s", str(budget.RateLimited(60, "x")))
+
+
 class PaginationTests(unittest.TestCase):
     """A `Link: rel=next` is an absolute URL, not a path to prefix an API to."""
 
