@@ -656,7 +656,17 @@ exactly this way. That is the third occurrence of the same shape: `libzstd` on
 2026-12-07, the security pocket on 2026-12-16, and whichever package the image adds
 next. The structural answer is to stop installing into the worker's own package
 database at all; that is a redesign of this lane rather than a re-lock, and it is
-recorded here as its next step rather than started.
+recorded here as its next step rather than started. What it would buy, and its
+trigger: it removes the dependency above, so a hosted image that begins
+preinstalling a package pinning any base version this closure moves would stop
+being able to fail the install — today that package is the trigger and the job
+stops at `E: Packages need to be removed but remove is disabled`, tomorrow it
+would be installed beside the closure instead. What it costs: the build would run
+inside a container or an isolated root rather than in the worker's own `/`, so
+every step that reaches the host — the compiler invocation, the scanner on the
+installed tree, the recorded `dpkg-query` closure in the evidence — has to read
+from that root, and the lane loses the property that its evidence describes the
+machine that produced it.
 
 `--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade, package
 removal, wildcard or scanner rule changed.
