@@ -9,9 +9,9 @@
      "sha256": "20fe24188bf8499ff334d56b34eb6e55178c8aaf2fc059d6d1fc512db90086f8"
     },
     "deploy/arc-private/Dockerfile": {
-     "bytes": 3561,
+     "bytes": 3584,
      "mode": "100644",
-     "sha256": "13475a7697349b6ae4876a128f72bc58e7f2ca0755207f3975fd4e4f80fe9761"
+     "sha256": "24806ad91e9aba939494064b340b6463097295c3296ed7e299e3a993c74bd83e"
     },
     "deploy/arc-private/Dockerfile.dockerignore": {
      "bytes": 474,
