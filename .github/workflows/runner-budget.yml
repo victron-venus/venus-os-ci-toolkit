@@ -255,6 +255,18 @@ jobs:
         env:
           APPLY: ${{ inputs.dry_run && 'false' || 'true' }}
           CACHE: ${{ runner.temp }}/runner-budget-cache.json
+          # The providers' own counts, where a provider publishes one. Each is a
+          # secret because it is a credential, and each is paired with the account
+          # it belongs to, because one project's month must never stand another
+          # account's tier down. An unset value is not a failure: the tier is
+          # recorded as `unverified` with the reason and the pass decides on the
+          # GitHub figure alone.
+          UBICLOUD_API_TOKEN: ${{ secrets.UBICLOUD_API_TOKEN }}
+          UBICLOUD_PROJECT_ID: ${{ vars.UBICLOUD_PROJECT_ID }}
+          UBICLOUD_ACCOUNT: ${{ vars.UBICLOUD_ACCOUNT }}
+          UBICLOUD_API_URL: ${{ vars.UBICLOUD_API_URL }}
+          BLACKSMITH_ORG_TOKEN: ${{ secrets.BLACKSMITH_ORG_TOKEN }}
+          BLACKSMITH_ORG: ${{ vars.BLACKSMITH_ORG }}
         run: |
           set -euo pipefail
           arguments=(measure --accounts "$ACCOUNTS" --ledger "$LEDGER"
@@ -298,21 +310,52 @@ jobs:
           for account, report in sorted(document["months"][name]["accounts"].items()):
               print("**%s** (%s)" % (account, report.get("scope", {}).get("kind", "?")))
               print("")
-              print("| provider | used | allowance | percent | decision |")
-              print("| --- | --- | --- | --- | --- |")
+              print("| provider | GitHub's job records | the provider's own count | "
+                    "allowance | decision | decided by |")
+              print("| --- | --- | --- | --- | --- | --- |")
               for provider, verdict in sorted(report.get("providers", {}).items()):
-                  print("| %s | %s %s | %s | %s | %s |" % (
+                  reading = verdict.get("provider") or {}
+                  if reading.get("status") == "read":
+                      own = "%s %s (%.2f%%)" % (verdict["provider_used"], verdict["unit"],
+                                                verdict["provider_percent"])
+                  elif reading.get("status") == "not-offered":
+                      own = "not published"
+                  else:
+                      own = "**unverified**"
+                  print("| %s | %s %s (%s) | %s | %s | %s | %s |" % (
                       provider, verdict["used"], verdict["unit"],
-                      verdict["allowance"] if verdict["allowance"] is not None else "unmetered",
                       ("%.2f%%" % verdict["percent"]) if verdict["percent"] is not None else "-",
-                      verdict["decision"]))
+                      own,
+                      verdict["allowance"] if verdict["allowance"] is not None else "unmetered",
+                      verdict["decision"], verdict.get("decided_by") or "-"))
+              # The two counts side by side is the point of the cross-check, so a
+              # disagreement leads and an unread provider says why it is unread.
+              for row in report.get("cross_check") or []:
+                  unit = row["unit"]
+                  if row["agreement"] == "disagree":
+                      print("")
+                      print("* **%s: the two counts disagree** — %s %s summed from GitHub's job "
+                            "records, %s %s reported by the provider (%s), a margin of %+g %s. "
+                            "The larger count decides, so this tier reads `%s`."
+                            % (row["provider"], row["github"], unit, row["provider_used"], unit,
+                               row["read_at"] or "an unrecorded instant", row["delta"] or 0,
+                               unit, row["decision"]))
+                  elif row["agreement"] == "unverified":
+                      print("* %s: the provider's own count is **unverified** — %s"
+                            % (row["provider"], row["reason"]))
+                  else:
+                      print("* %s: both counts agree (%s %s here, %s %s from the provider)"
+                            % (row["provider"], row["github"], unit, row["provider_used"], unit))
               for entry in report.get("unread_levers", []):
                   print("* could not read `%s`: %s" % (
                       entry["lever"], entry["reason"].splitlines()[0]))
               for decision in report.get("decisions", []):
-                  print("* %s: `%s` -> `%s` (%s, %d writes)" % (
-                      decision["provider"], decision["lever"], decision["value"],
-                      decision["reason"], decision.get("writes", 0)))
+                  # The action is printed beside the value: `block` with a lever
+                  # that already reads exhausted writes nothing, and a reader who
+                  # saw only the value would think it had.
+                  print("* %s: %s `%s` -> `%s` (%s, %d writes)" % (
+                      decision["provider"], decision["action"], decision["lever"],
+                      decision["value"], decision["reason"], decision.get("writes", 0)))
               print("")
           PY_SUMMARY
 
