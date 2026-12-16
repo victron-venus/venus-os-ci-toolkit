@@ -541,18 +541,28 @@ def github_hosted_reading(client, account, kind, private_names, *, at=None, mont
 
 
 def _invoice_money(invoice):
-    """The money the invoice itself names, and what its runner lines cost.
+    """The money the invoice itself names, and what its lines cost.
 
     The allowance is written in minutes and the invoice in dollars, so both are
-    kept: the dollars are the month as charged, the minutes are what stands the
+    kept: the dollars are the month as billed, the minutes are what stands the
     tier down, and a reader can put the two beside the job records.
+
+    `total` is not the spend. It is what is left to charge after any credit, so
+    a month wholly covered by the monthly credit reports `total: 0` and
+    `charge_amount_cents: 0` while carrying real usage — quoting it would report
+    zero spend for the busiest month of the year. `spent_usd` is the month as
+    billed (`subtotal`, or the sum of the line costs when no subtotal is
+    published), and that is the figure to quote.
     """
     money = {key: invoice[key] for key in UBICLOUD_INVOICE_MONEY
              if invoice.get(key) is not None}
-    runner = [item for item in invoice.get("items") or []
+    items = invoice.get("items") or []
+    runner = [item for item in items
               if str(item.get("resource_type") or "") == UBICLOUD_RUNNER_TYPE]
     money["runner_items"] = len(runner)
     money["runner_cost"] = round(sum(float(item.get("cost") or 0) for item in runner), 4)
+    money["item_cost"] = round(sum(float(item.get("cost") or 0) for item in items), 4)
+    money["spent_usd"] = round(float(money.get("subtotal") or money["item_cost"]), 4)
     return money
 
 
