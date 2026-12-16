@@ -22,9 +22,11 @@ on, the second it started, the second it finished, and the runner that took it.
    is written in.
 
 That measurement is exact from our side, it works for a personal account as well
-as an organisation, and it depends on nothing but the scheduler. A provider that
-publishes a usage endpoint is a cross-check at best, never the source: the figure
-that decides a block is the figure GitHub will bill.
+as an organisation, and it depends on nothing but the scheduler. It is also only
+one side of the month: a provider may count a job differently, or count usage
+GitHub never recorded, so where a provider publishes its own figure this pass
+reads that too and records both. See [the provider's own
+count](#the-providers-own-count) for the rule that decides between them.
 
 Two caveats are worth stating plainly.
 
@@ -35,6 +37,83 @@ Two caveats are worth stating plainly.
   times the standard rate, so an account with premium enabled consumes 1.6 times
   the ledger's figure. The 90% threshold carries that margin; turning premium off
   in the account settings removes the difference.
+
+## The provider's own count
+
+GitHub's job records are what this pass can always get. They are not what the
+provider billed. So each tier that publishes a usage count is read as well, and
+the pass records two figures per tier: `used` from GitHub's job records and
+`provider.used` from the provider, with the endpoint it read and the instant it
+answered.
+
+**Whichever figure is higher decides.** A provider that counted more than we
+could see is a fact about the month — a job GitHub recorded as one minute and the
+provider as two, a machine size we weighted wrong, usage from a lane no
+repository of ours names — and averaging it away would spend an allowance that is
+already gone. Both directions apply: the provider cannot loosen a block the job
+records call for, and the job records cannot loosen one the provider calls for.
+The two figures are `agree` within a minute or 2% of each other, and anything
+else is reported as the disagreement it is, at the top of the summary.
+
+| tier | what is published | what it takes | where it is read |
+| --- | --- | --- | --- |
+| Ubicloud | REST (Beta): `GET /project/{project_id}/billing/invoice/current` — month-to-date line items with `resource_type`, `resource_family` (the machine size), `amount`, `duration` and `cost` | `UBICLOUD_API_TOKEN` (project personal access token, created on the project's **Tokens** page in `console.ubicloud.com`) and `UBICLOUD_PROJECT_ID` (`pj…`) | `scripts/runner_budget.py`, weighted by size from `resource_family` |
+| Blacksmith | no HTTP usage API; the CLI is the documented programmatic path — `blacksmith usage --start-time … --format json` ("billable minutes, billing minutes, runtime minutes, estimated cost") | `BLACKSMITH_ORG_TOKEN` (`blacksmith org-token create --label …`, organisation admin only) with the CLI installed on the runner, and `BLACKSMITH_ORG` | the same script, through the CLI |
+| sengi | **nothing**: `api.sengi.run` documents two reads only, the audit log and the team list. Credits, the spending cap and the invoices are dashboard pages | — | nothing to read; the tier is recorded `unverified` |
+
+Three facts about the Ubicloud read that the code depends on:
+
+- runner usage lands as one line item per machine size with
+  `resource_type: GitHubRunnerMinutes`, so the minutes are summed from those
+  items only — an invoice also carries VMs and storage;
+- a record billed by amount carries its **minutes** in `amount` and a duration of
+  `1`, which is why the read takes the larger of the two and never assumes the
+  smaller unit;
+- `resource_family` is the size (`standard-2`, `standard-4`), so a 4-vCPU minute
+  counts as two of the 2-vCPU minutes the allowance is written in. A line item
+  whose size this pass cannot place is refused rather than weighted as one, and
+  an invoice that is *entirely* such items is `unverified` with the sizes named.
+
+A credential belongs to one project or organisation, so each is paired with the
+account it measures: `UBICLOUD_ACCOUNT` and `BLACKSMITH_ORG`. A pass never reads
+one account's provider figure against another account's repositories, and a
+credential whose owning account is unset is reported rather than assumed — a
+block written from the wrong account's month is worse than no cross-check.
+
+The Blacksmith read needs its CLI on the runner, and this workflow does not
+install one: the only documented install is a `curl | sh` script, and a pass that
+pipes an unpinned installer into a shell to save a cross-check is a worse trade
+than an `unverified` line. Install it at a verified revision on the lane that runs
+the pass, add the token, and the read starts working with no code change.
+
+`UBICLOUD_API_URL` exists for a self-hosted Ubicloud, which answers on its own
+host; the ledger records the endpoint it actually read.
+
+### When a provider cannot be read
+
+No documented endpoint, no credential, an HTTP error, a CLI that refuses, an
+answer in a shape that names none of its documented totals — each of these is
+recorded as `unverified` **with the reason**, and the pass carries on and decides
+on the GitHub figure. Three rules keep that honest:
+
+- an unverified provider is never read as zero. A credential that is missing must
+  not look like a month with no usage, because that is exactly the spend this
+  exists to catch;
+- a provider that reports 0 while GitHub recorded usage is `unverified`, not
+  `agree`, so a provider that has not counted the month yet cannot vouch for it;
+- the summary and the ledger state, per tier, which sources were read and whether
+  they agreed. An unread provider is a line in the report, not a silence.
+
+GitHub's own hosted minutes are deliberately **not** cross-checked yet. The
+legacy `GET /orgs/{org}/settings/billing/actions` endpoint was withdrawn (it now
+answers `HTTP 410 This endpoint has been moved`), and its documented replacement,
+`GET /organizations/{org}/settings/billing/usage`, reports free public-repository
+usage as ordinary minute rows whose dollars are discounted to zero — on
+`victron-venus` in December 2026 it reported 152,403 Actions Linux minutes with a
+net of `$0.00`, because those repositories are public. Summing that would stand
+the hosted rung down for spending nothing, which is the trap described under
+[what a minute costs](#what-a-minute-costs-per-provider). That check needs a
+figure that separates billed minutes from free ones before it can be added.
 
 ## What a minute costs, per provider
 
@@ -61,12 +140,15 @@ do not carry over; so is Ubicloud's month, and so is the reset.
 
 `measure` writes two things and `reset` writes one:
 
-- **Block.** When a provider's measured usage is at or over the threshold — 90%
-  by default, `--threshold` or the dispatch's `threshold_percent` to move it — the
+- **Block.** When a provider's usage is at or over the threshold — 90% by
+  default, `--threshold` or the dispatch's `threshold_percent` to move it — the
   job writes `exhausted` to that provider's lever at the organisation level *and*
-  at every repository in the account. Both levels, because GitHub resolves a
-  repository value ahead of an organisation one: a block written only at the top
-  is defeated by any repository that carries its own lever.
+  at every repository in the account. The usage that crosses may be either figure:
+  the minutes summed from GitHub's job records or the provider's own count, and
+  the reason names both when both are readable. Both levels are written, because
+  GitHub resolves a repository value ahead of an organisation one: a block
+  written only at the top is defeated by any repository that carries its own
+  lever.
 - **Hold.** A provider under its threshold is left exactly as it is. A
   measurement never restores a lever, because a person may have stood that
   provider down deliberately and a scheduled job must not overrule them.
@@ -128,8 +210,22 @@ by that job alone: a scheduled job never pushes to the default branch.
           "providers": {
             "sengi": {"unit": "credits", "allowance": 3000, "used": 2712,
                       "unweighted_minutes": 2404, "percent": 90.4,
+                      "provider": {"status": "unverified", "used": null,
+                                   "source": {"kind": "none",
+                                              "documented": "https://sengi.run/docs/enterprise"},
+                                   "reason": "Sengi publishes no usage, billing or credit endpoint…"},
+                      "provider_used": null, "provider_percent": null, "delta": null,
+                      "agreement": "unverified", "decided_by": "github",
+                      "decided_used": 2712, "decided_percent": 90.4,
                       "threshold_percent": 90.0, "decision": "block"}
           },
+          "cross_check": [
+            {"provider": "ubicloud", "unit": "minutes", "github": 30, "provider_used": 1200,
+             "status": "read", "agreement": "disagree", "delta": 1170, "decision": "block",
+             "decided_by": "provider",
+             "endpoint": "https://api.ubicloud.com/project/pj…/billing/invoice/current",
+             "read_at": "2026-12-16T03:18:04Z", "reason": ""}
+          ],
           "decisions": [
             {"provider": "sengi", "lever": "CI_RUNNER_SENGI_BUDGET",
              "action": "block", "value": "exhausted", "writes": 31,

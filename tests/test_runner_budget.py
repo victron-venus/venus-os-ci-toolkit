@@ -680,5 +680,296 @@ class ScopeTests(unittest.TestCase):
                          {"kind": "user", "name": "4alvit", "levels": 1})
 
 
-if __name__ == "__main__":
-    unittest.main()
+class ProviderResponse:
+    """One HTTP answer, as the reading functions consume it."""
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *rest):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode()
+
+
+class ProviderReadingTests(unittest.TestCase):
+    """Each provider's own count: read where one is published, named where not."""
+
+    # The documented invoice shape: every line item names a resource type, the
+    # size it billed and its usage. The VmVCpu line is there because an invoice
+    # carries more than runners and summing the wrong rows would over-count.
+    INVOICE = {"items": [
+        {"resource_type": "GitHubRunnerMinutes", "resource_family": "standard-2",
+         "amount": 900, "duration": 1, "cost": 1.125},
+        {"resource_type": "GitHubRunnerMinutes", "resource_family": "standard-4",
+         "amount": 200, "duration": 1, "cost": 0.5},
+        {"resource_type": "VmVCpu", "resource_family": "standard-4",
+         "amount": 4, "duration": 100, "cost": 1.0},
+    ]}
+
+    def test_a_ubicloud_invoice_is_weighted_by_the_machine_it_billed(self):
+        # 900 minutes at 2 vCPU plus 200 at 4 vCPU is 900 + 400 of the 2-vCPU
+        # minutes the allowance counts; the VM line is not runner usage.
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(self.INVOICE))
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 1300.0)
+        self.assertEqual(reading["detail"]["sizes"], {"standard-2": 900.0, "standard-4": 200.0})
+
+    def test_a_ubicloud_read_records_the_endpoint_and_the_instant_it_answered(self):
+        reading = budget.ubicloud_reading(
+            "a-token", "pj1", at="2026-12-16T02:00:00Z",
+            opener=lambda _request: ProviderResponse(self.INVOICE))
+        self.assertEqual(reading["source"]["endpoint"],
+                         "https://api.ubicloud.com/project/pj1/billing/invoice/current")
+        self.assertEqual(reading["source"]["at"], "2026-12-16T02:00:00Z")
+        self.assertIn("get-the-current-invoice", reading["source"]["documented"])
+        # The token authorises the read and is never written into the ledger.
+        self.assertNotIn("a-token", json.dumps(reading))
+
+    def test_a_refused_ubicloud_read_is_unverified_with_the_status_it_got(self):
+        def refuse(_request):
+            raise budget.urllib.error.HTTPError(
+                "https://api.ubicloud.com/project/pj1/billing/invoice/current", 401,
+                "Unauthorized", {}, None)
+        reading = budget.ubicloud_reading("bad", "pj1", opener=refuse)
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIsNone(reading["used"])
+        self.assertIn("HTTP 401", reading["reason"])
+
+    def test_a_wire_that_does_not_answer_is_unverified_rather_than_fatal(self):
+        def drop(_request):
+            raise budget.urllib.error.URLError("timed out")
+        reading = budget.ubicloud_reading("a-token", "pj1", opener=drop)
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("did not answer", reading["reason"])
+
+    def test_runner_line_items_naming_no_published_size_are_unverified(self):
+        # Weighting an unplaceable size as 1 would silently halve a 4-vCPU month.
+        invoice = {"items": [{"resource_type": "GitHubRunnerMinutes",
+                              "resource_family": "premium-4", "amount": 500, "duration": 1}]}
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("premium-4", reading["reason"])
+
+    def test_sengi_says_plainly_that_it_publishes_no_usage_endpoint(self):
+        reading = budget.sengi_reading()
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("no usage, billing or credit endpoint", reading["reason"])
+        self.assertEqual(reading["source"]["documented"], "https://sengi.run/docs/enterprise")
+
+    def test_a_missing_credential_names_the_secret_and_where_it_is_created(self):
+        reading = budget.provider_reading("ubicloud", "victron-venus",
+                                          environ={"UBICLOUD_ACCOUNT": "victron-venus"})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("UBICLOUD_API_TOKEN", reading["reason"])
+        self.assertIn("Tokens page", reading["reason"])
+
+    def test_a_missing_project_says_which_variable_is_missing(self):
+        reading = budget.provider_reading(
+            "ubicloud", "victron-venus",
+            environ={"UBICLOUD_ACCOUNT": "victron-venus", "UBICLOUD_API_TOKEN": "a-token"})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("UBICLOUD_PROJECT_ID", reading["reason"])
+
+    def test_a_credential_of_another_account_never_cross_checks_this_one(self):
+        # Blocking ha-homelab on victron-venus's project would be a wrong answer
+        # wearing a right one's clothes, so the read is refused by name.
+        def never(_request):
+            raise AssertionError("no read may happen for another account's credential")
+        reading = budget.provider_reading(
+            "ubicloud", "ha-homelab",
+            environ={"UBICLOUD_ACCOUNT": "victron-venus", "UBICLOUD_API_TOKEN": "a-token",
+                     "UBICLOUD_PROJECT_ID": "pj1"}, opener=never)
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("belongs to victron-venus", reading["reason"])
+
+    def test_a_credential_that_says_no_account_is_not_guessed_onto_one(self):
+        reading = budget.provider_reading(
+            "ubicloud", "victron-venus",
+            environ={"UBICLOUD_API_TOKEN": "a-token", "UBICLOUD_PROJECT_ID": "pj1"})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("UBICLOUD_ACCOUNT", reading["reason"])
+
+    def test_the_blacksmith_reading_takes_the_largest_documented_total(self):
+        answered = {"billable_minutes": 1234, "runtime_minutes": 900, "estimated_cost": 4.9}
+
+        def run(argv, stdin, timeout):
+            return "signed in\n" if "auth" in argv else json.dumps(answered)
+
+        reading = budget.provider_reading(
+            "blacksmith", "victron-venus",
+            environ={"BLACKSMITH_ORG": "victron-venus", "BLACKSMITH_ORG_TOKEN": "a-token"},
+            run=run)
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 1234.0)
+        self.assertEqual(reading["detail"]["read_from"], "billable_minutes")
+        self.assertIn("blacksmith usage", reading["source"]["endpoint"])
+
+    def test_a_blacksmith_answer_in_an_unknown_shape_is_unverified_not_zero(self):
+        def run(_argv, _stdin, _timeout):
+            return json.dumps({"columns": ["date", "vcpu"], "rows": []})
+
+        reading = budget.blacksmith_reading("a-token", "victron-venus", run=run)
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIsNone(reading["used"])
+        self.assertIn("columns", reading["reason"])
+
+    def test_a_blacksmith_cli_that_refuses_is_unverified_with_what_it_said(self):
+        def run(_argv, _stdin, _timeout):
+            raise budget.Failure("`blacksmith auth` exited 1: token not an organisation admin")
+
+        reading = budget.blacksmith_reading("a-token", "victron-venus", run=run)
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("organisation admin", reading["reason"])
+
+    def test_every_tier_says_where_its_count_would_come_from_or_why_there_is_none(self):
+        # A tier with no entry would silently report nothing at all, which reads
+        # the same as a provider that counted zero.
+        for tier in budget.PROVIDERS:
+            self.assertIn(tier, budget.PROVIDER_SOURCES)
+            source = budget.PROVIDER_SOURCES[tier]
+            self.assertTrue(source.get("documented"), tier)
+            if source["kind"] == "none":
+                self.assertTrue(source.get("reason"), tier)
+
+    def test_the_hosted_tier_names_the_withdrawn_endpoint_rather_than_guessing(self):
+        reading = budget.provider_reading("github-hosted", "victron-venus", environ={})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("HTTP 410", reading["reason"])
+        self.assertIn("billing/usage", reading["source"]["documented"])
+
+    def test_a_missing_blacksmith_credential_is_unverified_with_where_to_mint_one(self):
+        reading = budget.provider_reading("blacksmith", "victron-venus",
+                                          environ={"BLACKSMITH_ORG": "victron-venus"})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("BLACKSMITH_ORG_TOKEN", reading["reason"])
+        self.assertIn("org-token create", reading["reason"])
+
+
+class MostRestrictiveTests(unittest.TestCase):
+    """Both figures decide, and they decide the same way round."""
+
+    def verdicts(self, used, reading, allowance=1250.0, threshold=90.0):
+        allowances = {provider: dict(entry) for provider, entry in budget.ALLOWANCES.items()}
+        allowances["ubicloud"]["allowance"] = allowance
+        return budget.verdicts_from(used, {provider: 0 for provider in budget.ALLOWANCES},
+                                    threshold, allowances, readings={"ubicloud": reading})
+
+    def read(self, used):
+        return {"provider": "ubicloud", "status": "read", "used": used, "unit": "minutes",
+                "source": {"kind": "http", "endpoint": "https://api.ubicloud.com/project/pj1/"
+                                                          "billing/invoice/current",
+                           "at": "2026-12-16T02:00:00Z"},
+                "reason": "", "detail": {}}
+
+    def test_the_provider_stands_a_tier_down_where_github_reads_far_under(self):
+        # 1200 of 1250 is the provider at 96%; GitHub's own records say 30
+        # minutes. The provider counting more is the fact that decides.
+        verdict = self.verdicts({"ubicloud": 30}, self.read(1200))["ubicloud"]
+        self.assertEqual(verdict["decision"], "block")
+        self.assertEqual(verdict["decided_by"], "provider")
+        self.assertEqual(verdict["decided_used"], 1200)
+        self.assertEqual(verdict["decided_percent"], 96.0)
+        self.assertEqual(verdict["percent"], 2.4)
+        self.assertEqual(verdict["agreement"], "disagree")
+
+    def test_github_standing_a_tier_down_is_not_loosened_by_a_smaller_provider(self):
+        verdict = self.verdicts({"ubicloud": 1200}, self.read(10))["ubicloud"]
+        self.assertEqual(verdict["decision"], "block")
+        self.assertEqual(verdict["decided_by"], "github")
+        self.assertEqual(verdict["used"], 1200)
+
+    def test_both_figures_over_the_threshold_are_reported_as_both(self):
+        verdict = self.verdicts({"ubicloud": 1200}, self.read(1210))["ubicloud"]
+        self.assertEqual(verdict["decided_by"], "github+provider")
+        self.assertEqual(verdict["agreement"], "agree")
+
+    def test_an_unverified_provider_decides_nothing_and_is_never_read_as_zero(self):
+        verdict = self.verdicts({"ubicloud": 30}, budget.sengi_reading())["ubicloud"]
+        self.assertEqual(verdict["decision"], "hold")
+        self.assertIsNone(verdict["decided_by"])
+        self.assertIsNone(verdict["provider_used"])
+        self.assertEqual(verdict["agreement"], "unverified")
+        self.assertEqual(verdict["used"], 30)
+
+    def test_a_provider_reporting_zero_while_github_measured_usage_is_unverified(self):
+        verdict = self.verdicts({"ubicloud": 300}, self.read(0))["ubicloud"]
+        self.assertEqual(verdict["agreement"], "unverified")
+        self.assertIsNone(verdict["provider_used"])
+        self.assertIn("0 minutes", verdict["provider"]["reason"])
+
+    def test_a_minute_of_drift_between_two_clocks_is_agreement(self):
+        self.assertEqual(self.verdicts({"ubicloud": 300}, self.read(300))["ubicloud"]
+                         ["agreement"], "agree")
+        self.assertEqual(self.verdicts({"ubicloud": 300}, self.read(303))["ubicloud"]
+                         ["agreement"], "agree")
+        self.assertEqual(self.verdicts({"ubicloud": 300}, self.read(400))["ubicloud"]
+                         ["agreement"], "disagree")
+
+    def test_the_disagreement_is_the_first_line_of_the_report(self):
+        verdicts = self.verdicts({"ubicloud": 30}, self.read(1200))
+        verdicts.update({name: verdict for name, verdict in budget.verdicts_from(
+            {}, {}, 90.0, readings={"sengi": budget.sengi_reading()}).items()
+            if name == "sengi"})
+        rows = budget.cross_check(verdicts)
+        self.assertEqual(rows[0]["provider"], "ubicloud")
+        self.assertEqual(rows[0]["agreement"], "disagree")
+        self.assertEqual(rows[0]["github"], 30)
+        self.assertEqual(rows[0]["provider_used"], 1200)
+        self.assertIn("billing/invoice/current", rows[0]["endpoint"])
+        # An unread provider follows every disagreement, and says why it is unread.
+        self.assertEqual([row["provider"] for row in rows if row["status"] == "unverified"],
+                         ["sengi"])
+        self.assertIn("no usage, billing or credit endpoint",
+                      [row for row in rows if row["provider"] == "sengi"][0]["reason"])
+
+    def test_a_block_decided_by_the_provider_says_both_figures(self):
+        verdict = self.verdicts({"ubicloud": 30}, self.read(1200))
+        planned = budget.plan(verdict, {}, {"kind": "org", "name": "victron-venus", "levels": 2},
+                              ["ubicloud"])
+        self.assertEqual(planned[0]["action"], "block")
+        self.assertIn("1200 of 1250.0 minutes", planned[0]["reason"])
+        self.assertIn("the provider reports 1200 minutes (96.00%)", planned[0]["reason"])
+        self.assertIn("30 minutes (2.40%)", planned[0]["reason"])
+
+    def test_a_pass_that_reads_no_provider_still_decides_and_says_why(self):
+        verdict = budget.verdicts_from(
+            {"ubicloud": 30}, {"ubicloud": 0}, 90.0,
+            readings={"ubicloud": budget.unverified(
+                "ubicloud", "provider usage was not read: --no-provider-usage")})["ubicloud"]
+        self.assertEqual(verdict["decision"], "hold")
+        self.assertEqual(verdict["provider"]["status"], "unverified")
+        self.assertIn("--no-provider-usage", verdict["provider"]["reason"])
+
+
+class ProviderWiringTests(unittest.TestCase):
+    """The pass hands its provider credentials in, and prints the cross-check."""
+
+    def setUp(self):
+        import yaml
+        self.text = (Path(__file__).resolve().parents[1] /
+                     ".github/workflows/runner-budget.yml").read_text()
+        self.workflow = yaml.load(self.text, Loader=yaml.BaseLoader)
+
+    def steps(self, job):
+        return {step.get("name"): step for step in self.workflow["jobs"][job]["steps"]}
+
+    def test_each_provider_credential_reaches_the_measurement_from_a_secret(self):
+        env = self.steps("measure")["Measure and decide"]["env"]
+        self.assertEqual(env["UBICLOUD_API_TOKEN"], "${{ secrets.UBICLOUD_API_TOKEN }}")
+        self.assertEqual(env["BLACKSMITH_ORG_TOKEN"], "${{ secrets.BLACKSMITH_ORG_TOKEN }}")
+        self.assertEqual(env["UBICLOUD_ACCOUNT"], "${{ vars.UBICLOUD_ACCOUNT }}")
+
+    def test_the_summary_prints_both_figures_and_the_disagreements_first(self):
+        summary = self.steps("measure")["Summarise"]["run"]
+        self.assertIn("cross_check", summary)
+        self.assertIn("provider", summary)
+        self.assertIn("unverified", summary)
+        self.assertIn("disagree", summary)
+
