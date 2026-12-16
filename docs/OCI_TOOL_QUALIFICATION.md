@@ -602,67 +602,64 @@ snapshot move cannot swap an unrelated input. `linux-libc-dev` stays
 inventory and every finite disposition bound to it. No apt fallback, implicit
 upgrade, package removal, wildcard or scanner rule changed.
 
-## Native closure re-lock for the security pocket: 20261216T000000Z
+## Native closure owned against both hosted-image rotations: 20261216T000000Z
 
-The hosted `ubuntu-24.04-arm` image rolled onto the packs published after the
-previous re-lock. The pinned closure named the revisions snapshot
-`20261211T000000Z` served, and `noble-security` has since published
-`gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime packages at
-`14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. The arm64 job planned
-`18 downgraded, 35 to remove` and stopped at
-`E: Packages need to be removed but remove is disabled.` (run 49824062944,
-artifact `oci-source-evidence-arm64`), while the same job had passed earlier in
-the day on a worker from the older image rotation, so the lane failed only on
-those workers.
+The `ubuntu-24.04-arm` lane failed intermittently for a day: the same commit passed
+on one worker and failed on the next (`76c6877e` 06:45Z success, `1d077a8e` 03:22Z
+failure, `3eae04fd` 14:52Z failure), always at the itemized install with
+`E: Packages need to be removed but remove is disabled.` The cause is that both
+rotations of the hosted image are served at once. Reading the same packages out of
+the snapshot indexes shows only one thing moved: `noble` and `noble-updates` serve
+identical bytes at `20261211T000000Z` and `20261216T000000Z`, while
+`noble-security` published `gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime
+at `14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. Workers rebuilt after
+that publication carry the new revisions; workers from the older rotation carry
+`~24.04.1`, and both kinds keep taking jobs.
 
-Which side moved is what the next re-lock has to know. At the pinned date the
-`noble`, `noble-updates` and `noble-security` indexes all served
-`13.3.0-6ubuntu2~24.04.1`, `14.2.0-4ubuntu2~24.04.1` and `2.42-4ubuntu2.11`; at
-`20261216T000000Z` `noble` and `noble-updates` still serve exactly those
-revisions and only `noble-security` carries the newer ones. The archive did not
-move — the security pocket did, and the image follows it. A snapshot date can
-therefore never be ahead of this; the pin has to move whenever the security
-pocket publishes a revision the image preinstalls.
+A date alone cannot fix that, and neither can a closure that only pins the packages
+the build compiles against. `libgcc-s1`, `libstdc++6` and every `gcc-1x-*`
+package pin `gcc-13-base` and `gcc-14-base` to an *exact* version, so any closure
+that moves those bases also breaks the image's `libstdc++-1x-dev`, `libgcc-1x-dev`,
+`libgfortran5`, `libobjc4`, `g++-1x`, `gcc-1x` and `gfortran-*`; `--no-download`
+cannot stage their upgrades, so apt plans their removal. Pinning the older
+revisions instead breaks the same way on the newer rotation. Whichever half the
+pin matches, the other half fails.
 
-Only the ARM64 lock moves, to `20261216T000000Z`: 26 of its 47 records, every one
-of them from the `binutils` family (`2.42-4ubuntu2.11` → `2.42-4ubuntu2.12`),
-`gcc-13` (`13.3.0-6ubuntu2~24.04.1` → `~24.04.2`) or the `gcc-14` runtime and
-sanitizer libraries (`14.2.0-4ubuntu2~24.04.1` → `~24.04.2`). Every other record
-is unchanged, including `libc6 2.39-0ubuntu8.13`, `linux-libc-dev 6.8.0-155.155`
-and `libseccomp-dev 2.5.5-1ubuntu3.1`, so the reviewed header archive, its
-inventories and the 928 finite dispositions stay bound to the same package bytes.
+So the closure now owns that family on **both** architectures, together, on
+`20261216T000000Z` — the ARM64 and AMD64 locks each cover what their image
+preinstalls, and the two splits stay separate because the images roll
+independently. The roots gain `g++-13`, `g++-14` and `gfortran-12/13/14`, which is
+what makes apt resolve the whole family at install-plan time, and the ARM64 lock
+goes from 47 to 71 records, the AMD64 lock from 49 to 73. Every record is read
+from the snapshot's own indexes — name, version, pool path, size and SHA-256,
+nothing inferred — and every `.deb` was downloaded from that snapshot and matched
+against its locked size and digest (71 and 73 files, zero mismatches).
 
-Each new record was read from the `20261216T000000Z` index — name, version, pool
-path, size and SHA-256, nothing inferred — and all 47 ARM64 files were then
-downloaded from that snapshot and matched against their locked size and digest.
-The rule that produced the new lock reproduces the committed `20261211T000000Z`
-lock byte for byte when run against that snapshot, which is how the re-lock was
-shown to describe the same closure rather than a new one. The install itself was
-replayed on `ubuntu-24.04` ARM64 carrying the newer toolchain: the previous lock
-stopped at `E: Packages need to be removed but remove is disabled` after
-`26 downgraded, 8 to remove`, and the new lock completes with
-`6 newly installed, 0 to remove`.
+What the closure no longer depends on: **which rotation the worker is from.** The
+CI install command (`apt-get --no-download --no-install-recommends
+--allow-downgrades --no-remove <staged debs>`) was replayed on both shapes, per
+architecture, and both converge to the same state with nothing removed:
 
-The AMD64 lock stays at `20261211T000000Z` because that image has not rolled: it
-still carries `14.2.0-4ubuntu2~24.04.1`, and the job passes on it. Moving AMD64 to
-the same date as well was tried first and refused (run 49869515856): pinning
-`gcc-14-base` at `~24.04.2` breaks the exact-version dependency of the image's
-`libstdc++-14-dev`, `libgcc-14-dev`, `lib32gcc-s1`, `lib32stdc++6` and
-`libquadmath0` at `~24.04.1`, and those upgrades are not in the closure, so
-`--no-download` cannot stage them and apt plans `39 to remove`. A closure can only
-move an image that has already moved, and it can only move the packages it stages;
-when the AMD64 image rolls, its own re-lock moves it. Making one re-lock satisfy
-both would mean staging every dependent the image carries, which is a change to
-the closure's shape rather than a date.
+| architecture | host before | install plan | host after |
+| --- | --- | --- | --- |
+| ARM64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `44 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
+| ARM64 | already `~24.04.2` / `.12` | `0 upgraded, 12 newly installed, 0 to remove`, exit 0 | unchanged |
+| AMD64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `45 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
+| AMD64 | already `~24.04.2` / `.12` | `0 upgraded, 13 newly installed, 0 to remove`, exit 0 | unchanged |
 
-The two locks are separate files on purpose. The hosted `ubuntu-24.04` and
-`ubuntu-24.04-arm` images are rebuilt independently, so one can carry a security
-revision the other has not received yet; a single shared lock, or a rule that the
-two must name the same snapshot, would be a bug even when the archive offers
-identical versions to both. Each lock answers for its own image.
+**What it still reads from the host, and will drift next:** apt's own dependency
+graph over the installed packages. The closure satisfies every installed package
+that pins the versions it moves, so it holds for any subset of the family the image
+carries — but a *new* package the image begins preinstalling that pins
+`gcc-14-base` (or any future base) is a new input, and this lane will break on it in
+exactly this way. That is the third occurrence of the same shape: `libzstd` on
+2026-12-07, the security pocket on 2026-12-16, and whichever package the image adds
+next. The structural answer is to stop installing into the worker's own package
+database at all; that is a redesign of this lane rather than a re-lock, and it is
+recorded here as its next step rather than started.
 
-`--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade,
-package removal, wildcard or scanner rule changed.
+`--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade, package
+removal, wildcard or scanner rule changed.
 
 ## Pinned scanner database
 
