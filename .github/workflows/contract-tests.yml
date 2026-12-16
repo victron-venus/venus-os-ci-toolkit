@@ -145,7 +145,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.3'
+          go-version-file: tests/cel/go.mod
           cache-dependency-path: tests/cel/go.sum
       - name: Evaluate emitted CEL against production and qualification fixtures
         working-directory: tests/cel
