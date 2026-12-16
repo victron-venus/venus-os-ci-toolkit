@@ -914,6 +914,18 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(verdicts["github-hosted"]["agreement"], "agree")
         self.assertFalse(verdicts["github-hosted"]["unread"])
 
+    def test_the_job_records_are_quoted_when_they_exceed_the_provider_figure(self):
+        # A provider that counted less than the job records we listed is not a
+        # complete measurement of the month: quoting it would under-state what the
+        # allowance has already lost. Both numbers stay, and the basis says which
+        # one the figure is.
+        verdicts, _ = self.verdicts(40, 25, 0)
+        figure = verdicts["github-hosted"]["figure"]
+        self.assertEqual(figure["value"], 40)
+        self.assertEqual(figure["basis"], "job-records")
+        self.assertEqual(verdicts["github-hosted"]["provider_used"], 25)
+        self.assertEqual(verdicts["github-hosted"]["used"], 40)
+
     def test_the_ledger_prefers_the_providers_figure_beside_the_job_records(self):
         verdicts, _ = self.verdicts(0, 192, 17612)
         figure = verdicts["github-hosted"]["figure"]
@@ -1140,6 +1152,32 @@ class ProviderReadingTests(unittest.TestCase):
                                           opener=lambda _request: ProviderResponse(invoice))
         self.assertEqual(reading["status"], "read")
         self.assertEqual(reading["used"], 320.0)
+
+    def test_a_ubicloud_read_records_the_dollars_the_invoice_names(self):
+        # The allowance is written in minutes and the month is charged in dollars,
+        # so the invoice's own money is kept beside the weighted figure.
+        invoice = dict(self.INVOICE, status="open", subtotal=2.0, total=1.625,
+                       currency="USD", invoice_number="INV-2026-12-0001")
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["detail"]["invoice"]["subtotal"], 2.0)
+        self.assertEqual(reading["detail"]["invoice"]["total"], 1.625)
+        self.assertEqual(reading["detail"]["invoice"]["runner_items"], 2)
+        # Only the runner lines are charged to the allowance: the VmVCpu line's
+        # dollar does not belong to a budget written in runner minutes.
+        self.assertEqual(reading["detail"]["invoice"]["runner_cost"], 1.625)
+
+    def test_a_cutoff_published_beside_the_spend_is_recorded_rather_than_inferred(self):
+        invoice = dict(self.INVOICE, spending={"spend_limit": 2.0, "used": 1.625})
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        self.assertEqual(reading["detail"]["limits"], {"spending.spend_limit": 2.0})
+
+    def test_an_invoice_carrying_no_cutoff_says_so_instead_of_assuming_one(self):
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(self.INVOICE))
+        self.assertEqual(reading["detail"]["limits"], {})
 
     def test_a_ubicloud_read_records_the_endpoint_and_the_instant_it_answered(self):
         reading = budget.ubicloud_reading(
