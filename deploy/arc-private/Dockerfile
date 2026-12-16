@@ -11,12 +11,14 @@ COPY deploy/arc-private/sandbox-docker.sh /tmp/private-wrapper/sandbox-docker.sh
 FROM ${BASE_IMAGE}
 USER 0:0
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
     fonts-dejavu-core \
     libreoffice-calc \
     libreoffice-impress \
     libreoffice-writer \
     poppler-utils \
     shellcheck \
+    tcl \
     tmux \
     && rm -rf /var/lib/apt/lists/*
 # One assembly layer preserves the original install and wrapper replacement order.
