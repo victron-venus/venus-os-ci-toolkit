@@ -34,6 +34,20 @@ def config():
             "targets": [{"name": "parse", "engine": "go", "command": ["go", "test", "-fuzz=^FuzzParse$"], "seconds": 60}]}
 
 
+def rc_campaign_root(root):
+    """A manifest and RC dispatch event, so a campaign test states only its own case."""
+    (root / ".github").mkdir()
+    manifest = config()
+    manifest["setup"] = []
+    (root / fuzz.MANIFEST).write_text(json.dumps(manifest))
+    event = root / "event.json"
+    event.write_text(json.dumps({"inputs": {"channel": "rc"}, "repository": {
+        "private": False, "full_name": "owner/repo", "default_branch": "main"}}))
+    return root, {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "workflow_dispatch",
+                  "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "owner/repo",
+                  "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+
+
 class FuzzContracts(unittest.TestCase):
     def test_opted_in_rc_publication_separates_authenticated_fuzz_receipt(self):
         """Publish a complete RC while keeping validation outside build inventory."""
@@ -111,19 +125,19 @@ class FuzzContracts(unittest.TestCase):
         self.assertIn('--release-plan-artifact "$FUZZ_RELEASE_PLAN_ARTIFACT"',
                       steps["Validate public RC event and target contract"]["run"])
 
+    def test_release_campaign_refuses_a_runner_that_cannot_enter_a_namespace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, environment = rc_campaign_root(Path(temp))
+            with patch.dict(os.environ, environment), patch.object(fuzz, "_ISOLATION", {"mode": "none"}), \
+                    patch.object(fuzz, "run_target") as run_target:
+                with self.assertRaisesRegex(ValueError, "require a network namespace"):
+                    fuzz.campaign(root, root / "release", "release")
+                run_target.assert_not_called()
+
     def test_candidate_report_is_source_bound_and_rejected_by_release_verifier(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            (root / ".github").mkdir()
-            manifest = config()
-            manifest["setup"] = []
-            (root / fuzz.MANIFEST).write_text(json.dumps(manifest))
-            event = root / "event.json"
-            event.write_text(json.dumps({"inputs": {"channel": "rc"}, "repository": {
-                "private": False, "full_name": "owner/repo", "default_branch": "main"}}))
-            environment = {"GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "workflow_dispatch",
-                           "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "owner/repo",
-                           "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2"}
+            root, environment = rc_campaign_root(Path(temp))
+            environment["GITHUB_RUN_ATTEMPT"] = "2"
             target = {"name": "parse", "engine": "go", "seconds": 60, "exit_code": 0, "executions": 100}
             output = root / "evidence"
             with patch.dict(os.environ, environment), patch.object(fuzz.subprocess, "check_output", return_value="a" * 40), \
@@ -195,7 +209,8 @@ class FuzzContracts(unittest.TestCase):
             probe = root / "probe.py"
             probe.write_text("import json,os; print(json.dumps({k:os.environ.get(k) for k in " + repr(list(environment)) + "}))")
             output = root / "run.log"
-            with patch.dict(os.environ, environment), patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
+            with patch.dict(os.environ, environment), patch.object(fuzz, "_ISOLATION", {"mode": "sudo"}), \
+                    patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
                 result, _ = fuzz.execute([sys.executable, "probe.py"], root, output, 20, True)
             self.assertEqual(result, 0)
             self.assertEqual(json.loads(output.read_text()), {
@@ -219,7 +234,8 @@ class FuzzContracts(unittest.TestCase):
             probe = root / "probe.py"
             probe.write_text("import sys; print(sys.prefix)")
             output = root / "run.log"
-            with patch.object(fuzz.subprocess, "Popen", side_effect=namespace_stub):
+            with patch.object(fuzz, "_ISOLATION", {"mode": "sudo"}), patch.object(
+                    fuzz.subprocess, "Popen", side_effect=namespace_stub):
                 code, _ = fuzz.execute([".fuzz-venv/bin/python", "probe.py"], root, output, 20, True)
             self.assertEqual(code, 0)
             self.assertEqual(output.read_text().strip(), str(environment))
