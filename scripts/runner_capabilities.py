@@ -15,11 +15,15 @@ reaches every workflow instead of being copied into each condition by hand.
 Provenance, per tier, because a capability nobody can source is a guess:
 
 * `github-hosted` — the ladder's hosted job requests `ubuntu-24.04`, so this tier
-  serves Linux on x86-64 only, with a Docker daemon. No size ceiling is declared:
-  GitHub's standard class is 4 vCPU/16 GB on a public repository and 2 vCPU/7 GB
-  on a private one for the current plan, and a ceiling that depends on visibility
-  would either refuse a job a public repository can run or offer one a private
-  runner cannot. Unproven for this fleet, so not declared.
+  serves Linux on x86-64 only, with a Docker daemon. Its size is the one ceiling
+  that depends on something the provider does not put in a label: GitHub's
+  standard class is 4 vCPU/16 GB on a public repository and 2 vCPU/8 GB on a
+  private one. Rather than decline the ceiling, `PRIVATE_CLASS` declares the
+  private one beside the public one and the rendered condition carries both,
+  because the workflow knows the repository's visibility at run time
+  (`github.event.repository.private`). Refusing only above the private class
+  instead would leave a private repository's 4-core job offered to a 2-core
+  machine — the exact defect this table exists to stop, one rung earlier.
 * `blacksmith` — organisation-scoped, and the fleet's label is
   `blacksmith-4vcpu-ubuntu-2604`: Linux on x86-64, 4 vCPU. Blacksmith publishes
   macOS and arm64 offerings, but this fleet has never qualified either, so they
@@ -55,16 +59,26 @@ TIERS = ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud", "self-h
 # The label each tier's ladder job is placed by, the cores it serves and its
 # memory where the class publishes one. This is the lane, not the catalogue: a
 # tier whose lit label names no size (run.cloud's `runcloud-arm64-h7` is a host
-# name) declares none, and a tier with no label variable at all (`github-hosted`
-# takes `ubuntu-24.04` from the workflow) keeps the published-catalogue ceiling it
-# had, which is none.
+# name) declares none. `github-hosted` is the one lane whose class the label does
+# not fix — `ubuntu-24.04` names an image, and the machine behind it depends on
+# the repository's visibility — so its public class is here and the private one
+# is in `PRIVATE_CLASS`.
 LIT_LABELS = {
+    "github-hosted": (("ubuntu-24.04", 4, 16),),
     "blacksmith": (("blacksmith-4vcpu-ubuntu-2604", 4, None),),
     # sengi's classes are 8, 16 and 32 GiB at 2, 4 and 8 vCPU, so its lit label is
     # 16 GiB; Ubicloud's x64 classes are the same ratio, 16 GiB at 4 vCPU.
     "sengi": (("sengi-basic-4-ubuntu-2404", 4, 16),),
     "ubicloud": (("ubicloud-standard-4", 4, 16),),
 }
+
+
+# The class a tier serves on a private repository, where that differs from the
+# one its label names. Only the hosted lane has two: the same `ubuntu-24.04`
+# request is answered by 4 vCPU / 16 GiB machine on a public repository and by a
+# 2 vCPU / 8 GiB one on a private repository, and a ceiling that ignored the
+# difference would offer a private job a machine GitHub will not give it.
+PRIVATE_CLASS = {"github-hosted": (2, 8)}
 
 
 def _sized(tier, capability):
@@ -108,7 +122,21 @@ def requirement(os_name=None, arch=None, cores=0, memory_gb=0, docker=False):
             "docker": bool(docker)}
 
 
-def allows(tier, needed):
+def sized(tier, private=None):
+    """The size class this tier serves, for the visibility the job actually has.
+
+    `private` is `github.event.repository.private` — None when the caller does not
+    know it yet, which reads as the public class because that is the larger one
+    and the rendered condition, not this function, is what decides at run time.
+    """
+    capability = CAPABILITIES[tier]
+    cores, memory = capability.get("cores"), capability.get("memory_gb")
+    if private and tier in PRIVATE_CLASS:
+        cores, memory = PRIVATE_CLASS[tier]
+    return cores, memory
+
+
+def allows(tier, needed, private=None):
     """Whether this tier can serve that requirement, from the declared facts."""
     capability = CAPABILITIES[tier]
     if needed["os"] not in capability["os"]:
@@ -120,22 +148,24 @@ def allows(tier, needed):
     # An undeclared ceiling is not a ceiling of zero: a provider whose classes
     # nobody has recorded is still attempted, and the attempt is where the fact
     # gets measured.
-    if needed["cores"] and "cores" in capability and needed["cores"] > capability["cores"]:
+    cores, memory = sized(tier, private)
+    if needed["cores"] and cores and needed["cores"] > cores:
         return False
-    if (needed["memory_gb"] and "memory_gb" in capability
-            and needed["memory_gb"] > capability["memory_gb"]):
+    if needed["memory_gb"] and memory and needed["memory_gb"] > memory:
         return False
     return True
 
 
-def serves(tier):
+def serves(tier, private=None):
     """What this tier actually serves, in the words a refusal quotes.
 
     A refusal that names only the requirement is a refusal nobody can act on: the
     reader has to know which machine the lane lights and what it cannot meet. The
     sentence covers the platform, then the size class — the lit label where there
     is one, the measured class where the fleet measured it, and nothing where the
-    tier has never published a size at all.
+    tier has never published a size at all. A tier whose class depends on the
+    repository's visibility states both, and which one the answer used when the
+    caller knows it.
     """
     capability = CAPABILITIES[tier]
     parts = ["%s serves %s on %s%s" % (tier, "/".join(capability["os"]),
@@ -143,7 +173,13 @@ def serves(tier):
                                        " with a Docker daemon" if capability["docker"]
                                        else " with no Docker daemon")]
     lit = LIT_LABELS.get(tier)
-    if lit:
+    private_class = PRIVATE_CLASS.get(tier)
+    if lit and private_class:
+        label, cores, memory = lit[0]
+        parts.append("its lit label %s serves %d cores / %d GiB on a public repository"
+                     " and %d cores / %d GiB on a private one"
+                     % (label, cores, memory, private_class[0], private_class[1]))
+    elif lit:
         parts.append("its lit %s %s" % ("labels" if len(lit) > 1 else "label",
                                         ", ".join("%s serves %d cores%s"
                                                   % (label, cores,
@@ -158,20 +194,20 @@ def serves(tier):
     return "; ".join(parts)
 
 
-def refuses(tier, needed):
+def refuses(tier, needed, private=None):
     """The reason this tier cannot serve the requirement, or '' when it can."""
     capability = CAPABILITIES[tier]
     if needed["os"] not in capability["os"]:
-        return "the job needs %s, and %s" % (needed["os"], serves(tier))
+        return "the job needs %s, and %s" % (needed["os"], serves(tier, private))
     if needed["arch"] not in capability["arches"]:
-        return "the job needs %s, and %s" % (needed["arch"], serves(tier))
+        return "the job needs %s, and %s" % (needed["arch"], serves(tier, private))
     if needed["docker"] and not capability["docker"]:
-        return "the job needs a Docker daemon, and %s" % serves(tier)
-    if needed["cores"] and "cores" in capability and needed["cores"] > capability["cores"]:
-        return "the job asks for %d cores, and %s" % (needed["cores"], serves(tier))
-    if (needed["memory_gb"] and "memory_gb" in capability
-            and needed["memory_gb"] > capability["memory_gb"]):
-        return "the job asks for %d GiB, and %s" % (needed["memory_gb"], serves(tier))
+        return "the job needs a Docker daemon, and %s" % serves(tier, private)
+    cores, memory = sized(tier, private)
+    if needed["cores"] and cores and needed["cores"] > cores:
+        return "the job asks for %d cores, and %s" % (needed["cores"], serves(tier, private))
+    if needed["memory_gb"] and memory and needed["memory_gb"] > memory:
+        return "the job asks for %d GiB, and %s" % (needed["memory_gb"], serves(tier, private))
     return ""
 
 
@@ -187,10 +223,22 @@ def expression(tier):
              % _json_list(capability["os"]),
              "contains(fromJSON('%s'), inputs.platform-arch)"
              % _json_list(capability["arches"])]
-    if "cores" in capability:
+    private_class = PRIVATE_CLASS.get(tier)
+    if private_class:
+        # The lane serves two classes and the repository decides which: the
+        # condition carries both rather than the larger one alone, because a
+        # public-only ceiling offers a private job a machine GitHub will not give
+        # it — the same defect one rung up.
+        cores, memory = capability["cores"], capability["memory_gb"]
+        terms.append("((github.event.repository.private != true"
+                     " && inputs.platform-cores <= %d && inputs.platform-memory-gb <= %d)"
+                     " || (github.event.repository.private == true"
+                     " && inputs.platform-cores <= %d && inputs.platform-memory-gb <= %d))"
+                     % (cores, memory, private_class[0], private_class[1]))
+    elif "cores" in capability:
         terms.append("inputs.platform-cores <= %d" % capability["cores"])
-    if "memory_gb" in capability:
-        terms.append("inputs.platform-memory-gb <= %d" % capability["memory_gb"])
+        if "memory_gb" in capability:
+            terms.append("inputs.platform-memory-gb <= %d" % capability["memory_gb"])
     if not capability["docker"]:
         # A tier that publishes a daemon serves both kinds of suite, so its
         # capability adds nothing there; a tier without one refuses a suite that

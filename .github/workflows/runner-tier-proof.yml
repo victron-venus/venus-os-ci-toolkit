@@ -86,6 +86,12 @@ jobs:
           echo "runner_arch=${RUNNER_ARCH}"
           echo "kernel=$(uname -srm)"
           echo "cpu_count=$(nproc)"
+          # The size the label turned out to be, measured rather than assumed: a
+          # label names a class on paper, and this is the machine it delivered.
+          echo "memory_gib=$(awk '/MemTotal/ {printf "%.1f", $2/1048576}' /proc/meminfo)"
+          if [ -r /proc/cpuinfo ]; then
+            echo "cpu_model=$(awk -F': ' '/model name/ {print $2; exit}' /proc/cpuinfo)"
+          fi
           if command -v docker >/dev/null 2>&1; then
             echo "docker=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo none)"
           fi
