@@ -135,7 +135,7 @@ PROVIDER_SOURCES = {
     "ubicloud": {
         "kind": "http",
         "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
-        "credential": "UBICLOUD_API_TOKEN",
+        "env": "UBICLOUD_API_TOKEN",
         "created": "console.ubicloud.com, the project's Tokens page, as a project personal "
                    "access token",
         "owner": "UBICLOUD_ACCOUNT",
@@ -144,7 +144,7 @@ PROVIDER_SOURCES = {
     "blacksmith": {
         "kind": "command",
         "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
-        "credential": "BLACKSMITH_ORG_TOKEN",
+        "env": "BLACKSMITH_ORG_TOKEN",
         "created": "`blacksmith org-token create --label <name>` as an organisation admin; the "
                    "token is printed once",
         "owner": "BLACKSMITH_ORG",
@@ -189,6 +189,8 @@ PROVIDER_SOURCES = {
 # the two is taken: whichever reading a deployment uses, the figure is not
 # under-counted.
 UBICLOUD_RUNNER_TYPE = "GitHubRunnerMinutes"
+BLACKSMITH_USAGE = "blacksmith usage --format json"
+BEARER = "Bearer "
 UBICLOUD_FAMILY = re.compile(r"standard-(\d+)(?:-arm)?\Z")
 DEFAULT_UBICLOUD_API = "https://api.ubicloud.com"
 # The names `blacksmith usage` documents its totals under. The CLI's JSON is not
@@ -344,7 +346,7 @@ def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=No
     api = (api or os.environ.get("UBICLOUD_API_URL") or DEFAULT_UBICLOUD_API).rstrip("/")
     endpoint = "%s/project/%s/billing/invoice/current" % (api, project)
     request = urllib.request.Request(endpoint, headers={
-        "Authorization": "Bearer " + token, "Accept": "application/json"})
+        "Authorization": BEARER + token, "Accept": "application/json"})
     fetch = opener or (lambda prepared: urllib.request.urlopen(prepared, timeout=timeout))
     try:
         with fetch(request) as response:
@@ -353,8 +355,7 @@ def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=No
         body = error.read().decode("utf-8", "replace")[:300]
         return unverified("ubicloud", "the invoice endpoint answered HTTP %s: %s"
                           % (error.code, body), endpoint=endpoint)
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError,
-            ConnectionError, OSError) as error:
+    except (OSError, http.client.HTTPException) as error:
         return unverified("ubicloud", "the invoice endpoint did not answer: %s" % error,
                           endpoint=endpoint)
     except ValueError as error:
@@ -410,7 +411,7 @@ def blacksmith_reading(token, organisation, *, at=None, run=None, timeout=120):
     if not shutil.which(command) and run is None:
         return unverified("blacksmith", "the blacksmith CLI is not installed on this runner, so "
                                         "its documented `blacksmith usage` cannot be read",
-                          endpoint="blacksmith usage")
+                          endpoint=BLACKSMITH_USAGE)
     login = [command, "auth", "login", "--api-token", "-", "--non-interactive",
              "--organization", organisation]
     usage = [command, "usage", "--start-time", month_start(), "--format", "json"]
@@ -418,24 +419,24 @@ def blacksmith_reading(token, organisation, *, at=None, run=None, timeout=120):
         invoke(login, token + "\n", timeout)
         finished = invoke(usage, None, timeout)
     except Failure as error:
-        return unverified("blacksmith", str(error), endpoint="blacksmith usage")
+        return unverified("blacksmith", str(error), endpoint=BLACKSMITH_USAGE)
     try:
         payload = json.loads(finished or "{}")
     except ValueError as error:
         return unverified("blacksmith", "`blacksmith usage` answered nothing this pass can read: "
-                                        "%s" % error, endpoint="blacksmith usage",
+                                        "%s" % error, endpoint=BLACKSMITH_USAGE,
                           detail={"output": (finished or "")[:400]})
     total, named, found = blacksmith_minutes(payload)
     if total is None:
         keys = sorted(payload) if isinstance(payload, dict) else []
         return unverified("blacksmith", "`blacksmith usage` answered in a shape that names none "
                                         "of its documented minute totals (read: %s)"
-                          % (", ".join(keys) or "nothing"), endpoint="blacksmith usage",
+                          % (", ".join(keys) or "nothing"), endpoint=BLACKSMITH_USAGE,
                           detail={"keys": keys, "totals_read": found})
     return {"provider": "blacksmith", "status": "read", "used": round(total, 2),
             "unit": ALLOWANCES["blacksmith"]["unit"],
             "source": {"kind": "command", "documented": PROVIDER_SOURCES["blacksmith"]["documented"],
-                       "endpoint": "blacksmith usage --format json", "at": _answered(at)},
+                       "endpoint": BLACKSMITH_USAGE, "at": _answered(at)},
             "reason": "",
             "detail": {"read_from": named, "totals_read": found, "organisation": organisation}}
 
@@ -480,15 +481,15 @@ def provider_reading(provider, account, *, environ=None, at=None, opener=None, r
     owner = (environ.get(source["owner"]) or "").strip()
     if owner and owner != account:
         return unverified(provider, "%s belongs to %s, so it cannot cross-check %s"
-                          % (source["credential"], owner, account))
+                          % (source["env"], owner, account))
     if not owner:
         return unverified(provider, "%s is unset, so this pass cannot say which account %s "
                                     "measures and does not guess" % (source["owner"],
-                                                                     source["credential"]))
-    token = (environ.get(source["credential"]) or "").strip()
+                                                                     source["env"]))
+    token = (environ.get(source["env"]) or "").strip()
     if not token:
-        return unverified(provider, "no credential: %s is unset, and one is created at %s"
-                          % (source["credential"], source["created"]))
+        return unverified(provider, "no access token configured: %s is unset, and one is created "
+                                    "at %s" % (source["env"], source["created"]))
     if source["kind"] == "command":
         return blacksmith_reading(token, owner, at=at, run=run)
     project = (environ.get(source.get("project") or "") or "").strip()
@@ -527,35 +528,7 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
         unit = entry.get("unit", "minutes")
         measured = used.get(provider, 0)
         percent = round(100.0 * measured / float(allowance), 2) if allowance else None
-        reading = (readings or {}).get(provider) or {
-            "provider": provider, "status": "not-offered", "used": None, "unit": unit,
-            "source": {}, "reason": "", "detail": {}}
-        if reading.get("status") == "read" and reading.get("used") == 0 and measured:
-            # A provider that counted nothing while GitHub recorded usage is not
-            # an empty month, it is a figure this pass cannot use: reading it as
-            # zero would be the one direction a cross-check must never take.
-            reading = unverified(provider, "the provider reported 0 %s while GitHub recorded %s "
-                                           "%s here, so its count is not read as an empty month"
-                                  % (unit, measured, unit))
-        provider_used = reading.get("used") if reading.get("status") == "read" else None
-        provider_percent = (round(100.0 * provider_used / float(allowance), 2)
-                            if allowance and provider_used is not None else None)
-        crossings = []
-        if percent is not None and percent >= float(threshold_percent):
-            crossings.append("github")
-        if provider_percent is not None and provider_percent >= float(threshold_percent):
-            crossings.append("provider")
-        if not allowance:
-            decision = "unmetered"
-        else:
-            decision = "block" if crossings else "hold"
-        if not crossings:
-            decided_used, decided_percent = measured, percent
-        elif provider_percent is not None and percent is not None \
-                and provider_percent >= percent:
-            decided_used, decided_percent = provider_used, provider_percent
-        else:
-            decided_used, decided_percent = measured, percent
+        reading = _usable(provider, (readings or {}).get(provider), unit, measured)
         out[provider] = {
             "unit": unit,
             "allowance": allowance,
@@ -564,19 +537,63 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
             "jobs": (jobs or {}).get(provider, 0),
             "last_job": (last or {}).get(provider),
             "percent": percent,
-            "provider": reading,
+            "threshold_percent": threshold_percent,
+        }
+        out[provider].update(_decision(measured, percent, reading, allowance,
+                                       threshold_percent))
+    return out
+
+
+def _usable(provider, reading, unit, measured):
+    """One provider's reading, with a zero that contradicts the month refused.
+
+    A provider that counted nothing while GitHub recorded usage is not an empty
+    month, it is a figure this pass cannot use: reading it as zero would be the
+    one direction a cross-check must never take.
+    """
+    if reading is None:
+        return {"provider": provider, "status": "not-offered", "used": None, "unit": unit,
+                "source": {}, "reason": "", "detail": {}}
+    if reading.get("status") == "read" and reading.get("used") == 0 and measured:
+        return unverified(provider, "the provider reported 0 %s while GitHub recorded %s %s "
+                                    "here, so its count is not read as an empty month"
+                          % (unit, measured, unit))
+    return reading
+
+
+def _decision(measured, percent, reading, allowance, threshold_percent):
+    """Both figures for one tier, and the decision they make together.
+
+    Either figure at the threshold stands the tier down, and the answer records
+    which of them did it and how far apart the two are.
+    """
+    provider_used = reading.get("used") if reading.get("status") == "read" else None
+    provider_percent = (round(100.0 * provider_used / float(allowance), 2)
+                        if allowance and provider_used is not None else None)
+    crossings = []
+    if percent is not None and percent >= float(threshold_percent):
+        crossings.append("github")
+    if provider_percent is not None and provider_percent >= float(threshold_percent):
+        crossings.append("provider")
+    from_provider = (provider_percent is not None and percent is not None
+                     and provider_percent >= percent)
+    if not allowance:
+        decision = "unmetered"
+    else:
+        decision = "block" if crossings else "hold"
+    if crossings and from_provider:
+        decided_used, decided_percent = provider_used, provider_percent
+    else:
+        decided_used, decided_percent = measured, percent
+    return {"provider": reading,
             "provider_used": provider_used,
             "provider_percent": provider_percent,
-            "delta": (round(provider_used - measured, 2)
-                      if provider_used is not None else None),
+            "delta": round(provider_used - measured, 2) if provider_used is not None else None,
             "agreement": _agreement(provider_used, measured),
-            "threshold_percent": threshold_percent,
             "decision": decision,
             "decided_by": "+".join(crossings) or None,
             "decided_used": decided_used,
-            "decided_percent": decided_percent,
-        }
-    return out
+            "decided_percent": decided_percent}
 
 
 def _agreement(provider_used, measured):
@@ -720,7 +737,7 @@ class Client:
         body = json.dumps(payload).encode() if payload is not None else None
         request = urllib.request.Request(
             self.api + path, data=body, method=method,
-            headers={"Authorization": "Bearer " + self.token,
+            headers={"Authorization": BEARER + self.token,
                      "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28",
                      "Content-Type": "application/json"})
@@ -797,7 +814,7 @@ class Client:
             # like a network failure.
             request = urllib.request.Request(
                 url if url.startswith("http") else self.api + url,
-                headers={"Authorization": "Bearer " + self.token,
+                headers={"Authorization": BEARER + self.token,
                          "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": "2022-11-28"})
             try:
