@@ -1168,6 +1168,57 @@ class ProviderReadingTests(unittest.TestCase):
         # dollar does not belong to a budget written in runner minutes.
         self.assertEqual(reading["detail"]["invoice"]["runner_cost"], 1.625)
 
+    # `GET /project/{id}/billing/invoice/current` on 2026-12-16, money and items
+    # only: 453 runner minutes whose subtotal is $1.488, absorbed whole by the
+    # monthly credit so that `total` and `charge_amount_cents` are both zero.
+    CREDITED = {
+        "status": "current", "subtotal": 1.488, "discount": 0, "credit": 1.488,
+        "tax": 0, "total": 0, "projected_total": None, "charge_currency": "usd",
+        "charge_amount_cents": 0,
+        "items": [
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "premium-2",
+             "amount": 36, "duration": 1, "cost": 0.072},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "premium-4",
+             "amount": 1, "duration": 1, "cost": 0.004},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "premium-4",
+             "amount": 62, "duration": 1, "cost": 0.248},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "standard-4",
+             "amount": 6, "duration": 1, "cost": 0.015},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "premium-4",
+             "amount": 7, "duration": 1, "cost": 0.028},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "standard-4",
+             "amount": 22, "duration": 1, "cost": 0.055},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "standard-4",
+             "amount": 140, "duration": 1, "cost": 0.35},
+            {"resource_type": "GitHubRunnerMinutes", "resource_family": "premium-4",
+             "amount": 179, "duration": 1, "cost": 0.716},
+        ],
+    }
+
+    def test_a_month_a_credit_absorbs_is_not_a_month_with_no_spend(self):
+        # `total` is what is left to charge, not what was used: quoting it here
+        # would report zero spend for the busiest month of the year. The month as
+        # billed is `spent_usd`, and the minutes are unchanged by the credit.
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(self.CREDITED))
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 1190.4)
+        self.assertEqual(reading["detail"]["invoice"]["total"], 0)
+        self.assertEqual(reading["detail"]["invoice"]["charge_amount_cents"], 0)
+        self.assertEqual(reading["detail"]["invoice"]["spent_usd"], 1.488)
+        self.assertEqual(reading["detail"]["invoice"]["runner_cost"], 1.488)
+
+    def test_infrastructure_lines_separate_the_runner_cost_from_the_bill(self):
+        # A month with VmVCpu lines bills more than it ran: the runner figure is
+        # what the allowance is spent on, and `spent_usd` follows the subtotal.
+        invoice = dict(self.INVOICE, subtotal=2.625, total=2.625)
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        money = reading["detail"]["invoice"]
+        self.assertEqual(money["runner_cost"], 1.625)
+        self.assertEqual(money["item_cost"], 2.625)
+        self.assertEqual(money["spent_usd"], 2.625)
+
     def test_a_cutoff_published_beside_the_spend_is_recorded_rather_than_inferred(self):
         invoice = dict(self.INVOICE, spending={"spend_limit": 2.0, "used": 1.625})
         reading = budget.ubicloud_reading("a-token", "pj1",
