@@ -59,6 +59,23 @@ class RenderRecordTests(unittest.TestCase):
                 installer.render_record(dict(DELIVERED))  # type: ignore[attr-defined]
         self.assertIn("without the revision it came from", str(raised.exception))
 
+    def test_a_tree_that_states_no_revision_still_cannot_record(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "source-files.json").write_text("[]")
+        with mock.patch.object(installer, "ROOT", root):
+            with self.assertRaises(ValueError) as raised:
+                installer.render_record(dict(DELIVERED))  # type: ignore[attr-defined]
+        self.assertIn("without the revision it came from", str(raised.exception))
+
+    def test_an_unpacked_archive_records_the_revision_it_states(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "source-files.json").write_text("[]")
+        (root / installer.source_revision.MEMBER).write_text(REVISION + "\n")
+        with mock.patch.object(installer, "ROOT", root):
+            self.assertEqual(installer.toolkit_revision(), REVISION)  # type: ignore[attr-defined]
+            record = json.loads(installer.render_record(dict(DELIVERED)))  # type: ignore[attr-defined]
+        self.assertEqual(record["revision"], REVISION)
+
     def test_a_stale_record_is_refused_and_a_re_render_replaces_it(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         files = dict(DELIVERED)

@@ -47,6 +47,15 @@ installs the shipped hash-locked Python test dependencies and runs the existing
 contract suite against that extracted source. Existing repository CI remains
 required, including the Go, Python, Node, Terraform and security adapters.
 
+An extracted archive is not a checkout, so the packager states the revision it
+built from as `SOURCE_REVISION` beside `SOURCE_VERSION` in the same archive. A
+render taken inside an unpacked archive records that revision rather than
+refusing to record at all, which is what keeps a consumer render possible in the
+shape a consumer actually unpacks; acceptance compares the stated revision with
+the commit of the checkout that produced the archive, so an archive cannot name
+a commit other than the one it was built at, and a checkout that cannot name its
+own commit is not packaged.
+
 ### Running candidate acceptance without network access
 
 `python3 scripts/toolkit_source.py verify <archive>` performs the acceptance run
