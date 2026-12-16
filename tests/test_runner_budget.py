@@ -23,20 +23,25 @@ class FamilyTests(unittest.TestCase):
         self.assertEqual(budget.family("sengi-premium-4-ubuntu-2404"), ("sengi", 6))
         self.assertEqual(budget.family("sengi-premium-8-ubuntu-2404"), ("sengi", 12))
 
-    def test_a_ubicloud_minute_costs_half_its_vcpu_count(self):
-        # Ubicloud bills $0.00125 a minute at 2 vCPU and $0.0025 at 4: the rate is
-        # linear in vCPU, so a size consumes half its vCPU count in the 2-vCPU
-        # minutes the allowance is written in.
-        self.assertEqual(budget.family("ubicloud-standard-2"), ("ubicloud", 1))
-        self.assertEqual(budget.family("ubicloud-standard-4"), ("ubicloud", 2))
-        self.assertEqual(budget.family("ubicloud-standard-8"), ("ubicloud", 4))
-        self.assertEqual(budget.family("ubicloud-standard-16"), ("ubicloud", 8))
-        self.assertEqual(budget.family("ubicloud-standard-30"), ("ubicloud", 15))
+    def test_a_ubicloud_label_is_priced_at_the_class_the_account_bills(self):
+        # `ubicloud-standard-*` is a label, not a class: Ubicloud routes a premium
+        # account's jobs onto premium machines under it and bills $0.002 a minute
+        # at 2 vCPU against the standard $0.00125 — 1.6 times at every size. A
+        # label priced at the standard rate under-counts every real minute by 60%,
+        # so the block fires after the allowance is spent. A placement proved it:
+        # run 49741176864 asked for `ubicloud-standard-4` and the runner reported
+        # `VM Family: premium`, 4 vCPU.
+        self.assertEqual(budget.family("ubicloud-standard-2"), ("ubicloud", 1.6))
+        self.assertEqual(budget.family("ubicloud-standard-4"), ("ubicloud", 3.2))
+        self.assertEqual(budget.family("ubicloud-standard-8"), ("ubicloud", 6.4))
+        self.assertEqual(budget.family("ubicloud-standard-16"), ("ubicloud", 12.8))
+        self.assertEqual(budget.family("ubicloud-standard-30"), ("ubicloud", 24))
 
     def test_an_ubicloud_label_with_the_os_or_arm_suffix_still_names_its_size(self):
-        self.assertEqual(budget.family("ubicloud-standard-4-arm"), ("ubicloud", 2))
-        self.assertEqual(budget.family("ubicloud-standard-8-ubuntu-2204"), ("ubicloud", 4))
-        self.assertEqual(budget.family("ubicloud-standard-2-arm-ubuntu-2404"), ("ubicloud", 1))
+        self.assertEqual(budget.family("ubicloud-standard-4-arm"), ("ubicloud", 3.2))
+        self.assertEqual(budget.family("ubicloud-standard-8-ubuntu-2204"), ("ubicloud", 6.4))
+        self.assertEqual(budget.family("ubicloud-standard-2-arm-ubuntu-2404"),
+                         ("ubicloud", 1.6))
 
     def test_hosted_minutes_carry_githubs_own_multipliers(self):
         self.assertEqual(budget.family("ubuntu-24.04"), ("github-hosted", 1))
@@ -762,13 +767,41 @@ class ProviderReadingTests(unittest.TestCase):
     ]}
 
     def test_a_ubicloud_invoice_is_weighted_by_the_machine_it_billed(self):
-        # 900 minutes at 2 vCPU plus 200 at 4 vCPU is 900 + 400 of the 2-vCPU
-        # minutes the allowance counts; the VM line is not runner usage.
+        # 900 minutes at 2 vCPU plus 200 at 4, priced at the class each line's own
+        # dollars per minute names: 900 x 1.6 + 200 x 3.2. The VmVCpu line is not
+        # runner usage.
         reading = budget.ubicloud_reading("a-token", "pj1",
                                           opener=lambda _request: ProviderResponse(self.INVOICE))
         self.assertEqual(reading["status"], "read")
+        # Each line names its class and reports its own dollars per minute: this
+        # invoice charged the standard rate, so it is priced at the standard rate.
         self.assertEqual(reading["used"], 1300.0)
         self.assertEqual(reading["detail"]["sizes"], {"standard-2": 900.0, "standard-4": 200.0})
+        self.assertEqual(reading["detail"]["rates"]["standard-4"],
+                         {"minutes": 200.0, "weight": 2.0, "source": "invoice"})
+
+    def test_an_invoice_line_billed_at_premium_dollars_is_priced_as_premium(self):
+        # The label under-counted truth: this line is billed at $0.004 a minute —
+        # the premium 4-vCPU rate — while its family still reads `standard-4`.
+        # Pricing it from the family alone spent 250 of the 1,250-minute allowance
+        # as if it were 500; the provider charged for 800.
+        invoice = {"items": [{"resource_type": "GitHubRunnerMinutes",
+                              "resource_family": "standard-4", "amount": 250,
+                              "duration": 1, "cost": 1.0}]}
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 800.0)
+        self.assertEqual(reading["detail"]["rates"]["standard-4"]["source"], "invoice")
+        self.assertEqual(reading["detail"]["rates"]["standard-4"]["weight"], 3.2)
+
+    def test_a_premium_family_is_priced_at_the_premium_rate(self):
+        invoice = {"items": [{"resource_type": "GitHubRunnerMinutes",
+                              "resource_family": "premium-4", "amount": 100, "duration": 1}]}
+        reading = budget.ubicloud_reading("a-token", "pj1",
+                                          opener=lambda _request: ProviderResponse(invoice))
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 320.0)
 
     def test_a_ubicloud_read_records_the_endpoint_and_the_instant_it_answered(self):
         reading = budget.ubicloud_reading(
@@ -801,11 +834,11 @@ class ProviderReadingTests(unittest.TestCase):
     def test_runner_line_items_naming_no_published_size_are_unverified(self):
         # Weighting an unplaceable size as 1 would silently halve a 4-vCPU month.
         invoice = {"items": [{"resource_type": "GitHubRunnerMinutes",
-                              "resource_family": "premium-4", "amount": 500, "duration": 1}]}
+                              "resource_family": "standard-64", "amount": 500, "duration": 1}]}
         reading = budget.ubicloud_reading("a-token", "pj1",
                                           opener=lambda _request: ProviderResponse(invoice))
         self.assertEqual(reading["status"], "unverified")
-        self.assertIn("premium-4", reading["reason"])
+        self.assertIn("standard-64", reading["reason"])
 
     def test_sengi_says_plainly_that_it_publishes_no_usage_endpoint(self):
         reading = budget.sengi_reading()

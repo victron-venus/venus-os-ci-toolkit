@@ -33,10 +33,18 @@ Two caveats are worth stating plainly.
 - Both sides round a job **up** to a whole minute, so the two figures are
   comparable rather than identical to the second. A safety margin belongs in the
   threshold, never in the arithmetic.
-- Ubicloud's premium machines keep the `ubicloud-standard-*` label and bill 1.6
-  times the standard rate, so an account with premium enabled consumes 1.6 times
-  the ledger's figure. The 90% threshold carries that margin; turning premium off
-  in the account settings removes the difference.
+- **`ubicloud-standard-*` is a label, not a class.** Premium billing is a routing
+  setting on the account, not a different label: Ubicloud's pricing page says a
+  new account runs premium by default, that "you are billed by the minute based
+  on the type of runner you're using", and premium lists $0.002 a minute at 2
+  vCPU against the standard $0.00125 — 1.6 times at every size. So the weight is
+  the **premium** rate (`2` vCPU = 1.6, `4` = 3.2, `8` = 6.4, `16` = 12.8, `30` =
+  24 allowance minutes) and the threshold carries no margin for this at all. A
+  weight taken from the standard rate under-counted every real minute by 60%,
+  which spends the allowance before the block fires.
+  Measured, not inferred: run 49741176864 asked for `ubicloud-standard-4` and the
+  runner's own setup log reported `Label: ubicloud-standard-4`, `VM Family:
+  premium`, 4 vCPU, project `pjdtvfzf7v126k6vah4f5ax5td`.
 
 ## The provider's own count
 
@@ -70,10 +78,17 @@ Three facts about the Ubicloud read that the code depends on:
 - a record billed by amount carries its **minutes** in `amount` and a duration of
   `1`, which is why the read takes the larger of the two and never assumes the
   smaller unit;
-- `resource_family` is the size (`standard-2`, `standard-4`), so a 4-vCPU minute
-  counts as two of the 2-vCPU minutes the allowance is written in. A line item
-  whose size this pass cannot place is refused rather than weighted as one, and
-  an invoice that is *entirely* such items is `unverified` with the sizes named.
+- `resource_family` states the size **and the class** (`standard-2`,
+  `premium-4`), so a 4-vCPU standard minute counts as two of the 2-vCPU minutes
+  the allowance is written in and a premium one as 3.2. The class is taken from
+  the family first, then from the rate the line reports: where an item carries
+  both `cost` and `amount`, `cost / amount` is what the provider actually charged
+  per minute and the dearer of the two readings is used, so a
+  `standard-4`-labelled line billed at $0.004 is priced as the premium machine it
+  turned out to be. The rate used for each family is published in the reading's
+  `detail.rates`, with `source: invoice` or `published`. A line item whose size
+  this pass cannot place is refused rather than weighted as one, and an invoice
+  that is *entirely* such items is `unverified` with the sizes named.
 
 A credential belongs to one project or organisation, so each is paired with the
 account it measures: `UBICLOUD_ACCOUNT` and `BLACKSMITH_ORG`. A pass never reads
@@ -280,8 +295,8 @@ renders — a test fails when the two disagree.
 | --- | --- | --- | --- | --- | --- |
 | `github-hosted` | linux | x64 | yes | not declared | the ladder's hosted job requests `ubuntu-24.04`; GitHub's standard class differs between public and private repositories, so a ceiling would be a guess |
 | `blacksmith` | linux | x64 | yes | 4 vCPU, memory unproven | the fleet's label is `blacksmith-4vcpu-ubuntu-2604`; Blacksmith publishes macOS and arm64 offerings this fleet has never qualified |
-| `sengi` | linux | x64 | yes | 8 vCPU / 32 GiB | `sengi-{basic,premium}-{2,4,8}-ubuntu-2404`, with 8/16/32 GiB |
-| `ubicloud` | linux | x64, arm64 | yes | 30 vCPU / 120 GiB | `ubicloud-standard-{2,4,8,16,30}` and `-arm` variants |
+| `sengi` | linux | x64 | yes | 4 vCPU / 16 GiB | its known-good label `sengi-basic-4-ubuntu-2404`; sengi publishes 2, 4 and 8 vCPU, and the fleet lights the 4 |
+| `ubicloud` | linux | x64, arm64 | yes | 4 vCPU / 16 GiB | its known-good label `ubicloud-standard-4`; Ubicloud publishes 2 to 30 vCPU, and the fleet lights the 4 |
 | `runcloud` | linux | x64, arm64 | yes | not declared | the fleet runs `runcloud-standard-4` and the arm64 lane `runcloud-arm64-h7`; no size catalogue is published |
 | `self-hosted` | linux | x64 | **no** | 4 cores / 6 GiB | measured on the nuc (HOME-79), and the broker publishes no Docker daemon — `docs/RUNNER_SMOKE.md` |
 
@@ -292,6 +307,17 @@ repository that states nothing keeps exactly the four-tier attempt it had before
 An undeclared ceiling is not a ceiling of zero: a provider whose classes nobody
 has recorded is still attempted, because the attempt is where the fact gets
 measured.
+
+**A ceiling is what the lit label serves, not what the provider's catalogue
+holds.** `LIT_LABELS` in `scripts/runner_capabilities.py` records the label each
+tier's ladder job is placed by, and the ceiling is derived from it: a provider's
+largest class is a machine nobody asked for, so a ceiling taken from it said yes
+to `platform-cores: 8` and landed the job on a 4-vCPU runner. Lighting a larger
+label is a change to that table in the same commit that sets the variable. A
+refusal names the machine behind the label — `the job asks for 8 cores, and
+ubicloud serves linux on x64/arm64 with a Docker daemon; its lit label
+ubicloud-standard-4 serves 4 cores / 16 GiB` — because a reason that quotes only
+the requirement leaves the reader to find the lane themselves.
 
 One tier is not a capability question at all. **Blacksmith provisions runners
 only inside an organisation**, so the ladder refuses it for a user-owned
