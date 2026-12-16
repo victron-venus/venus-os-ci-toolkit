@@ -91,7 +91,7 @@ RUN umask 022 && python3 scripts/build_runner_go_tools.py containerd \
     && python3 scripts/build_runner_go_tools.py buildx \
     && python3 scripts/build_runner_go_tools.py compose \
     && go clean -modcache -cache
-FROM docker.io/library/docker@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0 AS docker
+FROM docker.io/library/docker@sha256:13e787938caa6db4659ffe840640dddf1c406e2cff139d315df75c3407345ca5 AS docker
 FROM docker.io/library/node@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS node
 # Runner v2.339.0 carries its own bundled Node and .NET payload.
 FROM ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359 AS runner
@@ -220,7 +220,7 @@ RUN --mount=type=bind,from=runner-inputs,target=/tmp/runner-inputs,ro \
     && case "$arch" in amd64|arm64) ;; *) exit 1 ;; esac \
     && curl --fail --silent --show-error --location "${tls_flags[@]}" \
         --connect-timeout 15 --max-time 180 --max-filesize 33554432 \
-        "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_${arch}.tar.gz" \
+        "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_${arch}.tar.gz" \
         --output /tmp/reserve-gh/archive.tar.gz \
     && GODEBUG=fips140=on python3 /tmp/reserve-gh/scripts/install_release_gh.py \
         --archive /tmp/reserve-gh/archive.tar.gz --output /usr/local/bin/gh --system-image-install \
