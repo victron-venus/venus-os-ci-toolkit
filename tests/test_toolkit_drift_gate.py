@@ -76,6 +76,25 @@ class ToolkitDriftGateTests(unittest.TestCase):
         self.assertEqual(files[GATE], canonical)
         self.assertEqual(files[GATE], installer.drift_workflow(self.policy))
 
+    def test_the_workflow_call_variant_the_quality_gate_calls_asks_for_the_control_lane(self):
+        """A bare hosted label leaves the check unrunnable the moment minutes run out.
+
+        Only the standalone variant was rewritten to the control lane, so on the
+        six carriers whose quality gate calls this `workflow_call` variant
+        (`alvit-meet`, `house-fiber-atlas`, `claude-harness`, `ruview-home-sensing`,
+        `speeddial-private`, `home-floorplan-3d`) the drift check resolved to
+        `ubuntu-latest`, failed at scheduling with a billing annotation and
+        reported a red check with `runner_name: ""` — so their CI gate concluded on
+        a job that never ran.
+        """
+        rendered = self.declared("ci.yml", "toolkit-drift.yml")[GATE]
+        job = yaml.safe_load(rendered)["jobs"]["release-distribution"]
+        self.assertEqual(
+            "${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '[\"ubuntu-24.04\"]') }}",
+            job["runs-on"])
+        self.assertNotIn("runs-on: ubuntu-latest", rendered)
+        self.assertNotIn("runs-on: ubuntu-24.04", rendered)
+
     def test_the_gate_calls_the_generated_workflow_without_sarif_rights(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
         gate = yaml.safe_load(files[".github/workflows/quality-gate.yml"])
@@ -196,15 +215,14 @@ class SelfHostedGateTests(unittest.TestCase):
             installer.compare_or_write(self.root, installer.render(self.root), True), []
         )
 
-    def test_only_the_triggers_and_the_lane_differ_from_the_canonical_check(self):
+    def test_only_the_triggers_differ_from_the_canonical_check(self):
+        """Both variants stand on the same lane, so the two can no longer disagree."""
         gate = yaml.safe_load(installer.render(self.root)[GATE])
         canonical = yaml.safe_load((ROOT / "docs/examples/toolkit-drift.yml").read_text())
         self.assertEqual(gate["permissions"], canonical["permissions"])
-        job = dict(gate["jobs"]["release-distribution"])
-        expected = dict(canonical["jobs"]["release-distribution"])
-        job.pop("runs-on")
-        expected.pop("runs-on")
-        self.assertEqual(job, expected, "same job, steps, timeouts and commands")
+        self.assertEqual(gate["jobs"]["release-distribution"],
+                         canonical["jobs"]["release-distribution"],
+                         "same job, runner, steps, timeouts and commands")
 
     def test_the_gate_runs_on_the_control_lane_not_a_budget_it_could_lose(self):
         """A self-hosted budget can stand hosted compute down; the gate must still start."""

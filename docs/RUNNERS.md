@@ -304,9 +304,11 @@ come from and what the ledger records.
 change-scope classifier and the aggregate gate install no project toolchain and
 reach nothing on the private network, yet in `self-hosted` mode they used to take
 the same single worker as the heavy suites, so a twenty-second classifier delayed
-every other repository on the host. Set this variable to move only those jobs,
-for example `["ubuntu-24.04"]`; leaving it empty keeps the previous selection
-exactly.
+every other repository on the host. These jobs ask `CI_RUNNER_CONTROL_LABELS`
+first — the lane the ladder's own gate and closer stand on — then
+`CI_RUNNER_METADATA_LABELS`, then this variable, then hosted compute. They never
+resolve onto `CI_RUNNER_LABELS`: a gate that can take a work slot deadlocks with
+the tier of its own run that needs one.
 
 The generator emits the shared ladder itself when a repository declares its
 suite. The `runner_ladder` block in `.release-policy.json` names an immutable

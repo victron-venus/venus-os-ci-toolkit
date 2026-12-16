@@ -120,21 +120,39 @@ def _explicit_input_selection(managed, trusted, explicit_input, scalar, hosted_b
     )
 
 
-def metadata_labels():
-    """Route metadata-only jobs away from a single-worker private pool.
+def control_lane():
+    """The lane a job that mostly waits stands on: control first, hosted after.
 
-    A change-scope classifier or an aggregate gate holds no project toolchain and
-    reaches nothing on the private network, yet in `self-hosted` mode it used to
-    take the same single private worker as the heavy suites. One 20-second job
-    there delays every other repository on the host. `CI_METADATA_LABELS` selects
-    another pool for these jobs; when it is unset the previous selection stays,
-    so a deployment without the variable keeps the exact reviewed behaviour.
+    A change-scope classifier and the aggregate CI gate decide nothing about the
+    project's toolchain; they wait. On the pool that serves work jobs a gate holds
+    a work slot while it waits for the tier of its own run that needs one, and
+    neither resolves: `4alvit/github-deploy-webhook` run 49587947342 and
+    `4alvit/home-assistant-k3s` run 49587957232 both stalled that way and were
+    cancelled to free the fleet. The ladder's own gate and closer already stand on
+    `CI_RUNNER_CONTROL_LABELS` with hosted compute as the default; these jobs
+    follow the same rule rather than reaching for the work pool.
+
+    The term stays behind the trusted-event boundary for the same reason every
+    other private-infrastructure term does: the control lane is self-hosted too,
+    so a fork pull request must not resolve onto it by naming a variable.
+    """
+    return ("(" + METADATA_EVENT + " && vars.CI_RUNNER_CONTROL_LABELS != '' "
+            "&& vars.CI_RUNNER_CONTROL_LABELS)")
+
+
+def metadata_labels():
+    """Route a gate or classifier to the control lane, then to its own pool.
+
+    `CI_RUNNER_CONTROL_LABELS` comes first because these jobs mostly wait and the
+    lane that serves work jobs deadlocks with them. Below it the metadata variables
+    still apply — a repository that names a dedicated pool for this work keeps it —
+    and the chain ends at hosted compute, never at the work pool.
     """
     managed = runner_labels("metadata")
     inner = managed[len("${{ fromJSON("):-len(") }}")]
     return (
-        "${{ fromJSON(vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || "
-        + inner + ") }}"
+        "${{ fromJSON(" + control_lane() + " || "
+        "vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || " + inner + ") }}"
     )
 
 

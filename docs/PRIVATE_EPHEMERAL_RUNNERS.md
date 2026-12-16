@@ -75,6 +75,16 @@ Two roles bypass the pool: a `docker` job carries no Docker daemon on the privat
 worker, and a `macos` job cannot run on a Linux label, so neither resolves onto
 the pool.
 
+The `metadata` role — the change-scope classifier and the aggregate CI gate —
+bypasses it too, and resolves one step earlier. Both jobs mostly wait, and a work
+slot held by a waiting gate starves the tier of its own run that needs it, so
+`CI_RUNNER_CONTROL_LABELS` is asked for first, ahead of the metadata variables and
+the hosted labels. A carrier whose gate resolved the work pool published
+`["self-hosted","jit-ci-<repo>"]` while its broker admits only `jit-control-<repo>`,
+and the gate that owns the run verdict never started. The work pool is not in that
+chain at all: with no control lane the job takes its metadata variables and then
+hosted compute.
+
 `CI_RUNNER_HOSTED_LABELS` is the lever for an organisation whose GitHub-hosted
 tier cannot start: set it once at organization level and every job — including
 the ladder's own hosted tier — moves to labels that can. `CI_RUNNER_METADATA_LABELS`

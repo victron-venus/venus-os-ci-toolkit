@@ -18,7 +18,10 @@ This module resolves a job's runner from variables alone, in a fixed order:
 
 The `docker` role stops at step 4: the private worker carries no Docker daemon,
 so a container job must never resolve onto the pool. The `macos` role keeps its
-own platform in step 5, because no pool can serve it.
+own platform in step 5, because no pool can serve it. The `metadata` role stops
+at step 4 for the opposite reason: it serves gates and classifiers, which mostly
+wait, and step 3 is the lane that serves work jobs. `runner_selection` puts the
+control lane ahead of this chain for exactly those jobs.
 
 Nothing here replaces the ladder. The ladder is the ordered attempt — a job per
 tier, each one standing down when a tier ahead of it passed. This resolver is for
@@ -40,7 +43,11 @@ HOSTED = ["ubuntu-24.04"]
 
 ROLES = {
     "ci": ("CI_RUNNER_CI_LABELS", True),
-    "metadata": ("CI_RUNNER_METADATA_LABELS", True),
+    # A metadata job is a gate or a classifier: it holds no toolchain, so it must
+    # never take a slot on the pool that serves work jobs. A gate sitting on that
+    # pool waits for a tier of its own run that needs the slot the gate holds, and
+    # the pair never resolves (see the control lane in `runner_selection`).
+    "metadata": ("CI_RUNNER_METADATA_LABELS", False),
     "release": ("CI_RUNNER_RELEASE_LABELS", True),
     "security": ("CI_RUNNER_SECURITY_LABELS", True),
     "automation": ("CI_RUNNER_AUTOMATION_LABELS", True),
