@@ -55,10 +55,7 @@ class ResolverTests(unittest.TestCase):
             runner_tiers.resolver("gpu")
 
 
-class UntrustedEventTests(unittest.TestCase):
-    """A fork pull request must never resolve onto private infrastructure."""
-
-    JAVASCRIPT = """
+JAVASCRIPT = """
 const p = JSON.parse(process.argv[1]);
 const evaluate = source => new Function('github', 'vars', 'matrix', 'fromJSON', 'contains', 'format', 'inputs',
   'return ' + source)(p.github, p.vars, p.matrix, JSON.parse,
@@ -66,17 +63,39 @@ const evaluate = source => new Function('github', 'vars', 'matrix', 'fromJSON', 
 console.log(JSON.stringify(evaluate(p.runner)));
 """
 
+
+def resolved_runner(event, variables, runner, matrix=None):
+    """What a `runs-on` expression resolves to, evaluated by the runner's own rules."""
+    import json
+    import subprocess
+    payload = json.dumps({
+        "github": event, "vars": variables, "inputs": {},
+        "matrix": matrix or {"os": "ubuntu-latest"},
+        "runner": runner.removeprefix("${{ ").removesuffix(" }}"),
+    })
+    result = subprocess.run(["node", "-e", JAVASCRIPT, payload],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
+def default_branch_push(private=False):
+    return {
+        "event_name": "push",
+        "ref": "refs/heads/main",
+        "repository": "owner/project",
+        "event": {"repository": {"private": private, "default_branch": "main"}},
+    }
+
+
+PUBLIC_PUSH = default_branch_push()
+PRIVATE_PUSH = default_branch_push(private=True)
+
+
+class UntrustedEventTests(unittest.TestCase):
+    """A fork pull request must never resolve onto private infrastructure."""
+
     def resolved(self, event, variables, runner, matrix=None):
-        import json
-        import subprocess
-        payload = json.dumps({
-            "github": event, "vars": variables, "inputs": {},
-            "matrix": matrix or {"os": "ubuntu-latest"},
-            "runner": runner.removeprefix("${{ ").removesuffix(" }}"),
-        })
-        result = subprocess.run(["node", "-e", self.JAVASCRIPT, payload],
-                                capture_output=True, text=True, check=True)
-        return json.loads(result.stdout)
+        return resolved_runner(event, variables, runner, matrix)
 
     def test_a_fork_pull_request_cannot_reach_the_automation_labels_or_the_pool(self):
         import runner_selection
@@ -143,21 +162,72 @@ console.log(JSON.stringify(evaluate(p.runner)));
         self.assertEqual(["private-ci"], self.resolved(push, variables, browser))
 
 
+class MetadataLaneTests(unittest.TestCase):
+    """A gate or classifier job asks for the control lane, never the work lane.
+
+    The rendered quality gate's two always-run jobs — `Change scope` and `CI gate`
+    — resolved the metadata role, whose chain named `CI_RUNNER_LABELS` and never
+    `CI_RUNNER_CONTROL_LABELS` at any revision. A carrier therefore published
+    `["self-hosted","jit-ci-<repo>"]` for its gate while the broker admitted only
+    its control pool, and the gate that owns the run verdict never started:
+    `alvit-meet` began nothing for two waiting jobs with `reason=class-budget
+    coverage=0 pool=0/1 class=work=4/4`. A job that mostly waits must not be able
+    to take a slot a work job needs, so the control lane comes first and the work
+    pool is not in this chain at all.
+    """
+
+    def setUp(self):
+        import runner_selection
+        self.runner = runner_selection.metadata_labels()
+
+    def test_the_gate_prefers_the_control_lane_when_the_repository_has_one(self):
+        variables = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
+                     "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+        self.assertEqual(["jit-control-owner-repo"],
+                         resolved_runner(PUBLIC_PUSH, variables, self.runner))
+
+    def test_the_work_pool_is_never_the_gates_fallback(self):
+        variables = {"CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+        self.assertEqual(["ubuntu-24.04"],
+                         resolved_runner(PUBLIC_PUSH, variables, self.runner),
+                         "a gate must not stand on the lane that serves work jobs")
+        # A private repository keeps the existing refusal rather than spending
+        # billed minutes, but the refusal is never "yes, the work pool".
+        self.assertNotIn("jit-ci-owner-repo",
+                         resolved_runner(PRIVATE_PUSH, variables, self.runner))
+
+    def test_a_fork_pull_request_cannot_reach_the_control_lane(self):
+        fork = {
+            "event_name": "pull_request",
+            "ref": "refs/pull/1/merge",
+            "repository": "owner/project",
+            "event": {
+                "repository": {"private": False, "default_branch": "main"},
+                "pull_request": {"head": {"repo": {"full_name": "other/fork"}}},
+            },
+        }
+        variables = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
+                     "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+        self.assertEqual(["ubuntu-24.04"], resolved_runner(fork, variables, self.runner))
+
+
 class RenderedWorkflowTests(unittest.TestCase):
     def test_no_job_chooses_a_runner_from_the_mode(self):
         offenders = [name for name, line in job_runner_lines() if "CI_RUNNER_MODE" in line]
         self.assertEqual([], offenders)
 
-    # Fourteen workflows still name their runner outright. They are the ones the
+    # Thirteen workflows still name their runner outright. They are the ones the
     # resolver has not reached yet: the ladder itself, the container and image
     # jobs, and the scheduled and channel workflows. This list is a ratchet - a
-    # file may leave it, never join it.
+    # file may leave it, never join it. `toolkit-drift.yml` left it when the
+    # canonical check took the control lane: it resolves its runner from variables
+    # now, so a hosted allowance that is spent can no longer leave it unrunnable.
     REMAINING = (
         "channel-guard.yml", "channel-promote.yml", "disposition-expiry.yml",
         "docker-build.yml", "gvisor-vfs-candidate.yml", "nightly.yml",
         "oci-tool-qualification.yml", "oci-tool-staging.yml", "release-build.yml",
         "release.yml", "review-policy-reusable.yml", "runner-image-artifacts.yml",
-        "runner-ladder.yml", "toolkit-drift.yml",
+        "runner-ladder.yml",
     )
 
     def test_no_job_names_a_hosted_label_outright(self):
@@ -178,6 +248,36 @@ class RenderedWorkflowTests(unittest.TestCase):
             if value and "${{" not in value and not value.startswith(">"):
                 named.add(name)
         self.assertEqual(set(self.REMAINING), named)
+
+    def test_no_rendered_metadata_job_omits_the_control_lane(self):
+        """A metadata-role job that never asks for the control lane is refused.
+
+        Every rendered workflow in this tree is checked, so a hand-edited or stale
+        gate cannot pass by not being regenerated. The test is behavioural: with a
+        control lane and a work pool both set, the job must resolve to the control
+        lane, and with only a work pool set it must not resolve there at all.
+        """
+        variables = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
+                     "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+        metadata_jobs = [
+            (name, line) for name, line in job_runner_lines()
+            if any(variable in line for variable in
+                   ("CI_RUNNER_METADATA_LABELS", "CI_METADATA_LABELS"))
+        ]
+        self.assertTrue(metadata_jobs, "the tree renders no metadata-role job to check")
+        for name, line in metadata_jobs:
+            with self.subTest(workflow=name):
+                self.assertIn("vars.CI_RUNNER_CONTROL_LABELS", line,
+                              "a metadata job must ask for the control lane")
+                self.assertEqual(
+                    ["jit-control-owner-repo"],
+                    resolved_runner(PUBLIC_PUSH, variables,
+                                    line.split("runs-on:", 1)[1].strip()))
+                self.assertEqual(
+                    ["ubuntu-24.04"],
+                    resolved_runner(PUBLIC_PUSH,
+                                    {"CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'},
+                                    line.split("runs-on:", 1)[1].strip()))
 
     def test_every_resolved_job_uses_a_known_role(self):
         # The rendered jobs carry the generator's own output, which wraps the

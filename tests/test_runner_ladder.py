@@ -1370,7 +1370,7 @@ class RunnerLadderEmissionTests(unittest.TestCase):
 
 
 class MetadataRoutingTests(unittest.TestCase):
-    """Metadata jobs must not take the single private worker by default."""
+    """Metadata jobs ask for the control lane, then their own pools."""
 
     def setUp(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -1378,16 +1378,36 @@ class MetadataRoutingTests(unittest.TestCase):
 
         self.selection = runner_selection
 
-    def test_metadata_jobs_honour_their_own_variable_and_keep_the_default(self):
+    def test_the_control_lane_comes_before_every_other_lane(self):
+        """The gate and the change scope are the jobs that deadlock the fleet.
+
+        They wait, so a work slot held by one of them starves the tier of its own
+        run that needs it. `CI_RUNNER_CONTROL_LABELS` therefore resolves first,
+        ahead of the metadata variables, and the hosted labels stay the floor.
+        """
         expression = self.selection.metadata_labels()
-        self.assertIn("vars.CI_METADATA_LABELS != ''", expression)
-        # The previous selection stays the fallback, so an unset variable changes
-        # nothing for deployments that do not opt in.
-        self.assertIn("vars.CI_RUNNER_LABELS", expression)
+        control = expression.index("vars.CI_RUNNER_CONTROL_LABELS")
+        for later in ("vars.CI_METADATA_LABELS", "vars.CI_RUNNER_PIN_METADATA",
+                      "vars.CI_RUNNER_METADATA_LABELS", "vars.CI_RUNNER_HOSTED_LABELS"):
+            self.assertLess(control, expression.index(later), later)
         fallback = "'" + json.dumps(self.selection.runner_tiers.DEFAULT) + "'"
         self.assertIn(fallback, expression)
         self.assertTrue(expression.startswith("${{ fromJSON("))
         self.assertTrue(expression.endswith(") }}"))
+
+    def test_metadata_jobs_honour_their_own_variables(self):
+        expression = self.selection.metadata_labels()
+        self.assertIn("vars.CI_METADATA_LABELS != ''", expression)
+        self.assertIn("vars.CI_RUNNER_METADATA_LABELS", expression)
+        # The pool that serves work jobs is not in this chain at all: a metadata
+        # job that can fall back to it is a gate that can starve the fleet.
+        self.assertNotIn("vars.CI_RUNNER_LABELS &&", expression)
+        self.assertNotIn("CI_RUNNER_LABELS)", expression)
+        self.assertNotIn("'[]'", expression)
+
+    def test_the_metadata_role_is_not_eligible_for_the_work_pool(self):
+        self.assertNotIn("vars.CI_RUNNER_LABELS",
+                         self.selection.runner_tiers.chain("metadata"))
 
 
 if __name__ == "__main__":

@@ -96,11 +96,13 @@ VENDOR_BUNDLES_STEP = (
 # The canonical check is `workflow_call` only so a hosted gate can call it; a
 # `self-hosted` consumer renders no gate, so this block is replaced by triggers.
 STANDALONE_TRIGGER_SOURCE = "on:\n  workflow_call: {}\n"
-# A hosted consumer's gate runs on hosted compute. A `self-hosted` consumer's
-# budget may stand hosted compute down, and the fleet's own rule for a job that
-# mostly waits is the control lane with hosted as its default, never `[]`.
-STANDALONE_RUNNER_SOURCE = "    runs-on: ubuntu-latest\n"
-STANDALONE_RUNNER_TARGET = (
+# The check mostly waits, so it stands on the control lane with hosted compute as
+# its default, never `[]` and never a bare hosted label: hosted minutes can be
+# spent, and a job that resolves to `ubuntu-latest` then fails at scheduling and
+# reports a red check with no runner. Every consumer gets this line, in the
+# `workflow_call` variant a gate calls as well as the standalone one, because a
+# hosted consumer's account has the same budget a `self-hosted` one does.
+DRIFT_RUNNER_SOURCE = (
     "    runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '[\"ubuntu-24.04\"]') }}\n"
 )
 RELEASE_BUILD_PATH = ".github/workflows/release-build.yml"
@@ -3474,8 +3476,11 @@ def source_drift_workflow(source: str) -> str:
         "# pin left behind. A hosted consumer declares it in `validation_workflows` and the\n"
         "# render writes it as `workflow_call` only, called by the same render's quality\n"
         "# gate. A `self-hosted` consumer gets the same job with its own triggers, because\n"
-        "# that mode renders no gate to call it. Adoption steps are in\n"
-        "# ../CONSUMER_GUIDE.md.\n"
+        "# that mode renders no gate to call it. Its runner is the fleet's control lane\n"
+        "# with hosted compute as the default, in both variants: a check that mostly waits\n"
+        "# must start on a lane that serves no work job, and a bare hosted label leaves it\n"
+        "# unrunnable the moment the account's hosted allowance is spent. Adoption steps\n"
+        "# are in ../CONSUMER_GUIDE.md.\n"
     )
     own = (
         "# Toolkit source vendor drift check.\n"
@@ -3542,15 +3547,13 @@ def standalone_drift_workflow(source: str, policy: dict) -> str:
     A hosted consumer's gate is `workflow_call` only, called by the quality gate
     the same render writes. `self-hosted` mode renders neither that gate nor a
     caller, so the check arrives with the triggers a declared validator may have:
-    a pull request against the default branch and a manual run. Its runner is the
-    fleet's control lane rather than hosted compute, because a `self-hosted`
-    repository's budget can stand hosted compute down and a gate that waits must
-    not hold a work slot. Every job, step, timeout and permission stays canonical;
-    only the triggers and that one runner line differ.
+    a pull request against the default branch and a manual run. Every job, step,
+    timeout, permission and the runner line stay canonical; only the triggers
+    differ, so the two variants can no longer disagree about the lane.
     """
     if STANDALONE_TRIGGER_SOURCE not in source:
         raise ValueError("The canonical drift workflow changed shape; update standalone_drift_workflow")
-    if source.count(STANDALONE_RUNNER_SOURCE) != 1:
+    if source.count(DRIFT_RUNNER_SOURCE) != 1:
         raise ValueError("The canonical drift workflow changed shape; update standalone_drift_workflow")
     branch = policy.get("default_branch", "main")
     triggers = (
@@ -3559,9 +3562,7 @@ def standalone_drift_workflow(source: str, policy: dict) -> str:
         f"    branches: [{branch}]\n"
         "  workflow_dispatch:\n"
     )
-    return source.replace(STANDALONE_TRIGGER_SOURCE, triggers, 1).replace(
-        STANDALONE_RUNNER_SOURCE, STANDALONE_RUNNER_TARGET, 1
-    )
+    return source.replace(STANDALONE_TRIGGER_SOURCE, triggers, 1)
 
 
 def corrected_sonar_organization(lines, owner):
