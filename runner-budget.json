@@ -3,9 +3,27 @@
     "2026-12": {
       "accounts": {
         "4alvit": {
-          "api_calls": 4413,
-          "applied": true,
+          "api_calls": 4526,
+          "applied": false,
           "complete": false,
+          "coverage": {
+            "bounds": {},
+            "complete": false,
+            "cursor": {
+              "after": null,
+              "since": "2026-12-01T00:00:00Z",
+              "unread_runs": 18095
+            },
+            "in_flight_runs": 94,
+            "read_runs": 0,
+            "read_this_pass": 0,
+            "truncated_repositories": [],
+            "unread_runs": 18095,
+            "window": {
+              "since": "2026-12-01T00:00:00Z",
+              "until": "2026-12-16T19:51:40Z"
+            }
+          },
           "cross_check": [
             {
               "agreement": "unverified",
@@ -17,12 +35,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
               "read_at": null,
               "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -34,12 +56,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "github-hosted",
               "provider_used": null,
               "read_at": null,
               "reason": "the billing usage report answered: GET /users/4alvit/settings/billing/usage?year=2026&month=12: HTTP 404 {\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/billing/usage#get-billing-usage-report-for-a-user\",\"status\":\"404\"}",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -51,12 +77,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "runcloud",
               "provider_used": null,
               "read_at": null,
               "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -68,12 +98,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
               "read_at": null,
               "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
               "status": "unverified",
-              "unit": "credits"
+              "unit": "credits",
+              "unread": true,
+              "unread_runs": 18095,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -85,15 +119,20 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
               "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
+              "upper": null
             }
           ],
           "decisions": [],
+          "failed_runs": [],
           "providers": {
             "blacksmith": {
               "agreement": "unverified",
@@ -103,6 +142,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18095,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -124,7 +172,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "github-hosted": {
@@ -135,6 +186,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18095,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -156,7 +216,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "runcloud": {
@@ -167,6 +230,15 @@
               "decided_used": 0,
               "decision": "unmetered",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18095,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": null,
@@ -188,7 +260,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "sengi": {
@@ -199,6 +274,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "credits",
+                "unread": true,
+                "unread_runs": 18095,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -220,7 +304,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "credits",
+              "unread": true,
+              "unread_runs": 18095,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "ubicloud": {
@@ -231,6 +318,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18095,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -252,7 +348,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18095,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             }
           },
@@ -263,30 +362,31 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 17612
+          "unread_runs": 18095
         },
         "ha-homelab": {
-          "api_calls": 4102,
-          "applied": true,
+          "api_calls": 4207,
+          "applied": false,
           "complete": false,
-          "cross_check": [
-            {
-              "agreement": "disagree",
-              "decided_by": null,
-              "decision": "hold",
-              "delta": 192.0,
-              "documented": "https://docs.github.com/en/rest/billing/usage",
-              "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 86276.0,
-              "free_repositories_excluded": 31,
-              "github": 0,
-              "provider": "github-hosted",
-              "provider_used": 192.0,
-              "read_at": "2026-12-16T14:39:19Z",
-              "reason": "",
-              "status": "read",
-              "unit": "minutes"
+          "coverage": {
+            "bounds": {},
+            "complete": false,
+            "cursor": {
+              "after": null,
+              "since": "2026-12-01T00:00:00Z",
+              "unread_runs": 22152
             },
+            "in_flight_runs": 38,
+            "read_runs": 0,
+            "read_this_pass": 0,
+            "truncated_repositories": [],
+            "unread_runs": 22152,
+            "window": {
+              "since": "2026-12-01T00:00:00Z",
+              "until": "2026-12-16T19:42:25Z"
+            }
+          },
+          "cross_check": [
             {
               "agreement": "unverified",
               "decided_by": null,
@@ -297,12 +397,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
               "read_at": null,
               "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -314,12 +418,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "runcloud",
               "provider_used": null,
               "read_at": null,
               "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -331,12 +439,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
               "read_at": null,
               "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
               "status": "unverified",
-              "unit": "credits"
+              "unit": "credits",
+              "unread": true,
+              "unread_runs": 22152,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -348,15 +460,41 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
               "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
+              "upper": null
+            },
+            {
+              "agreement": "floor",
+              "decided_by": null,
+              "decision": "hold",
+              "delta": 192.0,
+              "documented": "https://docs.github.com/en/rest/billing/usage",
+              "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
+              "free_minutes_excluded": 87180.0,
+              "free_repositories_excluded": 31,
+              "github": 0,
+              "preferred": "provider",
+              "provider": "github-hosted",
+              "provider_used": 192.0,
+              "read_at": "2026-12-16T19:14:30Z",
+              "reason": "",
+              "status": "read",
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
+              "upper": null
             }
           ],
           "decisions": [],
+          "failed_runs": [],
           "providers": {
             "blacksmith": {
               "agreement": "unverified",
@@ -366,6 +504,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 22152,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -387,23 +534,35 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "github-hosted": {
-              "agreement": "disagree",
+              "agreement": "floor",
               "allowance": 2000,
               "decided_by": null,
               "decided_percent": 0.0,
               "decided_used": 0,
               "decision": "hold",
               "delta": 192.0,
+              "figure": {
+                "basis": "provider",
+                "complete": true,
+                "unit": "minutes",
+                "unread": false,
+                "unread_runs": 0,
+                "upper": null,
+                "value": 192.0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 86276.0,
+                  "free_minutes_excluded": 87180.0,
                   "free_repositories_excluded": 31,
                   "period": "2026-12",
                   "private_repositories": 4,
@@ -415,7 +574,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T14:39:19Z",
+                  "at": "2026-12-16T19:14:30Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -428,7 +587,10 @@
               "provider_used": 192.0,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "runcloud": {
@@ -439,6 +601,15 @@
               "decided_used": 0,
               "decision": "unmetered",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 22152,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": null,
@@ -460,7 +631,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "sengi": {
@@ -471,6 +645,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "credits",
+                "unread": true,
+                "unread_runs": 22152,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -492,7 +675,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "credits",
+              "unread": true,
+              "unread_runs": 22152,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "ubicloud": {
@@ -503,6 +689,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 22152,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -524,7 +719,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 22152,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             }
           },
@@ -535,12 +733,30 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 21988
+          "unread_runs": 22152
         },
         "open-ott-play": {
-          "api_calls": 4204,
-          "applied": true,
+          "api_calls": 4312,
+          "applied": false,
           "complete": false,
+          "coverage": {
+            "bounds": {},
+            "complete": false,
+            "cursor": {
+              "after": null,
+              "since": "2026-12-01T00:00:00Z",
+              "unread_runs": 8777
+            },
+            "in_flight_runs": 34,
+            "read_runs": 0,
+            "read_this_pass": 0,
+            "truncated_repositories": [],
+            "unread_runs": 8777,
+            "window": {
+              "since": "2026-12-01T00:00:00Z",
+              "until": "2026-12-16T19:45:27Z"
+            }
+          },
           "cross_check": [
             {
               "agreement": "unverified",
@@ -552,12 +768,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
               "read_at": null,
               "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -569,12 +789,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "runcloud",
               "provider_used": null,
               "read_at": null,
               "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -586,12 +810,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
               "read_at": null,
               "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
               "status": "unverified",
-              "unit": "credits"
+              "unit": "credits",
+              "unread": true,
+              "unread_runs": 8777,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -603,12 +831,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
               "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
+              "upper": null
             },
             {
               "agreement": "agree",
@@ -617,18 +849,23 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 72948.0,
+              "free_minutes_excluded": 73723.0,
               "free_repositories_excluded": 10,
               "github": 0,
+              "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-16T14:46:29Z",
+              "read_at": "2026-12-16T19:42:29Z",
               "reason": "",
               "status": "read",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
+              "upper": null
             }
           ],
           "decisions": [],
+          "failed_runs": [],
           "providers": {
             "blacksmith": {
               "agreement": "unverified",
@@ -638,6 +875,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 8777,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -659,7 +905,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "github-hosted": {
@@ -670,12 +919,21 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": 0.0,
+              "figure": {
+                "basis": "provider",
+                "complete": true,
+                "unit": "minutes",
+                "unread": false,
+                "unread_runs": 0,
+                "upper": null,
+                "value": 0.0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 72948.0,
+                  "free_minutes_excluded": 73723.0,
                   "free_repositories_excluded": 10,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -685,7 +943,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T14:46:29Z",
+                  "at": "2026-12-16T19:42:29Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -698,7 +956,10 @@
               "provider_used": 0.0,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "runcloud": {
@@ -709,6 +970,15 @@
               "decided_used": 0,
               "decision": "unmetered",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 8777,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": null,
@@ -730,7 +1000,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "sengi": {
@@ -741,6 +1014,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "credits",
+                "unread": true,
+                "unread_runs": 8777,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -762,7 +1044,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "credits",
+              "unread": true,
+              "unread_runs": 8777,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "ubicloud": {
@@ -773,6 +1058,15 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 8777,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
@@ -794,7 +1088,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 8777,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             }
           },
@@ -805,12 +1102,38 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 8638
+          "unread_runs": 8777
         },
         "victron-venus": {
-          "api_calls": 3851,
-          "applied": true,
+          "api_calls": 3956,
+          "applied": false,
           "complete": false,
+          "coverage": {
+            "bounds": {
+              "blacksmith": 985904,
+              "sengi": 454458,
+              "ubicloud": 969484.8
+            },
+            "complete": false,
+            "cursor": {
+              "after": [
+                "2026-12-04T04:29:07Z",
+                "victron-venus/dbus-esphome-grid-sensor",
+                "47266901245"
+              ],
+              "since": "2026-12-01T00:00:00Z",
+              "unread_runs": 18929
+            },
+            "in_flight_runs": 40,
+            "read_runs": 4441,
+            "read_this_pass": 848,
+            "truncated_repositories": [],
+            "unread_runs": 18929,
+            "window": {
+              "since": "2026-12-01T00:00:00Z",
+              "until": "2026-12-16T19:14:26Z"
+            }
+          },
           "cross_check": [
             {
               "agreement": "unverified",
@@ -822,12 +1145,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 1596,
+              "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
               "read_at": null,
               "reason": "BLACKSMITH_ORG is unset, so this pass cannot say which account BLACKSMITH_ORG_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
+              "upper": 985904
             },
             {
               "agreement": "unverified",
@@ -839,12 +1166,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 0,
+              "preferred": "job-records",
               "provider": "runcloud",
               "provider_used": null,
               "read_at": null,
               "reason": "run.cloud reads a per-sandbox billed cost and a credit balance (`runcloud credits --json`), but this tier's allowance is a dollar credit with no published rate into minutes, so a minute count has nothing to be measured against and the month is recorded unmetered",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
+              "upper": null
             },
             {
               "agreement": "unverified",
@@ -856,12 +1187,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 162,
+              "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
               "read_at": null,
               "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys read the audit log and the team list only, and the free credits, the spending cap and the invoices are dashboard pages, so there is nothing to read without scraping one",
               "status": "unverified",
-              "unit": "credits"
+              "unit": "credits",
+              "unread": true,
+              "unread_runs": 18929,
+              "upper": 454458
             },
             {
               "agreement": "unverified",
@@ -873,12 +1208,16 @@
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 320.0,
+              "preferred": "job-records",
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
               "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
               "status": "unverified",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
+              "upper": 969484.8
             },
             {
               "agreement": "agree",
@@ -887,15 +1226,19 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 189950.0,
+              "free_minutes_excluded": 194055.0,
               "free_repositories_excluded": 28,
               "github": 0,
+              "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-16T14:21:21Z",
+              "read_at": "2026-12-16T19:02:08Z",
               "reason": "",
               "status": "read",
-              "unit": "minutes"
+              "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
+              "upper": null
             }
           ],
           "decisions": [
@@ -913,6 +1256,258 @@
               "writes": 0
             }
           ],
+          "failed_runs": [
+            {
+              "reason": "GET /repos/victron-venus/inverter-dashboard/actions/runs/47271659223/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/inverter-dashboard",
+              "run": "47271659223"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47274867004/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47274867004"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-event-log/actions/runs/47278175675/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-event-log",
+              "run": "47278175675"
+            },
+            {
+              "reason": "GET /repos/victron-venus/venus-os-observability/actions/runs/47279692311/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/venus-os-observability",
+              "run": "47279692311"
+            },
+            {
+              "reason": "GET /repos/victron-venus/inverter-dashboard-go/actions/runs/47280155034/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/inverter-dashboard-go",
+              "run": "47280155034"
+            },
+            {
+              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47280193123/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/victron-venus.github.io",
+              "run": "47280193123"
+            },
+            {
+              "reason": "GET /repos/victron-venus/integration-tests/actions/runs/47280250792/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/integration-tests",
+              "run": "47280250792"
+            },
+            {
+              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47280436778/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/victron-venus.github.io",
+              "run": "47280436778"
+            },
+            {
+              "reason": "GET /repos/victron-venus/inverter-dashboard-vue/actions/runs/47280490290/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/inverter-dashboard-vue",
+              "run": "47280490290"
+            },
+            {
+              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47299593475/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/victron-venus.github.io",
+              "run": "47299593475"
+            },
+            {
+              "reason": "GET /repos/victron-venus/esphome-emporia-vue2-ethernet/actions/runs/47299677885/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/esphome-emporia-vue2-ethernet",
+              "run": "47299677885"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321061908/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321061908"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321061916/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321061916"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062094/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062094"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062136/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062136"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062163/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062163"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062196/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062196"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062239/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062239"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062779/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321062779"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321072355/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321072355"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321074075/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321074075"
+            },
+            {
+              "reason": "GET /repos/victron-venus/.github/actions/runs/47321074078/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/.github",
+              "run": "47321074078"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321074608/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321074608"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079078/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321079078"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079166/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321079166"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079912/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321079912"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079930/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321079930"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080114/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321080114"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080126/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321080126"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080198/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321080198"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321086118/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321086118"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321089388/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321089388"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321089532/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321089532"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321092380/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321092380"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321098183/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321098183"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321101849/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321101849"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321133778/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321133778"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321142902/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321142902"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321145182/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321145182"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321145762/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321145762"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321146308/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321146308"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321146539/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321146539"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321150124/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321150124"
+            },
+            {
+              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321154157/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/SetupHelper",
+              "run": "47321154157"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321159314/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321159314"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321159836/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321159836"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160090/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321160090"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160124/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321160124"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160179/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321160179"
+            },
+            {
+              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160301/jobs?per_page=100&filter=all: HTTP 403 {",
+              "repository": "victron-venus/dbus-emporia-vue",
+              "run": "47321160301"
+            }
+          ],
           "providers": {
             "blacksmith": {
               "agreement": "unverified",
@@ -922,6 +1517,15 @@
               "decided_used": 1596,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18929,
+                "upper": 985904,
+                "value": 1596
+              },
               "jobs": 226,
               "last_job": "2026-12-15T22:01:37Z",
               "percent": 53.2,
@@ -943,7 +1547,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
               "unweighted_minutes": 798,
+              "upper": 985904,
               "used": 1596
             },
             "github-hosted": {
@@ -954,12 +1561,21 @@
               "decided_used": 0,
               "decision": "hold",
               "delta": 0.0,
+              "figure": {
+                "basis": "provider",
+                "complete": true,
+                "unit": "minutes",
+                "unread": false,
+                "unread_runs": 0,
+                "upper": null,
+                "value": 0.0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 189950.0,
+                  "free_minutes_excluded": 194055.0,
                   "free_repositories_excluded": 28,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -969,7 +1585,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T14:21:21Z",
+                  "at": "2026-12-16T19:02:08Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -982,7 +1598,10 @@
               "provider_used": 0.0,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "runcloud": {
@@ -993,6 +1612,15 @@
               "decided_used": 0,
               "decision": "unmetered",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18929,
+                "upper": null,
+                "value": 0
+              },
               "jobs": 0,
               "last_job": null,
               "percent": null,
@@ -1014,7 +1642,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
               "unweighted_minutes": 0,
+              "upper": null,
               "used": 0
             },
             "sengi": {
@@ -1025,6 +1656,15 @@
               "decided_used": 162,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "credits",
+                "unread": true,
+                "unread_runs": 18929,
+                "upper": 454458,
+                "value": 162
+              },
               "jobs": 18,
               "last_job": "2026-12-16T13:38:36Z",
               "percent": 5.4,
@@ -1046,7 +1686,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "credits",
+              "unread": true,
+              "unread_runs": 18929,
               "unweighted_minutes": 81,
+              "upper": 454458,
               "used": 162
             },
             "ubicloud": {
@@ -1057,6 +1700,15 @@
               "decided_used": 320.0,
               "decision": "hold",
               "delta": null,
+              "figure": {
+                "basis": "job-records",
+                "complete": false,
+                "unit": "minutes",
+                "unread": true,
+                "unread_runs": 18929,
+                "upper": 969484.8,
+                "value": 320.0
+              },
               "jobs": 18,
               "last_job": "2026-12-16T13:42:00Z",
               "percent": 25.6,
@@ -1078,7 +1730,10 @@
               "provider_used": null,
               "threshold_percent": 90.0,
               "unit": "minutes",
+              "unread": true,
+              "unread_runs": 18929,
               "unweighted_minutes": 100,
+              "upper": 969484.8,
               "used": 320.0
             }
           },
@@ -1087,510 +1742,9 @@
             "kind": "org",
             "name": "victron-venus"
           },
-          "unmetered": [
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49811245612"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49725069122"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49725069309"
-            },
-            {
-              "job": "Change scope",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49807076262"
-            },
-            {
-              "job": "prepare",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49807076262"
-            },
-            {
-              "job": "Proven quality gate",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49807076262"
-            },
-            {
-              "job": "checks / Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49807076262"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720477502"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720485453"
-            },
-            {
-              "job": "request-review / Request CodeRabbit Review",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720476806"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720476789"
-            },
-            {
-              "job": "Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720477033"
-            },
-            {
-              "job": "CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49720477033"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713107676"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713108152"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49708391905"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49708391673"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49705387886"
-            },
-            {
-              "job": "Change scope",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "prepare",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "Proven quality gate",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "checks / Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "checks / CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "Release gate",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49713098041"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701596892"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701596935"
-            },
-            {
-              "job": "CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49705388037"
-            },
-            {
-              "job": "Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49705388037"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701465571"
-            },
-            {
-              "job": "request-review / Request CodeRabbit Review",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701457898"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701457736"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663995043"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701457719"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663994677"
-            },
-            {
-              "job": "Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701457771"
-            },
-            {
-              "job": "CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49701457771"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49658402504"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49656670487"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49656289943"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49654532225"
-            },
-            {
-              "job": "CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49656289574"
-            },
-            {
-              "job": "Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49656289574"
-            },
-            {
-              "job": "Change scope",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "prepare",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "Proven quality gate",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "checks / CI configuration contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "checks / Release tooling contracts",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "Release gate",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49663980285"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49654151550"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-ci-dbus-mqtt-battery"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "victron-venus/dbus-mqtt-battery",
-              "run": "49654134625"
-            }
-          ],
+          "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 19551
+          "unread_runs": 18929
         }
       }
     }
