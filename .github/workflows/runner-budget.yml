@@ -271,7 +271,7 @@ jobs:
           fi
           python3 scripts/runner_budget.py "${arguments[@]}"
       - name: Publish the ledger
-        run: bash .github/scripts/publish-ledger.sh "$LEDGER" "$LEDGER_BRANCH"
+        run: bash scripts/publish_runner_budget_ledger.sh "$LEDGER" "$LEDGER_BRANCH"
       - name: Keep this pass's measurement for the next one
         if: ${{ always() }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -359,4 +359,4 @@ jobs:
           fi
           python3 scripts/runner_budget.py "${arguments[@]}"
       - name: Publish the ledger
-        run: bash .github/scripts/publish-ledger.sh "$LEDGER" "$LEDGER_BRANCH"
+        run: bash scripts/publish_runner_budget_ledger.sh "$LEDGER" "$LEDGER_BRANCH"
