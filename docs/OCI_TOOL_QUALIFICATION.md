@@ -604,12 +604,12 @@ upgrade, package removal, wildcard or scanner rule changed.
 
 ## Native closure re-lock for the security pocket: 20261216T000000Z
 
-The hosted `ubuntu-24.04-arm` image rolled onto the ordinary, `noble-updates` and
-`noble-security` packs published after the previous re-lock. The pinned closure
-named the revisions snapshot `20261211T000000Z` served, and `noble-security` has
-since published `gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime packages
-at `14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. The arm64 job
-planned `18 downgraded, 35 to remove` and stopped at
+The hosted `ubuntu-24.04-arm` image rolled onto the packs published after the
+previous re-lock. The pinned closure named the revisions snapshot
+`20261211T000000Z` served, and `noble-security` has since published
+`gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime packages at
+`14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. The arm64 job planned
+`18 downgraded, 35 to remove` and stopped at
 `E: Packages need to be removed but remove is disabled.` (run 49824062944,
 artifact `oci-source-evidence-arm64`), while the same job had passed earlier in
 the day on a worker from the older image rotation, so the lane failed only on
@@ -618,31 +618,42 @@ those workers.
 Which side moved is what the next re-lock has to know. At the pinned date the
 `noble`, `noble-updates` and `noble-security` indexes all served
 `13.3.0-6ubuntu2~24.04.1`, `14.2.0-4ubuntu2~24.04.1` and `2.42-4ubuntu2.11`; at
-`20261216T000000Z` the first two suites still serve exactly those revisions and
-only `noble-security` carries the newer ones. The archive did not move — the
-security pocket did, and the image follows it. A snapshot date can therefore
-never be ahead of this; the pin has to move whenever the security pocket
-publishes a revision the images preinstall.
+`20261216T000000Z` `noble` and `noble-updates` still serve exactly those
+revisions and only `noble-security` carries the newer ones. The archive did not
+move — the security pocket did, and the image follows it. A snapshot date can
+therefore never be ahead of this; the pin has to move whenever the security
+pocket publishes a revision the image preinstalls.
 
-Both architectures moved together: 26 of 47 ARM64 records and 27 of 49 AMD64
-records, every one of them from the `binutils` family (`2.42-4ubuntu2.11` →
-`2.42-4ubuntu2.12`), `gcc-13` (`13.3.0-6ubuntu2~24.04.1` → `~24.04.2`) or the
-`gcc-14` runtime and sanitizer libraries (`14.2.0-4ubuntu2~24.04.1` →
-`~24.04.2`). Every other record is unchanged, including `libc6 2.39-0ubuntu8.13`,
-`linux-libc-dev 6.8.0-155.155` and `libseccomp-dev 2.5.5-1ubuntu3.1`, so the
-reviewed header archive, its inventories and the 928 finite dispositions stay
-bound to the same package bytes.
+Only the ARM64 lock moves, to `20261216T000000Z`: 26 of its 47 records, every one
+of them from the `binutils` family (`2.42-4ubuntu2.11` → `2.42-4ubuntu2.12`),
+`gcc-13` (`13.3.0-6ubuntu2~24.04.1` → `~24.04.2`) or the `gcc-14` runtime and
+sanitizer libraries (`14.2.0-4ubuntu2~24.04.1` → `~24.04.2`). Every other record
+is unchanged, including `libc6 2.39-0ubuntu8.13`, `linux-libc-dev 6.8.0-155.155`
+and `libseccomp-dev 2.5.5-1ubuntu3.1`, so the reviewed header archive, its
+inventories and the 928 finite dispositions stay bound to the same package bytes.
 
 Each new record was read from the `20261216T000000Z` index — name, version, pool
 path, size and SHA-256, nothing inferred — and all 47 ARM64 files were then
 downloaded from that snapshot and matched against their locked size and digest.
 The rule that produced the new lock reproduces the committed `20261211T000000Z`
-locks byte for byte when run against that snapshot, which is how the re-lock was
+lock byte for byte when run against that snapshot, which is how the re-lock was
 shown to describe the same closure rather than a new one. The install itself was
 replayed on `ubuntu-24.04` ARM64 carrying the newer toolchain: the previous lock
-stop at `E: Packages need to be removed but remove is disabled` after
+stopped at `E: Packages need to be removed but remove is disabled` after
 `26 downgraded, 8 to remove`, and the new lock completes with
 `6 newly installed, 0 to remove`.
+
+The AMD64 lock stays at `20261211T000000Z` because that image has not rolled: it
+still carries `14.2.0-4ubuntu2~24.04.1`, and the job passes on it. Moving AMD64 to
+the same date as well was tried first and refused (run 49869515856): pinning
+`gcc-14-base` at `~24.04.2` breaks the exact-version dependency of the image's
+`libstdc++-14-dev`, `libgcc-14-dev`, `lib32gcc-s1`, `lib32stdc++6` and
+`libquadmath0` at `~24.04.1`, and those upgrades are not in the closure, so
+`--no-download` cannot stage them and apt plans `39 to remove`. A closure can only
+move an image that has already moved, and it can only move the packages it stages;
+when the AMD64 image rolls, its own re-lock moves it. Making one re-lock satisfy
+both would mean staging every dependent the image carries, which is a change to
+the closure's shape rather than a date.
 
 `--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade,
 package removal, wildcard or scanner rule changed.
