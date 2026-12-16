@@ -2,11 +2,25 @@
 """Keep every runner provider inside its free monthly allowance.
 
 GitHub already knows what this fleet ran: every job records the labels it was
-placed on, the second it started and the second it finished. That is enough to
-measure a provider's month exactly from our side, so this module never asks a
-provider for a usage endpoint and never needs a provider key. A provider that
-does publish one is a cross-check at best: the figure that decides a block is the
-one the scheduler itself recorded.
+placed on, the second it started and the second it finished. That is one figure,
+and it is the one this module can always get. Where a provider publishes its own
+count, the pass reads it too and records both figures side by side, because a
+provider that has billed more than our job records show is a fact about the
+month, not an opinion to average away.
+
+    | figure   | what it is                                        |
+    | ---      | ---                                               |
+    | github   | the minutes this pass summed from job records     |
+    | provider | the minutes the provider's own ledger reports     |
+
+The two decide together, and they decide the same way round: whichever is
+higher stands the tier down. Nothing here can loosen a block.
+
+A provider whose usage cannot be read — no documented endpoint, no token, an
+error, an answer in a shape this module does not recognise — is recorded as
+`unverified` with the reason, and the pass carries on and decides on the GitHub
+figure. It is never read as zero, because a missing credential that looked like
+an empty month would hide exactly the spend this exists to catch.
 
     python3 scripts/runner_budget.py measure --accounts victron-venus
     python3 scripts/runner_budget.py measure --accounts 4alvit --apply
@@ -41,6 +55,8 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.error
@@ -110,6 +126,76 @@ BLACKSMITH = re.compile(r"blacksmith-[a-z0-9][a-z0-9.-]*\Z")
 RUNCLOUD = re.compile(r"runcloud-[a-z0-9][a-z0-9.-]*\Z")
 HOSTED = re.compile(r"(ubuntu|windows|macos)-[a-z0-9][a-z0-9.-]*\Z")
 
+# Where each provider's own count of the month can be read, and what reading it
+# takes. Every entry below was read from the provider's published documentation
+# on 2026-12-16; `documented` is the page a reader can check, and an entry that
+# says `none` says plainly that no usage endpoint is published rather than
+# pointing at a dashboard to scrape.
+PROVIDER_SOURCES = {
+    "ubicloud": {
+        "kind": "http",
+        "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
+        "credential": "UBICLOUD_API_TOKEN",
+        "created": "console.ubicloud.com, the project's Tokens page, as a project personal "
+                   "access token",
+        "owner": "UBICLOUD_ACCOUNT",
+        "project": "UBICLOUD_PROJECT_ID",
+    },
+    "blacksmith": {
+        "kind": "command",
+        "documented": "https://docs.blacksmith.sh/blacksmith-cli/usage",
+        "credential": "BLACKSMITH_ORG_TOKEN",
+        "created": "`blacksmith org-token create --label <name>` as an organisation admin; the "
+                   "token is printed once",
+        "owner": "BLACKSMITH_ORG",
+    },
+    "sengi": {
+        "kind": "none",
+        "documented": "https://sengi.run/docs/enterprise",
+        "reason": "Sengi publishes no usage, billing or credit endpoint: its project API keys "
+                  "read the audit log and the team list only, and the free credits, the "
+                  "spending cap and the invoices are dashboard pages, so there is nothing to "
+                  "read without scraping one",
+    },
+    # Not read yet, and each for a reason that is a fact rather than a gap in this
+    # pass. `github-hosted` has no second figure because the per-product endpoint
+    # is gone and its replacement cannot tell billed minutes from free ones;
+    # `runcloud` bills a dollar credit whose balance is readable but whose
+    # allowance this pass does not have, so a minute count has nothing to be
+    # compared against.
+    "github-hosted": {
+        "kind": "none",
+        "documented": "https://docs.github.com/en/rest/billing/usage",
+        "reason": "GitHub's per-product actions billing endpoint was withdrawn and now answers "
+                  "HTTP 410 `This endpoint has been moved`; its documented replacement, "
+                  "GET /organizations/{org}/settings/billing/usage, reports free "
+                  "public-repository minutes as ordinary rows discounted to zero (152,403 "
+                  "Linux minutes at a net of $0.00 on victron-venus in December 2026), so it "
+                  "cannot separate billed minutes from free ones yet",
+    },
+    "runcloud": {
+        "kind": "none",
+        "documented": "https://docs.run.cloud/cli/latest",
+        "reason": "run.cloud reads a per-sandbox billed cost and a credit balance "
+                  "(`runcloud credits --json`), but this tier's allowance is a dollar credit "
+                  "with no published rate into minutes, so a minute count has nothing to be "
+                  "measured against and the month is recorded unmetered",
+    },
+}
+# Ubicloud writes a runner's billed minutes under this resource type, and the
+# machine it ran on is the line item's `resource_family` — the size, not the
+# job. A record billed by amount carries its minutes in `amount` and a duration
+# of 1 (`BillingRecord#duration`), which is why both are read and the larger of
+# the two is taken: whichever reading a deployment uses, the figure is not
+# under-counted.
+UBICLOUD_RUNNER_TYPE = "GitHubRunnerMinutes"
+UBICLOUD_FAMILY = re.compile(r"standard-(\d+)(?:-arm)?\Z")
+DEFAULT_UBICLOUD_API = "https://api.ubicloud.com"
+# The names `blacksmith usage` documents its totals under. The CLI's JSON is not
+# documented field by field, so the pass reads the totals it names and declares
+# `unverified` rather than guessing when none of them is there.
+BLACKSMITH_TOTALS = ("billable_minutes", "total_billable_minutes", "billing_minutes",
+                     "total_billing_minutes", "total_minutes", "minutes")
 
 MISSING = "HTTP 404"
 
@@ -209,38 +295,326 @@ def month_start(moment=None):
     return (moment or datetime.now(timezone.utc)).strftime("%Y-%m-01T00:00:00Z")
 
 
-def decision_for(allowance, percent, threshold_percent):
-    """What a measured figure means for its tier, in one place."""
-    if not allowance:
-        return "unmetered"
-    return "block" if percent >= float(threshold_percent) else "hold"
+def unverified(provider, reason, *, endpoint=None, detail=None):
+    """A provider figure that could not be read, and the reason a person can act on."""
+    source = PROVIDER_SOURCES.get(provider) or {}
+    return {"provider": provider, "status": "unverified", "used": None,
+            "unit": ALLOWANCES.get(provider, {}).get("unit", "minutes"),
+            "source": {"kind": source.get("kind", "none"),
+                       "documented": source.get("documented"),
+                       "endpoint": endpoint, "at": None},
+            "reason": reason, "detail": detail or {}}
 
 
-def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, last=None):
+def _answered(at=None):
+    return at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ubicloud_minutes(invoice):
+    """The billed runner minutes a Ubicloud invoice reports, in allowance units.
+
+    A `GitHubRunnerMinutes` line item is billed by amount, so its `amount` is its
+    minutes and its `duration` is 1; the size is its `resource_family`, and a
+    4-vCPU minute is two of the 2-vCPU minutes the allowance is written in. A
+    size this module cannot place is counted apart rather than weighted as one,
+    and the caller turns an all-unplaced invoice into `unverified`.
+    """
+    minutes, sizes, unplaced = 0.0, {}, []
+    for item in invoice.get("items") or []:
+        if str(item.get("resource_type") or "") != UBICLOUD_RUNNER_TYPE:
+            continue
+        size = str(item.get("resource_family") or "")
+        match = UBICLOUD_FAMILY.search(size)
+        if not match:
+            unplaced.append(size or "(none)")
+            continue
+        billed = max(float(item.get("amount") or 0), float(item.get("duration") or 0))
+        minutes += billed * (int(match.group(1)) / 2.0)
+        sizes[size] = round(sizes.get(size, 0) + billed, 2)
+    return minutes, sizes, unplaced
+
+
+def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=None):
+    """The month Ubicloud has billed this project, from its current invoice.
+
+    The endpoint is documented REST (`GET /project/{project_id}/billing/invoice/
+    current`) and the token is a project personal access token. `UBICLOUD_API_URL`
+    exists because a self-hosted Ubicloud answers on its own host.
+    """
+    api = (api or os.environ.get("UBICLOUD_API_URL") or DEFAULT_UBICLOUD_API).rstrip("/")
+    endpoint = "%s/project/%s/billing/invoice/current" % (api, project)
+    request = urllib.request.Request(endpoint, headers={
+        "Authorization": "Bearer " + token, "Accept": "application/json"})
+    fetch = opener or (lambda prepared: urllib.request.urlopen(prepared, timeout=timeout))
+    try:
+        with fetch(request) as response:
+            invoice = json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        body = error.read().decode("utf-8", "replace")[:300]
+        return unverified("ubicloud", "the invoice endpoint answered HTTP %s: %s"
+                          % (error.code, body), endpoint=endpoint)
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError,
+            ConnectionError, OSError) as error:
+        return unverified("ubicloud", "the invoice endpoint did not answer: %s" % error,
+                          endpoint=endpoint)
+    except ValueError as error:
+        return unverified("ubicloud", "the invoice endpoint answered nothing this pass can "
+                                      "read: %s" % error, endpoint=endpoint)
+    minutes, sizes, unplaced = ubicloud_minutes(invoice)
+    if unplaced and not sizes:
+        return unverified("ubicloud",
+                          "the invoice carries %d runner line item(s) and none of them names a "
+                          "published size: %s" % (len(unplaced), ", ".join(sorted(set(unplaced)))),
+                          endpoint=endpoint, detail={"unplaced_sizes": sorted(set(unplaced))})
+    return {"provider": "ubicloud", "status": "read", "used": round(minutes, 2),
+            "unit": ALLOWANCES["ubicloud"]["unit"],
+            "source": {"kind": "http", "documented": PROVIDER_SOURCES["ubicloud"]["documented"],
+                       "endpoint": endpoint, "at": _answered(at)},
+            "reason": "",
+            "detail": {"sizes": sizes, "unplaced_sizes": sorted(set(unplaced)),
+                       "project": project}}
+
+
+def blacksmith_minutes(payload):
+    """The billing total a `blacksmith usage` answer names, and which name it was.
+
+    The CLI documents the totals it reports — billable, billing and runtime
+    minutes — and not the keys it reports them under, so this reads the
+    documented totals by name and takes the largest of the ones present: the
+    provider counting more than GitHub is what must stand a tier down.
+    """
+    found = {}
+    scopes = [payload] + [payload.get(key) for key in ("totals", "summary", "usage")]
+    for scope in scopes:
+        if not isinstance(scope, dict):
+            continue
+        for key in BLACKSMITH_TOTALS:
+            value = scope.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                found[key] = float(value)
+    if not found:
+        return None, None, {}
+    named = max(found, key=lambda key: found[key])
+    return found[named], named, found
+
+
+def blacksmith_reading(token, organisation, *, at=None, run=None, timeout=120):
+    """The organisation's month from the documented Blacksmith CLI.
+
+    Blacksmith publishes no HTTP usage API, only `blacksmith usage`; the token is
+    an organisation token and the CLI takes it non-interactively through
+    `auth login --api-token -`, which is the flow its documentation names.
+    """
+    command = "blacksmith"
+    invoke = run or _invoke
+    if not shutil.which(command) and run is None:
+        return unverified("blacksmith", "the blacksmith CLI is not installed on this runner, so "
+                                        "its documented `blacksmith usage` cannot be read",
+                          endpoint="blacksmith usage")
+    login = [command, "auth", "login", "--api-token", "-", "--non-interactive",
+             "--organization", organisation]
+    usage = [command, "usage", "--start-time", month_start(), "--format", "json"]
+    try:
+        invoke(login, token + "\n", timeout)
+        finished = invoke(usage, None, timeout)
+    except Failure as error:
+        return unverified("blacksmith", str(error), endpoint="blacksmith usage")
+    try:
+        payload = json.loads(finished or "{}")
+    except ValueError as error:
+        return unverified("blacksmith", "`blacksmith usage` answered nothing this pass can read: "
+                                        "%s" % error, endpoint="blacksmith usage",
+                          detail={"output": (finished or "")[:400]})
+    total, named, found = blacksmith_minutes(payload)
+    if total is None:
+        keys = sorted(payload) if isinstance(payload, dict) else []
+        return unverified("blacksmith", "`blacksmith usage` answered in a shape that names none "
+                                        "of its documented minute totals (read: %s)"
+                          % (", ".join(keys) or "nothing"), endpoint="blacksmith usage",
+                          detail={"keys": keys, "totals_read": found})
+    return {"provider": "blacksmith", "status": "read", "used": round(total, 2),
+            "unit": ALLOWANCES["blacksmith"]["unit"],
+            "source": {"kind": "command", "documented": PROVIDER_SOURCES["blacksmith"]["documented"],
+                       "endpoint": "blacksmith usage --format json", "at": _answered(at)},
+            "reason": "",
+            "detail": {"read_from": named, "totals_read": found, "organisation": organisation}}
+
+
+def _invoke(argv, stdin, timeout):
+    """Run one documented CLI, and turn a refusal into the sentence a reader needs."""
+    try:
+        finished = subprocess.run(argv, input=stdin, capture_output=True, text=True,
+                                  timeout=timeout, check=False)  # noqa: S603 - argv is literal
+    except OSError as error:
+        raise Failure("`%s` could not be run: %s" % (" ".join(argv[:2]), error)) from error
+    except subprocess.TimeoutExpired as error:
+        raise Failure("`%s` did not answer within %ss"
+                      % (" ".join(argv[:2]), timeout)) from error
+    if finished.returncode != 0:
+        tail = (finished.stderr or finished.stdout or "").strip().splitlines()[-3:]
+        raise Failure("`%s` exited %d: %s" % (" ".join(argv[:2]), finished.returncode,
+                                              " | ".join(tail)[:300] or "no output"))
+    return finished.stdout
+
+
+def sengi_reading():
+    """Sengi publishes no usage endpoint, and this says so rather than guessing."""
+    return unverified("sengi", PROVIDER_SOURCES["sengi"]["reason"])
+
+
+def provider_reading(provider, account, *, environ=None, at=None, opener=None, run=None):
+    """One tier's own figure for one account, or why there is not one.
+
+    A provider token belongs to one project or organisation, so it is only read
+    for the account it belongs to: cross-checking `ha-homelab` against an
+    Ubicloud project that measures `victron-venus` would block one account on
+    another account's month. `owner` names the variable that says which account
+    a credential is for, and an unset owner is reported rather than assumed.
+    """
+    environ = os.environ if environ is None else environ
+    source = PROVIDER_SOURCES.get(provider)
+    if source is None:
+        return unverified(provider, "no provider publishes a usage count for this tier")
+    if source["kind"] == "none":
+        return sengi_reading() if provider == "sengi" else unverified(provider, source["reason"])
+    owner = (environ.get(source["owner"]) or "").strip()
+    if owner and owner != account:
+        return unverified(provider, "%s belongs to %s, so it cannot cross-check %s"
+                          % (source["credential"], owner, account))
+    if not owner:
+        return unverified(provider, "%s is unset, so this pass cannot say which account %s "
+                                    "measures and does not guess" % (source["owner"],
+                                                                     source["credential"]))
+    token = (environ.get(source["credential"]) or "").strip()
+    if not token:
+        return unverified(provider, "no credential: %s is unset, and one is created at %s"
+                          % (source["credential"], source["created"]))
+    if source["kind"] == "command":
+        return blacksmith_reading(token, owner, at=at, run=run)
+    project = (environ.get(source.get("project") or "") or "").strip()
+    if not project:
+        return unverified(provider, "no project: %s is unset, and the invoice endpoint needs it"
+                          % source["project"])
+    return ubicloud_reading(token, project, at=at, opener=opener,
+                            api=environ.get("UBICLOUD_API_URL"))
+
+
+def readings_for(providers, account, **options):
+    """Every provider figure this pass can read for one account, by tier."""
+    return {provider: provider_reading(provider, account, **options) for provider in providers}
+
+
+def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, last=None,
+                  readings=None):
     """Turn per-provider totals into the published verdict on each provider.
 
     `jobs` and `last` are what the scheduler recorded rather than what a variable
     claims: a provider with a spent lever and no job this month was stood down by
     hand, and a provider with jobs and an unspent lever is really running. The
     decision is always made from `used`, never from a lever somebody set.
+
+    `readings` is the provider's own count of the same month, where one could be
+    read. The two figures decide together and both decide the same way: either
+    one at the threshold stands the tier down, because a provider that counted
+    more than GitHub did is a fact about the month and not a disagreement to
+    average away. A reading that could not be taken leaves the decision on the
+    GitHub figure and is published beside it as `unverified`.
     """
     table = allowances or ALLOWANCES
     out = {}
     for provider, entry in table.items():
         allowance = entry.get("allowance")
-        percent = round(100.0 * used.get(provider, 0) / float(allowance), 2) if allowance else None
+        unit = entry.get("unit", "minutes")
+        measured = used.get(provider, 0)
+        percent = round(100.0 * measured / float(allowance), 2) if allowance else None
+        reading = (readings or {}).get(provider) or {
+            "provider": provider, "status": "not-offered", "used": None, "unit": unit,
+            "source": {}, "reason": "", "detail": {}}
+        if reading.get("status") == "read" and reading.get("used") == 0 and measured:
+            # A provider that counted nothing while GitHub recorded usage is not
+            # an empty month, it is a figure this pass cannot use: reading it as
+            # zero would be the one direction a cross-check must never take.
+            reading = unverified(provider, "the provider reported 0 %s while GitHub recorded %s "
+                                           "%s here, so its count is not read as an empty month"
+                                  % (unit, measured, unit))
+        provider_used = reading.get("used") if reading.get("status") == "read" else None
+        provider_percent = (round(100.0 * provider_used / float(allowance), 2)
+                            if allowance and provider_used is not None else None)
+        crossings = []
+        if percent is not None and percent >= float(threshold_percent):
+            crossings.append("github")
+        if provider_percent is not None and provider_percent >= float(threshold_percent):
+            crossings.append("provider")
+        if not allowance:
+            decision = "unmetered"
+        else:
+            decision = "block" if crossings else "hold"
+        if not crossings:
+            decided_used, decided_percent = measured, percent
+        elif provider_percent is not None and percent is not None \
+                and provider_percent >= percent:
+            decided_used, decided_percent = provider_used, provider_percent
+        else:
+            decided_used, decided_percent = measured, percent
         out[provider] = {
-            "unit": entry.get("unit", "minutes"),
+            "unit": unit,
             "allowance": allowance,
-            "used": used.get(provider, 0),
+            "used": measured,
             "unweighted_minutes": minutes.get(provider, 0),
             "jobs": (jobs or {}).get(provider, 0),
             "last_job": (last or {}).get(provider),
             "percent": percent,
+            "provider": reading,
+            "provider_used": provider_used,
+            "provider_percent": provider_percent,
+            "delta": (round(provider_used - measured, 2)
+                      if provider_used is not None else None),
+            "agreement": _agreement(provider_used, measured),
             "threshold_percent": threshold_percent,
-            "decision": decision_for(allowance, percent, threshold_percent),
+            "decision": decision,
+            "decided_by": "+".join(crossings) or None,
+            "decided_used": decided_used,
+            "decided_percent": decided_percent,
         }
     return out
+
+
+def _agreement(provider_used, measured):
+    """Whether the two figures say the same thing, and `unverified` is not `agree`.
+
+    The bar is loose on purpose: the two sides round whole minutes from different
+    clocks, so a minute of drift is agreement. Everything else is reported as the
+    disagreement it is, with both numbers, rather than smoothed into one.
+    """
+    if provider_used is None:
+        return "unverified"
+    bar = max(1.0, 0.02 * max(float(provider_used), float(measured)))
+    return "agree" if abs(float(provider_used) - float(measured)) <= bar else "disagree"
+
+
+def cross_check(verdicts):
+    """The two figures per tier, disagreements first: the headline, not a footnote."""
+    rows = []
+    for provider, verdict in verdicts.items():
+        reading = verdict.get("provider") or {}
+        if reading.get("status") == "not-offered":
+            continue
+        source = reading.get("source") or {}
+        rows.append({"provider": provider,
+                     "unit": verdict.get("unit"),
+                     "github": verdict.get("used"),
+                     "provider_used": reading.get("used"),
+                     "status": reading.get("status"),
+                     "agreement": verdict.get("agreement"),
+                     "delta": verdict.get("delta"),
+                     "decision": verdict.get("decision"),
+                     "decided_by": verdict.get("decided_by"),
+                     "endpoint": source.get("endpoint"),
+                     "documented": source.get("documented"),
+                     "read_at": source.get("at"),
+                     "reason": reading.get("reason")})
+    order = {"disagree": 0, "unverified": 1, "agree": 2}
+    return sorted(rows, key=lambda row: (order.get(row["agreement"], 3), row["provider"]))
 
 
 def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
@@ -255,7 +629,7 @@ def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
         verdict = verdicts.get(provider)
         if not verdict or provider in unread:
             continue
-        spent = "%s of %s %s" % (verdict["used"], verdict["allowance"], verdict["unit"])
+        spent = "%s of %s %s" % (verdict["decided_used"], verdict["allowance"], verdict["unit"])
         if verdict["decision"] != "block":
             if current.get(provider) == "exhausted":
                 # A lever a person set by hand outlives this measurement: it is
@@ -271,9 +645,9 @@ def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
                     "writes": 0,
                     "reason": "%s measured, %.2f%% of the %s allowance, under the %s%% "
                               "threshold, and the lever reads exhausted: that is somebody's "
-                              "stand-down, so this pass reports it and leaves it in place"
-                              % (spent, verdict["percent"], verdict["unit"],
-                                 verdict["threshold_percent"]),
+                              "stand-down, so this pass reports it and leaves it in place%s"
+                              % (spent, verdict["decided_percent"], verdict["unit"],
+                                 verdict["threshold_percent"], _both_figures(verdict)),
                 })
             continue
         if provider in ORGANISATION_ONLY and scope["kind"] != "org":
@@ -295,11 +669,27 @@ def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
             "scope": {"kind": scope["kind"], "name": scope["name"],
                       "levels": scope["levels"]},
             "writes": 0 if already_spent else scope["levels"],
-            "reason": "%s measured, %.2f%% of the %s allowance, at or over the %s%% threshold"
-                      % (spent, verdict["percent"], verdict["unit"],
-                         verdict["threshold_percent"]),
+            "reason": "%s measured, %.2f%% of the %s allowance, at or over the %s%% threshold%s"
+                      % (spent, verdict["decided_percent"], verdict["unit"],
+                         verdict["threshold_percent"], _both_figures(verdict)),
         })
     return planned
+
+
+def _both_figures(verdict):
+    """Both counts, when both were read: a block decided by one names the other."""
+    provider_used = verdict.get("provider_used")
+    if provider_used is None:
+        return ""
+    if verdict.get("decided_by") == "provider":
+        return ("; the provider reports %s %s (%.2f%%) against %s %s (%.2f%%) from GitHub's "
+                "job records, and a provider that counts more stands the tier down"
+                % (provider_used, verdict["unit"], verdict["provider_percent"],
+                   verdict["used"], verdict["unit"], verdict["percent"]))
+    return ("; the provider reports %s %s (%.2f%%) against %s %s (%.2f%%) from GitHub's job "
+            "records" % (provider_used, verdict["unit"], verdict["provider_percent"],
+                         verdict["used"], verdict["unit"], verdict["percent"]))
+
 
 
 def restore(scope, providers=PROVIDERS):
@@ -578,7 +968,7 @@ def measured_repositories(client, named, repositories):
 
 
 def measure_account(client, *, threshold_percent, since, cache, allowances,
-                    max_runs, workers=8, api_budget=4000, repositories=None):
+                    max_runs, workers=8, api_budget=4000, repositories=None, readings=None):
     """One account's month: every completed job of every run, by label family.
 
     The per-run total is cached, so a scheduled pass reads only the runs it has
@@ -633,7 +1023,8 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,
                         continue
                     known[run_id] = entry
     used, minutes, jobs, last = totals(cache, repositories)
-    return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last),
+    return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last,
+                                      readings=readings),
             # A label that names no budgeted provider is a fact about the fleet,
             # not a figure: it is reported beside the usage, never added to it.
             "unmetered": unmetered[:50],
@@ -765,6 +1156,9 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
         command.add_argument("--allowance", action="append", default=[],
                              help="override an allowance: provider=value or account:provider=value")
         command.add_argument("--since", default="", help="ISO instant; defaults to the UTC month start")
+        command.add_argument("--no-provider-usage", action="store_true",
+                             help="decide on GitHub's job records alone, recording every "
+                                  "provider figure as unverified")
     options = parser.parse_args(argv)
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
@@ -802,16 +1196,24 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
             report = {"accounts": {}, "repositories": len(repositories)}
         else:
             narrowed = measured_repositories(client, options.repository, repositories)
+            # The provider's own count is read for the account it belongs to only,
+            # and before the plan: the two figures decide together.
+            readings = ({provider: unverified(provider, "provider usage was not read: "
+                                                        "--no-provider-usage")
+                         for provider in providers}
+                        if options.no_provider_usage
+                        else readings_for(providers, account))
             measured = measure_account(
                 client, threshold_percent=options.threshold,
                 since=options.since or month_start(), cache=cache.setdefault(account, {}),
                 allowances=allowances, max_runs=options.max_runs,
                 workers=options.workers, api_budget=options.api_budget,
-                repositories=narrowed)
+                repositories=narrowed, readings=readings)
             current, unread = read_levers(client, scope, providers)
             planned = plan(measured["verdicts"], current, scope, providers,
                            unread={entry["provider"] for entry in unread})
             report = {"providers": measured["verdicts"],
+                      "cross_check": cross_check(measured["verdicts"]),
                       "unmetered": measured["unmetered"],
                       "repositories": measured["repositories"],
                       "complete": measured["complete"],
