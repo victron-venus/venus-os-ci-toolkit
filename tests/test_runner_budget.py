@@ -434,6 +434,18 @@ class TokenReachTests(unittest.TestCase):
         self.assertIn("DELETE", self.script)
         self.assertIn("PROBE", self.script)
 
+    def test_a_user_account_is_proved_at_repository_level(self):
+        """A user has no organisation variables, so per-repository is complete.
+
+        The first version of this probe reported `per-repository only` as a gap
+        and warned that the pass could not govern the account, which is a lie
+        about a token that works: the warning now requires a refused read or a
+        refused write.
+        """
+        self.assertIn("/repos/%s/actions/variables", self.script)
+        self.assertIn('read != "200" or not write.startswith("yes")', self.script)
+        self.assertNotIn('"per-repository only"', self.script)
+
     def test_the_probe_variable_is_not_a_lever(self):
         """Writing a lever to prove a write would spend an allowance to learn a fact."""
         self.assertNotIn('PROBE = "CI_RUNNER_BUDGET_PROBE"', budget.LEVERS.values())
