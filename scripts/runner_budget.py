@@ -49,6 +49,18 @@ them to the unit the allowance is written in — a sengi credit costs one Basic
 multipliers — and, at the threshold, writes `exhausted` at the organisation and
 the repository level. `reset` restores every lever to `available`.
 
+The month is a bounded, resumable backfill. A pass reads until it has spent its
+REST budget, records the position in a cursor beside its per-run costs, and the
+next pass resumes there, so successive hourly passes converge on the whole month
+instead of re-deriving the same partial window. What is still unread is carried as
+`unread_runs` and named in the ledger as the floor it makes of every figure.
+
+An unread run is unknown minutes, not zero. That distinction is the difference
+between a pass that converges and one that fails forever: a partial read can sit
+far under a provider's own count without contradicting it, so the divergence guard
+reads coverage before it reads the gap and only fires where the job-record side
+covers the whole window.
+
 Three facts decide the arithmetic, and each is a published rate rather than a
 guess:
 
@@ -86,8 +98,19 @@ SCHEMA = 1
 # The cache stores what one run cost, so a change to the weights or to the cost
 # arithmetic makes every cached entry wrong. It carries its own version for that
 # reason: a corrected multiplier must never be masked by a stale measurement.
-CACHE_SCHEMA = 3
+#
+# Version 4 adds the backfill cursor beside the per-run costs. Version 3 files are
+# lifted rather than discarded, because the runs they already measured are still
+# measured: a schema bump that threw away a half-read month would undo the very
+# progress this file exists to carry.
+CACHE_SCHEMA = 4
+LIFTED_CACHE_SCHEMA = 3
 LEDGER = "runner-budget.json"
+# What one pass leaves unspent at the end of its reads, for the lever reads, the
+# plan and the writes that follow. A pass that spent its whole budget on job
+# listings fails after measuring, and its own account-level levers are what the
+# next step cannot read.
+READ_RESERVE = 50
 
 # What each allowance is written in. A sengi credit is one Basic 2-vCPU minute;
 # the other providers publish minutes.
@@ -688,7 +711,7 @@ def readings_for(providers, account, repositories=(), **options):
 
 
 def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, last=None,
-                  readings=None):
+                  readings=None, coverage=None):
     """Turn per-provider totals into the published verdict on each provider.
 
     `jobs` and `last` are what the scheduler recorded rather than what a variable
@@ -702,8 +725,17 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
     more than GitHub did is a fact about the month and not a disagreement to
     average away. A reading that could not be taken leaves the decision on the
     GitHub figure and is published beside it as `unverified`.
+
+    `coverage` says how much of the month the job-record figure rests on:
+    `{"complete": bool, "unread_runs": int, "bounds": {provider: figure}}`. A run
+    that was never read contributes unknown minutes, not zero, so an incomplete
+    figure is published as the floor it is — `unread` on the verdict, and
+    `figure.basis` naming the source a consumer should prefer.
     """
     table = allowances or ALLOWANCES
+    covered = coverage or {"complete": True, "unread_runs": 0}
+    unread_runs = int(covered.get("unread_runs") or 0)
+    complete = bool(covered.get("complete", unread_runs == 0))
     out = {}
     for provider, entry in table.items():
         allowance = entry.get("allowance")
@@ -720,10 +752,36 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
             "last_job": (last or {}).get(provider),
             "percent": percent,
             "threshold_percent": threshold_percent,
+            # The job-record figure's own coverage: a run that was never listed is
+            # unknown minutes, and a count of them is what says so.
+            "unread": not complete,
+            "unread_runs": unread_runs,
+            "upper": (covered.get("bounds") or {}).get(provider),
         }
         out[provider].update(_decision(measured, percent, reading, allowance,
-                                       threshold_percent))
+                                       threshold_percent, unread=not complete,
+                                       upper=out[provider]["upper"]))
+        out[provider]["figure"] = _figure(out[provider])
     return out
+
+
+def _figure(verdict):
+    """The one figure a consumer should read, and what it rests on.
+
+    Where the provider publishes its own count, that number is preferred: it is
+    the month as billed, complete by definition, and no reading of job records
+    can improve on it. Otherwise the job-record figure is published with its
+    coverage attached, so a reader can tell a measurement from a floor.
+    """
+    provider_used = verdict.get("provider_used")
+    if provider_used is not None:
+        return {"value": provider_used, "unit": verdict["unit"], "basis": "provider",
+                "complete": True, "unread": False, "unread_runs": 0, "upper": None}
+    return {"value": verdict["used"], "unit": verdict["unit"], "basis": "job-records",
+            "complete": not verdict.get("unread"),
+            "unread": bool(verdict.get("unread")),
+            "unread_runs": verdict.get("unread_runs") or 0,
+            "upper": verdict.get("upper")}
 
 
 def _usable(provider, reading, unit, measured):
@@ -743,11 +801,18 @@ def _usable(provider, reading, unit, measured):
     return reading
 
 
-def _decision(measured, percent, reading, allowance, threshold_percent):
+def _decision(measured, percent, reading, allowance, threshold_percent, *, unread=False,
+              upper=None):
     """Both figures for one tier, and the decision they make together.
 
     Either figure at the threshold stands the tier down, and the answer records
     which of them did it and how far apart the two are.
+
+    `unread` marks a job-record figure that rests on part of the month. It is
+    reported beside both counts and beside the decision, because a block written
+    from a floor is still the safe direction while a *comparison* made from one is
+    not — that is the whole difference between a run nobody listed and a run that
+    cost nothing.
     """
     provider_used = reading.get("used") if reading.get("status") == "read" else None
     provider_percent = (round(100.0 * provider_used / float(allowance), 2)
@@ -771,24 +836,34 @@ def _decision(measured, percent, reading, allowance, threshold_percent):
             "provider_used": provider_used,
             "provider_percent": provider_percent,
             "delta": round(provider_used - measured, 2) if provider_used is not None else None,
-            "agreement": _agreement(provider_used, measured),
+            "agreement": _agreement(provider_used, measured, unread=unread),
+            "upper": upper,
             "decision": decision,
             "decided_by": "+".join(crossings) or None,
             "decided_used": decided_used,
             "decided_percent": decided_percent}
 
 
-def _agreement(provider_used, measured):
+def _agreement(provider_used, measured, *, unread=False):
     """Whether the two figures say the same thing, and `unverified` is not `agree`.
 
     The bar is loose on purpose: the two sides round whole minutes from different
     clocks, so a minute of drift is agreement. Everything else is reported as the
     disagreement it is, with both numbers, rather than smoothed into one.
+
+    `floor` is the third answer, and the one this module got wrong for as long as
+    the pass existed: a figure summed from a month that is only partly read can
+    sit under the provider's count without contradicting it, because the minutes it
+    is missing are unknown rather than zero. It is recorded as a floor, not as
+    agreement — the provider still counted more than this pass did — and not as a
+    disagreement either.
     """
     if provider_used is None:
         return "unverified"
     bar = max(1.0, 0.02 * max(float(provider_used), float(measured)))
-    return "agree" if abs(float(provider_used) - float(measured)) <= bar else "disagree"
+    if abs(float(provider_used) - float(measured)) <= bar:
+        return "agree"
+    return "floor" if unread else "disagree"
 
 
 def cross_check(verdicts):
@@ -808,6 +883,12 @@ def cross_check(verdicts):
                      "delta": verdict.get("delta"),
                      "decision": verdict.get("decision"),
                      "decided_by": verdict.get("decided_by"),
+                     # What a job-record figure could not see, so a reader can
+                     # tell a measurement from a floor without doing arithmetic.
+                     "unread": bool(verdict.get("unread")),
+                     "unread_runs": verdict.get("unread_runs") or 0,
+                     "upper": verdict.get("upper"),
+                     "preferred": (verdict.get("figure") or {}).get("basis"),
                      "endpoint": source.get("endpoint"),
                      "documented": source.get("documented"),
                      "read_at": source.get("at"),
@@ -818,8 +899,8 @@ def cross_check(verdicts):
                      "free_repositories_excluded": (reading.get("detail") or {}).get(
                          "free_repositories_excluded"),
                      "reason": reading.get("reason")})
-    order = {"disagree": 0, "unverified": 1, "agree": 2}
-    return sorted(rows, key=lambda row: (order.get(row["agreement"], 3), row["provider"]))
+    order = {"disagree": 0, "unverified": 1, "floor": 2, "agree": 3}
+    return sorted(rows, key=lambda row: (order.get(row["agreement"], 4), row["provider"]))
 
 
 def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
@@ -874,11 +955,21 @@ def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
             "scope": {"kind": scope["kind"], "name": scope["name"],
                       "levels": scope["levels"]},
             "writes": 0 if already_spent else scope["levels"],
-            "reason": "%s measured, %.2f%% of the %s allowance, at or over the %s%% threshold%s"
+            "reason": "%s measured, %.2f%% of the %s allowance, at or over the %s%% threshold%s%s"
                       % (spent, verdict["decided_percent"], verdict["unit"],
-                         verdict["threshold_percent"], _both_figures(verdict)),
+                         verdict["threshold_percent"], _both_figures(verdict),
+                         _floor_note(verdict)),
         })
     return planned
+
+
+def _floor_note(verdict):
+    """Why a block written from a partial read is still the safe direction."""
+    if not verdict.get("unread") or not verdict.get("unread_runs"):
+        return ""
+    return ("; that figure is a floor, because %d run(s) of this month are unread, so the "
+            "spend is at least this and a block from it can only be early"
+            % verdict["unread_runs"])
 
 
 def divergences(reports):
@@ -887,6 +978,9 @@ def divergences(reports):
     A block is a decision; this is a defect. The two are not the same question, so
     a pair that is comfortably under the threshold and still an order of magnitude
     apart is reported as loudly as one that crosses.
+
+    A job-record figure summed from part of the month is not one of these pairs —
+    see `floors`, which reports the differences this guard must not act on.
     """
     rows = []
     for account, report in sorted(reports.items()):
@@ -903,11 +997,47 @@ def divergences(reports):
     return rows
 
 
+def floors(reports):
+    """Differences the guard sees and must not act on, because one side is a floor.
+
+    This is the distinction the pass has to keep straight: a run that was never
+    listed contributes *unknown* minutes, so a partial read sitting far under the
+    provider's own count is not that read contradicting the provider — it is the
+    provider reporting minutes this pass has not measured yet. Firing on it means
+    the pass fails on every run and never converges, which is exactly why every
+    budget this ledger feeds was a floor.
+
+    They are returned rather than dropped: a reader of the summary should see that
+    the two counts differ, how wide the gap is, and how many runs the job-record
+    side is missing.
+    """
+    rows = []
+    for account, report in sorted(reports.items()):
+        for row in report.get("cross_check") or []:
+            if not row.get("unread") or row.get("status") != "read":
+                continue
+            if max(row.get("github") or 0, row.get("provider_used") or 0) <= 0:
+                continue
+            factor, _defect = _divergence(row)
+            if factor is not None and factor < DIVERGENCE:
+                continue
+            rows.append({"account": account, "provider": row["provider"],
+                         "github": row.get("github"), "provider_used": row.get("provider_used"),
+                         "unit": row.get("unit"), "factor": factor,
+                         "unread_runs": row.get("unread_runs") or 0,
+                         "upper": row.get("upper")})
+    return rows
+
+
 def _divergence(row):
     """How far apart one tier's two figures are, and whether that is a defect.
 
     `None` as the factor is the widest disagreement there is — nothing on one side
     and a count on the other — and two silent readers agree about nothing.
+
+    A pair whose job-record side is a floor has a factor and is not a defect: the
+    missing runs are unknown minutes, not a counter-claim, and no partial read can
+    contradict a figure the provider measured over the whole month.
     """
     measured, reported = row.get("github"), row.get("provider_used")
     if row.get("status") != "read" or measured is None or reported is None:
@@ -916,9 +1046,9 @@ def _divergence(row):
     if high <= 0:
         return None, False
     if low <= 0:
-        return None, True
+        return None, not bool(row.get("unread"))
     factor = round(high / low, 2)
-    return factor, factor >= DIVERGENCE
+    return factor, factor >= DIVERGENCE and not row.get("unread")
 
 
 def _both_figures(verdict):
@@ -1138,12 +1268,17 @@ class Client:
         return value
 
 
-def totals(cache, repositories):
+def totals(cache, repositories, since=None, until=None):
     """The month's spend, its whole minutes, its job count and its last job.
 
     A provider whose allowance is a private-repository allowance counts only
     private jobs, which is the whole difference between a hosted minute that is
     free and one that is billed.
+
+    `since`/`until` bound the days that count. The cache outlives the month it was
+    written for, so an entry measured for November must not be summed into
+    December's spend — an over-count blocks a tier early, which is visible and
+    wrong rather than visible and safe.
     """
     used = dict.fromkeys(ALLOWANCES, 0)
     minutes = dict.fromkeys(ALLOWANCES, 0)
@@ -1151,13 +1286,23 @@ def totals(cache, repositories):
     last = {}
     for repo in repositories:
         for entry in (cache.get(repo["full_name"]) or {}).values():
-            add_entry(entry, used, minutes, jobs, last)
+            add_entry(entry, used, minutes, jobs, last, since=since, until=until)
     return used, minutes, jobs, last
 
 
-def add_entry(entry, used, minutes, jobs, last):
+def in_window(entry, since=None, until=None):
+    """Whether one cached run was created inside the window being measured."""
+    day = entry.get("day") or ""
+    if since and day and day < str(since)[:10]:
+        return False
+    if until and day and day > str(until)[:10]:
+        return False
+    return True
+
+
+def add_entry(entry, used, minutes, jobs, last, since=None, until=None):
     """Fold one cached run into the month's totals, or skip what it cannot bill."""
-    if entry.get("cost") is None:
+    if entry.get("cost") is None or not in_window(entry, since=since, until=until):
         return
     for provider, amount in entry["cost"].items():
         if provider not in used:
@@ -1170,6 +1315,35 @@ def add_entry(entry, used, minutes, jobs, last):
         finished = (entry.get("last") or {}).get(provider) or ""
         if finished > (last.get(provider) or ""):
             last[provider] = finished
+
+
+def read_runs(cache, repositories, since=None, until=None):
+    """How many of the window's runs this ledger already carries a figure for."""
+    return sum(1 for repo in repositories
+               for entry in (cache.get(repo["full_name"]) or {}).values()
+               if in_window(entry, since=since, until=until) and entry.get("cost") is not None)
+
+
+def worst_run(cache, repositories, since=None, until=None):
+    """The dearest single run per provider among the runs this pass has read.
+
+    This is what turns a floor into a bound: every run still unread could have cost
+    what the dearest read run cost, so the month's figure is at least the sum and
+    at most the sum plus that much again for each one still missing.
+    """
+    worst = {}
+    for repo in repositories:
+        for entry in (cache.get(repo["full_name"]) or {}).values():
+            if entry.get("cost") is None or not in_window(entry, since=since, until=until):
+                continue
+            for provider, amount in entry["cost"].items():
+                if provider not in ALLOWANCES:
+                    continue
+                if provider in PRIVATE_ONLY and not entry.get("private"):
+                    continue
+                if amount > worst.get(provider, 0):
+                    worst[provider] = amount
+    return worst
 
 
 def _measure_run(client, full_name, run, private, unmetered):  # NOSONAR - one run's jobs, read top to bottom
@@ -1212,71 +1386,131 @@ def measured_repositories(client, named, repositories):
             for entry in repositories]
 
 
-def measure_account(client, *, threshold_percent, since, cache, allowances,
-                    max_runs, workers=8, api_budget=4000, repositories=None, readings=None):
+def measure_account(client, *, threshold_percent, since, cache, allowances,  # NOSONAR - one pass, read top to bottom
+                    max_runs, workers=8, api_budget=4000, repositories=None, readings=None,
+                    cursor=None, until=None):
     """One account's month: every completed job of every run, by label family.
 
-    The per-run total is cached, so a scheduled pass reads only the runs it has
-    not seen and a rerun of the same day costs a repository listing. A run is
-    re-read while it is unfinished, which is what keeps a long job's minutes from
-    being frozen at the value it had when it was first seen.
+    The month is a backfill, not a single read, and it is built to converge:
 
-    A month of runs is thousands of job listings on a busy account, so the reads
-    run a few at a time. The bound is deliberate: GitHub's hourly quota, not the
-    wall clock, is what a wider fan-out would spend.
+    * **A stable order.** Every run of the window that the cache does not already
+      carry becomes a work item, sorted oldest first and, inside one second, by
+      repository and run id. Nothing about the order depends on how much of the
+      month has been read, so two passes agree about where they are.
+    * **A bound.** A pass reads until it has spent `api_budget` calls and stops
+      cleanly, leaving the rest of the window to the next one: a first backfill
+      over a busy organisation asks for more than one hour's GitHub quota, and
+      crashing into the quota loses the pass instead of ending it.
+    * **A cursor.** The position it stopped at is written beside the per-run costs
+      (`cursor: {since, after, unread_runs}`) and the next pass resumes from it
+      rather than re-deriving the same partial window. It is reset to `after: null`
+      once the window is fully read, so the sweep after a complete one starts again
+      from the oldest run and picks up whatever has landed since.
+    * **A count of what is left.** `unread_runs` is the number of this month's
+      runs nobody has looked at; `in_flight_runs` counts the ones still running,
+      which are re-read every pass and are *not* unread; `truncated_repositories`
+      names any repository whose listing hit its own bound, because a listing that
+      stopped at 4,000 runs is a run count nobody read.
 
-    `api_budget` is the other half of that: a first backfill over a busy
-    organisation asks for more than one hour's quota, so a pass stops cleanly
-    when it has spent its share and the cache carries what it measured into the
-    next pass. A partial month can only under-report, and this module only ever
-    writes `exhausted`, so a partial pass delays a block and can never cause one.
-    The report says it was partial, with the runs it did not reach.
+    A partial month can only under-report, and this module only ever writes
+    `exhausted`, so a partial pass delays a block and can never cause one. The
+    difference it must never make is on the *other* side of the cross-check: an
+    unread run is unknown minutes, not zero, so the coverage travels with the
+    figure and `floors` keeps the divergence guard off it.
     """
     if repositories is None:
         raise Failure("measure_account needs the repository list the account resolved")
-    unmetered = []
-    unread = []
-    pending_total = 0
-    for repo in repositories:
+    unmetered, failed = [], []
+    work, truncated, in_flight = [], [], 0
+    for repo in sorted(repositories, key=lambda entry: entry["full_name"]):
         known = cache.setdefault(repo["full_name"], {})
-        # An unfinished run is read again on the next pass: its jobs have not
-        # finished billing, so the total it has now is not the month's total.
-        pending = [run for run in client.runs_since(repo["full_name"], since, max_runs)
-                   if not known.get(str(run.get("id"))) or run.get("status") != "completed"]
-        if pending and client.calls + len(pending) + 100 > api_budget:
-            # Stop before the quota instead of crashing into it: what is left is
-            # carried by the next pass, and the report says so.
-            pending_total += len(pending)
-            print("::warning title=Partial pass::stopped after %d API calls with %d runs of %s "
-                  "not yet read; the next pass continues from the cache"
-                  % (client.calls, len(pending), repo["full_name"]))
-            pending = []
-        if pending:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                for run, future in [(run, pool.submit(_measure_run, client, repo["full_name"],
-                                                      run, repo["private"], unmetered))
-                                    for run in pending]:
-                    try:
-                        run_id, entry = future.result()
-                    except Exception as error:  # one unreadable run is not the month
-                        unread.append({"repository": repo["full_name"],
-                                       "run": str(run.get("id")),
-                                       "reason": str(error).splitlines()[0][:200]})
-                        print("::warning title=Run unread::%s run %s could not be read (%s); "
-                              "the next pass tries it again"
-                              % (repo["full_name"], run.get("id"), str(error).splitlines()[0][:120]))
-                        continue
-                    known[run_id] = entry
-    used, minutes, jobs, last = totals(cache, repositories)
+        runs = client.runs_since(repo["full_name"], since, max_runs)
+        if len(runs) >= max_runs:
+            truncated.append({"repository": repo["full_name"], "listed": len(runs),
+                              "bound": max_runs,
+                              "why": "the listing stopped at its own bound, so this "
+                                     "repository's run count is a floor as well"})
+        for run in runs:
+            run_id = str(run.get("id"))
+            finished = run.get("status") == "completed"
+            if finished and run_id in known:
+                continue
+            if not finished:
+                # A run that is still going cannot be summed yet, so it is read
+                # again on the next pass; it is not a run nobody has looked at.
+                in_flight += 1
+            work.append({"repository": repo["full_name"], "private": repo["private"],
+                         "run": run,
+                         "key": [run.get("created_at") or "", repo["full_name"], run_id]})
+    work.sort(key=lambda item: tuple(item["key"]))
+    start = 0
+    after = (cursor or {}).get("after")
+    if cursor and cursor.get("since") == since and after:
+        # Resume where the last pass stopped. The cached runs before it would be
+        # skipped anyway; starting here is what keeps a bounded pass from spending
+        # its budget walking a prefix it already has.
+        start = sum(1 for item in work if tuple(item["key"]) <= tuple(after))
+    limit = api_budget - READ_RESERVE if api_budget > READ_RESERVE else api_budget
+    batch = max(1, int(workers))
+    index, blocked, read_this_pass = start, None, 0
+    while index < len(work) and client.calls < limit:
+        chunk = work[index:index + batch]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
+            futures = [(position, item, pool.submit(_measure_run, client, item["repository"],
+                                                    item["run"], item["private"], unmetered))
+                       for position, item in enumerate(chunk, start=index)]
+            for position, item, future in futures:
+                try:
+                    run_id, entry = future.result()
+                except Exception as error:  # one unreadable run is not the month
+                    if blocked is None:
+                        blocked = position
+                    failed.append({"repository": item["repository"],
+                                   "run": str(item["run"].get("id")),
+                                   "reason": str(error).splitlines()[0][:200]})
+                    print("::warning title=Run unread::%s run %s could not be read (%s); "
+                          "it stays unread and the next pass tries it again"
+                          % (item["repository"], item["run"].get("id"),
+                             str(error).splitlines()[0][:120]))
+                    continue
+                cache.setdefault(item["repository"], {})[run_id] = entry
+                read_this_pass += 1
+        index += len(chunk)
+    # Everything from the first run this pass could not read is still unread, and
+    # the cursor stops in front of it: a run that failed is not a run that is done.
+    resume = index if blocked is None else blocked
+    remaining = len(work) - resume
+    if remaining and blocked is None:
+        print("::warning title=Partial pass::stopped after %d API calls with %d run(s) of this "
+              "month not yet read; the cursor carries the position into the next pass"
+              % (client.calls, remaining))
+    next_cursor = ({"since": since, "after": (work[resume - 1]["key"] if resume else None),
+                    "unread_runs": remaining}
+                   if remaining else {"since": since, "after": None, "unread_runs": 0})
+    used, minutes, jobs, last = totals(cache, repositories, since=since, until=until)
+    bounds = {provider: round(used[provider] + remaining * worst, 2)
+              for provider, worst in worst_run(cache, repositories, since=since,
+                                               until=until).items() if remaining}
+    coverage = {"complete": remaining == 0 and not truncated,
+                "unread_runs": remaining,
+                "in_flight_runs": in_flight,
+                "read_runs": read_runs(cache, repositories, since=since, until=until),
+                "read_this_pass": read_this_pass,
+                "truncated_repositories": truncated[:50],
+                "window": {"since": since, "until": until or _answered()},
+                "cursor": next_cursor,
+                "bounds": bounds}
     return {"verdicts": verdicts_from(used, minutes, threshold_percent, allowances, jobs, last,
-                                      readings=readings),
+                                      readings=readings, coverage=coverage),
             # A label that names no budgeted provider is a fact about the fleet,
             # not a figure: it is reported beside the usage, never added to it.
             "unmetered": unmetered[:50],
             "repositories": len(repositories),
-            "complete": pending_total == 0,
-            "unread_runs": pending_total,
-            "failed_runs": unread[:50],
+            "complete": coverage["complete"],
+            "unread_runs": remaining,
+            "coverage": coverage,
+            "cursor": next_cursor,
+            "failed_runs": failed[:50],
             "api_calls": client.calls}
 
 
@@ -1355,11 +1589,15 @@ def read_levers(client, scope, providers):
 
 
 def cache_read(path):
-    """The per-run measurement carried between passes, or nothing after a change.
+    """The per-run measurement and the backfill cursor, carried between passes.
 
     A cache written under another arithmetic is discarded rather than reused: the
     entries are costs, and a cost computed with a superseded multiplier would keep
     a wrong figure for every run this month without anything looking broken.
+
+    A cache at the *previous* schema is lifted instead of discarded, because the
+    only thing that changed is the cursor beside it: the runs it measured are
+    still measured, and throwing them away would restart a half-read month.
     """
     if not path:
         return {}
@@ -1367,16 +1605,23 @@ def cache_read(path):
     if not path.is_file():
         return {}
     stored = json.loads(path.read_text())  # NOSONAR - confined by ledger_path() above
-    if not isinstance(stored, dict) or stored.get("schema") != CACHE_SCHEMA:
+    if not isinstance(stored, dict):
+        return {}
+    if stored.get("schema") == LIFTED_CACHE_SCHEMA:
+        print("::notice title=Cached costs lifted::the cache now carries the backfill cursor "
+              "beside the per-run costs, so the runs it already measured are kept")
+        return {account: {"repos": repos, "cursor": None}
+                for account, repos in (stored.get("repos") or {}).items()}
+    if stored.get("schema") != CACHE_SCHEMA:
         print("::notice title=Cached costs discarded::the cache was written under another "
               "arithmetic, so this pass measures every run again")
         return {}
-    return stored.get("repos") or {}
+    return stored.get("accounts") or {}
 
 
 def cache_write(path, cache):
     path = ledger_path(path)  # NOSONAR - the same confinement the ledger gets
-    path.write_text(json.dumps({"schema": CACHE_SCHEMA, "repos": cache},  # NOSONAR - confined
+    path.write_text(json.dumps({"schema": CACHE_SCHEMA, "accounts": cache},  # NOSONAR - confined
                     sort_keys=True) + "\n")
 
 
@@ -1413,8 +1658,9 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
                              help="write the variables; without this nothing is written")
         command.add_argument("--cache", default="",
                              help="per-run measurement carried between passes")
-        command.add_argument("--max-runs", type=int, default=2000,
-                             help="runs read per repository and pass")
+        command.add_argument("--max-runs", type=int, default=4000,
+                             help="runs listed per repository and pass; a listing that "
+                                  "reaches this bound is reported as a floor")
         command.add_argument("--workers", type=int, default=8,
                              help="job listings read at once")
         command.add_argument("--api-budget", type=int, default=4000,
@@ -1456,53 +1702,94 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
     if unknown:
         raise Failure("no such provider: %s" % ", ".join(unknown))
 
-    reports = {}
+    reports, failures = {}, []
     for account in [one.strip() for one in options.accounts.split(",") if one.strip()]:
-        scope = scope_for(client, account)
-        repositories = client.account_repositories(account)
-        if options.command == "reset":
-            planned = restore(scope, providers)
-            report = {"accounts": {}, "repositories": len(repositories)}
-        else:
-            narrowed = measured_repositories(client, options.repository, repositories)
-            # The provider's own count is read for the account it belongs to only,
-            # and before the plan: the two figures decide together.
-            readings = ({provider: unverified(provider, "provider usage was not read: "
-                                                        "--no-provider-usage")
-                         for provider in providers}
-                        if options.no_provider_usage
-                        else readings_for(providers, account, repositories=repositories,
-                                          client=client, kind=scope["kind"]))
-            measured = measure_account(
-                client, threshold_percent=options.threshold,
-                since=options.since or month_start(), cache=cache.setdefault(account, {}),
-                allowances=allowances, max_runs=options.max_runs,
-                workers=options.workers, api_budget=options.api_budget,
-                repositories=narrowed, readings=readings)
-            current, unread = read_levers(client, scope, providers)
-            planned = plan(measured["verdicts"], current, scope, providers,
-                           unread={entry["provider"] for entry in unread})
-            report = {"providers": measured["verdicts"],
-                      "cross_check": cross_check(measured["verdicts"]),
-                      "unmetered": measured["unmetered"],
-                      "repositories": measured["repositories"],
-                      "complete": measured["complete"],
-                      "unread_runs": measured["unread_runs"],
-                      "api_calls": measured["api_calls"],
-                      "unread_levers": unread}
-        report["scope"] = {"kind": scope["kind"], "name": scope["name"]}
-        report["decisions"] = apply_plan(client, scope, planned, repositories,
-                                         dry_run=not options.apply)
-        report["applied"] = bool(options.apply)
-        month(document, month_of())["accounts"][account] = report
-        reports[account] = report
+        state = cache.setdefault(account, {"repos": {}, "cursor": None})
+        state.setdefault("repos", {})
+        try:
+            scope = scope_for(client, account)
+            repositories = client.account_repositories(account)
+            if options.command == "reset":
+                planned = restore(scope, providers)
+                report = {"accounts": {}, "repositories": len(repositories)}
+            else:
+                narrowed = measured_repositories(client, options.repository, repositories)
+                # The provider's own count is read for the account it belongs to
+                # only, and before the plan: the two figures decide together.
+                readings = ({provider: unverified(provider, "provider usage was not read: "
+                                                            "--no-provider-usage")
+                             for provider in providers}
+                            if options.no_provider_usage
+                            else readings_for(providers, account, repositories=repositories,
+                                              client=client, kind=scope["kind"]))
+                measured = measure_account(
+                    client, threshold_percent=options.threshold,
+                    since=options.since or month_start(), cache=state["repos"],
+                    allowances=allowances, max_runs=options.max_runs,
+                    workers=options.workers, api_budget=options.api_budget,
+                    repositories=narrowed, readings=readings, cursor=state.get("cursor"))
+                state["cursor"] = measured["cursor"]
+                # The cursor and this account's runs are saved before the next
+                # account is read: a pass that dies later has still banked this
+                # one's progress, which is the whole point of a resumable backfill.
+                if options.cache:
+                    cache_write(options.cache, cache)
+                current, unread = read_levers(client, scope, providers)
+                planned = plan(measured["verdicts"], current, scope, providers,
+                               unread={entry["provider"] for entry in unread})
+                report = {"providers": measured["verdicts"],
+                          "cross_check": cross_check(measured["verdicts"]),
+                          "unmetered": measured["unmetered"],
+                          "repositories": measured["repositories"],
+                          "complete": measured["complete"],
+                          "unread_runs": measured["unread_runs"],
+                          "coverage": measured["coverage"],
+                          "failed_runs": measured["failed_runs"],
+                          "api_calls": measured["api_calls"],
+                          "unread_levers": unread}
+            report["scope"] = {"kind": scope["kind"], "name": scope["name"]}
+            report["decisions"] = apply_plan(client, scope, planned, repositories,
+                                             dry_run=not options.apply)
+            report["applied"] = bool(options.apply)
+            month(document, month_of())["accounts"][account] = report
+            reports[account] = report
+        except Failure as error:
+            # One account's read failing is not the other three's month: what was
+            # measured is published, and the pass still fails below so the failure
+            # is not a silent line in a log.
+            failures.append("%s: %s" % (account, str(error).splitlines()[0][:300]))
+            print("::error title=Account unread::%s could not be measured (%s); the other "
+                  "accounts are measured and their progress is kept"
+                  % (account, str(error).splitlines()[0][:200]))
 
     if options.cache:
         cache_write(options.cache, cache)
     ledger_write(options.ledger, document)  # NOSONAR - confined by ledger_path()
     print(json.dumps(reports, indent=2, sort_keys=True))
+    _report_floors(floors(reports))
     _refuse_divergence(divergences(reports))
+    if failures:
+        raise Failure("%d account(s) could not be measured: %s"
+                      % (len(failures), "; ".join(failures)))
     return 0
+
+
+def _report_floors(rows):
+    """State every pair the guard saw and excused, with what is missing from it.
+
+    A floor under the provider's count is the normal shape of a backfill in
+    progress. It is printed as a notice rather than passed over, because a reader
+    who sees two counts apart by a factor deserves to see why that is not a defect.
+    """
+    for row in rows:
+        print("::notice title=Floor, not a contradiction::%s %s reads %s %s from GitHub's job "
+              "records and %s %s from the provider (%s); %d run(s) of this month are unread, so "
+              "the job-record figure is a floor and cannot contradict the provider. The guard "
+              "did not fire."
+              % (row["account"], row["provider"], row["github"], row["unit"],
+                 row["provider_used"], row["unit"],
+                 "a factor of %.2f apart" % row["factor"] if row["factor"] is not None
+                 else "nothing here against a count there", row["unread_runs"]))
 
 
 def _refuse_divergence(rows):

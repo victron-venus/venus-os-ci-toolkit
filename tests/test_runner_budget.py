@@ -630,6 +630,234 @@ class MeasureTests(unittest.TestCase):
                          [["ops-runner-7"]])
 
 
+def many_runs(count, minutes=3):
+    """`count` completed runs of `minutes` each on a sengi Basic runner, in order."""
+    runs = [{"id": index, "status": "completed",
+             "created_at": "2026-12-01T%02d:%02d:00Z" % (10 + (index * minutes) // 60,
+                                                        (index * minutes) % 60)}
+            for index in range(1, count + 1)]
+    jobs = {index: [job(["sengi-basic-2-ubuntu-2404"], minutes)]
+            for index in range(1, count + 1)}
+    return runs, jobs
+
+
+class BackfillTests(unittest.TestCase):
+    """The month is a bounded, resumable backfill, and it converges."""
+
+    SINCE = "2026-12-01T00:00:00Z"
+    REPOSITORIES = [{"full_name": "victron-venus/a", "private": False}]
+
+    def pass_over(self, runs, jobs, state, api_budget=None, max_runs=1000, workers=2):
+        client = FakeClient(self.REPOSITORIES, {"victron-venus/a": runs}, jobs)
+        result = budget.measure_account(
+            client, threshold_percent=90.0, since=self.SINCE, cache=state["repos"],
+            allowances=budget.ALLOWANCES, max_runs=max_runs, workers=workers,
+            api_budget=api_budget or budget.READ_RESERVE + 10,
+            repositories=self.REPOSITORIES, cursor=state.get("cursor"))
+        state["cursor"] = result["cursor"]
+        return client, result
+
+    def test_a_bounded_pass_reads_its_budget_and_counts_what_it_left(self):
+        runs, jobs = many_runs(25)
+        _, first = self.pass_over(runs, jobs, {"repos": {}})
+        self.assertEqual(first["coverage"]["read_this_pass"], 10)
+        self.assertEqual(first["unread_runs"], 15)
+        self.assertFalse(first["complete"])
+        self.assertEqual(first["coverage"]["cursor"]["after"],
+                         ["2026-12-01T10:30:00Z", "victron-venus/a", "10"])
+        self.assertEqual(first["coverage"]["cursor"]["unread_runs"], 15)
+
+    def test_the_next_pass_resumes_from_the_cursor_and_the_remainder_falls(self):
+        runs, jobs = many_runs(25)
+        state = {"repos": {}, "cursor": None}
+        _, first = self.pass_over(runs, jobs, state)
+        _, second = self.pass_over(runs, jobs, state)
+        # The cursor is honoured: the second pass reads the runs after the first
+        # one's, not the same ten again.
+        self.assertEqual(second["coverage"]["read_this_pass"], 10)
+        self.assertEqual(second["unread_runs"], 5)
+        self.assertEqual(second["coverage"]["cursor"]["after"],
+                         ["2026-12-01T11:00:00Z", "victron-venus/a", "20"])
+        _, third = self.pass_over(runs, jobs, state)
+        self.assertEqual(third["unread_runs"], 0)
+        self.assertTrue(third["complete"])
+        self.assertEqual(third["coverage"]["cursor"]["after"], None)
+        self.assertEqual(third["coverage"]["read_runs"], 25)
+
+    def test_the_resumed_backfill_reaches_the_figure_one_pass_would_have(self):
+        runs, jobs = many_runs(25)
+        state = {"repos": {}, "cursor": None}
+        for _ in range(4):
+            _, measured = self.pass_over(runs, jobs, state)
+            if measured["complete"]:
+                break
+        _, whole = self.pass_over(runs, jobs, {"repos": {}}, api_budget=10000, workers=8)
+        self.assertEqual(measured["verdicts"]["sengi"]["used"],
+                         whole["verdicts"]["sengi"]["used"])
+        self.assertEqual(measured["verdicts"]["sengi"]["used"], 75)
+        self.assertEqual(measured["verdicts"]["sengi"]["jobs"], 25)
+
+    def test_a_dropped_cursor_carries_no_progress(self):
+        runs, jobs = many_runs(25)
+        _, first = self.pass_over(runs, jobs, {"repos": {}, "cursor": None})
+        self.assertEqual(first["coverage"]["read_runs"], 10)
+        # Dropping the cursor and the cache is a fresh backfill: nothing is
+        # carried, so the pass starts at the oldest run again.
+        _, restarted = self.pass_over(runs, jobs, {"repos": {}, "cursor": None})
+        self.assertEqual(restarted["unread_runs"], 15)
+        self.assertEqual(restarted["coverage"]["read_runs"], 10)
+
+    def test_an_unfinished_run_is_in_flight_and_never_counts_as_unread(self):
+        runs = [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"},
+                {"id": 2, "status": "in_progress", "created_at": "2026-12-01T10:05:00Z"}]
+        jobs = {1: [job(["sengi-basic-2-ubuntu-2404"], 3)],
+                2: [job(["sengi-basic-2-ubuntu-2404"], 4, completed=False)]}
+        _, measured = self.pass_over(runs, jobs, {"repos": {}}, api_budget=10000)
+        self.assertEqual(measured["coverage"]["in_flight_runs"], 1)
+        self.assertEqual(measured["unread_runs"], 0)
+        self.assertTrue(measured["complete"])
+
+    def test_a_listing_that_reached_its_own_bound_is_recorded_as_a_floor(self):
+        runs, jobs = many_runs(5)
+        _, measured = self.pass_over(runs, jobs, {"repos": {}}, api_budget=10000, max_runs=5)
+        self.assertEqual(measured["coverage"]["truncated_repositories"][0]["repository"],
+                         "victron-venus/a")
+        self.assertEqual(measured["coverage"]["truncated_repositories"][0]["bound"], 5)
+        # Every run it listed was read, and the month is still a floor, because the
+        # listing stopped at its own bound rather than at the end of the month.
+        self.assertEqual(measured["unread_runs"], 0)
+        self.assertFalse(measured["complete"])
+        self.assertTrue(measured["verdicts"]["sengi"]["unread"])
+
+    def test_a_run_that_cannot_be_read_keeps_the_cursor_in_front_of_it(self):
+        runs, jobs = many_runs(5)
+
+        class HalfBroken(FakeClient):
+            def jobs(self, full_name, run_id):
+                if str(run_id) == "3":
+                    raise budget.Failure("GET /repos/a/b/actions/runs/3/jobs: HTTP 502")
+                return super().jobs(full_name, run_id)
+
+        client = HalfBroken(self.REPOSITORIES, {"victron-venus/a": runs}, jobs)
+        measured = budget.measure_account(
+            client, threshold_percent=90.0, since=self.SINCE, cache={},
+            allowances=budget.ALLOWANCES, max_runs=1000, api_budget=10000,
+            repositories=self.REPOSITORIES)
+        self.assertEqual(measured["failed_runs"][0]["run"], "3")
+        # Runs 1 and 2 are done; everything from the failure onward is still
+        # unread, and the cursor stops in front of the run that failed.
+        self.assertEqual(measured["unread_runs"], 3)
+        self.assertFalse(measured["complete"])
+        self.assertEqual(measured["cursor"]["after"],
+                         ["2026-12-01T10:06:00Z", "victron-venus/a", "2"])
+
+    def test_a_run_from_the_previous_month_is_not_summed_into_this_one(self):
+        cache = {"victron-venus/a": {
+            "1": {"day": "2026-11-30", "private": False, "cost": {"sengi": 7},
+                  "minutes": {"sengi": 7}, "jobs": {"sengi": 1}, "last": {}},
+            "2": {"day": "2026-12-02", "private": False, "cost": {"sengi": 3},
+                  "minutes": {"sengi": 3}, "jobs": {"sengi": 1}, "last": {}}}}
+        measured = budget.measure_account(
+            FakeClient(self.REPOSITORIES, {"victron-venus/a": []}, {}),
+            threshold_percent=90.0, since=self.SINCE, cache=cache,
+            allowances=budget.ALLOWANCES, max_runs=1000, api_budget=10000,
+            repositories=self.REPOSITORIES)
+        self.assertEqual(measured["verdicts"]["sengi"]["used"], 3)
+        self.assertEqual(measured["coverage"]["read_runs"], 1)
+
+    def test_the_error_bound_is_the_floor_plus_the_dearest_run_for_every_unread_one(self):
+        runs, jobs = many_runs(25)
+        _, measured = self.pass_over(runs, jobs, {"repos": {}, "cursor": None})
+        # Ten runs of 3 credits are read; fifteen are not, and every one of them
+        # could have cost the dearest run read.
+        self.assertEqual(measured["verdicts"]["sengi"]["used"], 30)
+        self.assertEqual(measured["coverage"]["bounds"]["sengi"], 30 + 15 * 3)
+        self.assertEqual(measured["verdicts"]["sengi"]["upper"], 75)
+        self.assertEqual(measured["verdicts"]["sengi"]["figure"]["upper"], 75)
+
+
+class CoverageTests(unittest.TestCase):
+    """A job-record figure carries its coverage, and the guard reads it."""
+
+    def verdicts(self, used, provider_used, unread_runs, unit="minutes"):
+        reading = {"provider": "github-hosted", "status": "read", "used": provider_used,
+                   "unit": unit, "source": {"kind": "github"}, "reason": "", "detail": {}}
+        coverage = {"complete": unread_runs == 0, "unread_runs": unread_runs,
+                    "bounds": ({"github-hosted": provider_used} if unread_runs else {})}
+        verdicts = budget.verdicts_from(
+            {"github-hosted": used}, {"github-hosted": used}, 90.0,
+            readings={"github-hosted": reading}, coverage=coverage)
+        return verdicts, {"victron-venus": {"providers": verdicts,
+                                            "cross_check": budget.cross_check(verdicts)}}
+
+    def test_a_partial_read_cannot_contradict_a_complete_provider_figure(self):
+        # The defect: 0 minutes read against the provider's 192, with 17,612 runs of
+        # the month never listed. An unread run is unknown, not zero.
+        verdicts, reports = self.verdicts(0, 192, 17612)
+        self.assertEqual(verdicts["github-hosted"]["agreement"], "floor")
+        self.assertTrue(verdicts["github-hosted"]["unread"])
+        self.assertEqual(verdicts["github-hosted"]["unread_runs"], 17612)
+        self.assertEqual(budget.divergences(reports), [])
+        excused = budget.floors(reports)
+        self.assertEqual(len(excused), 1)
+        self.assertEqual(excused[0]["provider"], "github-hosted")
+        self.assertEqual(excused[0]["unread_runs"], 17612)
+
+    def test_the_guard_still_fires_when_the_whole_window_was_read(self):
+        # The same gap, with nothing unread: a read that covers the window and
+        # still disagrees is the defect this guard exists for.
+        verdicts, reports = self.verdicts(0, 192, 0)
+        self.assertEqual(verdicts["github-hosted"]["agreement"], "disagree")
+        rows = budget.divergences(reports)
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["factor"])
+        self.assertEqual(budget.floors(reports), [])
+        printed = io.StringIO()
+        with unittest.mock.patch.object(budget.sys, "stdout", printed):
+            with self.assertRaises(budget.Failure):
+                budget._refuse_divergence(rows)
+        self.assertIn("nothing here against a count there", printed.getvalue())
+
+    def test_a_complete_read_inside_the_bar_is_agreement(self):
+        verdicts, _ = self.verdicts(190, 192, 0)
+        self.assertEqual(verdicts["github-hosted"]["agreement"], "agree")
+        self.assertFalse(verdicts["github-hosted"]["unread"])
+
+    def test_the_ledger_prefers_the_providers_figure_beside_the_job_records(self):
+        verdicts, _ = self.verdicts(0, 192, 17612)
+        figure = verdicts["github-hosted"]["figure"]
+        self.assertEqual(figure["value"], 192)
+        self.assertEqual(figure["basis"], "provider")
+        self.assertTrue(figure["complete"])
+        # The job-record figure is still recorded, with its coverage; the bound
+        # belongs to that one, because the provider's figure has no error.
+        self.assertEqual(verdicts["github-hosted"]["used"], 0)
+        self.assertEqual(verdicts["github-hosted"]["upper"], 192)
+        self.assertIsNone(figure["upper"])
+
+    def test_without_a_provider_figure_the_ledger_publishes_the_floor_and_its_bound(self):
+        verdicts = budget.verdicts_from(
+            {"sengi": 30}, {"sengi": 30}, 90.0, readings={"sengi": budget.sengi_reading()},
+            coverage={"complete": False, "unread_runs": 15, "bounds": {"sengi": 75}})
+        figure = verdicts["sengi"]["figure"]
+        self.assertEqual(figure["basis"], "job-records")
+        self.assertEqual(figure["value"], 30)
+        self.assertFalse(figure["complete"])
+        self.assertTrue(figure["unread"])
+        self.assertEqual(figure["unread_runs"], 15)
+        self.assertEqual(figure["upper"], 75)
+
+    def test_the_floors_line_names_the_gap_and_what_is_missing_from_it(self):
+        _, reports = self.verdicts(0, 192, 17612)
+        printed = io.StringIO()
+        with unittest.mock.patch.object(budget.sys, "stdout", printed):
+            budget._report_floors(budget.floors(reports))
+        line = printed.getvalue()
+        self.assertIn("17612 run(s) of this month are unread", line)
+        self.assertIn("nothing here against a count there", line)
+        self.assertIn("The guard did not fire", line)
+
+
 class ApplyTests(unittest.TestCase):
     def test_a_block_reaches_the_organisation_and_every_repository(self):
         client = FakeClient([], {}, {})
@@ -719,6 +947,25 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(budget.cache_read(self.path), {})
         self.path.write_text(json.dumps({"schema": 1, "repos": {"victron-venus/a": {}}}))
         self.assertEqual(budget.cache_read(self.path), {})
+
+    def test_a_cache_at_the_previous_schema_keeps_the_runs_it_measured(self):
+        # The previous file held per-run costs alone; the cursor is the only thing
+        # added, so the runs it measured are lifted rather than thrown away.
+        self.path.write_text(json.dumps({"schema": 3, "repos": {
+            "victron-venus": {"victron-venus/a": {"1": {"cost": {"sengi": 4}}}}}}))
+        self.assertEqual(
+            budget.cache_read(self.path),
+            {"victron-venus": {"repos": {"victron-venus/a": {"1": {"cost": {"sengi": 4}}}},
+                               "cursor": None}})
+
+    def test_the_cursor_round_trips_beside_the_costs(self):
+        cache = {"victron-venus": {"repos": {"victron-venus/a": {}},
+                                   "cursor": {"since": "2026-12-01T00:00:00Z",
+                                              "after": ["2026-12-01T10:30:00Z",
+                                                        "victron-venus/a", "10"],
+                                              "unread_runs": 15}}}
+        budget.cache_write(self.path, cache)
+        self.assertEqual(budget.cache_read(self.path), cache)
 
     def test_a_cache_round_trips_at_the_current_arithmetic(self):
         cache = {"victron-venus/a": {"1": {"cost": {"sengi": 4}, "private": False}}}
@@ -1183,4 +1430,16 @@ class ProviderWiringTests(unittest.TestCase):
         self.assertIn("provider", summary)
         self.assertIn("unverified", summary)
         self.assertIn("disagree", summary)
+
+    def test_the_summary_says_how_much_was_read_what_remains_and_the_bound(self):
+        summary = self.steps("measure")["Summarise"]["run"]
+        self.assertIn("coverage", summary)
+        self.assertIn("read_runs", summary)
+        self.assertIn("unread_runs", summary)
+        self.assertIn("bounds", summary)
+        self.assertIn("Error bound", summary)
+        # A floor and a contradiction are different lines, and the floor says the
+        # guard did not fire.
+        self.assertIn('"floor"', summary)
+        self.assertIn("the divergence guard did not ", summary)
 

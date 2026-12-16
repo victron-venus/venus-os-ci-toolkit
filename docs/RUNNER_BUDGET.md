@@ -54,14 +54,25 @@ the pass records two figures per tier: `used` from GitHub's job records and
 `provider.used` from the provider, with the endpoint it read and the instant it
 answered.
 
-**Whichever figure is higher decides.** A provider that counted more than we
-could see is a fact about the month — a job GitHub recorded as one minute and the
-provider as two, a machine size we weighted wrong, usage from a lane no
-repository of ours names — and averaging it away would spend an allowance that is
-already gone. Both directions apply: the provider cannot loosen a block the job
-records call for, and the job records cannot loosen one the provider calls for.
-The two figures are `agree` within a minute or 2% of each other, and anything
-else is reported as the disagreement it is, at the top of the summary.
+**Either figure at the threshold decides, and the ledger publishes the
+provider's.** A provider that counted more than we could see is a fact about the
+month — a job GitHub recorded as one minute and the provider as two, a machine size
+we weighted wrong, usage from a lane no repository of ours names — and averaging it
+away would spend an allowance that is already gone. Both directions apply: the
+provider cannot loosen a block the job records call for, and the job records cannot
+loosen one the provider calls for. The two figures are `agree` within a minute or
+2% of each other, `floor` where the job-record side is a partial read, and
+`disagree` otherwise — reported as the disagreement it is, at the top of the
+summary.
+
+Each tier's verdict then carries one `figure`: the number a consumer should read,
+with the source it came from. Where the provider publishes its own count that
+number is `basis: "provider"` and complete by definition — `provider.used` and
+`used` are still recorded side by side, so a reader sees both — and where none is
+readable the job-record figure is published as `basis: "job-records"` with its
+`unread` flag, its `unread_runs` count and its `upper` bound. That is the rule a
+budget publisher needs: **a figure is not trustworthy because it is a number, only
+because its source covers the month.**
 
 | tier | what is published | what it takes | where it is read |
 | --- | --- | --- | --- |
@@ -150,12 +161,69 @@ repositories were excluded as free:
 ### When two readers blame different months
 
 A block is a decision; a wide disagreement is a defect. When both figures for a
-tier are readable and one is at least **twice** the other — including the case of
-nothing on one side and a count on the other — the pass prints an error naming
-both figures and fails, even when neither figure is over the threshold. The
-ledger is written and every block is applied first: the evidence is published, and
-the failure says the arithmetic needs a person rather than the month needs a
-lever. A factor that wide means one of the two readers is reading the wrong thing.
+tier are readable, the job-record side covers **the whole month**, and one figure
+is at least **twice** the other — including the case of nothing on one side and a
+count on the other — the pass prints an error naming both figures and fails, even
+when neither figure is over the threshold. The ledger is written and every block
+is applied first: the evidence is published, and the failure says the arithmetic
+needs a person rather than the month needs a lever. A factor that wide means one
+of the two readers is reading the wrong thing.
+
+**A partial read is a floor, not a counter-claim.** A run that was never listed
+contributes *unknown* minutes, not zero, so a job-record figure summed from part
+of the month can sit far under the provider's count without contradicting it. The
+guard therefore reads coverage before it reads the gap:
+
+| job-record side | the two figures | what the pass says |
+| --- | --- | --- |
+| covers every run of the window | agree | `agree` |
+| covers every run of the window | differ by 2× or more | `disagree` — error, the pass fails |
+| some runs unread | agree | `agree` |
+| some runs unread | differ by 2× or more | `floor` — notice, the guard does not fire |
+
+Before this distinction existed the guard fired on every run: `ha-homelab
+github-hosted` read 0 minutes from job records against the provider's 192.0 while
+21,988 runs of the month were unread, so every pass failed on its own backfill and
+could never converge. An unread run is now carried as `unread_runs` on the figure,
+a `coverage` block on the account, and a `floor` agreement on the cross-check row
+— the distinction lives in the ledger's data, not only in the arithmetic.
+
+## How the month converges
+
+A month is a backfill, not a single read: 60,000 runs is more than one pass of
+GitHub's hourly quota, so the pass is built to make bounded progress and resume.
+
+- **A stable order.** Every run of the window the cache does not already carry is
+  a work item, sorted oldest first and, inside one second, by repository and run
+  id. Nothing about the order depends on how much has been read, so two passes
+  agree about where they are.
+- **A bound.** A pass reads until it has spent `--api-budget` REST calls (4,000 by
+  default, minus a reserve for the lever reads and writes that follow) and stops
+  cleanly. Overflowing the quota loses the pass; stopping short leaves the rest to
+  the next one.
+- **A cursor.** The position it stopped at is written beside the per-run costs, in
+  the cache the workflow carries between runs:
+  `{"since": …, "after": ["created_at", "repository", "run id"], "unread_runs": n}`.
+  The next pass resumes after it instead of re-deriving the same partial window,
+  and the cursor resets to `after: null` once the window is fully read, so the
+  sweep after a complete one starts again from the oldest run and picks up
+  whatever landed since. The cache is saved after every account, so one account's
+  failure no longer discards another's progress.
+- **A count of what is left.** `unread_runs` is the number of this month's runs
+  nobody has looked at. `in_flight_runs` counts the ones still running: they are
+  re-read every pass and are *not* unread, because treating them as unread is what
+  kept `complete` permanently false while every completed run had been read.
+  `truncated_repositories` names any repository whose listing hit `--max-runs`
+  (4,000), because a listing that stopped at its bound is a run count nobody read.
+- **An error bound.** For every tier, `bounds` is the floor plus the dearest run
+  this pass has read, multiplied by the runs still unread: every unread run could
+  have cost what the dearest one cost. The ledger and the run summary both carry
+  it, so a reader never sees a bare number without its distance from the whole
+  month.
+
+The run summary states all of it per account — `N of this month's runs read (M
+this pass); K still unread`, whether the figures below are floors or measurements,
+the error bound per tier, and where the backfill resumes.
 
 ## What a minute costs, per provider
 
@@ -237,7 +305,10 @@ missing permission reads as a missing permission rather than as a quiet month.
 `runner-budget.json` records the month, the measured usage per provider, the
 percentage, the decision and the reason for it, so the history is auditable
 without reading a log. It lives on the `ci-runner-budget-ledger` branch, written
-by that job alone: a scheduled job never pushes to the default branch.
+by that job alone: a scheduled job never pushes to the default branch. Every
+account also carries the `coverage` of its job-record figures — how much of the
+month they rest on — so a reader of the file can tell a measurement from a floor
+without knowing anything about the pass that wrote it.
 
 ```json
 {
@@ -249,9 +320,25 @@ by that job alone: a scheduled job never pushes to the default branch.
           "scope": {"kind": "org", "name": "victron-venus"},
           "applied": true,
           "repositories": 30,
+          "complete": false,
+          "unread_runs": 17612,
+          "coverage": {
+            "complete": false, "unread_runs": 17612, "in_flight_runs": 2,
+            "read_runs": 4376, "read_this_pass": 4000,
+            "window": {"since": "2026-12-01T00:00:00Z", "until": "2026-12-16T01:17:44Z"},
+            "cursor": {"since": "2026-12-01T00:00:00Z",
+                       "after": ["2026-12-09T22:41:03Z", "victron-venus/inverter-gateway", "5371"],
+                       "unread_runs": 17612},
+            "truncated_repositories": [],
+            "bounds": {"sengi": 2988.0, "ubicloud": 640.0, "github-hosted": 812.0}
+          },
           "providers": {
             "sengi": {"unit": "credits", "allowance": 3000, "used": 2712,
                       "unweighted_minutes": 2404, "percent": 90.4,
+                      "unread": true, "unread_runs": 17612, "upper": 2988.0,
+                      "figure": {"value": 2712, "unit": "credits", "basis": "job-records",
+                                 "complete": false, "unread": true, "unread_runs": 17612,
+                                 "upper": 2988.0},
                       "provider": {"status": "unverified", "used": null,
                                    "source": {"kind": "none",
                                               "documented": "https://sengi.run/docs/enterprise"},
@@ -262,16 +349,21 @@ by that job alone: a scheduled job never pushes to the default branch.
                       "threshold_percent": 90.0, "decision": "block"}
           },
           "cross_check": [
+            {"provider": "github-hosted", "unit": "minutes", "github": 0, "provider_used": 192.0,
+             "status": "read", "agreement": "floor", "delta": 192.0, "decision": "hold",
+             "decided_by": null, "unread": true, "unread_runs": 17612, "upper": 812.0,
+             "preferred": "provider", "read_at": "2026-12-16T01:17:44Z"},
             {"provider": "ubicloud", "unit": "minutes", "github": 30, "provider_used": 1200,
              "status": "read", "agreement": "disagree", "delta": 1170, "decision": "block",
-             "decided_by": "provider",
+             "decided_by": "provider", "unread": false, "unread_runs": 0, "upper": null,
+             "preferred": "provider",
              "endpoint": "https://api.ubicloud.com/project/pj…/billing/invoice/current",
              "read_at": "2026-12-16T03:18:04Z", "reason": ""}
           ],
           "decisions": [
             {"provider": "sengi", "lever": "CI_RUNNER_SENGI_BUDGET",
              "action": "block", "value": "exhausted", "writes": 31,
-             "reason": "2712 of 3000 credits measured, 90.40% of the credits allowance, at or over the 90.0% threshold"}
+             "reason": "2712 of 3000 credits measured, 90.40% of the credits allowance, at or over the 90.0% threshold; that figure is a floor, because 17612 run(s) of this month are unread, so the spend is at least this and a block from it can only be early"}
           ]
         }
       }
