@@ -1,115 +1,115 @@
 {
   "architecture": "arm64",
-  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261211T000000Z/",
+  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261216T000000Z/",
   "distribution": "ubuntu:24.04",
   "packages": [
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/binutils_2.42-4ubuntu2.12_arm64.deb",
       "name": "binutils",
-      "sha256": "6fce4c28a57ffeb8b4e89f9c7ed52888901758034682224c7b50d92e97dc243d",
-      "size": 18096,
+      "sha256": "ec1a1cd81981dd01b9477d5ab166b09dc79c3c0c28d4b1e7a2c94f2f29bf1a09",
+      "size": 18128,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.12_arm64.deb",
       "name": "binutils-aarch64-linux-gnu",
-      "sha256": "09bef0a7169677325806467c3f22311478e0bcc71afa0077f0a1aa77e1721282",
-      "size": 3305008,
+      "sha256": "bfef959ed1988ebe49f0537314e15a0593b9c7f7637b078e6801289097b957dd",
+      "size": 3301914,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/binutils-common_2.42-4ubuntu2.12_arm64.deb",
       "name": "binutils-common",
-      "sha256": "3a1eda00eb1ccf64c608f93cada0170d4f9f60614238df19ca0ff3983929c1f8",
-      "size": 241056,
+      "sha256": "0f30edfb2f803e8f12f1f2570c3e79fd27e313b2945cd81a96e943f01e832f6c",
+      "size": 241108,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/cpp-13_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/cpp-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "cpp-13",
-      "sha256": "0f3245c804313d970a2eabb72b68b0f6d8119905e1babdccfcf66f771fa3d9f1",
+      "sha256": "9130db97ba31cf99596dc0615635a36204793434ccfb379ea121c04dd41ff38d",
       "size": 1038,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "cpp-13-aarch64-linux-gnu",
-      "sha256": "5de37686322fdee9432cabbab469088fe15ff99323fd0302139fd73ddb83e0fe",
-      "size": 9559928,
+      "sha256": "f99c9af64d739946b2ddb8ab650eda35844ae6b6c2895ec76ec8a1ecc5d4431f",
+      "size": 9556916,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/gcc-13_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/gcc-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "gcc-13",
-      "sha256": "04b729a6c728b92c941926be688f8c1a90a89602b10f131516a1e7574cc5b418",
-      "size": 484024,
+      "sha256": "dfddae200282ff6aa0223e775ffdce7f6c83cc66166d953ed31722828beadc2e",
+      "size": 484014,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "gcc-13-aarch64-linux-gnu",
-      "sha256": "618086c3f64d780d0d8ffff2a07bef6115a301e71ee364bcf92c10b9b7dd499c",
-      "size": 18708214,
+      "sha256": "3c7bf5f4636487fc60ce0875068fb7ab9b3f2b93d2e738dc6179ad6382c47cd0",
+      "size": 18700634,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/gcc-13-base_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/gcc-13-base_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "gcc-13-base",
-      "sha256": "1c1ca489da0d48237036318189a9b6525abe7703b75495f257f68bccae8c45a7",
-      "size": 51632,
+      "sha256": "0c97aa675e7583ec57ec03d2645a24835e31ba11dd433d8980836d9c4c552232",
+      "size": 51818,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "gcc-14-base",
-      "sha256": "bddbe21061fdc73a23e7de79ece91693bf61aa22d634d1c69c5048385c114968",
-      "size": 50984,
+      "sha256": "dc4d9e2f176ecaf3ee801ba3e34a8ebb8b2e0e832c4157cb8fdc970243b588aa",
+      "size": 51162,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libasan8_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libasan8_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libasan8",
-      "sha256": "0b7957bc5bbc5d30eabe8b71bab06e624ac530be7b1b1315d2bd54629cf2559f",
-      "size": 2927874,
+      "sha256": "ec567fa7633add1150d10adbfbbb4fd4f5f5fe2aef914c3e5ddf629af70bff48",
+      "size": 2929532,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libatomic1",
-      "sha256": "fdeab74e7ad8572cf69c7024e8040c7ac851f6e667d35f0d429e7a0352840f73",
-      "size": 11604,
+      "sha256": "35d7ecdc48adf16588aaff2e502e1ad524adc122bdeb2a77671582b33f6ef5e6",
+      "size": 11602,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/libbinutils_2.42-4ubuntu2.12_arm64.deb",
       "name": "libbinutils",
-      "sha256": "a0c4833d63530dd6c476cdbaa2bc2ae22e4d86344a82c4c1a003d5122c062992",
-      "size": 777490,
+      "sha256": "9c6c5b0552fce18a1f50e1877b0e2fa9a494c3be29a62b80ab1b8fc6ffb4abe0",
+      "size": 777488,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
@@ -140,12 +140,12 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libcc1-0_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libcc1-0_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libcc1-0",
-      "sha256": "a72eb7353138e671ce46cdb7afc09cd400eaa8ae20e2e7750d40fbbdf63a3811",
-      "size": 49734,
+      "sha256": "67644444af0d5f38797c57f376058bce8a188fbc77b3517ec74499b423b81a98",
+      "size": 49736,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -167,39 +167,39 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/libctf-nobfd0_2.42-4ubuntu2.12_arm64.deb",
       "name": "libctf-nobfd0",
-      "sha256": "78b713134fe3ba8129984428f0cfa3b19927cac4a14535265168ce2128c0664b",
-      "size": 101598,
+      "sha256": "f246c34b5529fc2970bab93cb3db5961d96e3f21c6c74d5675e1631b1e8f5bdf",
+      "size": 101690,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/libctf0_2.42-4ubuntu2.12_arm64.deb",
       "name": "libctf0",
-      "sha256": "743fd8197b0fb290d3789a61c3446a35e5c3fb97693c3b578cfb8a6e58b6960d",
+      "sha256": "e3a46c24f66f18f5dbd2524786024aab504bf2e0c62ac803f03185abf76a6a3a",
       "size": 95740,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "libgcc-13-dev",
-      "sha256": "609a9410d9a1f25a1cb7847de92ee9f438336a0a3a82d282c3686f52ddd61526",
-      "size": 2473368,
+      "sha256": "adca1bc1b7e050e438768a0d5c3c1ceee1823ae7d9ee2e1ec1ae98255a943eeb",
+      "size": 2473332,
       "source": "gcc-13",
-      "version": "13.3.0-6ubuntu2~24.04.1"
+      "version": "13.3.0-6ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libgcc-s1",
-      "sha256": "5b191f79ad985a9a653dbba45214619f729f9178a9bdf92f7c68db06c50d070b",
-      "size": 61884,
+      "sha256": "4523d90c86019f5c8c2306694e9406af7e52c77b4ec49712e6a289206bbfd26f",
+      "size": 61874,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -212,30 +212,30 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libgomp1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libgomp1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libgomp1",
-      "sha256": "cd49d2e8834d41a6618f097b678980defeebc47271bc7c5aa8ea2c2f1a53b7a6",
-      "size": 144962,
+      "sha256": "ded4e23c71dee7cd1a582e7ccfb27ee97dcbbb90c7f7670a9bd3e6f090ea26e8",
+      "size": 145146,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/libgprofng0_2.42-4ubuntu2.12_arm64.deb",
       "name": "libgprofng0",
-      "sha256": "17ebaba04110f2ea2b84fc1a591a4de025160d0422d6f44c16c691a48b45d77c",
-      "size": 776728,
+      "sha256": "166bc520209e3dcd2df05366344ff5da5ccd872315a4856f5d939797deaed21c",
+      "size": 777054,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libhwasan0_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libhwasan0_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libhwasan0",
-      "sha256": "44851293eede488ad89fd12db1bd8bfcb2b732f68ad4c13b83d6e0ce5d7b4bfa",
-      "size": 1604938,
+      "sha256": "f985b053bf20f18cf1b049ec53811b60519cc209234be52bac48933e1b883952",
+      "size": 1604884,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -248,12 +248,12 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libitm1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libitm1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libitm1",
-      "sha256": "7f7d7c5a26888e5e34eb62a193762eb6a8d5805c5d6f22248f638193d1804993",
-      "size": 28154,
+      "sha256": "74f2ca8092b2717866bd77669ec92b48ab3edc4cfb52f97816deb2e627c32ef2",
+      "size": 28142,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -266,12 +266,12 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/liblsan0_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/liblsan0_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "liblsan0",
-      "sha256": "21bb80325192b0cce6ccd041a8d823609c5e656bdda43368db6cdfe501593188",
-      "size": 1289238,
+      "sha256": "417eb0a6f42ee3d282babb857aa01263ec214dc988bd2abbff9b844ddcedda34",
+      "size": 1288754,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -320,39 +320,39 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.11_arm64.deb",
+      "filename": "pool/main/b/binutils/libsframe1_2.42-4ubuntu2.12_arm64.deb",
       "name": "libsframe1",
-      "sha256": "9af2aeec32f64c7759e7009df293f04e99335e93f0123ae57cf316f2e3d10443",
-      "size": 16196,
+      "sha256": "deaa6ff115d1f621fde1e1442098beb915d2d60ee18feaa89bca374d374e5901",
+      "size": 16280,
       "source": "binutils",
-      "version": "2.42-4ubuntu2.11"
+      "version": "2.42-4ubuntu2.12"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libstdc++6",
-      "sha256": "f84a05ac45a6884109b6527e911081a38263b89e042fc94a338cf975f61a330c",
-      "size": 750976,
+      "sha256": "6ddb542639adfbdc851585c20e6bf26c3df8ef5d05f250859fff0d2892348d20",
+      "size": 751100,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libtsan2_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libtsan2_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libtsan2",
-      "sha256": "00beb501f4979c7fd3a978b52a489ea7dbfc1203e5c56936e4c0ea5c2032fb3d",
-      "size": 2696830,
+      "sha256": "82176fa5fc999228616153e1b4240e9bc43e9432f1bd138337c1c9940cd5610f",
+      "size": 2696464,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/gcc-14/libubsan1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+      "filename": "pool/main/g/gcc-14/libubsan1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libubsan1",
-      "sha256": "a5b4383f70f41cd949315c89e99e6416a0ee48037f7c5ea6b33f88f3c733757a",
-      "size": 1157016,
+      "sha256": "934b2a8ff834306ee99533538825f0e45f004d9d519ce32645f945aca71e331a",
+      "size": 1157028,
       "source": "gcc-14",
-      "version": "14.2.0-4ubuntu2~24.04.1"
+      "version": "14.2.0-4ubuntu2~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -437,5 +437,5 @@
     "zlib1g-dev"
   ],
   "schema": 1,
-  "snapshot": "20261211T000000Z"
+  "snapshot": "20261216T000000Z"
 }
