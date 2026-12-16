@@ -366,7 +366,8 @@ class FuzzPreflightTests(unittest.TestCase):
             with patch.object(fuzz, "execute") as execute:
                 evidence = fuzz.run_preflight(root, root / "preflight", {"language": "rust", "setup": [["expensive-build"]]}, setup=True)
             execute.assert_not_called()
-            self.assertEqual(evidence, {"python_targets": [], "commands": 0})
+            self.assertEqual(evidence, {"python_targets": [], "commands": 0,
+                                        "network_isolation": fuzz.isolation_mode()})
 
     def test_python_preflight_rejects_missing_declarations_before_setup(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -378,6 +379,38 @@ class FuzzPreflightTests(unittest.TestCase):
                     fuzz.run_preflight(root, root / "preflight", data, setup=True)
                 execute.assert_not_called()
 
+
+    def test_isolation_probe_prefers_sudo_then_unprivileged_namespaces(self):
+        def refused(command, **_kwargs):
+            return SimpleNamespace(returncode=1 if command[0] == "sudo" else 0)
+        for probes, expected in ((refused, "user"), (None, "none")):
+            with self.subTest(expected=expected), patch.object(fuzz, "_ISOLATION", {}), patch.object(
+                    fuzz.subprocess, "run", side_effect=probes or (lambda *_a, **_k: SimpleNamespace(returncode=1))):
+                self.assertEqual(fuzz.isolation_mode(), expected)
+        with patch.object(fuzz, "_ISOLATION", {"mode": "sudo"}):
+            prefixed, note = fuzz.isolated_argv("/venv/bin/python", ["-m", "pip", "check"], ["PATH=/bin"])
+        self.assertEqual(prefixed[:3], ["sudo", "-n", "unshare"])
+        self.assertIn(f"--setuid={os.getuid()}", prefixed)
+        self.assertEqual(prefixed[-5:], ["GOMEMLIMIT=1536MiB", "/venv/bin/python", "-m", "pip", "check"])
+        self.assertIsNone(note)
+
+    def test_runner_that_refuses_root_runs_unisolated_and_says_so(self):
+        with patch.object(fuzz, "_ISOLATION", {"mode": "none"}):
+            prefixed, note = fuzz.isolated_argv("/venv/bin/python", ["-m", "pip", "check"], ["PATH=/bin"])
+        self.assertEqual(prefixed[:3], ["/usr/bin/env", "-i", "PATH=/bin"])
+        self.assertNotIn("sudo", prefixed)
+        self.assertNotIn("unshare", prefixed)
+        self.assertIn("without network isolation", note)
+
+    def test_refused_sandbox_is_named_instead_of_blamed_on_dependencies(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "pip-check-0.log"
+            log.write_text('sudo: The "no new privileges" flag is set, which prevents sudo from running as root.\n')
+            with self.assertRaisesRegex(ValueError, "Fuzz sandbox could not be entered: sudo: The"):
+                raise fuzz.isolated_failure("Fuzz dependency environment failed pip check", log)
+            log.write_text("atheris 3.1.0 requires requests, which is not installed.\n")
+            with self.assertRaisesRegex(ValueError, "failed pip check: atheris 3.1.0 requires requests"):
+                raise fuzz.isolated_failure("Fuzz dependency environment failed pip check", log)
 
 if __name__ == "__main__":
     unittest.main()
