@@ -100,7 +100,33 @@ class AllowsTests(unittest.TestCase):
         # would be a guess, and the ladder is where the guess becomes a
         # measurement.
         self.assertTrue(caps.allows("runcloud", needed))
-        self.assertTrue(caps.allows("github-hosted", needed))
+
+    def test_the_hosted_ceiling_is_the_class_the_repository_gets(self):
+        # GitHub answers one `ubuntu-24.04` request with a 4 vCPU / 16 GiB machine
+        # on a public repository and a 2 vCPU / 8 GiB one on a private repository.
+        # A single ceiling would be wrong in one direction or the other, so both
+        # are declared and the job's own visibility decides.
+        self.assertTrue(caps.allows("github-hosted", caps.requirement(cores=4)))
+        self.assertTrue(caps.allows("github-hosted",
+                                    caps.requirement(cores=2, memory_gb=8), private=True))
+        self.assertFalse(caps.allows("github-hosted", caps.requirement(cores=4),
+                                     private=True))
+        self.assertFalse(caps.allows("github-hosted", caps.requirement(cores=8)))
+        refusal = caps.refuses("github-hosted", caps.requirement(cores=4), private=True)
+        self.assertIn("ubuntu-24.04", refusal)
+        self.assertIn("2 cores / 8 GiB on a private one", refusal)
+        self.assertEqual(caps.sized("github-hosted"), (4, 16))
+        self.assertEqual(caps.sized("github-hosted", private=True), (2, 8))
+
+    def test_the_hosted_condition_carries_both_visibilities(self):
+        # The rendered condition is what decides at run time, so it has to name
+        # the visibility itself: a ceiling of 4 alone would still offer a private
+        # repository a machine GitHub will not give it.
+        expression = caps.expression("github-hosted")
+        self.assertIn("github.event.repository.private != true", expression)
+        self.assertIn("github.event.repository.private == true", expression)
+        self.assertIn("inputs.platform-cores <= 4", expression)
+        self.assertIn("inputs.platform-cores <= 2", expression)
 
     def test_a_docker_suite_passes_every_tier_but_the_private_pool(self):
         needed = caps.requirement("linux", "x64", docker=True)
