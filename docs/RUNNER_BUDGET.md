@@ -89,7 +89,10 @@ Every pass opens by stating what its token governs: for each of the four owners
 endpoint's status, the variables listing's status and whether a write is
 permitted — proved by creating and deleting one namespaced probe variable
 (`CI_RUNNER_BUDGET_PROBE`, never a lever), with the status alone recorded and no
-value ever read out or printed. A fine-grained token is bounded by its resource
+value ever read out or printed. A personal account has no organisation variables
+at all, so for `4alvit` the reach is proved by writing that probe variable in one
+of its own repositories: per-repository is the complete answer there, and only a
+refused read or a refused write is reported as an owner the pass cannot govern. A fine-grained token is bounded by its resource
 owner and nothing about it says so, so a pass states its reach at the start
 instead of discovering it at 90% of the way through; an owner it cannot govern is
 named as a warning and its levers are left exactly as they are.
