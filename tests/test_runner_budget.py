@@ -411,6 +411,41 @@ class TransientNetworkTests(unittest.TestCase):
         self.assertEqual(slept.call_count, 0)
 
 
+class TokenReachTests(unittest.TestCase):
+    """The pass states its own reach before it measures anything."""
+
+    def setUp(self):
+        import yaml
+        self.workflow = yaml.load(
+            (Path(__file__).resolve().parents[1] /
+             ".github/workflows/runner-budget.yml").read_text(), Loader=yaml.BaseLoader)
+        self.script = self.workflow["jobs"]["reach"]["steps"][0]["run"]
+
+    def test_the_reach_is_probed_before_the_measurement(self):
+        self.assertIn("reach", self.workflow["jobs"])
+        self.assertIn("reach", self.workflow["jobs"]["measure"]["needs"])
+
+    def test_every_owner_this_fleet_runs_levers_for_is_named(self):
+        for owner in ("4alvit", "ha-homelab", "victron-venus", "open-ott-play"):
+            self.assertIn(owner, self.script)
+
+    def test_it_probes_reads_and_writes_and_deletes_what_it_wrote(self):
+        self.assertIn("/actions/variables", self.script)
+        self.assertIn("DELETE", self.script)
+        self.assertIn("PROBE", self.script)
+
+    def test_the_probe_variable_is_not_a_lever(self):
+        """Writing a lever to prove a write would spend an allowance to learn a fact."""
+        self.assertNotIn('PROBE = "CI_RUNNER_BUDGET_PROBE"', budget.LEVERS.values())
+        for name in budget.LEVERS.values():
+            self.assertNotIn('PROBE = "%s"' % name, self.script)
+
+    def test_it_never_prints_a_value(self):
+        for line in self.script.splitlines():
+            if "print(" in line and "|" in line:
+                self.assertNotIn("value", line.lower().replace("variables", ""), line)
+
+
 class LeverReadTests(unittest.TestCase):
     """A lever the token cannot read is reported, never guessed and never overwritten."""
 

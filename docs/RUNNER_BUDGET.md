@@ -84,6 +84,16 @@ do not carry over; so is Ubicloud's month, and so is the reset.
   every lever goes back to `available` at every level. It sets an absolute value
   rather than clearing one, so running it twice changes nothing.
 
+Every pass opens by stating what its token governs: for each of the four owners
+(`4alvit`, `ha-homelab`, `victron-venus`, `open-ott-play`) it prints the owner
+endpoint's status, the variables listing's status and whether a write is
+permitted — proved by creating and deleting one namespaced probe variable
+(`CI_RUNNER_BUDGET_PROBE`, never a lever), with the status alone recorded and no
+value ever read out or printed. A fine-grained token is bounded by its resource
+owner and nothing about it says so, so a pass states its reach at the start
+instead of discovering it at 90% of the way through; an owner it cannot govern is
+named as a warning and its levers are left exactly as they are.
+
 A personal account has no organisation scope at all, so every lever there is
 written per repository. An account with no `admin:org` on the token fails loudly
 on its first organisation write rather than reporting a block it never applied.
