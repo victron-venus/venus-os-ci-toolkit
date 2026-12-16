@@ -86,7 +86,7 @@ SCHEMA = 1
 # The cache stores what one run cost, so a change to the weights or to the cost
 # arithmetic makes every cached entry wrong. It carries its own version for that
 # reason: a corrected multiplier must never be masked by a stale measurement.
-CACHE_SCHEMA = 2
+CACHE_SCHEMA = 3
 LEDGER = "runner-budget.json"
 
 # What each allowance is written in. A sengi credit is one Basic 2-vCPU minute;
@@ -136,12 +136,22 @@ SENGI_WEIGHT = {"basic": {"2": 1, "4": 2, "8": 4}, "premium": {"2": 3, "4": 6, "
 # Blacksmith bills $0.004 a minute at 2 vCPU and $0.008 at 4 — linear in vCPU, so
 # a size costs half its vCPU count in the 2-vCPU minutes the allowance counts.
 BLACKSMITH_WEIGHT = {"2": 1, "4": 2, "8": 4, "16": 8, "32": 16}
-# Ubicloud bills $0.00125 a minute at 2 vCPU, $0.0025 at 4 and $0.005 at 8: linear
-# in vCPU, so a size costs half its vCPU count in 2-vCPU minutes. Its premium
-# machines bill 1.6 times the standard rate but keep the `ubicloud-standard-*`
-# label, so an account with premium enabled consumes 1.6 times these figures and
-# the threshold carries that margin.
-UBICLOUD_WEIGHT = {"2": 1, "4": 2, "8": 4, "16": 8, "30": 15}
+# Ubicloud bills $0.00125 a minute at 2 vCPU, $0.0025 at 4 and $0.005 at 8 on the
+# standard class: linear in vCPU, so a standard size costs half its vCPU count in
+# 2-vCPU minutes. Premium bills $0.002, $0.004, $0.008 — 1.6 times that at every
+# size — and a premium account keeps the `ubicloud-standard-*` label, because
+# premium is a routing setting rather than a label: Ubicloud's pricing page says
+# premium is what a new account runs by default and that a job "is billed by the
+# minute based on the type of runner you're using". A label therefore names no
+# class, and these figures are the dearer class on purpose. A budget that
+# under-counts spends the allowance before it blocks; one that over-counts blocks
+# a tier early, which is visible, recoverable and the only direction that is safe.
+UBICLOUD_WEIGHT = {"2": 1.6, "4": 3.2, "8": 6.4, "16": 12.8, "30": 24}
+# What one standard 2-vCPU minute costs, which is the unit the allowance is
+# written in, and the premium class's multiple of it. Both are used to price an
+# invoice line from the rate that line reports.
+UBICLOUD_STANDARD_MINUTE_USD = 0.00125
+UBICLOUD_PREMIUM_FACTOR = 1.6
 # GitHub's own multipliers for a private-repository hosted minute.
 HOSTED_WEIGHT = {"windows": 2, "macos": 10}
 SENGI = re.compile(r"sengi-(basic|premium)-(\d+)(?:-[a-z0-9][a-z0-9.-]*)?\Z")
@@ -207,14 +217,15 @@ PROVIDER_SOURCES = {
 }
 # Ubicloud writes a runner's billed minutes under this resource type, and the
 # machine it ran on is the line item's `resource_family` — the size, not the
-# job. A record billed by amount carries its minutes in `amount` and a duration
-# of 1 (`BillingRecord#duration`), which is why both are read and the larger of
-# the two is taken: whichever reading a deployment uses, the figure is not
+# job, and the only place the class is stated rather than assumed. A record
+# billed by amount carries its minutes in `amount` and a duration of 1
+# (`BillingRecord#duration`), which is why both are read and the larger of the
+# two is taken: whichever reading a deployment uses, the figure is not
 # under-counted.
 UBICLOUD_RUNNER_TYPE = "GitHubRunnerMinutes"
 BLACKSMITH_USAGE = "blacksmith usage --format json"
 BEARER = "Bearer "
-UBICLOUD_FAMILY = re.compile(r"standard-(\d+)(?:-arm)?\Z")
+UBICLOUD_FAMILY = re.compile(r"(standard|premium)-(\d+)(?:-arm)?\Z")
 DEFAULT_UBICLOUD_API = "https://api.ubicloud.com"
 # Two readers of the same month may differ at the edges — a job GitHub recorded and
 # the provider rounded differently — but a factor this wide means one of them is
@@ -395,16 +406,26 @@ def hosted_minutes(items, private_names):
     return minutes, by_sku, free_minutes, free_repositories, unknown
 
 
+def ubicloud_rate(klass, cores):
+    """What one minute of a billed class costs, in the allowance's 2-vCPU minutes."""
+    return cores / 2.0 * (UBICLOUD_PREMIUM_FACTOR if klass == "premium" else 1.0)
+
+
 def ubicloud_minutes(invoice):
     """The billed runner minutes a Ubicloud invoice reports, in allowance units.
 
     A `GitHubRunnerMinutes` line item is billed by amount, so its `amount` is its
-    minutes and its `duration` is 1; the size is its `resource_family`, and a
-    4-vCPU minute is two of the 2-vCPU minutes the allowance is written in. A
-    size this module cannot place is counted apart rather than weighted as one,
-    and the caller turns an all-unplaced invoice into `unverified`.
+    minutes and its `duration` is 1; the size and class are its `resource_family`,
+    and a 4-vCPU minute is two of the 2-vCPU minutes the allowance is written in.
+
+    The class is taken from the family first (`premium-4` is a premium machine),
+    and then from the rate the line itself reports: a line carrying both `cost`
+    and `amount` states what the provider charged per minute, so a
+    `standard-4`-labelled line billed at $0.004 is priced as the premium machine
+    that label turned out to be. The dearer of the two readings is used, because
+    a budget that under-counts spends the allowance before it blocks.
     """
-    minutes, sizes, unplaced = 0.0, {}, []
+    minutes, sizes, unplaced, rates = 0.0, {}, [], {}
     for item in invoice.get("items") or []:
         if str(item.get("resource_type") or "") != UBICLOUD_RUNNER_TYPE:
             continue
@@ -413,10 +434,23 @@ def ubicloud_minutes(invoice):
         if not match:
             unplaced.append(size or "(none)")
             continue
+        cores = match.group(2)
+        if cores not in UBICLOUD_WEIGHT:
+            unplaced.append(size)
+            continue
+        weight = ubicloud_rate(match.group(1), int(cores))
+        source = "published"
         billed = max(float(item.get("amount") or 0), float(item.get("duration") or 0))
-        minutes += billed * (int(match.group(1)) / 2.0)
+        cost = float(item.get("cost") or 0)
+        if billed and cost > 0:
+            # The provider's own dollars per minute, converted into the unit the
+            # allowance is written in; never less than the class's published rate.
+            weight = max(weight, round(cost / billed / UBICLOUD_STANDARD_MINUTE_USD, 4))
+            source = "invoice"
+        minutes += billed * weight
         sizes[size] = round(sizes.get(size, 0) + billed, 2)
-    return minutes, sizes, unplaced
+        rates[size] = {"minutes": sizes[size], "weight": weight, "source": source}
+    return minutes, sizes, unplaced, rates
 
 
 def github_hosted_reading(client, account, kind, private_names, *, at=None, month=None):
@@ -482,7 +516,7 @@ def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=No
     except ValueError as error:
         return unverified("ubicloud", "the invoice endpoint answered nothing this pass can "
                                       "read: %s" % error, endpoint=endpoint)
-    minutes, sizes, unplaced = ubicloud_minutes(invoice)
+    minutes, sizes, unplaced, rates = ubicloud_minutes(invoice)
     if unplaced and not sizes:
         return unverified("ubicloud",
                           "the invoice carries %d runner line item(s) and none of them names a "
@@ -493,7 +527,8 @@ def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=No
             "source": {"kind": "http", "documented": PROVIDER_SOURCES["ubicloud"]["documented"],
                        "endpoint": endpoint, "at": _answered(at)},
             "reason": "",
-            "detail": {"sizes": sizes, "unplaced_sizes": sorted(set(unplaced)),
+            "detail": {"sizes": sizes, "rates": rates,
+                       "unplaced_sizes": sorted(set(unplaced)),
                        "project": project}}
 
 

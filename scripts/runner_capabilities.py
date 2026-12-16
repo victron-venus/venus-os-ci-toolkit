@@ -26,9 +26,11 @@ Provenance, per tier, because a capability nobody can source is a guess:
   are not declared; memory is likewise unproven and carries no ceiling.
 * `sengi` — `sengi-basic|premium-{2,4,8}-ubuntu-2404`: Linux on x86-64, 8, 16 and
   32 GB at 2, 4 and 8 vCPU, with a Docker daemon. sengi serves no other operating
-  system or architecture on any label it publishes.
+  system or architecture on any label it publishes. The ceiling is its **lit**
+  label, `sengi-basic-4-ubuntu-2404`: 4 vCPU and 16 GiB.
 * `ubicloud` — `ubicloud-standard-{2,4,8,16,30}` and their `-arm` variants: Linux
-  on x86-64 and, at the `-arm` labels, arm64; 8 to 120 GB; Docker daemon.
+  on x86-64 and, at the `-arm` labels, arm64; 8 to 120 GB; Docker daemon. The
+  ceiling is its **lit** label, `ubicloud-standard-4`: 4 vCPU and 16 GiB.
 * `runcloud` — Linux, x86-64 and arm64 (the fleet runs `runcloud-standard-4` and
   the arm64 lane `runcloud-arm64-h7`), Docker daemon. Size classes are unproven
   here, so no ceiling is declared.
@@ -37,18 +39,56 @@ Provenance, per tier, because a capability nobody can source is a guess:
   job. Its capacity is 4 cores and 6 GiB, measured on the nuc (HOME-79), not
   published by a vendor. The arm64 lane is a separate ARC scale set, so this tier
   as configured here is x86-64 only.
+
+**A size ceiling is a claim about the lane, not about the provider's catalogue.**
+A provider's largest class is a machine nobody has asked for, so a ceiling taken
+from it says yes to a job the lane will never serve: `platform-cores: 8` used to
+pass the sengi and Ubicloud gates and land on the 4-vCPU machine those tiers
+actually light. `LIT_LABELS` is what each tier's own variables deliver, measured
+from every organisation's `CI_RUNNER_<TIER>_LABELS` (visibility `all`, read
+2026-12-16) and observed on a runner job, and the ceilings are derived from it.
+Lighting a bigger label is a change to this table in the same commit.
 """
 
 TIERS = ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud", "self-hosted")
 
+# The label each tier's ladder job is placed by, the cores it serves and its
+# memory where the class publishes one. This is the lane, not the catalogue: a
+# tier whose lit label names no size (run.cloud's `runcloud-arm64-h7` is a host
+# name) declares none, and a tier with no label variable at all (`github-hosted`
+# takes `ubuntu-24.04` from the workflow) keeps the published-catalogue ceiling it
+# had, which is none.
+LIT_LABELS = {
+    "blacksmith": (("blacksmith-4vcpu-ubuntu-2604", 4, None),),
+    # sengi's classes are 8, 16 and 32 GiB at 2, 4 and 8 vCPU, so its lit label is
+    # 16 GiB; Ubicloud's x64 classes are the same ratio, 16 GiB at 4 vCPU.
+    "sengi": (("sengi-basic-4-ubuntu-2404", 4, 16),),
+    "ubicloud": (("ubicloud-standard-4", 4, 16),),
+}
+
+
+def _sized(tier, capability):
+    """The tier's capability with its size ceiling taken from its lit labels."""
+    lit = LIT_LABELS.get(tier)
+    if not lit:
+        return capability
+    sizes = [entry[2] for entry in lit]
+    capability["cores"] = max(entry[1] for entry in lit)
+    if all(sizes):
+        capability["memory_gb"] = max(sizes)
+    return capability
+
+
 CAPABILITIES = {
-    "github-hosted": {"os": ("linux",), "arches": ("x64",), "docker": True},
-    "blacksmith": {"os": ("linux",), "arches": ("x64",), "docker": True, "cores": 4},
-    "sengi": {"os": ("linux",), "arches": ("x64",), "docker": True,
-              "cores": 8, "memory_gb": 32},
-    "ubicloud": {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True,
-                 "cores": 30, "memory_gb": 120},
-    "runcloud": {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True},
+    "github-hosted": _sized("github-hosted",
+                            {"os": ("linux",), "arches": ("x64",), "docker": True}),
+    "blacksmith": _sized("blacksmith",
+                         {"os": ("linux",), "arches": ("x64",), "docker": True}),
+    "sengi": _sized("sengi", {"os": ("linux",), "arches": ("x64",), "docker": True}),
+    "ubicloud": _sized("ubicloud",
+                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True}),
+    "runcloud": _sized("runcloud",
+                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True}),
     "self-hosted": {"os": ("linux",), "arches": ("x64",), "docker": False,
                     "cores": 4, "memory_gb": 6},
 }
@@ -88,22 +128,50 @@ def allows(tier, needed):
     return True
 
 
+def serves(tier):
+    """What this tier actually serves, in the words a refusal quotes.
+
+    A refusal that names only the requirement is a refusal nobody can act on: the
+    reader has to know which machine the lane lights and what it cannot meet. The
+    sentence covers the platform, then the size class — the lit label where there
+    is one, the measured class where the fleet measured it, and nothing where the
+    tier has never published a size at all.
+    """
+    capability = CAPABILITIES[tier]
+    parts = ["%s serves %s on %s%s" % (tier, "/".join(capability["os"]),
+                                       "/".join(capability["arches"]),
+                                       " with a Docker daemon" if capability["docker"]
+                                       else " with no Docker daemon")]
+    lit = LIT_LABELS.get(tier)
+    if lit:
+        parts.append("its lit %s %s" % ("labels" if len(lit) > 1 else "label",
+                                        ", ".join("%s serves %d cores%s"
+                                                  % (label, cores,
+                                                     "" if memory is None
+                                                     else " / %d GiB" % memory)
+                                                  for label, cores, memory in lit)))
+    elif "cores" in capability:
+        parts.append("its measured class serves %d cores%s"
+                     % (capability["cores"],
+                        "" if "memory_gb" not in capability
+                        else " / %d GiB" % capability["memory_gb"]))
+    return "; ".join(parts)
+
+
 def refuses(tier, needed):
     """The reason this tier cannot serve the requirement, or '' when it can."""
     capability = CAPABILITIES[tier]
     if needed["os"] not in capability["os"]:
-        return "the tier serves %s, not %s" % ("/".join(capability["os"]), needed["os"])
+        return "the job needs %s, and %s" % (needed["os"], serves(tier))
     if needed["arch"] not in capability["arches"]:
-        return "the tier serves %s, not %s" % ("/".join(capability["arches"]), needed["arch"])
+        return "the job needs %s, and %s" % (needed["arch"], serves(tier))
     if needed["docker"] and not capability["docker"]:
-        return "the tier publishes no Docker daemon"
+        return "the job needs a Docker daemon, and %s" % serves(tier)
     if needed["cores"] and "cores" in capability and needed["cores"] > capability["cores"]:
-        return "the job asks for %d cores and the tier's largest declared class is %d" % (
-            needed["cores"], capability["cores"])
+        return "the job asks for %d cores, and %s" % (needed["cores"], serves(tier))
     if (needed["memory_gb"] and "memory_gb" in capability
             and needed["memory_gb"] > capability["memory_gb"]):
-        return "the job asks for %d GiB and the tier's largest declared class is %d" % (
-            needed["memory_gb"], capability["memory_gb"])
+        return "the job asks for %d GiB, and %s" % (needed["memory_gb"], serves(tier))
     return ""
 
 
