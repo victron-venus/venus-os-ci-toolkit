@@ -22,6 +22,23 @@ error, an answer in a shape this module does not recognise — is recorded as
 figure. It is never read as zero, because a missing credential that looked like
 an empty month would hide exactly the spend this exists to catch.
 
+What turns each tier's own read on. None of these is configured here today, so
+every tier reports `unverified` and GitHub's job records decide on their own:
+
+* **Ubicloud** — `UBICLOUD_API_TOKEN` (a project personal access token, created on
+  the project's *Tokens* page at console.ubicloud.com), `UBICLOUD_PROJECT_ID`
+  (`pj…`) and `UBICLOUD_ACCOUNT` (the owner whose repositories run there). The
+  read is the documented `GET /project/{id}/billing/invoice/current`.
+* **Blacksmith** — `BLACKSMITH_ORG_TOKEN` and `BLACKSMITH_ORG`, with the CLI
+  installed on the runner. The token is minted by `blacksmith org-token create
+  --label …`, which needs an organisation admin and nothing else.
+* **sengi** — nothing turns it on: `api.sengi.run` documents an audit log and a
+  team list and no usage, billing or credit endpoint, so the credits, the
+  spending cap and the invoices are dashboard pages. The tier reports
+  `unverified` with that link rather than reading a page a person has to scrape.
+* **GitHub-hosted** — no credential of its own; it is read with `GH_TOKEN` from
+  the documented billing usage report, private repositories only.
+
     python3 scripts/runner_budget.py measure --accounts victron-venus
     python3 scripts/runner_budget.py measure --accounts 4alvit --apply
     python3 scripts/runner_budget.py reset --accounts victron-venus,4alvit
