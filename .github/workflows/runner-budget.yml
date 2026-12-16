@@ -54,10 +54,11 @@ on:
         default: '90'
       api_budget:
         description: >-
-          REST calls one pass may spend per account before it stops and leaves the
-          rest to the next pass. Raise it only for a narrowed pass: a whole month
-          of a busy account needs tens of thousands of calls, so a higher ceiling
-          moves where the pass dies rather than finishing the month.
+          REST calls one pass may spend, divided equally between the accounts it
+          measures, before each stops and leaves the rest of its month to the next
+          pass. Raise it only for a narrowed pass: a whole month of a busy account
+          needs tens of thousands of calls, so a higher ceiling moves where the
+          pass dies rather than finishing the month.
         type: string
         default: '4000'
       allowance:
