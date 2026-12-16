@@ -12,6 +12,7 @@ reads cannot drift apart.
 
 from __future__ import annotations
 
+import os
 import re
 # Subprocess calls below use argument vectors with shell=False.
 import subprocess  # nosec B404
@@ -19,6 +20,15 @@ from pathlib import Path
 
 MEMBER = "SOURCE_REVISION"
 SHA = re.compile(r"[0-9a-f]{40}")
+# git reads these before it reads `-C`, so a caller that has them set - a hook, a
+# wrapper, a nested git command - would have every answer here describe its
+# repository instead of the one this component names.
+SELECTORS = ("GIT_DIR", "GIT_WORK_TREE")
+
+
+def environment() -> dict[str, str]:
+    """Return the caller's environment without the selectors that redirect git."""
+    return {name: value for name, value in os.environ.items() if name not in SELECTORS}
 
 
 def recorded(root: Path) -> str | None:
@@ -38,7 +48,7 @@ def checkout(root: Path) -> str | None:
     try:
         completed = subprocess.run(  # nosec B603, B607 -- fixed argv without a shell
             ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
-            check=True, capture_output=True, text=True, timeout=30,
+            check=True, capture_output=True, text=True, timeout=30, env=environment(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

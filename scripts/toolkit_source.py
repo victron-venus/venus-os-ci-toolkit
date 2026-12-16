@@ -57,7 +57,12 @@ def build(root, output, base, channel):
     """Package reviewed tracked inputs using the validated frozen-plan version."""
     version = checked_version(root, base, channel)
     names = inventory(root)
-    tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0"))
+    environment = source_revision.environment()
+    tracked = set(
+        subprocess.check_output(  # nosec B603, B607 -- fixed argv without a shell
+            ["git", "-C", str(root), "ls-files", "-z"], env=environment
+        ).decode().split("\0")
+    )
     if not set(names) <= tracked:
         raise ValueError("Source inventory includes untracked inputs")
     # An archive unpacks without a checkout, so it carries the revision it was
