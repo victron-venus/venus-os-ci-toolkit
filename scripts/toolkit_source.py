@@ -12,8 +12,10 @@ import tempfile
 from pathlib import Path
 
 if __package__:
+    from . import source_revision
     from .release_version_adapter import checked_version
 else:
+    import source_revision
     from release_version_adapter import checked_version
 
 PREFIX = "venus-os-ci-toolkit"
@@ -58,6 +60,13 @@ def build(root, output, base, channel):
     tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0"))
     if not set(names) <= tracked:
         raise ValueError("Source inventory includes untracked inputs")
+    # An archive unpacks without a checkout, so it carries the revision it was
+    # built from: a render taken inside one records what it delivered and where
+    # that came from, and a record that named nothing would be the lie `#813`
+    # refuses. A build that cannot name its own commit has nothing to state.
+    revision = source_revision.checkout(root)
+    if revision is None:
+        raise ValueError("Source archive requires the commit it is built from")
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("Source output directory must be empty")
@@ -74,6 +83,11 @@ def build(root, output, base, channel):
             entry.size = len(raw)
             entry.mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
             package.addfile(entry, io.BytesIO(raw))
+        raw = source_revision.member_bytes(revision)
+        entry = tarfile.TarInfo(f"{PREFIX}/{source_revision.MEMBER}")
+        entry.size = len(raw)
+        entry.mode = 0o644
+        package.addfile(entry, io.BytesIO(raw))
     (output / "SHA256SUMS").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
     return archive
 
@@ -82,11 +96,24 @@ def extract_verified(root, archive, destination):
     """Compare exact member bytes and modes before any source file is extracted."""
     names = inventory(root)
     expected = {f"{PREFIX}/{name}": root / name for name in names}
+    stated = f"{PREFIX}/{source_revision.MEMBER}"
+    revision = source_revision.checkout(root)
+    if revision is None:
+        raise ValueError("Source archive cannot be verified without the commit it ships")
     with tarfile.open(archive, "r:gz") as package:
         members = package.getmembers()
-        if len(members) != len(expected) or {m.name for m in members} != set(expected):
+        if len(members) != len(expected) + 1 or {m.name for m in members} != set(expected) | {stated}:
             raise ValueError("Source archive differs from explicit inventory")
         for member in members:
+            if member.name == stated:
+                if not member.isfile() or member.size != len(source_revision.member_bytes(revision)):
+                    raise ValueError("Source archive revision member is not a stated commit")
+                if member.mode != 0o644 or member.uid != 0 or member.gid != 0 or member.mtime != 0:
+                    raise ValueError("Source archive metadata is not normalized")
+                with package.extractfile(member) as stream:
+                    if stream.read(MAX_FILE + 1) != source_revision.member_bytes(revision):
+                        raise ValueError("Source archive states another revision than this checkout")
+                continue
             path = expected[member.name]
             mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
             if not member.isfile() or member.size != path.stat().st_size or member.mode != mode:

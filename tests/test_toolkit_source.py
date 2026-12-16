@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts import release_control, toolkit_source, version_plan
+from scripts import release_control, source_revision, toolkit_source, version_plan
 
 
 class ToolkitReleaseNotesTests(unittest.TestCase):
@@ -71,6 +71,13 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
             (checkout / "SOURCE_VERSION").write_text(base + "\n")
             subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
             subprocess.run(["git", "add", "-f", "--", "."], cwd=checkout, check=True)
+            # A checkout states the commit it is, and the archive ships that: an
+            # index with no commit has no revision to give a render.
+            subprocess.run(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+                cwd=checkout, check=True,
+            )
             archive = toolkit_source.build(checkout, work / "package", base, "beta")
             extracted = toolkit_source.extract_verified(checkout, archive, work / "extracted")
             for name in required:
@@ -185,6 +192,31 @@ class ToolkitSourceTests(unittest.TestCase):
                 self.assertTrue((result / "tool.py").stat().st_mode & 0o111)
                 with self.assertRaises(ValueError):
                     toolkit_source.build(self.root, self.root / "wrong", "0.1.1", "nightly")
+
+    def test_the_archive_states_the_commit_it_was_built_from(self):
+        archive = toolkit_source.build(self.root, self.root / "stated", "0.1.1", "beta")
+        head = self.git("rev-parse", "HEAD")
+        with tarfile.open(archive, "r:gz") as package:
+            stream = package.extractfile(f"{toolkit_source.PREFIX}/{source_revision.MEMBER}")
+            self.assertEqual(stream.read(), source_revision.member_bytes(head))
+        # Outside the checkout, which is the shape a released archive arrives in.
+        with tempfile.TemporaryDirectory() as elsewhere:
+            extracted = toolkit_source.extract_verified(self.root, archive, Path(elsewhere))
+            self.assertIsNone(source_revision.checkout(extracted))
+            self.assertEqual(source_revision.recorded(extracted), head)
+
+    def test_an_archive_that_states_another_revision_is_refused(self):
+        original = toolkit_source.build(self.root, self.root / "restated", "0.1.1", "beta")
+        target = self.root / "restated.tar.gz"
+        with tarfile.open(original, "r:gz") as source, tarfile.open(target, "w:gz") as output:
+            for entry in source.getmembers():
+                raw = source.extractfile(entry).read()
+                if entry.name == f"{toolkit_source.PREFIX}/{source_revision.MEMBER}":
+                    raw = source_revision.member_bytes("e" * 40)
+                    entry.size = len(raw)
+                output.addfile(entry, io.BytesIO(raw))
+        with self.assertRaises(ValueError):
+            toolkit_source.extract_verified(self.root, target, self.root / "restated-out")
 
     def test_rejects_untracked_and_symlinked_inputs(self):
         (self.root / "untracked").write_text("unreviewed")

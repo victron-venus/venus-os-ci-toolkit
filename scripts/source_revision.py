@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Name the revision a toolkit tree came from, whether a checkout or an archive.
+
+A released source archive is exactly what a consumer unpacks, and it is not a
+checkout: `git rev-parse` has nothing to answer with there, so a render taken
+inside one cannot name what it came from and must refuse (`#813`). The packager
+therefore states the revision it built from as `SOURCE_REVISION` beside
+`SOURCE_VERSION`, and the renderer reads that when the tree is not a checkout.
+One module owns both sides so the name the archive writes and the name a render
+reads cannot drift apart.
+"""
+
+from __future__ import annotations
+
+import re
+# Subprocess calls below use argument vectors with shell=False.
+import subprocess  # nosec B404
+from pathlib import Path
+
+MEMBER = "SOURCE_REVISION"
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def recorded(root: Path) -> str | None:
+    """Return the revision an unpacked archive states, or None when it states none."""
+    path = Path(root) / MEMBER
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        revision = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return revision if SHA.fullmatch(revision) else None
+
+
+def checkout(root: Path) -> str | None:
+    """Return this checkout's own commit, or None when git cannot name it."""
+    try:
+        completed = subprocess.run(  # nosec B603, B607 -- fixed argv without a shell
+            ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    revision = completed.stdout.strip()
+    return revision if SHA.fullmatch(revision) else None
+
+
+def current(root: Path) -> str | None:
+    """Return the revision this tree is, preferring the checkout it renders from.
+
+    A checkout is authoritative about itself: its working tree may already
+    differ from the commit that carries its name, and only git knows which
+    commit that is. An archive can only answer with the revision it was built
+    from, which is the same answer for a tree that was unpacked and never
+    touched.
+    """
+    return checkout(root) or recorded(root)
+
+
+def member_bytes(revision: str) -> bytes:
+    """Return the exact member content an archive ships for a revision."""
+    if not SHA.fullmatch(revision):
+        raise ValueError("Source archive needs a full 40-character commit SHA")
+    return (revision + "\n").encode("ascii")
