@@ -697,6 +697,12 @@ class CacheTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self.temporary.cleanup)
         self.path = Path(self.temporary.name) / "cache.json"
+        # The cache is confined the way the ledger is — to the checkout or the
+        # runner's own temporary directory — so a test writes inside one of them.
+        patched = unittest.mock.patch.dict(budget.os.environ,
+                                           {"RUNNER_TEMP": self.temporary.name})
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def test_a_missing_cache_measures_everything_again(self):
         self.assertEqual(budget.cache_read(self.path), {})

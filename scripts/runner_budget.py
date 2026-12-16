@@ -590,18 +590,9 @@ def provider_reading(provider, account, *, environ=None, at=None, opener=None, r
             return unverified(provider, "no GitHub client, so the billing usage report cannot "
                                         "be read")
         return github_hosted_reading(client, account, kind, set(private_repositories), at=at)
-    owner = (environ.get(source["owner"]) or "").strip()
-    if owner and owner != account:
-        return unverified(provider, "%s belongs to %s, so it cannot cross-check %s"
-                          % (source["env"], owner, account))
-    if not owner:
-        return unverified(provider, "%s is unset, so this pass cannot say which account %s "
-                                    "measures and does not guess" % (source["owner"],
-                                                                     source["env"]))
-    token = (environ.get(source["env"]) or "").strip()
-    if not token:
-        return unverified(provider, "no access token configured: %s is unset, and one is created "
-                                    "at %s" % (source["env"], source["created"]))
+    owner, token, refusal = _credential(provider, account, environ)
+    if refusal:
+        return refusal
     if source["kind"] == "command":
         return blacksmith_reading(token, owner, at=at, run=run)
     project = (environ.get(source.get("project") or "") or "").strip()
@@ -610,6 +601,30 @@ def provider_reading(provider, account, *, environ=None, at=None, opener=None, r
                           % source["project"])
     return ubicloud_reading(token, project, at=at, opener=opener,
                             api=environ.get("UBICLOUD_API_URL"))
+
+
+def _credential(provider, account, environ):
+    """The owner and token one tier's credential names, or the refusal to state.
+
+    A token belongs to one project or organisation, so the account it measures has
+    to be named beside it: a pass that assumed would cross-check one account's
+    month against another account's repositories and block the wrong one.
+    """
+    source = PROVIDER_SOURCES[provider]
+    owner = (environ.get(source["owner"]) or "").strip()
+    if not owner:
+        return None, None, unverified(provider, "%s is unset, so this pass cannot say which "
+                                                "account %s measures and does not guess"
+                                       % (source["owner"], source["env"]))
+    if owner != account:
+        return None, None, unverified(provider, "%s belongs to %s, so it cannot cross-check %s"
+                                       % (source["env"], owner, account))
+    token = (environ.get(source["env"]) or "").strip()
+    if not token:
+        return owner, None, unverified(
+            provider, "no access token configured: %s is unset, and one is created at %s"
+            % (source["env"], source["created"]))
+    return owner, token, None
 
 
 def readings_for(providers, account, repositories=(), **options):
@@ -826,20 +841,32 @@ def divergences(reports):
         units = {name: verdict.get("unit")
                  for name, verdict in (report.get("providers") or {}).items()}
         for row in report.get("cross_check") or []:
-            measured, reported = row.get("github"), row.get("provider_used")
-            if row.get("status") != "read" or measured is None or reported is None:
-                continue
-            high, low = max(float(measured), float(reported)), min(float(measured), float(reported))
-            if high <= 0:
-                continue
-            factor = None if low <= 0 else round(high / low, 2)
-            if factor is not None and factor < DIVERGENCE:
+            factor, defect = _divergence(row)
+            if not defect:
                 continue
             rows.append({"account": account, "provider": row["provider"],
                          "unit": units.get(row["provider"]),
-                         "github": measured, "provider_used": reported, "factor": factor,
-                         "decision": row.get("decision")})
+                         "github": row.get("github"), "provider_used": row.get("provider_used"),
+                         "factor": factor, "decision": row.get("decision")})
     return rows
+
+
+def _divergence(row):
+    """How far apart one tier's two figures are, and whether that is a defect.
+
+    `None` as the factor is the widest disagreement there is — nothing on one side
+    and a count on the other — and two silent readers agree about nothing.
+    """
+    measured, reported = row.get("github"), row.get("provider_used")
+    if row.get("status") != "read" or measured is None or reported is None:
+        return None, False
+    high, low = max(float(measured), float(reported)), min(float(measured), float(reported))
+    if high <= 0:
+        return None, False
+    if low <= 0:
+        return None, True
+    factor = round(high / low, 2)
+    return factor, factor >= DIVERGENCE
 
 
 def _both_figures(verdict):
@@ -1282,9 +1309,12 @@ def cache_read(path):
     entries are costs, and a cost computed with a superseded multiplier would keep
     a wrong figure for every run this month without anything looking broken.
     """
-    if not path or not Path(path).is_file():
+    if not path:
         return {}
-    stored = json.loads(Path(path).read_text())
+    path = ledger_path(path)  # NOSONAR - the same confinement the ledger gets, on the path itself
+    if not path.is_file():
+        return {}
+    stored = json.loads(path.read_text())  # NOSONAR - confined by ledger_path() above
     if not isinstance(stored, dict) or stored.get("schema") != CACHE_SCHEMA:
         print("::notice title=Cached costs discarded::the cache was written under another "
               "arithmetic, so this pass measures every run again")
@@ -1293,8 +1323,9 @@ def cache_read(path):
 
 
 def cache_write(path, cache):
-    Path(path).write_text(json.dumps({"schema": CACHE_SCHEMA, "repos": cache},
-                                     sort_keys=True) + "\n")
+    path = ledger_path(path)  # NOSONAR - the same confinement the ledger gets
+    path.write_text(json.dumps({"schema": CACHE_SCHEMA, "repos": cache},  # NOSONAR - confined
+                    sort_keys=True) + "\n")
 
 
 def ledger_read(path):
