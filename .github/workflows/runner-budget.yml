@@ -52,6 +52,14 @@ on:
         description: Percentage of an allowance that stands a provider down
         type: string
         default: '90'
+      api_budget:
+        description: >-
+          REST calls one pass may spend per account before it stops and leaves the
+          rest to the next pass. Raise it only for a narrowed pass: a whole month
+          of a busy account needs tens of thousands of calls, so a higher ceiling
+          moves where the pass dies rather than finishing the month.
+        type: string
+        default: '4000'
       allowance:
         description: >-
           Override an allowance for this run, as `provider=value` or
@@ -74,6 +82,7 @@ concurrency:
 env:
   ACCOUNTS: ${{ inputs.accounts || 'victron-venus,ha-homelab,open-ott-play,4alvit' }}
   THRESHOLD: ${{ inputs.threshold_percent || '90' }}
+  API_BUDGET: ${{ inputs.api_budget || '4000' }}
   ALLOWANCE: ${{ inputs.allowance || '' }}
   LEDGER: runner-budget.json
   # The ledger is history, not a working file: it lives on its own branch so a
@@ -270,7 +279,8 @@ jobs:
         run: |
           set -euo pipefail
           arguments=(measure --accounts "$ACCOUNTS" --ledger "$LEDGER"
-                     --threshold "$THRESHOLD" --cache "$CACHE")
+                     --threshold "$THRESHOLD" --cache "$CACHE"
+                     --api-budget "$API_BUDGET")
           if [ -n "$ALLOWANCE" ]; then
             arguments+=(--allowance "$ALLOWANCE")
           fi
