@@ -1406,6 +1406,29 @@ def measured_repositories(client, named, repositories):
             for entry in repositories]
 
 
+def account_budget(total, accounts):
+    """How much of one pass's REST ceiling each account may spend.
+
+    A pass measures several accounts with one token and one hourly window, so a
+    per-account ceiling equal to the whole pass budget is not a ceiling at all: the
+    first account in the list spends every call, every later account is left with
+    nothing but its own listing, and the pass then reports a month no smaller for
+    any of them. Measured on run 49879174417 — the first real pass after the
+    backfill landed: `victron-venus` read 848 runs, and `ha-homelab`,
+    `open-ott-play` and `4alvit` read none, each of them spending its 4,000-call
+    allowance on a listing and a cursor of `None`.
+
+    So the ceiling is divided, and the reserve for the lever reads and writes is
+    taken once per account rather than out of the shared figure.
+    """
+    try:
+        count = max(1, int(accounts))
+        share = max(1, int(total) // count)
+    except (TypeError, ValueError):
+        return READ_RESERVE + 1
+    return max(READ_RESERVE + 1, share)
+
+
 def measure_account(client, *, threshold_percent, since, cache, allowances,  # NOSONAR - one pass, read top to bottom
                     max_runs, workers=8, api_budget=4000, repositories=None, readings=None,
                     cursor=None, until=None):
@@ -1417,7 +1440,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
       carry becomes a work item, sorted oldest first and, inside one second, by
       repository and run id. Nothing about the order depends on how much of the
       month has been read, so two passes agree about where they are.
-    * **A bound.** A pass reads until it has spent `api_budget` calls and stops
+    * **A bound.** An account reads until it has spent `api_budget` calls and stops
       cleanly, leaving the rest of the window to the next one: a first backfill
       over a busy organisation asks for more than one hour's GitHub quota, and
       crashing into the quota loses the pass instead of ending it.
@@ -1470,11 +1493,16 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
         # skipped anyway; starting here is what keeps a bounded pass from spending
         # its budget walking a prefix it already has.
         start = sum(1 for item in work if tuple(item["key"]) <= tuple(after))
-    limit = api_budget - READ_RESERVE if api_budget > READ_RESERVE else api_budget
+    limit = max(1, api_budget - READ_RESERVE)
+    # What this account may spend, not what the client has ever spent: one client
+    # carries the whole pass, so a cumulative counter here would mean the first
+    # account in the list consumed every account's allowance and the rest read
+    # nothing while reporting a month that had not moved.
+    opened = client.calls
     batch = max(1, int(workers))
     index, blocked, read_this_pass = start, None, 0
     rate_limited = None
-    while index < len(work) and client.calls < limit:
+    while index < len(work) and client.calls - opened < limit:
         chunk = work[index:index + batch]
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
             futures = [(position, item, pool.submit(_measure_run, client, item["repository"],
@@ -1707,8 +1735,9 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
         command.add_argument("--workers", type=int, default=8,
                              help="job listings read at once")
         command.add_argument("--api-budget", type=int, default=4000,
-                             help="REST calls one pass may spend before it stops and "
-                                  "leaves the rest to the next pass")
+                             help="REST calls one pass may spend, shared equally by the "
+                                  "accounts it measures; each stops at its share and leaves "
+                                  "the rest of its month to the next pass")
         command.add_argument("--repository", action="append", default=[],
                              help="measure only this owner/name instead of the whole account")
         command.add_argument("--provider", action="append", default=[],
@@ -1745,8 +1774,13 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
     if unknown:
         raise Failure("no such provider: %s" % ", ".join(unknown))
 
+    names = [one.strip() for one in options.accounts.split(",") if one.strip()]
+    # One token, one window, several accounts: the pass ceiling is divided between
+    # them, or the first account in the list spends it all and the others report a
+    # month that never moved.
+    per_account = account_budget(options.api_budget, len(names))
     reports, failures = {}, []
-    for account in [one.strip() for one in options.accounts.split(",") if one.strip()]:
+    for account in names:
         state = cache.setdefault(account, {"repos": {}, "cursor": None})
         state.setdefault("repos", {})
         try:
@@ -1769,7 +1803,7 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
                     client, threshold_percent=options.threshold,
                     since=options.since or month_start(), cache=state["repos"],
                     allowances=allowances, max_runs=options.max_runs,
-                    workers=options.workers, api_budget=options.api_budget,
+                    workers=options.workers, api_budget=per_account,
                     repositories=narrowed, readings=readings, cursor=state.get("cursor"))
                 state["cursor"] = measured["cursor"]
                 # The cursor and this account's runs are saved before the next

@@ -197,10 +197,15 @@ GitHub's hourly quota, so the pass is built to make bounded progress and resume.
   a work item, sorted oldest first and, inside one second, by repository and run
   id. Nothing about the order depends on how much has been read, so two passes
   agree about where they are.
-- **A bound.** A pass reads until it has spent `--api-budget` REST calls (4,000 by
-  default, minus a reserve for the lever reads and writes that follow) and stops
-  cleanly. Overflowing the quota loses the pass; stopping short leaves the rest to
-  the next one.
+- **A bound, divided.** An account reads until it has spent its share of
+  `--api-budget` REST calls (4,000 by default, split equally between the accounts
+  the pass measures, minus a reserve for the lever reads and writes that follow)
+  and stops cleanly. Overflowing the quota loses the pass; stopping short leaves
+  the rest to the next one. The share matters because one token carries the whole
+  pass: with the ceiling available to each account in full, the first account in
+  the list spends it all and every account behind it reports a month that never
+  moved — measured on run 49879174417, where `victron-venus` read 848 runs and
+  `ha-homelab`, `open-ott-play` and `4alvit` read none across 4,526 calls.
 - **A cursor.** The position it stopped at is written beside the per-run costs, in
   the cache the workflow carries between runs:
   `{"since": …, "after": ["created_at", "repository", "run id"], "unread_runs": n}`.

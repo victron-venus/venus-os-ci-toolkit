@@ -759,7 +759,46 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(restarted["unread_runs"], 15)
         self.assertEqual(restarted["coverage"]["read_runs"], 10)
 
-    def test_an_unfinished_run_is_in_flight_and_never_counts_as_unread(self):
+    def test_the_pass_ceiling_is_divided_between_the_accounts_it_measures(self):
+        # One token, one window: a ceiling each account may spend in full is a
+        # ceiling the first account in the list spends for everybody.
+        self.assertEqual(budget.account_budget(4000, 4), 1000)
+        self.assertEqual(budget.account_budget(4000, 1), 4000)
+        # A share smaller than the reserve still leaves the reserve, or an account
+        # could never read the lever it is about to write.
+        self.assertEqual(budget.account_budget(100, 4), budget.READ_RESERVE + 1)
+        self.assertEqual(budget.account_budget(0, 4), budget.READ_RESERVE + 1)
+
+    def test_a_later_account_reads_its_share_after_the_first_has_spent_its_own(self):
+        # The defect this covers: one client carries the whole pass, so a budget
+        # counted from the client's running total leaves every account after the
+        # first with nothing but its listing — run 49879174417 read 848 runs on
+        # victron-venus and 0 on the three accounts behind it.
+        first_runs, first_jobs = many_runs(25)
+        second_runs = [{"id": 9000 + index, "status": "completed",
+                        "created_at": "2026-12-01T%02d:%02d:00Z" % ((600 + index) // 60,
+                                                                     (600 + index) % 60)}
+                       for index in range(25)]
+        second_jobs = {9000 + index: [job(["sengi-basic-2-ubuntu-2404"], 3)]
+                       for index in range(25)}
+        client = FakeClient([{"full_name": "victron-venus/a", "private": False},
+                             {"full_name": "victron-venus/b", "private": False}],
+                            {"victron-venus/a": first_runs, "victron-venus/b": second_runs},
+                            {**first_jobs, **second_jobs})
+        reads = []
+        for name in ("victron-venus/a", "victron-venus/b"):
+            measured = budget.measure_account(
+                client, threshold_percent=90.0, since=self.SINCE, cache={},
+                allowances=budget.ALLOWANCES, max_runs=1000, workers=2,
+                api_budget=budget.READ_RESERVE + 10,
+                repositories=[{"full_name": name, "private": False}])
+            reads.append(measured["coverage"]["read_this_pass"])
+        self.assertEqual(reads, [10, 10])
+        # The client's own counter is now twice one account's ceiling, which is
+        # exactly the state that used to starve every account after the first.
+        self.assertEqual(client.calls, 20)
+
+
         runs = [{"id": 1, "status": "completed", "created_at": "2026-12-01T10:00:00Z"},
                 {"id": 2, "status": "in_progress", "created_at": "2026-12-01T10:05:00Z"}]
         jobs = {1: [job(["sengi-basic-2-ubuntu-2404"], 3)],
