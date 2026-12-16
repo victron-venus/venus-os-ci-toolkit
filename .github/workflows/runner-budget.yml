@@ -87,11 +87,112 @@ env:
   GH_TOKEN: ${{ secrets.RUNNER_BUDGET_TOKEN || secrets.BOT_PAT }}
 
 jobs:
+  reach:
+    permissions:
+      contents: read
+      actions: read
+    name: State what this token governs
+    # A fine-grained token is bounded by its resource owner, and nothing about it
+    # says so. This runs first on every pass and prints the four owners' HTTP
+    # status rather than letting the pass discover its own reach by failing at
+    # 90% of the way through.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_BUDGET_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 10
+    steps:
+      - name: Probe each owner
+        # Reporting, never a gate: a token that cannot govern an owner is a fact
+        # to state, and it must not cost the measurement that follows.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_REACH'
+          import json, os, secrets, urllib.error, urllib.request
+
+          OWNERS = ["4alvit", "ha-homelab", "victron-venus", "open-ott-play"]
+          # A variable nobody reads, written once and deleted in the same breath:
+          # it is how "may I write here" is answered without guessing. It is never
+          # a lever and its value is never printed.
+          PROBE = "CI_RUNNER_BUDGET_PROBE"
+          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+          token = os.environ["GH_TOKEN"]
+          headers = {"Authorization": "Bearer " + token,
+                     "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28",
+                     "Content-Type": "application/json"}
+
+          def call(method, path, payload=None):
+              """The status of one call, and nothing else from inside it."""
+              body = json.dumps(payload).encode() if payload is not None else None
+              request = urllib.request.Request(api + path, data=body, method=method,
+                                               headers=headers)
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      response.read()
+                      return response.status
+              except urllib.error.HTTPError as error:
+                  error.read()
+                  return error.code
+              except OSError:
+                  return 0
+
+          rows = []
+          for owner in OWNERS:
+              kind = "organisation"
+              status = call("GET", "/orgs/%s" % owner)
+              base = "/orgs/%s/actions/variables" % owner
+              if status == 404:
+                  kind = "user"
+                  base = "/users/%s" % owner
+                  if call("GET", base) != 200:
+                      rows.append((owner, kind, status, "-", "-"))
+                      continue
+                  # A user has no organisation scope: its levers are per repository,
+                  # so the reach is proved on one of its repositories instead.
+                  listing = call("GET", "/users/%s/repos?per_page=1" % owner)
+                  rows.append((owner, kind, status, str(call("GET", "/user/repos?per_page=1")),
+                               "per-repository only" if listing == 200 else "no"))
+                  continue
+              read = call("GET", base)
+              created = call("POST", base, {"name": PROBE, "value": secrets.token_hex(8),
+                                            "visibility": "all"})
+              if created == 409:
+                  created = call("PATCH", base + "/" + PROBE,
+                                 {"name": PROBE, "value": secrets.token_hex(8),
+                                  "visibility": "all"})
+              removed = call("DELETE", base + "/" + PROBE)
+              write = ("yes" if created in (201, 204) and removed == 204
+                       else "no (%s)" % created)
+              rows.append((owner, kind, status, str(read), write))
+
+          print("| owner | scope | owner | variables read | variables write |")
+          print("| --- | --- | --- | --- | --- |")
+          for owner, kind, owner_status, read, write in rows:
+              print("| %s | %s | %s | %s | %s |" % (owner, kind, owner_status, read, write))
+          blind = [owner for owner, _kind, _status, read, write in rows
+                   if read not in ("200", "per-repository only") or not write.startswith("yes")]
+          if blind:
+              print("")
+              print("::warning title=Token reach::this pass cannot govern %s; the "
+                    "levers there stay as they are" % ", ".join(blind))
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write("## What this token governs\n\n")
+                  out.write("| owner | scope | owner | variables read | variables write |\n")
+                  out.write("| --- | --- | --- | --- | --- |\n")
+                  for owner, kind, owner_status, read, write in rows:
+                      out.write("| %s | %s | %s | %s | %s |\n"
+                                % (owner, kind, owner_status, read, write))
+          PY_REACH
+
   measure:
     permissions:
       contents: write
       actions: read
     name: Measure this month's allowance
+    # The reach is printed before anything is measured, and it never fails the
+    # pass: a token that cannot govern an owner is a fact to report, not an error.
+    needs: [reach]
     # The reset cron does not measure, and a manual reset does not either: the
     # two jobs must never race for the same levers.
     if: >-
