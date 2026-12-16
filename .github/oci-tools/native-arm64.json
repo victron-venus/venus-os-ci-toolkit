@@ -77,6 +77,15 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/g++-12_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "g++-12",
+      "sha256": "b32fd8f287b0f79ed637d8179a63fe9a492e6bc7f1fc19c50f928a2a648a27e3",
+      "size": 10881210,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-13/g++-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "g++-13",
       "sha256": "e73e8b2f363a48641de296dea24389bc97a9b2b58b0980aa5131db29ff79a062",
@@ -491,6 +500,24 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-13/libobjc-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "libobjc-13-dev",
+      "sha256": "8910981d278cd1cbb51f73545bbb98cb73b41c0f87998d09e46ce3a28e9e59e6",
+      "size": 190250,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/libobjc4_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "libobjc4",
+      "sha256": "e96601007e9b31934922ed344169de07d1cb5d95b30f63398c02d92fad8d6769",
+      "size": 45338,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/p/pkgconf/libpkgconf3_1.8.1-2build1_arm64.deb",
       "name": "libpkgconf3",
       "sha256": "f476cb81e1ecec6bf974f21181469cf5edcc749c4ead621469cdbf584dfd3be8",
@@ -524,6 +551,15 @@
       "size": 16280,
       "source": "binutils",
       "version": "2.42-4ubuntu2.12"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/libstdc++-12-dev_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "libstdc++-12-dev",
+      "sha256": "d9e3645d6f776a65922f18011838c349ca18c4fde9a22c9cedd33b076d9e707d",
+      "size": 2182724,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -655,7 +691,11 @@
     "g++-14",
     "gfortran-12",
     "gfortran-13",
-    "gfortran-14"
+    "gfortran-14",
+    "g++-12",
+    "libobjc-13-dev",
+    "libobjc4",
+    "libstdc++-12-dev"
   ],
   "schema": 1,
   "snapshot": "20261216T000000Z"
