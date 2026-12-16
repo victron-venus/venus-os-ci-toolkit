@@ -14,6 +14,9 @@ import vendor_workflows as vendor
 class Fixture:
     """A toolkit clone at one commit and a consumer tree calling it remotely."""
 
+    SOURCE = ".github/workflows/parent.yml"
+    HISTORY, HISTORY_DIGEST = "b" * 40, "c" * 64
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -40,6 +43,33 @@ class Fixture:
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "--quiet", "-m", "fixture")
         return self.git("rev-parse", "HEAD")
+
+    def table(self, entries=None):
+        """The consumer's pinned-source registry, with the entries it has."""
+        path = self.consumer / ".github/scripts/test_renovate_merge_base.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pairs = [(self.HISTORY, self.HISTORY_DIGEST)] if entries is None else entries
+        body = "".join(f'    "{key}": (\n        "{value}"\n    ),\n' for key, value in pairs)
+        path.write_text(
+            '"""Execute the merger from the revision the caller pins."""\n\n'
+            f'SOURCE_PATH = "{self.SOURCE}"\n\n'
+            f"PINNED_SOURCE_HASHES = {{\n{body}}}\n\n\n"
+            "def expected_digest(pin):\n    return PINNED_SOURCE_HASHES[pin]\n"
+        )
+        return path
+
+    def vendored_digest(self, revision):
+        """The digest of the very bytes the toolkit publishes at that revision."""
+        return hashlib.sha256(subprocess.run(
+            ["git", "-C", str(self.source), "show", f"{revision}:{self.SOURCE}"],
+            check=True, capture_output=True,
+        ).stdout).hexdigest()
+
+    def recorded(self, path):
+        """What the consumer's table records, read the way the renderer reads it."""
+        block = vendor.TABLE_BLOCK.search(path.read_text())
+        self.assertIsNotNone(block, "the fixture table must stay readable")
+        return dict(vendor.table_entries(block.group(1), str(path)))
 
     def apply(self):
         files, stale = vendor.render(self.consumer, self.source)
@@ -492,3 +522,106 @@ class PolicyRevisionTests(Fixture, unittest.TestCase):
         self.assertIn(newer, files[bundle])
         self.assertIn(vendor.WORKFLOWS + vendor.local_name("parent.yml", self.revision), stale)
         self.assertNotIn(bundle, stale)
+
+
+class ConsumerDigestTests(Fixture, unittest.TestCase):
+    """Prove the table a consumer's own suite enforces is written, not hand-copied.
+
+    The table is the tenth place a pin is written and the only one no renderer
+    reached: a wave that moved every revision this generator knows about left it
+    describing the revision before, and the consumer went red on the next push.
+    """
+
+    def check(self):
+        return subprocess.run(
+            [sys.executable, str(Path(vendor.__file__)), str(self.consumer), "--check",
+             "--toolkit-repository", str(self.source)],
+            capture_output=True, text=True,
+        )
+
+    def test_the_render_records_the_digest_of_the_bytes_it_vendored(self):
+        path = self.table()
+        self.apply()
+        recorded = self.recorded(path)
+        self.assertEqual(recorded[self.revision], self.vendored_digest(self.revision))
+        self.assertEqual(recorded[self.HISTORY], self.HISTORY_DIGEST)
+        self.assertEqual(next(iter(recorded)), self.revision, "the newest pin reads first")
+        self.assertEqual(self.change_set(), set(), "a written table is not written twice")
+
+    def test_the_check_fails_when_the_table_lacks_the_coming_revision(self):
+        self.table()
+        self.apply()
+        self.table()
+        missing = self.check()
+        self.assertNotEqual(missing.returncode, 0, "the pin's own revision is not recorded")
+        self.assertIn(".github/scripts/test_renovate_merge_base.py", missing.stderr)
+        self.assertIn(self.revision, missing.stderr)
+        self.assertIn(self.vendored_digest(self.revision), missing.stderr)
+        self.apply()
+        self.assertEqual(self.check().returncode, 0, self.check().stderr)
+
+    def test_the_check_corrects_a_digest_that_disagrees_with_the_bytes(self):
+        path = self.table([(self.revision, "d" * 64)])
+        wrong = self.check()
+        self.assertNotEqual(wrong.returncode, 0, "a hand-written digest is drift")
+        self.assertIn("must record", wrong.stderr)
+        self.apply()
+        self.assertEqual(self.recorded(path)[self.revision], self.vendored_digest(self.revision))
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_a_table_it_cannot_read_is_refused(self):
+        path = self.table()
+        path.write_text(path.read_text().replace(
+            "PINNED_SOURCE_HASHES = {", "PINNED_SOURCE_HASHES = {\n    'junk',"
+        ))
+        with self.assertRaisesRegex(ValueError, "not a flat revision map"):
+            vendor.render(self.consumer, self.source)
+
+    def test_a_table_naming_no_pinned_source_is_refused(self):
+        path = self.table()
+        path.write_text(path.read_text().replace(
+            f'SOURCE_PATH = "{self.SOURCE}"', "SOURCE_PATH = None"
+        ))
+        with self.assertRaisesRegex(ValueError, "names no single pinned source"):
+            vendor.render(self.consumer, self.source)
+
+
+class StaleReferenceTests(Fixture, unittest.TestCase):
+    """Prove a consumer gate that still names an older pin cannot be rendered around."""
+
+    HISTORY = "b" * 40
+
+    def gate(self, text):
+        path = self.consumer / "scripts/ci-policy.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('"""The consumer\'s own gate: which bundle each job calls."""\n\n' + text)
+        return path
+
+    def bundle_literal(self, revision):
+        """A bundle name written as adjacent literals, the way a real gate writes it."""
+        return ('USES = (\n    "./.github/workflows/toolkit-parent-"\n' f'    "{revision}.yml"\n)\n')
+
+    def test_a_gate_naming_the_current_bundle_is_accepted(self):
+        self.apply()
+        self.gate(self.bundle_literal(self.revision))
+        self.assertEqual(self.change_set(), set())
+
+    def test_a_gate_naming_an_older_bundle_is_refused(self):
+        self.apply()
+        self.gate(self.bundle_literal(self.HISTORY))
+        with self.assertRaisesRegex(ValueError, "revision this tree does not carry") as raised:
+            vendor.render(self.consumer, self.source)
+        self.assertIn("scripts/ci-policy.py", str(raised.exception))
+        self.assertIn("toolkit-parent-" + self.HISTORY, str(raised.exception))
+        self.assertIn(self.revision, str(raised.exception), "the refusal names what the tree pins")
+
+    def test_a_remote_reference_at_the_pinned_revision_is_accepted(self):
+        self.apply()
+        self.gate('CI = "' + vendor.UPSTREAM + "parent.yml@" + self.revision + '"\n')
+        self.assertEqual(self.change_set(), set())
+
+    def test_a_remote_reference_at_another_revision_is_refused(self):
+        self.apply()
+        self.gate('CI = "' + vendor.UPSTREAM + "parent.yml@" + self.HISTORY + '"\n')
+        with self.assertRaisesRegex(ValueError, "revision this tree does not carry"):
+            vendor.render(self.consumer, self.source)

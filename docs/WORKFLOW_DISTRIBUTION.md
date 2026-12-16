@@ -76,6 +76,67 @@ references regenerate from their recorded original sources without a network
 request. A changed distribution has its own consumer commit; its SHA is not the
 upstream source SHA.
 
+## The consumer's pinned-source digest table
+
+A consumer can hold another record of the pin: a table of sha256 digests of the
+pinned workflow source, keyed by revision, enforced by its own test suite
+(`PINNED_SOURCE_HASHES` in `.github/scripts/test_renovate_merge_base.py`). No
+renderer wrote that table, so a wave that moved every revision this generator
+knows about left it describing the revision before, and the repository went red
+on the next push — the suite compares the digest it records with the bytes GitHub
+serves at the revision the caller pins.
+
+The renderer writes it. For every table under `.github/scripts/` whose
+`SOURCE_PATH` names a workflow this render vendored, the entry for each pinned
+revision is recorded from the very bytes `git show <revision>:<path>` returned —
+the bytes the bundle was rendered from, not a digest computed by hand:
+
+```python
+PINNED_SOURCE_HASHES = {
+    "ac435cf0038e3f886abe660ec34c8d769ce0d505": (
+        "53dc50326a17ec12b2033d70a8d2552c25c92c9a39ae9f4ce00f6ad3751c933"
+    ),
+}
+```
+
+The newest revision is recorded first and every older entry is kept in place, so
+the table stays the history the suite reads. A table the renderer cannot read — a
+nested map, a value that is not a digest, no single `SOURCE_PATH` — is refused
+rather than skipped, because a table nothing writes is a table that drifts.
+`--check` names the file, the revision and the digest a regeneration would
+record, so a pull request that moves the pin cannot pass while the table still
+describes the one before it.
+
+## A consumer file that names the pin itself
+
+Some consumers keep their own gate: a policy module that decides which bundle a
+job calls, or a hand-written caller that kept a remote reference. No renderer
+writes those files, so they hold the revision in a place a pin wave has to
+remember, and grepping `uses:` lines does not find every one of them — a Python
+gate can name a bundle as concatenated literals (`"toolkit-auto-merge-"
+"3fda….yml"`), which the compiler joins and a text scan never sees.
+
+Both generation and `--check` therefore read the consumer's own CI surface — its
+workflows, `.github/scripts/**` and `scripts/**` — through the strings each file
+actually evaluates, and refuse one that names a bundle this render does not
+write, or a toolkit revision the tree does not pin:
+
+```
+Consumer file names a toolkit revision this tree does not carry:
+scripts/ci-policy.py -> toolkit-auto-merge-3fda993253a0beafb8310bf2dc9f7065be05e48e.yml.
+This tree pins ac435cf0038e3f886abe660ec34c8d769ce0d505: derive the name from the
+caller the renderer writes and the policy it reads, so the file describes what
+the tree carries
+```
+
+The allowed values are derived from the render and from the policy it read: the
+bundles it renders, the bundles the lock declares as locally patched, every
+`toolkit_ref` the policy pins and the revision it records. There is no list of
+revisions that used to be true, so a gate that derives its names from the caller
+and the lock passes, and one that copied a revision does not. Generated bundles
+are skipped by name: they are this generator's own output, which the lock and the
+caller scan already govern.
+
 ## Adopt a tree that has never been adopted
 
 A consumer that carries `toolkit-<workflow>-<source-SHA>.yml` files and no

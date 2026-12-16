@@ -555,7 +555,13 @@ Keep that caller in `validation_workflows` when `ci_execution` is `local` or
 `versioning.toolkit_revision` from `.release-policy.json`, checks out that exact
 toolkit commit, installs its hash-locked YAML dependencies and runs
 `--vendored-check --check`. A file that is changed, missing or partly
-migrated fails the job with exit status 1. The check writes nothing and does not
+migrated fails the job with exit status 1. A repository that carries a
+`.github/ci-toolkit-workflows.lock.json` then runs the pinned
+`vendor_workflows.py --check` too, so a bundle, a lock or a pinned-source digest
+table the pin left behind fails this pull request rather than the consumer's own
+suite on the next push; a repository without a lock pins the toolkit remotely,
+has nothing vendored to compare, and says so instead of passing silently. The
+check writes nothing and does not
 change the pin. It also refuses to compare from another toolkit checkout: it reads
 the recorded revision and fails with both revisions when the running checkout is
 different. An older pin therefore reports its own revision instead of another

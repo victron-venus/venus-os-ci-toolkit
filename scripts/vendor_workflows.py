@@ -13,6 +13,7 @@ caller's own pin, renders it, and writes the lock from that render.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -42,10 +43,29 @@ SOURCE = re.compile(
     r"# Source: " + re.escape(UPSTREAM) + r"([A-Za-z0-9_-]+\.ya?ml)@([0-9a-f]{40})$",
     re.MULTILINE,
 )
+# The tenth place a pin is written: a consumer's own suite holds the sha256 of the
+# pinned workflow source in this map and refuses a revision it has no entry for.
+DIGEST_DIRECTORY = ".github/scripts/"
+DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", "SOURCE_PATH"
+TABLE_BLOCK = re.compile(r"(?m)^PINNED_SOURCE_HASHES = \{\n(.*?)^\}\n", re.DOTALL)
+TABLE_ENTRY = re.compile(r'(?m)^    "([0-9a-f]{40})": \(\n        "([0-9a-f]{64})"\n    \),\n')
+TABLE_SOURCE = re.compile(r'(?m)^SOURCE_PATH = "([^"]+)"$')
+# The files a pin wave has to look at by hand because no renderer writes them:
+# the consumer's own workflows, the modules its workflows run, and its CI policy.
+CI_SURFACE = (".github/workflows/*.y*ml", ".github/scripts/**/*.py", "scripts/**/*.py")
+BUNDLE_REFERENCE = re.compile(r"toolkit-[A-Za-z0-9_-]+-[0-9a-f]{40}\.ya?ml")
+REMOTE_REFERENCE = re.compile(
+    re.escape(UPSTREAM) + r"([A-Za-z0-9_-]+\.ya?ml)@([0-9a-f]{40})"
+)
 
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def source_digest(content):
+    """The sha256 a consumer's table records for one pinned source file."""
+    return hashlib.sha256(content).hexdigest()
 
 
 def remote_ref(value):
@@ -75,6 +95,9 @@ class WorkflowBundle:
         self.files = {}
         self.metadata = {}
         self.destinations = {}
+        # The source bytes each pin was rendered from, keyed the way a consumer's
+        # digest table keys them, so the table is written from what was vendored.
+        self.sources = {}
 
     def dump(self, value):
         output = io.StringIO()
@@ -113,11 +136,12 @@ class WorkflowBundle:
         if not executable:
             raise ValueError("Git is required to read the pinned source")
         # No shell, remote access or caller-controlled Git options; SHA/path are bounded.
-        original = subprocess.run(  # nosec B603
+        content = subprocess.run(  # nosec B603
             [executable, "-C", str(self.toolkit), "show", f"{revision}:{WORKFLOWS}{name}"],
-            check=True, capture_output=True, text=True,
+            check=True, capture_output=True,
         ).stdout
-        workflow = self.editor.load(original)
+        self.sources[WORKFLOWS + name, revision] = source_digest(content)
+        workflow = self.editor.load(content.decode())
         events = workflow.get("on", {})
         if not isinstance(events, dict) or "workflow_call" not in events:
             raise ValueError(f"Source is not reusable: {name}")
@@ -312,6 +336,156 @@ def require_recorded_revision(repository, metadata):
     )
 
 
+def digest_tables(repository):
+    """The consumer modules whose own suite enforces pinned-source digests.
+
+    Found by the marker rather than by file name: the table is a consumer's
+    record of the pin, and a repository that keeps it in another module still has
+    a table this render has to write. A repository without one renders as before.
+    """
+    directory = safe_path(repository, DIGEST_DIRECTORY.rstrip("/"))
+    if not directory.is_dir():
+        return []
+    return [
+        path for path in sorted(directory.glob("*.py"))
+        if DIGEST_TABLE in path.read_text()
+    ]
+
+
+def table_source(text, relative):
+    """The one pinned workflow a consumer's digest table is keyed by."""
+    sources = set(TABLE_SOURCE.findall(text))
+    if len(sources) != 1:
+        raise ValueError("Consumer digest table names no single pinned source: " + relative)
+    return sources.pop()
+
+
+def table_entries(block, relative):
+    """The (revision, digest) pairs a table records, in the order it records them."""
+    matches = list(TABLE_ENTRY.finditer(block))
+    if "".join(match.group(0) for match in matches) != block:
+        raise ValueError("Consumer digest table is not a flat revision map: " + relative)
+    return [(match.group(1), match.group(2)) for match in matches]
+
+
+def record_digest(text, relative, revision, value):
+    """Record one pinned source's digest in a table, newest revision first.
+
+    An entry for another revision is history the consumer's suite keeps, so it is
+    left in place and in order; only the revision being rendered is written, and
+    any recorded value for it is corrected from the bytes read out of Git.
+    """
+    match = TABLE_BLOCK.search(text)
+    if match is None:
+        raise ValueError("Consumer digest table is not a flat revision map: " + relative)
+    entries = table_entries(match.group(1), relative)
+    if (revision, value) in entries:
+        return text
+    written = [(key, value if key == revision else recorded) for key, recorded in entries]
+    if not any(key == revision for key, _ in entries):
+        written.insert(0, (revision, value))
+    block = "".join(f'    "{key}": (\n        "{recorded}"\n    ),\n' for key, recorded in written)
+    return text[:match.start(1)] + block + text[match.end(1):]
+
+
+def digest_updates(repository, sources):
+    """Write each vendored source's digest into the consumer's own table.
+
+    The table is a record of the pin that no renderer used to know about and the
+    consumer's suite enforces on its own. A wave that moved every revision the
+    renderer knew left it describing the revision before, so the consumer went red
+    on its next push and nothing caught it on the pull request that moved the pin.
+    Recording it here, from the bytes this render read out of Git, is what keeps
+    the two from disagreeing at all.
+    """
+    updates = {}
+    for path in digest_tables(repository):
+        relative = str(path.relative_to(repository))
+        text = path.read_text()
+        source = table_source(text, relative)
+        for (name, revision), value in sorted(sources.items()):
+            if name == source:
+                text = record_digest(text, relative, revision, value)
+        updates[relative] = text
+    return updates
+
+
+def workflow_strings(path):
+    """Every string a consumer file names a workflow by, as that file sees it.
+
+    A consumer's own gate writes a bundle name as concatenated literals
+    (`"toolkit-auto-merge-" "3fda….yml"`), which the compiler joins and a text
+    scan never sees. The assembled constant is what the file enforces, so that is
+    what is read; a file that will not parse is read as text rather than skipped.
+    """
+    text = path.read_text()
+    if "toolkit-" not in text and "venus-os-ci-toolkit" not in text:
+        return []
+    if path.suffix != ".py":
+        return [text]
+    try:
+        parsed = ast.parse(text)
+    except SyntaxError:
+        return [text]
+    return [
+        node.value for node in ast.walk(parsed)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def stale_references(repository, bundles, revisions):
+    """Consumer references to a bundle or revision this tree does not carry.
+
+    Generated bundles are skipped by name: they are this generator's own output,
+    which the lock, the caller scan and the unrecorded-bundle check already
+    govern, and the one a caller retires still sits in the tree while the render
+    that removes it is deciding whether to.
+    """
+    stale = []
+    for pattern in CI_SURFACE:
+        for path in sorted(repository.glob(pattern)):
+            if not path.is_file() or path.name.startswith("toolkit-"):
+                continue
+            relative = str(path.relative_to(repository))
+            for text in workflow_strings(path):
+                for name in BUNDLE_REFERENCE.findall(text):
+                    if WORKFLOWS + name not in bundles:
+                        stale.append((relative, name))
+                for name, revision in REMOTE_REFERENCE.findall(text):
+                    if revision not in revisions:
+                        stale.append((relative, UPSTREAM + name + "@" + revision))
+    return sorted(set(stale))
+
+
+def require_current_references(repository, bundle, previous, pins):
+    """Refuse a consumer file that still names a revision this tree does not carry.
+
+    A consumer's own gate can name the toolkit outright: a policy module that
+    decides which bundle a job calls, or a hand-written caller that kept a remote
+    reference. No renderer writes those files, so a pin wave moves the tree and
+    leaves them describing the revision before — and the repository keeps
+    asserting the old shape while every check that compares the file with its own
+    copy of the old expression passes. The revisions and bundle paths below are
+    derived from this render and from the policy it read, never from a list of
+    revisions that used to be true.
+    """
+    bundles = set(bundle.files) | declared_local_bundles(previous)
+    revisions = {entry["source_sha"] for entry in bundle.metadata.values()}
+    revisions |= set(pins.values())
+    recorded = recorded_policy_revision(repository)
+    stale = stale_references(repository, bundles, revisions | ({recorded} if recorded else set()))
+    if not stale:
+        return
+    raise ValueError(
+        "Consumer file names a toolkit revision this tree does not carry: "
+        + "; ".join(f"{relative} -> {reference}" for relative, reference in stale)
+        + ". This tree pins " + (", ".join(sorted(revisions)) or "nothing")
+        + ": derive the name from the caller the renderer writes and the policy it"
+        " reads, so the file describes what the tree carries"
+        " (docs/WORKFLOW_DISTRIBUTION.md)."
+    )
+
+
 def rewrite_caller(bundle, original, relative, previous, pins):
     workflow = bundle.editor.load(original)
     if not isinstance(workflow, dict) or not isinstance(workflow.get("jobs"), dict):
@@ -389,6 +563,8 @@ def render_files(repository, toolkit, previous):
     check_unrecorded_bundles(repository, directory, previous, bundle.files)
     files.update(bundle.files)
     require_recorded_revision(repository, bundle.metadata)
+    require_current_references(repository, bundle, previous, pins)
+    files.update(digest_updates(repository, bundle.sources))
     # The map is part of the lock schema: an empty object says "nothing is
     # locally patched", so a consumer can tell that from a generator which
     # dropped the declarations it was given.
@@ -561,6 +737,28 @@ def adoption_report(root, previous, changed):
     return "\n".join(lines) + "\n"
 
 
+def drift_report(repository, changed, stale, files):
+    """Name what a render would write, and the digest a consumer's table must record.
+
+    `--check` is what runs on the pull request that moves a pin, so a table this
+    render would rewrite is named with the revision and digest it should carry:
+    the bare regeneration line tells a reader of that red check nothing about a
+    table their own suite enforces.
+    """
+    lines = ["Workflow distribution requires regeneration"]
+    tables = {str(path.relative_to(repository)) for path in digest_tables(repository)}
+    for name in sorted(changed):
+        lines.append("  changed " + name)
+        if name not in tables:
+            continue
+        block = TABLE_BLOCK.search(files[name])
+        recorded = dict(table_entries(block.group(1), name)) if block else {}
+        for revision, value in sorted(recorded.items()):
+            lines.append(f"    must record {revision} -> {value}")
+    lines += ["  removed " + name for name in sorted(stale)]
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository", type=Path)
@@ -584,7 +782,7 @@ def main():
         if not (root / name).exists() or (root / name).read_text() != text
     }
     if args.check and (changed or stale):
-        parser.exit(1, "Workflow distribution requires regeneration\n")
+        parser.exit(1, drift_report(root, changed, stale, files))
     if adopted is not None:
         # Reported before the writes: what a file held is the evidence.
         print(adoption_report(root, adopted, changed), end="")

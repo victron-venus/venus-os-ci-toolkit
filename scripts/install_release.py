@@ -79,6 +79,20 @@ QUALITY_GATE_NAME = "quality-gate.yml"
 TOOLKIT_DRIFT_NAME = "toolkit-drift.yml"
 TOOLKIT_DRIFT_PATH = f"{WORKFLOWS}/{TOOLKIT_DRIFT_NAME}"
 TOOLKIT_DRIFT_SOURCE = "docs/examples/toolkit-drift.yml"
+# The one step of the canonical check the toolkit's own tree does not run: this
+# repository is the upstream source every bundle is rendered from, not a consumer
+# that distributes them.
+VENDOR_BUNDLES_STEP = (
+    "      - name: Compare the vendored bundles with the recorded toolkit revision\n"
+    "        run: |\n"
+    "          if [ ! -f .github/ci-toolkit-workflows.lock.json ]; then\n"
+    '            echo "No ci-toolkit-workflows.lock.json: this repository pins the toolkit'
+    ' remotely, so it vendors no bundle to compare."\n'
+    "            exit 0\n"
+    "          fi\n"
+    '          python3 .toolkit/scripts/vendor_workflows.py "$GITHUB_WORKSPACE"'
+    " --toolkit-repository .toolkit --check\n"
+)
 RELEASE_BUILD_PATH = ".github/workflows/release-build.yml"
 CHANGE_SCOPE_PATH = "scripts/change_scope.py"
 WORKFLOW_CONTRACTS_PATH = "scripts/workflow_contracts.py"
@@ -3411,7 +3425,10 @@ def source_drift_workflow(source: str) -> str:
     The toolkit repository is the source the recorded revision names, not a
     consumer of it. Comparing its tree with a checkout of the record made every
     change to a rendered file red on its own pull request, so the source variant
-    runs this checkout's renderer and drops the record's checkout.
+    runs this checkout's renderer and drops the record's checkout. The bundle
+    comparison goes with it: this repository is the upstream source of every
+    bundle a consumer vendors, so its own callers are not one distribution to
+    verify and its workflows do not all render through this generator.
     """
     header = (
         "# Canonical consumer vendor drift check.\n"
@@ -3420,7 +3437,9 @@ def source_drift_workflow(source: str) -> str:
         "# `.github/workflows/` and call it from a declared consumer workflow; GitHub does\n"
         "# not run it on its own. It reads `versioning.toolkit_revision` from\n"
         "# `.release-policy.json`, checks out that exact toolkit commit and runs the\n"
-        "# pinned renderer's `--vendored-check --check`. Adoption steps are in\n"
+        "# pinned renderer's `--vendored-check --check`; a repository that vendors the\n"
+        "# toolkit's workflows then runs their own renderer's `--check` too, which is what\n"
+        "# catches a pinned-source digest table the pin left behind. Adoption steps are in\n"
         "# ../CONSUMER_GUIDE.md.\n"
     )
     own = (
@@ -3439,6 +3458,9 @@ def source_drift_workflow(source: str) -> str:
     if start < 0 or end < start:
         raise ValueError("The canonical drift workflow changed shape; update source_drift_workflow")
     source = source[:start] + source[end:]
+    if not source.endswith(VENDOR_BUNDLES_STEP):
+        raise ValueError("The canonical drift workflow changed shape; update source_drift_workflow")
+    source = source[: -len(VENDOR_BUNDLES_STEP)]
     for replacement, expected in (
         (".toolkit/.github/requirements-generator.txt", 1),
         (".toolkit/.github/requirements-workflow-contracts.txt", 1),
