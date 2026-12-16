@@ -93,6 +93,16 @@ VENDOR_BUNDLES_STEP = (
     '          python3 .toolkit/scripts/vendor_workflows.py "$GITHUB_WORKSPACE"'
     " --toolkit-repository .toolkit --check\n"
 )
+# The canonical check is `workflow_call` only so a hosted gate can call it; a
+# `self-hosted` consumer renders no gate, so this block is replaced by triggers.
+STANDALONE_TRIGGER_SOURCE = "on:\n  workflow_call: {}\n"
+# A hosted consumer's gate runs on hosted compute. A `self-hosted` consumer's
+# budget may stand hosted compute down, and the fleet's own rule for a job that
+# mostly waits is the control lane with hosted as its default, never `[]`.
+STANDALONE_RUNNER_SOURCE = "    runs-on: ubuntu-latest\n"
+STANDALONE_RUNNER_TARGET = (
+    "    runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '[\"ubuntu-24.04\"]') }}\n"
+)
 RELEASE_BUILD_PATH = ".github/workflows/release-build.yml"
 CHANGE_SCOPE_PATH = "scripts/change_scope.py"
 WORKFLOW_CONTRACTS_PATH = "scripts/workflow_contracts.py"
@@ -1960,6 +1970,10 @@ def validate_self_hosted_workflows(directory: Path, policy: dict) -> None:
     declared = policy.get("validation_workflows") or []
     allowed = set(declared)
     for name in sorted(allowed):
+        if name == TOOLKIT_DRIFT_NAME:
+            # The render writes this workflow from the canonical example, so a
+            # consumer that declares it has no copy on disk until the render lands.
+            continue
         if not (directory / WORKFLOWS / name).is_file():
             raise ValueError(f"Declared workflow is missing: {name}")
     reusable = []
@@ -3208,7 +3222,19 @@ def check_vendored(directory: Path) -> dict[str, str]:
     nothing is written. A consumer that records a toolkit revision is compared
     only from that revision; the toolkit's own checkout is the source that
     revision names, so it is compared with its own renderer instead.
+
+    A repository that vendors the toolkit's workflows without a release policy has
+    no render to compare. That is a stated outcome, not a pass by omission: the
+    gate's bundle comparison is the whole check for such a tree, and it runs
+    either way.
     """
+    if not (directory / POLICY_FILE).is_file():
+        print(
+            "No .release-policy.json: this repository vendors the toolkit without a "
+            "release policy, so this renderer has nothing to compare. The vendored "
+            "bundles are still verified against the revision they record."
+        )
+        return {}
     require_record_matches_workflows(directory)
     if is_consumer(directory):
         require_recorded_revision(directory)
@@ -3377,8 +3403,14 @@ def render(directory: Path) -> dict[str, str]:
         files["scripts/actionlint_compat.py"] = (
             ROOT / "scripts/actionlint_compat.py"
         ).read_text()
-    if not local and TOOLKIT_DRIFT_NAME in (policy.get("validation_workflows") or []):
-        files[TOOLKIT_DRIFT_PATH] = drift_workflow(policy)
+    # A consumer declares the check and the render writes it, in every mode: the
+    # hosted gate calls it, while `self-hosted` renders no gate to call anything
+    # and gets the same job with its own triggers instead. `local` mode lets a
+    # policy declare no validator at all, so it never reaches here.
+    if TOOLKIT_DRIFT_NAME in (policy.get("validation_workflows") or []):
+        files[TOOLKIT_DRIFT_PATH] = drift_workflow(
+            policy, standalone=policy.get("ci_execution") == "self-hosted"
+        )
     if not local and (
         policy.get("single_entry_ci") or policy.get("mode", "release") == "release"
     ):
@@ -3433,13 +3465,16 @@ def source_drift_workflow(source: str) -> str:
     header = (
         "# Canonical consumer vendor drift check.\n"
         "#\n"
-        "# This file is `workflow_call` only. Copy it into the consumer's\n"
-        "# `.github/workflows/` and call it from a declared consumer workflow; GitHub does\n"
-        "# not run it on its own. It reads `versioning.toolkit_revision` from\n"
-        "# `.release-policy.json`, checks out that exact toolkit commit and runs the\n"
-        "# pinned renderer's `--vendored-check --check`; a repository that vendors the\n"
-        "# toolkit's workflows then runs their own renderer's `--check` too, which is what\n"
-        "# catches a pinned-source digest table the pin left behind. Adoption steps are in\n"
+        "# It reads the toolkit revision this repository records - `versioning` or\n"
+        "# `provenance` in `.release-policy.json`, else the vendored lock's own\n"
+        "# `source_sha` when the repository vendors the toolkit without a policy - checks\n"
+        "# out exactly that commit and runs the pinned renderer's `--vendored-check\n"
+        "# --check`; a repository that vendors the toolkit's workflows then runs their own\n"
+        "# renderer's `--check` too, which is what catches a pinned-source digest table the\n"
+        "# pin left behind. A hosted consumer declares it in `validation_workflows` and the\n"
+        "# render writes it as `workflow_call` only, called by the same render's quality\n"
+        "# gate. A `self-hosted` consumer gets the same job with its own triggers, because\n"
+        "# that mode renders no gate to call it. Adoption steps are in\n"
         "# ../CONSUMER_GUIDE.md.\n"
     )
     own = (
@@ -3479,28 +3514,54 @@ def source_drift_workflow(source: str) -> str:
                      "python3 scripts/install_release.py"))
 
 
-def drift_workflow(policy: dict) -> str:
-    """Return the canonical drift check, reading the record where this policy keeps it.
+def drift_workflow(policy: dict, standalone: bool = False) -> str:
+    """Return the canonical drift check for this policy.
 
-    A repository with version files records under `versioning`; one that versions
-    nothing records its provenance. The canonical example reads `versioning`, so a
-    provenance repository gets the same check with that one expression widened —
-    every other byte stays canonical. The toolkit's own policy gets the source
-    variant, which never compares itself with a checkout of its own record.
+    The canonical example reads the revision this repository records, wherever it
+    keeps it: `versioning`, else `provenance`, else the vendored lock's own
+    `source_sha` for a repository that vendors the toolkit without a policy. Every
+    consumer therefore gets the same check, byte for byte, and no repository needs
+    a hand copy to say where its pin lives.
+
+    The toolkit's own policy gets the source variant, which never compares itself
+    with a checkout of its own record. `standalone` gives a `self-hosted` consumer
+    the same job with its own triggers, because that mode renders no quality gate
+    to call it.
     """
     source = (ROOT / TOOLKIT_DRIFT_SOURCE).read_text()
     if policy.get("repository") == TOOLKIT_REPOSITORY:
         return source_drift_workflow(source)
-    if isinstance(policy.get("versioning"), dict):
-        return source
-    recorded = 'json.load(open(".release-policy.json"))["versioning"]["toolkit_revision"]'
-    either = (
-        'record = json.load(open(".release-policy.json")); '
-        'print((record.get("versioning") or record.get("provenance") or {})["toolkit_revision"])'
+    if standalone:
+        return standalone_drift_workflow(source, policy)
+    return source
+
+
+def standalone_drift_workflow(source: str, policy: dict) -> str:
+    """Give a `self-hosted` consumer the canonical job with its own triggers.
+
+    A hosted consumer's gate is `workflow_call` only, called by the quality gate
+    the same render writes. `self-hosted` mode renders neither that gate nor a
+    caller, so the check arrives with the triggers a declared validator may have:
+    a pull request against the default branch and a manual run. Its runner is the
+    fleet's control lane rather than hosted compute, because a `self-hosted`
+    repository's budget can stand hosted compute down and a gate that waits must
+    not hold a work slot. Every job, step, timeout and permission stays canonical;
+    only the triggers and that one runner line differ.
+    """
+    if STANDALONE_TRIGGER_SOURCE not in source:
+        raise ValueError("The canonical drift workflow changed shape; update standalone_drift_workflow")
+    if source.count(STANDALONE_RUNNER_SOURCE) != 1:
+        raise ValueError("The canonical drift workflow changed shape; update standalone_drift_workflow")
+    branch = policy.get("default_branch", "main")
+    triggers = (
+        "on:\n"
+        "  pull_request:\n"
+        f"    branches: [{branch}]\n"
+        "  workflow_dispatch:\n"
     )
-    if recorded not in source:
-        raise ValueError("The canonical drift workflow changed shape; update drift_workflow")
-    return source.replace(recorded, either, 1)
+    return source.replace(STANDALONE_TRIGGER_SOURCE, triggers, 1).replace(
+        STANDALONE_RUNNER_SOURCE, STANDALONE_RUNNER_TARGET, 1
+    )
 
 
 def corrected_sonar_organization(lines, owner):

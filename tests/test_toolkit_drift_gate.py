@@ -1,6 +1,8 @@
 """A declared drift gate is generated, called, and hand edits to it are drift."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -69,15 +71,10 @@ class ToolkitDriftGateTests(unittest.TestCase):
     def test_a_declared_gate_is_the_canonical_example(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
         canonical = (ROOT / "docs/examples/toolkit-drift.yml").read_text()
-        # This fixture records under `provenance` (no versioning block), so the gate
-        # is canonical except for the single line that reads the record.
+        # The canonical check reads `versioning`, `provenance` or the vendored lock
+        # itself, so a hosted consumer gets it byte for byte whatever it records.
+        self.assertEqual(files[GATE], canonical)
         self.assertEqual(files[GATE], installer.drift_workflow(self.policy))
-        rendered = files[GATE].splitlines()
-        expected = canonical.splitlines()
-        self.assertEqual(len(rendered), len(expected))
-        differing = [(a, b) for a, b in zip(rendered, expected) if a != b]
-        self.assertEqual(len(differing), 1)
-        self.assertIn('record.get("provenance")', differing[0][0])
 
     def test_the_gate_calls_the_generated_workflow_without_sarif_rights(self):
         files = self.declared("ci.yml", "toolkit-drift.yml")
@@ -160,6 +157,167 @@ class ToolkitDriftGateTests(unittest.TestCase):
             installer.compare_or_write(self.root, installer.render(self.root), True),
             [GATE],
         )
+
+
+class SelfHostedGateTests(unittest.TestCase):
+    """A `self-hosted` consumer renders the gate it declares, with its own triggers."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.write("scripts/ci.sh", "exit 0\n")
+        self.write(".github/workflows/ci.yml", ADAPTER)
+        self.policy = {
+            "repository": "owner/repo",
+            "mode": "validation-only",
+            "visibility": "private",
+            "ci_execution": "self-hosted",
+            "local_checks": ["scripts/ci.sh"],
+            "validation_workflows": ["ci.yml", "toolkit-drift.yml"],
+        }
+        self.write(".release-policy.json", json.dumps(self.policy, indent=2) + "\n")
+
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def test_the_declared_gate_is_rendered_and_stays_rendered(self):
+        files = installer.render(self.root)
+        self.assertIn(GATE, files, "self-hosted mode renders no gate to call it")
+        self.assertIn(
+            "on:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n", files[GATE]
+        )
+        self.assertNotIn("\n  workflow_call:", files[GATE], "nothing generated calls it here")
+        for name, content in files.items():
+            self.write(name, content)
+        self.assertEqual(
+            installer.compare_or_write(self.root, installer.render(self.root), True), []
+        )
+
+    def test_only_the_triggers_and_the_lane_differ_from_the_canonical_check(self):
+        gate = yaml.safe_load(installer.render(self.root)[GATE])
+        canonical = yaml.safe_load((ROOT / "docs/examples/toolkit-drift.yml").read_text())
+        self.assertEqual(gate["permissions"], canonical["permissions"])
+        job = dict(gate["jobs"]["release-distribution"])
+        expected = dict(canonical["jobs"]["release-distribution"])
+        job.pop("runs-on")
+        expected.pop("runs-on")
+        self.assertEqual(job, expected, "same job, steps, timeouts and commands")
+
+    def test_the_gate_runs_on_the_control_lane_not_a_budget_it_could_lose(self):
+        """A self-hosted budget can stand hosted compute down; the gate must still start."""
+        rendered = installer.render(self.root)[GATE]
+        self.assertIn(
+            "runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '[\"ubuntu-24.04\"]') }}",
+            rendered,
+        )
+        self.assertNotIn("runs-on: ubuntu-latest", rendered)
+
+    def test_an_undeclared_gate_is_still_not_written(self):
+        self.policy["validation_workflows"] = ["ci.yml"]
+        self.write(".release-policy.json", json.dumps(self.policy, indent=2) + "\n")
+        self.assertNotIn(GATE, installer.render(self.root))
+
+
+class GateRevisionTests(unittest.TestCase):
+    """The gate finds the revision wherever a repository actually records it."""
+
+    LOCK = ".github/ci-toolkit-workflows.lock.json"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def policy(self, record):
+        body = {"repository": "owner/repo", "mode": "validation-only", "visibility": "private"}
+        body.update(record)
+        self.write(".release-policy.json", json.dumps(body))
+
+    def lock(self, *revisions):
+        self.write(self.LOCK, json.dumps({"schema": 1, "calls": {}, "local": {}, "files": {
+            f".github/workflows/toolkit-x-{revision}.yml":
+                {"sha256": "0" * 64, "source_path": ".github/workflows/x.yml",
+                 "source_sha": revision}
+            for revision in revisions
+        }}))
+
+    def read_revision(self):
+        gate = yaml.safe_load(installer.drift_workflow({"repository": "owner/repo"}))
+        step = next(step for step in gate["jobs"]["release-distribution"]["steps"]
+                    if step.get("name") == "Read the recorded toolkit revision")
+        output = self.root / "output"
+        ran = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+            cwd=self.root, capture_output=True, text=True,
+            env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        )
+        return ran
+
+    def test_a_versioned_policy_still_supplies_the_revision(self):
+        self.policy({"versioning": {"toolkit_revision": "a" * 40}})
+        ran = self.read_revision()
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual((self.root / "output").read_text(), "revision=" + "a" * 40 + "\n")
+
+    def test_a_provenance_policy_supplies_the_revision(self):
+        self.policy({"provenance": {"toolkit_revision": "b" * 40}})
+        ran = self.read_revision()
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("revision=" + "b" * 40, (self.root / "output").read_text())
+
+    def test_the_vendored_lock_supplies_the_revision_a_policy_does_not_record(self):
+        # The self-hosted shape: a policy that names no revision at all.
+        self.policy({"ci_execution": "self-hosted"})
+        self.lock("c" * 40)
+        ran = self.read_revision()
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("revision=" + "c" * 40, (self.root / "output").read_text())
+
+    def test_a_policy_less_vendor_takes_its_revision_from_the_lock(self):
+        # The alvit-meet shape: bundles and a lock, no policy anywhere.
+        self.lock("d" * 40)
+        ran = self.read_revision()
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("revision=" + "d" * 40, (self.root / "output").read_text())
+
+    def test_a_tree_that_records_no_revision_at_all_fails_loudly(self):
+        self.policy({})
+        ran = self.read_revision()
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("lock.json to read one from", ran.stderr)
+
+    def test_a_lock_naming_two_revisions_is_refused_rather_than_guessed(self):
+        self.policy({})
+        self.lock("e" * 40, "f" * 40)
+        ran = self.read_revision()
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("more than one toolkit revision", ran.stderr)
+
+
+class PolicyLessVendorTests(unittest.TestCase):
+    """A repository that vendors the toolkit without a policy is told so."""
+
+    def test_the_renderer_step_states_why_there_is_nothing_to_compare(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / ".github/workflows").mkdir(parents=True)
+        (root / ".github/ci-toolkit-workflows.lock.json").write_text(json.dumps(
+            {"schema": 1, "calls": {}, "local": {}, "files": {}}
+        ))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            files = installer.check_vendored(root)
+        self.assertEqual(files, {}, "there is no render to compare")
+        self.assertIn("vendors the toolkit without a release policy", printed.getvalue())
 
 
 class VendoredBundleGateTests(fixtures.Fixture, unittest.TestCase):
