@@ -32,6 +32,15 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/cpp-12_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "cpp-12",
+      "sha256": "84f9ca04bbb285a2f4b00c56963124ebd19212fbf095bc5edd57b00e4df9373c",
+      "size": 9583240,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-13/cpp-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "cpp-13",
       "sha256": "9130db97ba31cf99596dc0615635a36204793434ccfb379ea121c04dd41ff38d",
@@ -47,6 +56,78 @@
       "size": 9556916,
       "source": "gcc-13",
       "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/cpp-14_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "cpp-14",
+      "sha256": "327bf4838f32fb16a064e9bdcd446cbb6d80b56192a6cea9dd3849ca49449361",
+      "size": 1038,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/cpp-14-aarch64-linux-gnu_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "cpp-14-aarch64-linux-gnu",
+      "sha256": "042c189af40902f1ad32c8411596012af8ddedd9405756cb2e0bcff20e438625",
+      "size": 10666040,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/g++-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "g++-13",
+      "sha256": "e73e8b2f363a48641de296dea24389bc97a9b2b58b0980aa5131db29ff79a062",
+      "size": 16048,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/g++-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "g++-13-aarch64-linux-gnu",
+      "sha256": "9ca9d6d22e17d00a0789745807b383551a6ece3f41644e0684d8b5924d631e8f",
+      "size": 10890370,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/g++-14_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "g++-14",
+      "sha256": "0e0787d826c396a74a5c4114581510d35728ee163d60d718836379ec8e263727",
+      "size": 18962,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/g++-14-aarch64-linux-gnu_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "g++-14-aarch64-linux-gnu",
+      "sha256": "a4a93a0de576d66b0a3100ebd1948b7583943dc7d5efa55a21bf0232b7e764d6",
+      "size": 12110628,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/gcc-12_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "gcc-12",
+      "sha256": "8635e015fcbe8d3a9ec8e11313b3fe6bada3c28a17ce4cd76388481bbb9f24b5",
+      "size": 19162300,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/gcc-12-base_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "gcc-12-base",
+      "sha256": "c3ac9e67d50f75d7f5afa5b7b748f4a55d998798dc17f580040b3ef67807772a",
+      "size": 47008,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
     },
     {
       "architecture": "arm64",
@@ -77,10 +158,73 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "gcc-14",
+      "sha256": "492c122e45dab4d7e1e247b3a2b433dc2969616aac5c687b6587a0cd6c3cdbbd",
+      "size": 511326,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/gcc-14-aarch64-linux-gnu_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "gcc-14-aarch64-linux-gnu",
+      "sha256": "eff5199442a30aaa036ce9e6bf88e06f5c36a1b16c3813b208768f3240102f02",
+      "size": 20961640,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "gcc-14-base",
       "sha256": "dc4d9e2f176ecaf3ee801ba3e34a8ebb8b2e0e832c4157cb8fdc970243b588aa",
       "size": 51162,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/gfortran-12_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "gfortran-12",
+      "sha256": "3afff24fc1dd9aabc380b17111e46f94149318dfbda79d54f4b1c63f022f9f9b",
+      "size": 10084926,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/gfortran-13_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "gfortran-13",
+      "sha256": "c49df26df8c860b54049c238cbaadcb316e3c293b91316a8a9adbe594257c77d",
+      "size": 13914,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/gfortran-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "gfortran-13-aarch64-linux-gnu",
+      "sha256": "81892b0fc93515ed314a43d19646740b6a7fb1df6979d576f3acb3041b8a9757",
+      "size": 10269332,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/gfortran-14_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "gfortran-14",
+      "sha256": "36eabd91921ab43928ca7710140fab17deea1a9720b283c81c1eaaedce4c8b09",
+      "size": 11560,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/gfortran-14-aarch64-linux-gnu_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "gfortran-14-aarch64-linux-gnu",
+      "sha256": "552fab073bb4f9c2dd9b4fa15680a16e663a4c448a432ebccc83fcf396d39827",
+      "size": 11385088,
       "source": "gcc-14",
       "version": "14.2.0-4ubuntu2~24.04.2"
     },
@@ -185,6 +329,15 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/libgcc-12-dev_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "libgcc-12-dev",
+      "sha256": "21296ea27722cecd384b851719156e22fbf1875e3e08f10e04804579d8659ab5",
+      "size": 1157062,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
       "name": "libgcc-13-dev",
       "sha256": "adca1bc1b7e050e438768a0d5c3c1ceee1823ae7d9ee2e1ec1ae98255a943eeb",
@@ -194,10 +347,55 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/main/g/gcc-14/libgcc-14-dev_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "libgcc-14-dev",
+      "sha256": "13ec6304bda7d3e45080a5610bc3f1e2f8143134b97ed8e47be76b870a39d333",
+      "size": 2612062,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libgcc-s1",
       "sha256": "4523d90c86019f5c8c2306694e9406af7e52c77b4ec49712e6a289206bbfd26f",
       "size": 61874,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-12/libgfortran-12-dev_12.4.0-2ubuntu1~24.04.2_arm64.deb",
+      "name": "libgfortran-12-dev",
+      "sha256": "e7c4a2f450cdac65d15f30bc0455f85a9a09aef53d1df1fee8fdf2eca3550d85",
+      "size": 471384,
+      "source": "gcc-12",
+      "version": "12.4.0-2ubuntu1~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/libgfortran-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "libgfortran-13-dev",
+      "sha256": "b4e0ea918890d3aa8c2c8b94fba007cadd8e2bd350572dfd817bdd8f8817c766",
+      "size": 481428,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/libgfortran-14-dev_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "libgfortran-14-dev",
+      "sha256": "f714ef4fa00dac06c243de7608b51d7bd59043a0ed5ee1dc9799481c9d4d4c41",
+      "size": 499176,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/main/g/gcc-14/libgfortran5_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "libgfortran5",
+      "sha256": "a02734e1e61355993f2df092579a86a2e7b2447b4948ec24d94b661a9d9649bc",
+      "size": 444302,
       "source": "gcc-14",
       "version": "14.2.0-4ubuntu2~24.04.2"
     },
@@ -329,6 +527,24 @@
     },
     {
       "architecture": "arm64",
+      "filename": "pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+      "name": "libstdc++-13-dev",
+      "sha256": "f4c79e5cbc1885f6f92978a2b4e345f60d30bba2a8beebfd07cc582750ac9af4",
+      "size": 2397266,
+      "source": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
+      "filename": "pool/universe/g/gcc-14/libstdc++-14-dev_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+      "name": "libstdc++-14-dev",
+      "sha256": "1442af542486cbba123d88147da96ddde0b3e93fa4ceddd4fcebfab760649ef6",
+      "size": 2475498,
+      "source": "gcc-14",
+      "version": "14.2.0-4ubuntu2~24.04.2"
+    },
+    {
+      "architecture": "arm64",
       "filename": "pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_arm64.deb",
       "name": "libstdc++6",
       "sha256": "6ddb542639adfbdc851585c20e6bf26c3df8ef5d05f250859fff0d2892348d20",
@@ -434,7 +650,12 @@
     "linux-libc-dev",
     "binutils",
     "pkgconf",
-    "zlib1g-dev"
+    "zlib1g-dev",
+    "g++-13",
+    "g++-14",
+    "gfortran-12",
+    "gfortran-13",
+    "gfortran-14"
   ],
   "schema": 1,
   "snapshot": "20261216T000000Z"
