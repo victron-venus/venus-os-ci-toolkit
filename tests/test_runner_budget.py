@@ -421,6 +421,25 @@ class TokenReachTests(unittest.TestCase):
              ".github/workflows/runner-budget.yml").read_text(), Loader=yaml.BaseLoader)
         self.script = self.workflow["jobs"]["reach"]["steps"][0]["run"]
 
+    def test_every_script_the_pass_runs_exists(self):
+        """`bash .github/scripts/publish-ledger.sh` was a path that never existed.
+
+        The first two real passes measured the month, decided nothing, and then
+        failed at `bash: .github/scripts/publish-ledger.sh: No such file or
+        directory` — the ledger was never published because nothing checked that
+        the file a step names is a file the repository has.
+        """
+        import re
+        root = Path(__file__).resolve().parents[1]
+        referenced = set()
+        for job in self.workflow["jobs"].values():
+            for step in job.get("steps") or []:
+                command = str(step.get("run") or "")
+                referenced.update(re.findall(r"bash\s+([\w./-]+\.sh)", command))
+        self.assertTrue(referenced, "no shell script is run at all")
+        for script in sorted(referenced):
+            self.assertTrue((root / script).is_file(), script)
+
     def test_the_reach_is_probed_before_the_measurement(self):
         self.assertIn("reach", self.workflow["jobs"])
         self.assertIn("reach", self.workflow["jobs"]["measure"]["needs"])
