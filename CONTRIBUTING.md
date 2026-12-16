@@ -34,6 +34,12 @@ warns when it sees such a skip coming or when `python3` on `PATH` is older than
 3.12 (helper scripts start with it). Activate the environment before running the
 suite.
 
+To run the acceptance a release candidate gets, including the install of the
+shipped locks into a fresh environment, use
+`python3 scripts/toolkit_source.py verify <archive>`; [candidate
+acceptance](docs/self-release.md#running-candidate-acceptance-without-network-access)
+describes the offline wheelhouse route when the machine cannot reach PyPI.
+
 The unittest suite exercises the Python generators, vendored release engine,
 rejected authorization/provenance inputs and generated workflow contracts.
 actionlint checks workflow syntax and semantics. Hash-locked Ruff checks Python

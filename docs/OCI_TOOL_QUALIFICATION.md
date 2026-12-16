@@ -655,6 +655,12 @@ when the AMD64 image rolls, its own re-lock moves it. Making one re-lock satisfy
 both would mean staging every dependent the image carries, which is a change to
 the closure's shape rather than a date.
 
+The two locks are separate files on purpose. The hosted `ubuntu-24.04` and
+`ubuntu-24.04-arm` images are rebuilt independently, so one can carry a security
+revision the other has not received yet; a single shared lock, or a rule that the
+two must name the same snapshot, would be a bug even when the archive offers
+identical versions to both. Each lock answers for its own image.
+
 `--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade,
 package removal, wildcard or scanner rule changed.
 

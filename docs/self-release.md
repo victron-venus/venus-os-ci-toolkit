@@ -47,6 +47,44 @@ installs the shipped hash-locked Python test dependencies and runs the existing
 contract suite against that extracted source. Existing repository CI remains
 required, including the Go, Python, Node, Terraform and security adapters.
 
+### Running candidate acceptance without network access
+
+`python3 scripts/toolkit_source.py verify <archive>` performs the acceptance run
+itself, and it has one step that reaches the network: it creates a fresh
+temporary environment and `pip install --require-hashes --only-binary=:all:` the
+two lock files into it. Only the third step touches the outcome — the shipped
+suite is started as `<venv>/bin/python -m unittest discover -s tests` with the
+caller's `PATH`, which is why a dependency that is installed but not on `PATH`
+reads as a failing check rather than as a missing one.
+
+On a machine that may not reach PyPI, serve those wheels from a local wheelhouse.
+The pinned set is twelve pure-Python or manylinux/macOS wheels and nothing else;
+`pip download` resolves exactly what the locks name, so the wheelhouse carries
+the same bytes CI installs:
+
+```sh
+python3 -m pip download --require-hashes --only-binary=:all: \
+  -r .github/requirements-generator.txt \
+  -r tools/secret_control/requirements-github-lock.txt \
+  -d wheelhouse
+```
+
+```sh
+PIP_NO_INDEX=1 PIP_FIND_LINKS="$PWD/wheelhouse" \
+  python3 scripts/toolkit_source.py build 3.0.0 beta ../../release-dist
+PIP_NO_INDEX=1 PIP_FIND_LINKS="$PWD/wheelhouse" \
+  python3 scripts/toolkit_source.py verify ../../release-dist/venus-os-ci-toolkit-*.tar.gz
+```
+
+The acceptance step starts pip with `--isolated`, and `--isolated` still honours
+the `PIP_*` environment variables, so the install comes from the wheelhouse
+without a flag or a code change. The interpreter running the step must satisfy
+the platform matrix above: 3.12 or newer on Linux, 3.13 or newer on macOS.
+
+A pre-built environment with the locks already installed proves the suite passes
+against this tree, which is a weaker claim: it does not prove the locks install.
+Use it for iteration, and the wheelhouse for acceptance.
+
 ## RC-only parser campaign
 
 The RC-only Linux Atheris campaign covers two owned, side-effect-free boundaries:
