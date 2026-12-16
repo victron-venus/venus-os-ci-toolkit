@@ -3,25 +3,30 @@
     "2026-12": {
       "accounts": {
         "4alvit": {
-          "api_calls": 4526,
+          "api_calls": 872,
           "applied": false,
           "complete": false,
           "coverage": {
             "bounds": {},
             "complete": false,
             "cursor": {
-              "after": null,
+              "after": [
+                "2026-12-01T05:04:34Z",
+                "4alvit/travel-documents-ios",
+                "46580311235"
+              ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 18095
+              "unread_runs": 18130
             },
-            "in_flight_runs": 94,
-            "read_runs": 0,
-            "read_this_pass": 0,
+            "in_flight_runs": 66,
+            "read_runs": 8,
+            "read_this_pass": 8,
+            "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 18095,
+            "unread_runs": 18130,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-16T19:51:40Z"
+              "until": "2026-12-16T20:53:25Z"
             }
           },
           "cross_check": [
@@ -43,7 +48,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "upper": null
             },
             {
@@ -64,7 +69,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "upper": null
             },
             {
@@ -85,7 +90,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "upper": null
             },
             {
@@ -106,7 +111,7 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "upper": null
             },
             {
@@ -123,11 +128,11 @@
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
-              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check 4alvit",
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "upper": null
             }
           ],
@@ -147,7 +152,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18095,
+                "unread_runs": 18130,
                 "upper": null,
                 "value": 0
               },
@@ -173,7 +178,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -191,7 +196,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18095,
+                "unread_runs": 18130,
                 "upper": null,
                 "value": 0
               },
@@ -217,7 +222,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -235,7 +240,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18095,
+                "unread_runs": 18130,
                 "upper": null,
                 "value": 0
               },
@@ -261,7 +266,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -279,7 +284,7 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 18095,
+                "unread_runs": 18130,
                 "upper": null,
                 "value": 0
               },
@@ -305,7 +310,7 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -323,7 +328,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18095,
+                "unread_runs": 18130,
                 "upper": null,
                 "value": 0
               },
@@ -333,7 +338,7 @@
               "provider": {
                 "detail": {},
                 "provider": "ubicloud",
-                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check 4alvit",
                 "source": {
                   "at": null,
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
@@ -349,7 +354,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18095,
+              "unread_runs": 18130,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -362,28 +367,33 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 18095
+          "unread_runs": 18130
         },
         "ha-homelab": {
-          "api_calls": 4207,
+          "api_calls": 535,
           "applied": false,
           "complete": false,
           "coverage": {
             "bounds": {},
             "complete": false,
             "cursor": {
-              "after": null,
+              "after": [
+                "2026-12-01T11:42:45Z",
+                "ha-homelab/k3s-self-healing",
+                "46639069221"
+              ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 22152
+              "unread_runs": 22636
             },
-            "in_flight_runs": 38,
-            "read_runs": 0,
-            "read_this_pass": 0,
+            "in_flight_runs": 20,
+            "read_runs": 8,
+            "read_this_pass": 8,
+            "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 22152,
+            "unread_runs": 22636,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-16T19:42:25Z"
+              "until": "2026-12-16T20:45:31Z"
             }
           },
           "cross_check": [
@@ -405,7 +415,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "upper": null
             },
             {
@@ -426,7 +436,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "upper": null
             },
             {
@@ -447,7 +457,7 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "upper": null
             },
             {
@@ -464,11 +474,11 @@
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
-              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check ha-homelab",
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "upper": null
             },
             {
@@ -478,22 +488,36 @@
               "delta": 192.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 87180.0,
+              "free_minutes_excluded": 87918.0,
               "free_repositories_excluded": 31,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 192.0,
-              "read_at": "2026-12-16T19:14:30Z",
+              "read_at": "2026-12-16T20:38:47Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "upper": null
             }
           ],
-          "decisions": [],
+          "decisions": [
+            {
+              "action": "held",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "0 of 3000 credits measured, 0.00% of the credits allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "exhausted",
+              "writes": 0
+            }
+          ],
           "failed_runs": [],
           "providers": {
             "blacksmith": {
@@ -509,7 +533,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 22152,
+                "unread_runs": 22636,
                 "upper": null,
                 "value": 0
               },
@@ -535,7 +559,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -562,7 +586,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 87180.0,
+                  "free_minutes_excluded": 87918.0,
                   "free_repositories_excluded": 31,
                   "period": "2026-12",
                   "private_repositories": 4,
@@ -574,7 +598,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T19:14:30Z",
+                  "at": "2026-12-16T20:38:47Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -588,7 +612,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -606,7 +630,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 22152,
+                "unread_runs": 22636,
                 "upper": null,
                 "value": 0
               },
@@ -632,7 +656,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -650,7 +674,7 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 22152,
+                "unread_runs": 22636,
                 "upper": null,
                 "value": 0
               },
@@ -676,7 +700,7 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -694,7 +718,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 22152,
+                "unread_runs": 22636,
                 "upper": null,
                 "value": 0
               },
@@ -704,7 +728,7 @@
               "provider": {
                 "detail": {},
                 "provider": "ubicloud",
-                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check ha-homelab",
                 "source": {
                   "at": null,
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
@@ -720,7 +744,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 22152,
+              "unread_runs": 22636,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -733,28 +757,33 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 22152
+          "unread_runs": 22636
         },
         "open-ott-play": {
-          "api_calls": 4312,
+          "api_calls": 648,
           "applied": false,
           "complete": false,
           "coverage": {
             "bounds": {},
             "complete": false,
             "cursor": {
-              "after": null,
+              "after": [
+                "2026-12-01T12:22:14Z",
+                "open-ott-play/ottplay-web-vitrine",
+                "46645444692"
+              ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 8777
+              "unread_runs": 8804
             },
-            "in_flight_runs": 34,
-            "read_runs": 0,
-            "read_this_pass": 0,
+            "in_flight_runs": 0,
+            "read_runs": 8,
+            "read_this_pass": 8,
+            "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 8777,
+            "unread_runs": 8804,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-16T19:45:27Z"
+              "until": "2026-12-16T20:48:09Z"
             }
           },
           "cross_check": [
@@ -776,7 +805,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "upper": null
             },
             {
@@ -797,7 +826,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "upper": null
             },
             {
@@ -818,7 +847,7 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "upper": null
             },
             {
@@ -835,11 +864,11 @@
               "provider": "ubicloud",
               "provider_used": null,
               "read_at": null,
-              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+              "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check open-ott-play",
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "upper": null
             },
             {
@@ -849,22 +878,36 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 73723.0,
+              "free_minutes_excluded": 74215.0,
               "free_repositories_excluded": 10,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-16T19:42:29Z",
+              "read_at": "2026-12-16T20:45:34Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "upper": null
             }
           ],
-          "decisions": [],
+          "decisions": [
+            {
+              "action": "held",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "0 of 3000 credits measured, 0.00% of the credits allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "exhausted",
+              "writes": 0
+            }
+          ],
           "failed_runs": [],
           "providers": {
             "blacksmith": {
@@ -880,7 +923,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 8777,
+                "unread_runs": 8804,
                 "upper": null,
                 "value": 0
               },
@@ -906,7 +949,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -933,7 +976,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 73723.0,
+                  "free_minutes_excluded": 74215.0,
                   "free_repositories_excluded": 10,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -943,7 +986,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T19:42:29Z",
+                  "at": "2026-12-16T20:45:34Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -957,7 +1000,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -975,7 +1018,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 8777,
+                "unread_runs": 8804,
                 "upper": null,
                 "value": 0
               },
@@ -1001,7 +1044,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1019,7 +1062,7 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 8777,
+                "unread_runs": 8804,
                 "upper": null,
                 "value": 0
               },
@@ -1045,7 +1088,7 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1063,7 +1106,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 8777,
+                "unread_runs": 8804,
                 "upper": null,
                 "value": 0
               },
@@ -1073,7 +1116,7 @@
               "provider": {
                 "detail": {},
                 "provider": "ubicloud",
-                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "reason": "UBICLOUD_API_TOKEN belongs to victron-venus, so it cannot cross-check open-ott-play",
                 "source": {
                   "at": null,
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
@@ -1089,7 +1132,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 8777,
+              "unread_runs": 8804,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1102,36 +1145,37 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 8777
+          "unread_runs": 8804
         },
         "victron-venus": {
-          "api_calls": 3956,
+          "api_calls": 269,
           "applied": false,
           "complete": false,
           "coverage": {
             "bounds": {
-              "blacksmith": 985904,
-              "sengi": 454458,
-              "ubicloud": 969484.8
+              "blacksmith": 996772,
+              "sengi": 459474,
+              "ubicloud": 980185.6
             },
             "complete": false,
             "cursor": {
               "after": [
-                "2026-12-04T04:29:07Z",
-                "victron-venus/dbus-esphome-grid-sensor",
-                "47266901245"
+                "2026-12-04T08:41:02Z",
+                "victron-venus/esphome-emporia-vue2-ethernet",
+                "47299677885"
               ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 18929
+              "unread_runs": 19138
             },
-            "in_flight_runs": 40,
-            "read_runs": 4441,
-            "read_this_pass": 848,
+            "in_flight_runs": 20,
+            "read_runs": 4449,
+            "read_this_pass": 8,
+            "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 18929,
+            "unread_runs": 19138,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-16T19:14:26Z"
+              "until": "2026-12-16T20:38:44Z"
             }
           },
           "cross_check": [
@@ -1153,8 +1197,8 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
-              "upper": 985904
+              "unread_runs": 19138,
+              "upper": 996772
             },
             {
               "agreement": "unverified",
@@ -1174,7 +1218,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "upper": null
             },
             {
@@ -1195,29 +1239,29 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 18929,
-              "upper": 454458
+              "unread_runs": 19138,
+              "upper": 459474
             },
             {
-              "agreement": "unverified",
-              "decided_by": null,
-              "decision": "hold",
-              "delta": null,
+              "agreement": "floor",
+              "decided_by": "provider",
+              "decision": "block",
+              "delta": 874.4,
               "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
-              "endpoint": null,
+              "endpoint": "https://api.ubicloud.com/project/pjdtvfzf7v126k6vah4f5ax5td/billing/invoice/current",
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
               "github": 320.0,
-              "preferred": "job-records",
+              "preferred": "provider",
               "provider": "ubicloud",
-              "provider_used": null,
-              "read_at": null,
-              "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
-              "status": "unverified",
+              "provider_used": 1194.4,
+              "read_at": "2026-12-16T20:31:25Z",
+              "reason": "",
+              "status": "read",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
-              "upper": 969484.8
+              "unread_runs": 19138,
+              "upper": 980185.6
             },
             {
               "agreement": "agree",
@@ -1226,18 +1270,18 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 194055.0,
+              "free_minutes_excluded": 195373.0,
               "free_repositories_excluded": 28,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-16T19:02:08Z",
+              "read_at": "2026-12-16T20:31:24Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "upper": null
             }
           ],
@@ -1254,260 +1298,36 @@
               },
               "value": "exhausted",
               "writes": 0
+            },
+            {
+              "action": "held",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "162 of 3000 credits measured, 5.40% of the credits allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "exhausted",
+              "writes": 0
+            },
+            {
+              "action": "block",
+              "dry_run": true,
+              "lever": "CI_RUNNER_UBICLOUD_BUDGET",
+              "provider": "ubicloud",
+              "reason": "1194.4 of 1250 minutes measured, 95.55% of the minutes allowance, at or over the 90.0% threshold; the provider reports 1194.4 minutes (95.55%) against 320.0 minutes (25.60%) from GitHub's job records, and a provider that counts more stands the tier down; that figure is a floor, because 19138 run(s) of this month are unread, so the spend is at least this and a block from it can only be early",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "exhausted",
+              "writes": 0
             }
           ],
-          "failed_runs": [
-            {
-              "reason": "GET /repos/victron-venus/inverter-dashboard/actions/runs/47271659223/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/inverter-dashboard",
-              "run": "47271659223"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47274867004/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47274867004"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-event-log/actions/runs/47278175675/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-event-log",
-              "run": "47278175675"
-            },
-            {
-              "reason": "GET /repos/victron-venus/venus-os-observability/actions/runs/47279692311/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/venus-os-observability",
-              "run": "47279692311"
-            },
-            {
-              "reason": "GET /repos/victron-venus/inverter-dashboard-go/actions/runs/47280155034/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/inverter-dashboard-go",
-              "run": "47280155034"
-            },
-            {
-              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47280193123/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/victron-venus.github.io",
-              "run": "47280193123"
-            },
-            {
-              "reason": "GET /repos/victron-venus/integration-tests/actions/runs/47280250792/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/integration-tests",
-              "run": "47280250792"
-            },
-            {
-              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47280436778/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/victron-venus.github.io",
-              "run": "47280436778"
-            },
-            {
-              "reason": "GET /repos/victron-venus/inverter-dashboard-vue/actions/runs/47280490290/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/inverter-dashboard-vue",
-              "run": "47280490290"
-            },
-            {
-              "reason": "GET /repos/victron-venus/victron-venus.github.io/actions/runs/47299593475/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/victron-venus.github.io",
-              "run": "47299593475"
-            },
-            {
-              "reason": "GET /repos/victron-venus/esphome-emporia-vue2-ethernet/actions/runs/47299677885/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/esphome-emporia-vue2-ethernet",
-              "run": "47299677885"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321061908/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321061908"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321061916/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321061916"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062094/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062094"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062136/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062136"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062163/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062163"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062196/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062196"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062239/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062239"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321062779/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321062779"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321072355/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321072355"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321074075/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321074075"
-            },
-            {
-              "reason": "GET /repos/victron-venus/.github/actions/runs/47321074078/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/.github",
-              "run": "47321074078"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321074608/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321074608"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079078/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321079078"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079166/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321079166"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079912/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321079912"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321079930/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321079930"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080114/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321080114"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080126/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321080126"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321080198/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321080198"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321086118/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321086118"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321089388/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321089388"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321089532/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321089532"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321092380/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321092380"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321098183/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321098183"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321101849/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321101849"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321133778/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321133778"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321142902/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321142902"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321145182/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321145182"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321145762/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321145762"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321146308/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321146308"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321146539/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321146539"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321150124/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321150124"
-            },
-            {
-              "reason": "GET /repos/victron-venus/SetupHelper/actions/runs/47321154157/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/SetupHelper",
-              "run": "47321154157"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321159314/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321159314"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321159836/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321159836"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160090/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321160090"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160124/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321160124"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160179/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321160179"
-            },
-            {
-              "reason": "GET /repos/victron-venus/dbus-emporia-vue/actions/runs/47321160301/jobs?per_page=100&filter=all: HTTP 403 {",
-              "repository": "victron-venus/dbus-emporia-vue",
-              "run": "47321160301"
-            }
-          ],
+          "failed_runs": [],
           "providers": {
             "blacksmith": {
               "agreement": "unverified",
@@ -1522,8 +1342,8 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18929,
-                "upper": 985904,
+                "unread_runs": 19138,
+                "upper": 996772,
                 "value": 1596
               },
               "jobs": 226,
@@ -1548,9 +1368,9 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "unweighted_minutes": 798,
-              "upper": 985904,
+              "upper": 996772,
               "used": 1596
             },
             "github-hosted": {
@@ -1575,7 +1395,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 194055.0,
+                  "free_minutes_excluded": 195373.0,
                   "free_repositories_excluded": 28,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -1585,7 +1405,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-16T19:02:08Z",
+                  "at": "2026-12-16T20:31:24Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -1599,7 +1419,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1617,7 +1437,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 18929,
+                "unread_runs": 19138,
                 "upper": null,
                 "value": 0
               },
@@ -1643,7 +1463,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1661,8 +1481,8 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 18929,
-                "upper": 454458,
+                "unread_runs": 19138,
+                "upper": 459474,
                 "value": 162
               },
               "jobs": 18,
@@ -1687,53 +1507,93 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "unweighted_minutes": 81,
-              "upper": 454458,
+              "upper": 459474,
               "used": 162
             },
             "ubicloud": {
-              "agreement": "unverified",
+              "agreement": "floor",
               "allowance": 1250,
-              "decided_by": null,
-              "decided_percent": 25.6,
-              "decided_used": 320.0,
-              "decision": "hold",
-              "delta": null,
+              "decided_by": "provider",
+              "decided_percent": 95.55,
+              "decided_used": 1194.4,
+              "decision": "block",
+              "delta": 874.4,
               "figure": {
-                "basis": "job-records",
-                "complete": false,
+                "basis": "provider",
+                "complete": true,
                 "unit": "minutes",
-                "unread": true,
-                "unread_runs": 18929,
-                "upper": 969484.8,
-                "value": 320.0
+                "unread": false,
+                "unread_runs": 0,
+                "upper": null,
+                "value": 1194.4
               },
               "jobs": 18,
               "last_job": "2026-12-16T13:42:00Z",
               "percent": 25.6,
               "provider": {
-                "detail": {},
+                "detail": {
+                  "invoice": {
+                    "charge_amount_cents": 0,
+                    "charge_currency": "usd",
+                    "credit": 1.493,
+                    "discount": 0,
+                    "item_cost": 1.493,
+                    "runner_cost": 1.493,
+                    "runner_items": 8,
+                    "spent_usd": 1.493,
+                    "status": "current",
+                    "subtotal": 1.493,
+                    "tax": 0,
+                    "total": 0.0
+                  },
+                  "limits": {},
+                  "project": "pjdtvfzf7v126k6vah4f5ax5td",
+                  "rates": {
+                    "premium-2": {
+                      "minutes": 36.0,
+                      "source": "invoice",
+                      "weight": 1.6
+                    },
+                    "premium-4": {
+                      "minutes": 249.0,
+                      "source": "invoice",
+                      "weight": 3.2
+                    },
+                    "standard-4": {
+                      "minutes": 170.0,
+                      "source": "invoice",
+                      "weight": 2.0
+                    }
+                  },
+                  "sizes": {
+                    "premium-2": 36.0,
+                    "premium-4": 249.0,
+                    "standard-4": 170.0
+                  },
+                  "unplaced_sizes": []
+                },
                 "provider": "ubicloud",
-                "reason": "UBICLOUD_ACCOUNT is unset, so this pass cannot say which account UBICLOUD_API_TOKEN measures and does not guess",
+                "reason": "",
                 "source": {
-                  "at": null,
+                  "at": "2026-12-16T20:31:25Z",
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
-                  "endpoint": null,
+                  "endpoint": "https://api.ubicloud.com/project/pjdtvfzf7v126k6vah4f5ax5td/billing/invoice/current",
                   "kind": "http"
                 },
-                "status": "unverified",
+                "status": "read",
                 "unit": "minutes",
-                "used": null
+                "used": 1194.4
               },
-              "provider_percent": null,
-              "provider_used": null,
+              "provider_percent": 95.55,
+              "provider_used": 1194.4,
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 18929,
+              "unread_runs": 19138,
               "unweighted_minutes": 100,
-              "upper": 969484.8,
+              "upper": 980185.6,
               "used": 320.0
             }
           },
@@ -1744,7 +1604,7 @@
           },
           "unmetered": [],
           "unread_levers": [],
-          "unread_runs": 18929
+          "unread_runs": 19138
         }
       }
     }
