@@ -268,6 +268,23 @@ class Failure(Exception):
     """A measurement or a write that cannot be completed or cannot be trusted."""
 
 
+class RateLimited(Failure):
+    """The API refused every further call until its window resets.
+
+    A refusal is not a slow answer, and waiting inside a pass for it is worse
+    than stopping: the pass holds no state a sleep can protect, the cache already
+    carries what it read, and a scheduled job that sits silent for an hour looks
+    exactly like a hung pass. So the pass stops the way it stops at its own API
+    budget — cleanly, with the runs it did not reach named — and says how long the
+    window asks a caller to wait.
+    """
+
+    def __init__(self, wait_seconds, detail):
+        self.wait_seconds = max(0, int(wait_seconds))
+        self.detail = detail
+        super().__init__("%s; the window reopens in %ds" % (detail, self.wait_seconds))
+
+
 def ledger_path(value):
     """A ledger path this tool is allowed to touch.
 
@@ -1109,16 +1126,19 @@ class Client:
                 detail = error.read().decode("utf-8", "replace")[:400]
                 remaining = error.headers.get("x-ratelimit-remaining", "")
                 reset = error.headers.get("x-ratelimit-reset", "")
-                # A secondary limit or an exhausted hour is a pause, not a
-                # failure: waiting once to the published reset is cheaper than a
-                # half-measured month. A second refusal is a real failure.
-                if error.code in (403, 429) and remaining.strip() == "0" \
-                        and reset.isdigit() and attempt == 1:
-                    wait = max(0, int(reset) - int(time.time())) + 5
-                    print("::warning title=Rate limited::waiting %ds for the API's next window"
-                          % wait)
-                    time.sleep(min(wait, 3600))
-                    continue
+                retry_after = error.headers.get("retry-after", "")
+                # A refused window is a stop, not a slow answer. The primary
+                # budget publishes when it reopens; a secondary limit does not,
+                # so its own `Retry-After` is used and "an hour" is assumed only
+                # when the refusal names no figure at all.
+                exhausted = remaining.strip() == "0" and reset.isdigit()
+                secondary = "rate limit" in detail.lower() or "abuse" in detail.lower()
+                if error.code in (403, 429) and (exhausted or secondary):
+                    wait = int(reset) - int(time.time()) + 5 if exhausted else 0
+                    if retry_after.isdigit():
+                        wait = int(retry_after)
+                    raise RateLimited(wait, "%s %s: HTTP %s %s"
+                                      % (method, path, error.code, detail)) from error
                 raise Failure("%s %s: HTTP %s %s" % (method, path, error.code, detail)) from error
         raise Failure("%s %s: still rate limited after waiting" % (method, path))
 
@@ -1453,6 +1473,7 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
     limit = api_budget - READ_RESERVE if api_budget > READ_RESERVE else api_budget
     batch = max(1, int(workers))
     index, blocked, read_this_pass = start, None, 0
+    rate_limited = None
     while index < len(work) and client.calls < limit:
         chunk = work[index:index + batch]
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
@@ -1462,6 +1483,17 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
             for position, item, future in futures:
                 try:
                     run_id, entry = future.result()
+                except RateLimited as refusal:
+                    # Refused by the API, not by our own budget: stop the pass
+                    # here, exactly as the ceiling stops it, and say how long the
+                    # window asks a caller to wait. Sleeping inside the pass would
+                    # look like a hang and would still spend the same window.
+                    blocked = position if blocked is None else blocked
+                    rate_limited = refusal
+                    print("::warning title=Rate limited::%s; stopped this pass at %s run %s. "
+                          "The cursor keeps the position and the next pass resumes there."
+                          % (refusal, item["repository"], item["run"].get("id")))
+                    break
                 except Exception as error:  # one unreadable run is not the month
                     if blocked is None:
                         blocked = position
@@ -1475,6 +1507,13 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
                     continue
                 cache.setdefault(item["repository"], {})[run_id] = entry
                 read_this_pass += 1
+        if rate_limited is not None:
+            # The refusal is not this run's failure: every call after it would be
+            # refused too, so the pass stops in front of the run it could not read.
+            failed.append({"repository": item["repository"],
+                           "run": str(item["run"].get("id")),
+                           "reason": "rate limit: %s" % str(rate_limited).splitlines()[0][:200]})
+            break
         index += len(chunk)
     # Everything from the first run this pass could not read is still unread, and
     # the cursor stops in front of it: a run that failed is not a run that is done.
@@ -1497,6 +1536,10 @@ def measure_account(client, *, threshold_percent, since, cache, allowances,  # N
                 "read_runs": read_runs(cache, repositories, since=since, until=until),
                 "read_this_pass": read_this_pass,
                 "truncated_repositories": truncated[:50],
+                "stopped": ({"reason": "rate-limit",
+                             "wait_seconds": rate_limited.wait_seconds,
+                             "detail": str(rate_limited).splitlines()[0][:300]}
+                            if rate_limited is not None else None),
                 "window": {"since": since, "until": until or _answered()},
                 "cursor": next_cursor,
                 "bounds": bounds}
