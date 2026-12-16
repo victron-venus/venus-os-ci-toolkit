@@ -1,6 +1,7 @@
 """Hold the allowance arithmetic and the lever writes to their published rates."""
 
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -42,9 +43,26 @@ class FamilyTests(unittest.TestCase):
         self.assertEqual(budget.family("windows-2025"), ("github-hosted", 2))
         self.assertEqual(budget.family("macos-15-intel"), ("github-hosted", 10))
 
-    def test_the_other_managed_pools_cost_one_minute_a_minute(self):
-        self.assertEqual(budget.family("blacksmith-4vcpu-ubuntu-2604"), ("blacksmith", 1))
+    def test_blacksmith_costs_half_its_vcpu_count_like_ubicloud(self):
+        # Blacksmith bills $0.004 a minute at 2 vCPU and $0.008 at 4, so a 4-vCPU
+        # minute consumes two of the 2-vCPU minutes its 3,000-minute allowance
+        # counts. Counting it as one was a wrong number, not a cautious one.
+        self.assertEqual(budget.family("blacksmith-2vcpu-ubuntu-2604"), ("blacksmith", 1))
+        self.assertEqual(budget.family("blacksmith-4vcpu-ubuntu-2604"), ("blacksmith", 2))
+        self.assertEqual(budget.family("blacksmith-8vcpu-ubuntu-2604"), ("blacksmith", 4))
+        self.assertEqual(budget.family("blacksmith-16vcpu-ubuntu-2604"), ("blacksmith", 8))
         self.assertEqual(budget.family("runcloud-arm64-h7"), ("runcloud", 1))
+
+    def test_a_flex_scheduled_blacksmith_label_still_names_its_size(self):
+        # `;scheduling=flex` is a discount on the bill, not a different machine.
+        self.assertEqual(budget.family("blacksmith-4vcpu-ubuntu-2604;scheduling=flex"),
+                         ("blacksmith", 2))
+
+    def test_a_blacksmith_label_without_a_published_size_fails_loudly(self):
+        with self.assertRaises(budget.Failure):
+            budget.family("blacksmith-48vcpu-ubuntu-2604")
+        with self.assertRaises(budget.Failure):
+            budget.family("blacksmith-macos-m4")
 
     def test_a_label_that_names_no_budgeted_provider_is_not_folded_into_one(self):
         # Counting an unknown pool as somebody else's spend would block the wrong
@@ -672,6 +690,32 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("sengi", document["months"]["2026-11"]["accounts"]["victron-venus"]["providers"])
 
 
+class CacheTests(unittest.TestCase):
+    """A cost computed with a superseded multiplier must not survive the fix."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        self.addCleanup(self.temporary.cleanup)
+        self.path = Path(self.temporary.name) / "cache.json"
+
+    def test_a_missing_cache_measures_everything_again(self):
+        self.assertEqual(budget.cache_read(self.path), {})
+        self.assertEqual(budget.cache_read(""), {})
+
+    def test_a_cache_written_under_another_arithmetic_is_discarded(self):
+        # The v1 file was a bare mapping of repositories with no version at all.
+        self.path.write_text(json.dumps({"victron-venus/a": {"1": {"cost": {"sengi": 4}}}}))
+        self.assertEqual(budget.cache_read(self.path), {})
+        self.path.write_text(json.dumps({"schema": 1, "repos": {"victron-venus/a": {}}}))
+        self.assertEqual(budget.cache_read(self.path), {})
+
+    def test_a_cache_round_trips_at_the_current_arithmetic(self):
+        cache = {"victron-venus/a": {"1": {"cost": {"sengi": 4}, "private": False}}}
+        budget.cache_write(self.path, cache)
+        self.assertEqual(budget.cache_read(self.path), cache)
+        self.assertEqual(json.loads(self.path.read_text())["schema"], budget.CACHE_SCHEMA)
+
+
 class ScopeTests(unittest.TestCase):
     def test_an_organisation_writes_at_two_levels_and_a_person_at_one(self):
         self.assertEqual(budget.scope_for(FakeClient([], {}, {}), "victron-venus"),
@@ -838,11 +882,10 @@ class ProviderReadingTests(unittest.TestCase):
             if source["kind"] == "none":
                 self.assertTrue(source.get("reason"), tier)
 
-    def test_the_hosted_tier_names_the_withdrawn_endpoint_rather_than_guessing(self):
-        reading = budget.provider_reading("github-hosted", "victron-venus", environ={})
-        self.assertEqual(reading["status"], "unverified")
-        self.assertIn("HTTP 410", reading["reason"])
-        self.assertIn("billing/usage", reading["source"]["documented"])
+    def test_the_hosted_tier_reads_the_documented_report_not_the_withdrawn_endpoint(self):
+        self.assertEqual(budget.PROVIDER_SOURCES["github-hosted"]["kind"], "github")
+        self.assertIn("billing/usage",
+                      budget.PROVIDER_SOURCES["github-hosted"]["documented"])
 
     def test_a_missing_blacksmith_credential_is_unverified_with_where_to_mint_one(self):
         reading = budget.provider_reading("blacksmith", "victron-venus",
@@ -850,6 +893,135 @@ class ProviderReadingTests(unittest.TestCase):
         self.assertEqual(reading["status"], "unverified")
         self.assertIn("BLACKSMITH_ORG_TOKEN", reading["reason"])
         self.assertIn("org-token create", reading["reason"])
+
+
+class HostedReportTests(unittest.TestCase):
+    """The hosted tier's own count, restricted to the repositories that are billed."""
+
+    def report(self, items):
+        return {"usageItems": items}
+
+    def test_only_private_repositories_are_counted_and_the_free_part_is_named(self):
+        # A public repository's standard minutes are free and unlimited: GitHub
+        # discounts them to zero and they never touch the included allowance.
+        items = [
+            {"sku": "Actions Linux", "unitType": "Minutes", "quantity": 400,
+             "repositoryName": "victron-venus/dbus-pump", "netAmount": 0.0},
+            {"sku": "Actions Linux", "unitType": "Minutes", "quantity": 120,
+             "repositoryName": "victron-venus/inverter-control", "netAmount": 0.0},
+            {"sku": "Actions Windows", "unitType": "Minutes", "quantity": 30,
+             "repositoryName": "victron-venus/inverter-control", "netAmount": 0.0},
+            {"sku": "Actions macOS 3-core", "unitType": "Minutes", "quantity": 5,
+             "repositoryName": "victron-venus/inverter-control", "netAmount": 0.0},
+            {"sku": "Actions storage", "unitType": "GigabyteHours", "quantity": 900,
+             "repositoryName": "victron-venus/inverter-control", "netAmount": 0.0},
+        ]
+        minutes, by_sku, free, repositories, unknown = budget.hosted_minutes(
+            items, {"inverter-control"})
+        self.assertEqual(minutes, 120 + 60 + 50)
+        self.assertEqual(by_sku, {"Actions Linux": 120.0, "Actions Windows": 30.0,
+                                  "Actions macOS 3-core": 5.0})
+        self.assertEqual(free, 400.0)
+        self.assertEqual(repositories, {"dbus-pump"})
+        self.assertEqual(unknown, set())
+
+    def test_a_sku_whose_multiplier_is_not_published_is_refused(self):
+        items = [{"sku": "Actions Linux 4-core", "unitType": "Minutes", "quantity": 10,
+                  "repositoryName": "victron-venus/inverter-control"}]
+        minutes, _by_sku, _free, _repositories, unknown = budget.hosted_minutes(
+            items, {"inverter-control"})
+        self.assertEqual(minutes, 0)
+        self.assertEqual(unknown, {"Actions Linux 4-core"})
+
+    def test_the_report_is_read_for_the_month_and_for_a_user_account_too(self):
+        class Client:
+            def __init__(self):
+                self.read = []
+
+            def request(self, method, path, payload=None):
+                self.read.append(path)
+                return {"usageItems": [
+                    {"sku": "Actions Linux", "unitType": "Minutes", "quantity": 90,
+                     "repositoryName": "speeddial-private"}]}
+
+        client = Client()
+        reading = budget.github_hosted_reading(client, "4alvit", "user", {"speeddial-private"})
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 90.0)
+        self.assertIn("/users/4alvit/settings/billing/usage", client.read[0])
+        self.assertIn("year=", client.read[0])
+        self.assertIn("month=", client.read[0])
+        self.assertEqual(reading["detail"]["private_repositories"], 1)
+
+    def test_a_refused_report_is_unverified_with_the_status_it_got(self):
+        class Client:
+            def request(self, method, path, payload=None):
+                raise budget.Failure("GET %s: HTTP 403 Resource not accessible" % path)
+
+        reading = budget.github_hosted_reading(Client(), "victron-venus", "org", set())
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("403", reading["reason"])
+        self.assertIn("/organizations/victron-venus/settings/billing/usage",
+                      reading["source"]["endpoint"])
+
+    def test_the_pass_reads_it_with_its_own_client_and_the_account_it_measures(self):
+        class Client:
+            def request(self, method, path, payload=None):
+                return {"usageItems": []}
+
+        reading = budget.provider_reading(
+            "github-hosted", "victron-venus", environ={}, client=Client(), kind="org",
+            private_repositories={"inverter-control"})
+        self.assertEqual(reading["status"], "read")
+        self.assertEqual(reading["used"], 0.0)
+
+    def test_without_a_client_it_says_so_rather_than_measuring_nothing(self):
+        reading = budget.provider_reading("github-hosted", "victron-venus", environ={})
+        self.assertEqual(reading["status"], "unverified")
+        self.assertIn("no GitHub client", reading["reason"])
+
+
+class DivergenceTests(unittest.TestCase):
+    """Two readers this far apart mean one of them is broken, not that the month is fine."""
+
+    def reports(self, github, provider_used, decision="hold"):
+        verdicts = budget.verdicts_from(
+            {"sengi": github}, {"sengi": 0}, 90.0,
+            readings={"sengi": {"provider": "sengi", "status": "read", "used": provider_used,
+                                "unit": "credits", "source": {}, "reason": "", "detail": {}}})
+        return {"victron-venus": {"providers": verdicts,
+                                  "cross_check": budget.cross_check(verdicts)}}
+
+    def test_a_factor_of_two_or_more_is_reported_even_under_the_threshold(self):
+        rows = budget.divergences(self.reports(10, 25))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["provider"], "sengi")
+        self.assertEqual(rows[0]["factor"], 2.5)
+        self.assertEqual(rows[0]["decision"], "hold")
+
+    def test_a_margin_inside_the_factor_is_left_to_the_agreement_column(self):
+        self.assertEqual(budget.divergences(self.reports(100, 190)), [])
+        self.assertEqual(budget.divergences(self.reports(100, 200))[0]["factor"], 2.0)
+
+    def test_nothing_against_a_count_is_the_widest_disagreement_there_is(self):
+        rows = budget.divergences(self.reports(0, 1300))
+        self.assertIsNone(rows[0]["factor"])
+        printed = io.StringIO()
+        with unittest.mock.patch.object(budget.sys, "stdout", printed):
+            with self.assertRaises(budget.Failure) as caught:
+                budget._refuse_divergence(rows)
+        self.assertIn("nothing here against a count there", printed.getvalue())
+        self.assertIn("more than 2x apart", str(caught.exception))
+
+    def test_two_silent_readers_disagree_about_nothing(self):
+        self.assertEqual(budget.divergences(self.reports(0, 0)), [])
+
+    def test_an_unverified_provider_is_not_a_divergence(self):
+        verdicts = budget.verdicts_from({"sengi": 900}, {"sengi": 0}, 90.0,
+                                        readings={"sengi": budget.sengi_reading()})
+        reports = {"victron-venus": {"providers": verdicts,
+                                     "cross_check": budget.cross_check(verdicts)}}
+        self.assertEqual(budget.divergences(reports), [])
 
 
 class MostRestrictiveTests(unittest.TestCase):

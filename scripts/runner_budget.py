@@ -66,6 +66,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = 1
+# The cache stores what one run cost, so a change to the weights or to the cost
+# arithmetic makes every cached entry wrong. It carries its own version for that
+# reason: a corrected multiplier must never be masked by a stale measurement.
+CACHE_SCHEMA = 2
 LEDGER = "runner-budget.json"
 
 # What each allowance is written in. A sengi credit is one Basic 2-vCPU minute;
@@ -112,6 +116,9 @@ PROVIDERS = ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud")
 # from there. Premium is $0.003 against Basic's $0.001 at the same size, so it
 # costs three times as much and therefore three credits a minute.
 SENGI_WEIGHT = {"basic": {"2": 1, "4": 2, "8": 4}, "premium": {"2": 3, "4": 6, "8": 12}}
+# Blacksmith bills $0.004 a minute at 2 vCPU and $0.008 at 4 — linear in vCPU, so
+# a size costs half its vCPU count in the 2-vCPU minutes the allowance counts.
+BLACKSMITH_WEIGHT = {"2": 1, "4": 2, "8": 4, "16": 8, "32": 16}
 # Ubicloud bills $0.00125 a minute at 2 vCPU, $0.0025 at 4 and $0.005 at 8: linear
 # in vCPU, so a size costs half its vCPU count in 2-vCPU minutes. Its premium
 # machines bill 1.6 times the standard rate but keep the `ubicloud-standard-*`
@@ -122,7 +129,11 @@ UBICLOUD_WEIGHT = {"2": 1, "4": 2, "8": 4, "16": 8, "30": 15}
 HOSTED_WEIGHT = {"windows": 2, "macos": 10}
 SENGI = re.compile(r"sengi-(basic|premium)-(\d+)(?:-[a-z0-9][a-z0-9.-]*)?\Z")
 UBICLOUD = re.compile(r"ubicloud-standard-(\d+)(?:-arm)?(?:-ubuntu-\d+)?\Z")
-BLACKSMITH = re.compile(r"blacksmith-[a-z0-9][a-z0-9.-]*\Z")
+BLACKSMITH = re.compile(r"blacksmith-(\d+)vcpu-[a-z0-9][a-z0-9.;=-]*\Z")
+# Any other Blacksmith machine — macOS, an ARM class, a size nobody published — is
+# a machine this pass cannot price, which is a defect to report rather than a pool
+# to leave out of the month.
+BLACKSMITH_ANY = re.compile(r"blacksmith-[a-z0-9][a-z0-9.;=-]*\Z")
 RUNCLOUD = re.compile(r"runcloud-[a-z0-9][a-z0-9.-]*\Z")
 HOSTED = re.compile(r"(ubuntu|windows|macos)-[a-z0-9][a-z0-9.-]*\Z")
 
@@ -164,14 +175,9 @@ PROVIDER_SOURCES = {
     # allowance this pass does not have, so a minute count has nothing to be
     # compared against.
     "github-hosted": {
-        "kind": "none",
+        "kind": "github",
         "documented": "https://docs.github.com/en/rest/billing/usage",
-        "reason": "GitHub's per-product actions billing endpoint was withdrawn and now answers "
-                  "HTTP 410 `This endpoint has been moved`; its documented replacement, "
-                  "GET /organizations/{org}/settings/billing/usage, reports free "
-                  "public-repository minutes as ordinary rows discounted to zero (152,403 "
-                  "Linux minutes at a net of $0.00 on victron-venus in December 2026), so it "
-                  "cannot separate billed minutes from free ones yet",
+        "env": "GH_TOKEN",
     },
     "runcloud": {
         "kind": "none",
@@ -193,6 +199,11 @@ BLACKSMITH_USAGE = "blacksmith usage --format json"
 BEARER = "Bearer "
 UBICLOUD_FAMILY = re.compile(r"standard-(\d+)(?:-arm)?\Z")
 DEFAULT_UBICLOUD_API = "https://api.ubicloud.com"
+# Two readers of the same month may differ at the edges — a job GitHub recorded and
+# the provider rounded differently — but a factor this wide means one of them is
+# reading the wrong thing, so the pass says so and fails rather than publishing a
+# pair of numbers nobody should trust.
+DIVERGENCE = 2.0
 # The names `blacksmith usage` documents its totals under. The CLI's JSON is not
 # documented field by field, so the pass reads the totals it names and declares
 # `unverified` rather than guessing when none of them is there.
@@ -245,8 +256,16 @@ def family(label):
         if weight is None:
             raise Failure("ubicloud label names no published size: %s" % label)
         return "ubicloud", weight
-    if BLACKSMITH.match(label):
-        return "blacksmith", 1
+    match = BLACKSMITH.match(label)
+    if match:
+        weight = BLACKSMITH_WEIGHT.get(match.group(1))
+        # A label that names a machine without a published size is a defect, not a
+        # machine to guess at: charging a 16-vCPU month as one minute would hide it.
+        if weight is None:
+            raise Failure("blacksmith label names no published size: %s" % label)
+        return "blacksmith", weight
+    if BLACKSMITH_ANY.match(label):
+        raise Failure("blacksmith label names no published size: %s" % label)
     if RUNCLOUD.match(label):
         return "runcloud", 1
     match = HOSTED.match(label)
@@ -312,6 +331,53 @@ def _answered(at=None):
     return at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def hosted_weight(sku):
+    """What one billing minute of a hosted SKU costs, or None when that is unpublished.
+
+    GitHub's included minutes are charged by operating system — Linux once,
+    Windows twice, macOS ten times — and a larger-runner SKU carries a multiplier
+    this module does not have, so it is refused rather than counted as a Linux
+    minute.
+    """
+    name = str(sku or "").strip().lower()
+    if "macos" in name:
+        return HOSTED_WEIGHT["macos"]
+    if "windows" in name:
+        return HOSTED_WEIGHT["windows"]
+    if "linux" in name and "core" not in name:
+        return 1
+    return None
+
+
+def hosted_minutes(items, private_names):
+    """The month's hosted minutes for private repositories, and the free part left out.
+
+    A public repository's standard minutes are free and unlimited: GitHub discounts
+    them to zero and they never touch the included allowance, so counting them
+    would stand the rung down for spending nothing. The report names a repository
+    but not its visibility, so the visibility is the one this pass already read
+    from the repository listing.
+    """
+    minutes, by_sku, free_minutes, free_repositories = 0.0, {}, 0.0, set()
+    unknown = set()
+    for item in items:
+        if str(item.get("unitType") or "").strip().lower() != "minutes":
+            continue
+        name = str(item.get("repositoryName") or "").split("/")[-1]
+        quantity = float(item.get("quantity") or 0)
+        if name not in private_names:
+            free_minutes += quantity
+            free_repositories.add(name or "(no repository)")
+            continue
+        weight = hosted_weight(item.get("sku"))
+        if weight is None:
+            unknown.add(str(item.get("sku") or "(none)"))
+            continue
+        minutes += quantity * weight
+        by_sku[str(item.get("sku"))] = round(by_sku.get(str(item.get("sku")), 0) + quantity, 2)
+    return minutes, by_sku, free_minutes, free_repositories, unknown
+
+
 def ubicloud_minutes(invoice):
     """The billed runner minutes a Ubicloud invoice reports, in allowance units.
 
@@ -334,6 +400,44 @@ def ubicloud_minutes(invoice):
         minutes += billed * (int(match.group(1)) / 2.0)
         sizes[size] = round(sizes.get(size, 0) + billed, 2)
     return minutes, sizes, unplaced
+
+
+def github_hosted_reading(client, account, kind, private_names, *, at=None, month=None):
+    """This month's hosted minutes GitHub itself reports for private repositories.
+
+    The per-product endpoint (`/orgs/{org}/settings/billing/actions`) was withdrawn
+    and answers HTTP 410; the documented replacement is the billing usage report,
+    which is read with the pass's own token and filtered by `year` and `month`
+    because the unfiltered form carries one arbitrary repository per row rather
+    than a breakdown.
+    """
+    period = month or month_of()
+    year, _, number = period.partition("-")
+    path = ("/organizations/%s/settings/billing/usage" if kind == "org"
+            else "/users/%s/settings/billing/usage") % account
+    path += "?year=%s&month=%d" % (year, int(number))
+    try:
+        payload = client.request("GET", path)
+    except Failure as error:
+        return unverified("github-hosted", "the billing usage report answered: %s" % error,
+                          endpoint=path)
+    items = payload.get("usageItems") or []
+    minutes, by_sku, free_minutes, free_repositories, unknown = hosted_minutes(items,
+                                                                              private_names)
+    if unknown and not minutes:
+        return unverified("github-hosted", "the report carries minute SKUs whose multiplier is "
+                                           "not published: %s" % ", ".join(sorted(unknown)),
+                          endpoint=path, detail={"unknown_skus": sorted(unknown)})
+    return {"provider": "github-hosted", "status": "read", "used": round(minutes, 2),
+            "unit": ALLOWANCES["github-hosted"]["unit"],
+            "source": {"kind": "github", "documented": PROVIDER_SOURCES["github-hosted"]["documented"],
+                       "endpoint": path, "at": _answered(at)},
+            "reason": "",
+            "detail": {"skus": by_sku, "period": period,
+                       "private_repositories": len(private_names),
+                       "free_minutes_excluded": round(free_minutes, 2),
+                       "free_repositories_excluded": len(free_repositories),
+                       "unknown_skus": sorted(unknown)}}
 
 
 def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=None):
@@ -463,7 +567,8 @@ def sengi_reading():
     return unverified("sengi", PROVIDER_SOURCES["sengi"]["reason"])
 
 
-def provider_reading(provider, account, *, environ=None, at=None, opener=None, run=None):
+def provider_reading(provider, account, *, environ=None, at=None, opener=None, run=None,
+                     client=None, kind="org", private_repositories=()):
     """One tier's own figure for one account, or why there is not one.
 
     A provider token belongs to one project or organisation, so it is only read
@@ -478,6 +583,13 @@ def provider_reading(provider, account, *, environ=None, at=None, opener=None, r
         return unverified(provider, "no provider publishes a usage count for this tier")
     if source["kind"] == "none":
         return sengi_reading() if provider == "sengi" else unverified(provider, source["reason"])
+    if source["kind"] == "github":
+        # The pass's own token reads this one, so there is no provider credential
+        # to pair with an account: the report is the account's by construction.
+        if client is None:
+            return unverified(provider, "no GitHub client, so the billing usage report cannot "
+                                        "be read")
+        return github_hosted_reading(client, account, kind, set(private_repositories), at=at)
     owner = (environ.get(source["owner"]) or "").strip()
     if owner and owner != account:
         return unverified(provider, "%s belongs to %s, so it cannot cross-check %s"
@@ -500,9 +612,12 @@ def provider_reading(provider, account, *, environ=None, at=None, opener=None, r
                             api=environ.get("UBICLOUD_API_URL"))
 
 
-def readings_for(providers, account, **options):
+def readings_for(providers, account, repositories=(), **options):
     """Every provider figure this pass can read for one account, by tier."""
-    return {provider: provider_reading(provider, account, **options) for provider in providers}
+    private = {entry["full_name"].split("/")[-1] for entry in repositories
+               if entry.get("private")}
+    return {provider: provider_reading(provider, account, private_repositories=private,
+                                       **options) for provider in providers}
 
 
 def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, last=None,
@@ -629,6 +744,12 @@ def cross_check(verdicts):
                      "endpoint": source.get("endpoint"),
                      "documented": source.get("documented"),
                      "read_at": source.get("at"),
+                     # What a provider figure left out, so a person can see the
+                     # free usage was excluded on purpose rather than missed.
+                     "free_minutes_excluded": (reading.get("detail") or {}).get(
+                         "free_minutes_excluded"),
+                     "free_repositories_excluded": (reading.get("detail") or {}).get(
+                         "free_repositories_excluded"),
                      "reason": reading.get("reason")})
     order = {"disagree": 0, "unverified": 1, "agree": 2}
     return sorted(rows, key=lambda row: (order.get(row["agreement"], 3), row["provider"]))
@@ -691,6 +812,34 @@ def plan(verdicts, current, scope, providers=PROVIDERS, unread=()):
                          verdict["threshold_percent"], _both_figures(verdict)),
         })
     return planned
+
+
+def divergences(reports):
+    """Tiers whose two figures disagree by a factor, whether or not either blocks.
+
+    A block is a decision; this is a defect. The two are not the same question, so
+    a pair that is comfortably under the threshold and still an order of magnitude
+    apart is reported as loudly as one that crosses.
+    """
+    rows = []
+    for account, report in sorted(reports.items()):
+        units = {name: verdict.get("unit")
+                 for name, verdict in (report.get("providers") or {}).items()}
+        for row in report.get("cross_check") or []:
+            measured, reported = row.get("github"), row.get("provider_used")
+            if row.get("status") != "read" or measured is None or reported is None:
+                continue
+            high, low = max(float(measured), float(reported)), min(float(measured), float(reported))
+            if high <= 0:
+                continue
+            factor = None if low <= 0 else round(high / low, 2)
+            if factor is not None and factor < DIVERGENCE:
+                continue
+            rows.append({"account": account, "provider": row["provider"],
+                         "unit": units.get(row["provider"]),
+                         "github": measured, "provider_used": reported, "factor": factor,
+                         "decision": row.get("decision")})
+    return rows
 
 
 def _both_figures(verdict):
@@ -1126,6 +1275,28 @@ def read_levers(client, scope, providers):
     return current, unread
 
 
+def cache_read(path):
+    """The per-run measurement carried between passes, or nothing after a change.
+
+    A cache written under another arithmetic is discarded rather than reused: the
+    entries are costs, and a cost computed with a superseded multiplier would keep
+    a wrong figure for every run this month without anything looking broken.
+    """
+    if not path or not Path(path).is_file():
+        return {}
+    stored = json.loads(Path(path).read_text())
+    if not isinstance(stored, dict) or stored.get("schema") != CACHE_SCHEMA:
+        print("::notice title=Cached costs discarded::the cache was written under another "
+              "arithmetic, so this pass measures every run again")
+        return {}
+    return stored.get("repos") or {}
+
+
+def cache_write(path, cache):
+    Path(path).write_text(json.dumps({"schema": CACHE_SCHEMA, "repos": cache},
+                                     sort_keys=True) + "\n")
+
+
 def ledger_read(path):
     if not Path(path).is_file():
         return {"schema": SCHEMA, "months": {}}
@@ -1186,9 +1357,7 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
     if options.cache:
         options.cache = str(ledger_path(options.cache))
     document = ledger_read(options.ledger)  # NOSONAR - options.ledger came through ledger_path()
-    cache = {}
-    if options.cache and Path(options.cache).is_file():
-        cache = json.loads(Path(options.cache).read_text())
+    cache = cache_read(options.cache)
     allowances = {provider: dict(entry) for provider, entry in ALLOWANCES.items()}
     for override in options.allowance:
         target, _, value = override.partition("=")
@@ -1219,7 +1388,8 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
                                                         "--no-provider-usage")
                          for provider in providers}
                         if options.no_provider_usage
-                        else readings_for(providers, account))
+                        else readings_for(providers, account, repositories=repositories,
+                                          client=client, kind=scope["kind"]))
             measured = measure_account(
                 client, threshold_percent=options.threshold,
                 since=options.since or month_start(), cache=cache.setdefault(account, {}),
@@ -1245,10 +1415,31 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
         reports[account] = report
 
     if options.cache:
-        Path(options.cache).write_text(json.dumps(cache, sort_keys=True) + "\n")
+        cache_write(options.cache, cache)
     ledger_write(options.ledger, document)  # NOSONAR - confined by ledger_path()
     print(json.dumps(reports, indent=2, sort_keys=True))
+    _refuse_divergence(divergences(reports))
     return 0
+
+
+def _refuse_divergence(rows):
+    """Fail the pass when its two readers are not describing the same month.
+
+    The ledger is written and every block applied before this runs: the figures are
+    published either way, and a wide disagreement means one reader is broken rather
+    than that the month is fine.
+    """
+    for row in rows:
+        print("::error title=Sources disagree::%s %s reads %s %s from GitHub's job records and "
+              "%s %s from the provider (%s)"
+              % (row["account"], row["provider"], row["github"], row["unit"],
+                 row["provider_used"], row["unit"],
+                 "a factor of %.2f apart" % row["factor"] if row["factor"] is not None
+                 else "nothing here against a count there"))
+    if rows:
+        raise Failure("%d tier(s) report figures more than %gx apart: %s"
+                      % (len(rows), DIVERGENCE,
+                         ", ".join("%s %s" % (row["account"], row["provider"]) for row in rows)))
 
 
 if __name__ == "__main__":

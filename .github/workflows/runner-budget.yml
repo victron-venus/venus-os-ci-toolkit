@@ -283,6 +283,10 @@ jobs:
           fi
           python3 scripts/runner_budget.py "${arguments[@]}"
       - name: Publish the ledger
+        # `always()`: a pass that fails after measuring — on two sources that
+        # disagree, which is the case this records — still has to publish what it
+        # read, or the only copy of the evidence is the log.
+        if: ${{ always() }}
         run: bash scripts/publish_runner_budget_ledger.sh "$LEDGER" "$LEDGER_BRANCH"
       - name: Keep this pass's measurement for the next one
         if: ${{ always() }}
@@ -346,6 +350,11 @@ jobs:
                   else:
                       print("* %s: both counts agree (%s %s here, %s %s from the provider)"
                             % (row["provider"], row["github"], unit, row["provider_used"], unit))
+                  if row.get("free_minutes_excluded"):
+                      print("  * %s %s of free public-repository usage in %s repositories is "
+                            "excluded: it is discounted to zero and never touches the allowance"
+                            % (row["free_minutes_excluded"], unit,
+                               row.get("free_repositories_excluded")))
               for entry in report.get("unread_levers", []):
                   print("* could not read `%s`: %s" % (
                       entry["lever"], entry["reason"].splitlines()[0]))

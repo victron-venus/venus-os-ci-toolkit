@@ -59,6 +59,7 @@ else is reported as the disagreement it is, at the top of the summary.
 | --- | --- | --- | --- |
 | Ubicloud | REST (Beta): `GET /project/{project_id}/billing/invoice/current` — month-to-date line items with `resource_type`, `resource_family` (the machine size), `amount`, `duration` and `cost` | `UBICLOUD_API_TOKEN` (project personal access token, created on the project's **Tokens** page in `console.ubicloud.com`) and `UBICLOUD_PROJECT_ID` (`pj…`) | `scripts/runner_budget.py`, weighted by size from `resource_family` |
 | Blacksmith | no HTTP usage API; the CLI is the documented programmatic path — `blacksmith usage --start-time … --format json` ("billable minutes, billing minutes, runtime minutes, estimated cost") | `BLACKSMITH_ORG_TOKEN` (`blacksmith org-token create --label …`, organisation admin only) with the CLI installed on the runner, and `BLACKSMITH_ORG` | the same script, through the CLI |
+| GitHub-hosted | documented REST: `GET /organizations/{org}/settings/billing/usage?year=&month=` (a user account on `/users/{login}/…`) — per-repository, per-SKU minute rows | the pass's own token, `admin:org` or the account owner | the same script, private repositories only — see below |
 | sengi | **nothing**: `api.sengi.run` documents two reads only, the audit log and the team list. Credits, the spending cap and the invoices are dashboard pages | — | nothing to read; the tier is recorded `unverified` |
 
 Three facts about the Ubicloud read that the code depends on:
@@ -104,16 +105,42 @@ on the GitHub figure. Three rules keep that honest:
 - the summary and the ledger state, per tier, which sources were read and whether
   they agreed. An unread provider is a line in the report, not a silence.
 
-GitHub's own hosted minutes are deliberately **not** cross-checked yet. The
-legacy `GET /orgs/{org}/settings/billing/actions` endpoint was withdrawn (it now
-answers `HTTP 410 This endpoint has been moved`), and its documented replacement,
-`GET /organizations/{org}/settings/billing/usage`, reports free public-repository
-usage as ordinary minute rows whose dollars are discounted to zero — on
-`victron-venus` in December 2026 it reported 152,403 Actions Linux minutes with a
-net of `$0.00`, because those repositories are public. Summing that would stand
-the hosted rung down for spending nothing, which is the trap described under
-[what a minute costs](#what-a-minute-costs-per-provider). That check needs a
-figure that separates billed minutes from free ones before it can be added.
+### GitHub-hosted: private repositories only
+
+The per-product endpoint this pass first reached for, `GET
+/orgs/{org}/settings/billing/actions`, no longer exists — it answers `HTTP 410 This
+endpoint has been moved`. The documented replacement is
+`GET /organizations/{org}/settings/billing/usage` (a user account answers on
+`/users/{login}/…`), read with the pass's own token and filtered by `year` and
+`month`: the unfiltered form carries one arbitrary repository per row instead of a
+breakdown, so summing it produces a plausible, wrong answer.
+
+That report includes **free** public-repository minutes as ordinary rows whose
+dollars are discounted to zero — on `victron-venus` in December 2026 it reports
+152,403 Actions Linux minutes at a net of `$0.00`, because those repositories are
+public. Counting them would stand the hosted rung down for spending nothing, which
+is the trap described under [what a minute costs](#what-a-minute-costs-per-provider).
+So the figure counts **private repositories only**, matching how the GitHub job
+records are counted, and the ledger and summary state how many minutes and how many
+repositories were excluded as free:
+
+- every row's `repositoryName` is matched against the visibility this pass already
+  read from the account's repository listing — the report names no visibility;
+- minutes are weighted by SKU exactly as `HOSTED_WEIGHT` weights the job records
+  (Linux 1, Windows 2, macOS 10), and a SKU whose multiplier is not published — a
+  larger-runner class, say — is refused rather than counted as a Linux minute;
+- the free minutes excluded are recorded with their repository count, so a reader
+  can see the exclusion was deliberate.
+
+### When two readers blame different months
+
+A block is a decision; a wide disagreement is a defect. When both figures for a
+tier are readable and one is at least **twice** the other — including the case of
+nothing on one side and a count on the other — the pass prints an error naming
+both figures and fails, even when neither figure is over the threshold. The
+ledger is written and every block is applied first: the evidence is published, and
+the failure says the arithmetic needs a person rather than the month needs a
+lever. A factor that wide means one of the two readers is reading the wrong thing.
 
 ## What a minute costs, per provider
 
@@ -124,7 +151,7 @@ multiplier below is a published rate, not an estimate.
 | --- | --- | --- | --- | --- |
 | sengi | 3,000 | credits | 1 credit | Basic 4 = 2, Basic 8 = 4; Premium is 3× Basic at the same size (3, 6, 12) |
 | Ubicloud | 1,250 | minutes | 1 minute | `standard-{4,8,16,30}` cost `{2,4,8,15}` 2-vCPU minutes; `-arm` sizes the same |
-| Blacksmith | 3,000 | minutes | 1 minute | one size today |
+| Blacksmith | 3,000 | minutes | 1 minute | `blacksmith-{4,8,16,32}vcpu-…` cost `{2,4,8,16}` 2-vCPU minutes — Blacksmith bills $0.004 a minute at 2 vCPU and $0.008 at 4, so the rate is linear in vCPU |
 | GitHub-hosted | 2,000 | minutes | 1 minute (private repositories only) | `windows` 2×, `macos` 10× |
 
 GitHub-hosted is counted for **private repositories only**. Standard runners on a
