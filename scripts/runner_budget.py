@@ -246,6 +246,15 @@ PROVIDER_SOURCES = {
 # two is taken: whichever reading a deployment uses, the figure is not
 # under-counted.
 UBICLOUD_RUNNER_TYPE = "GitHubRunnerMinutes"
+# The money fields the current-invoice document publishes, recorded as raw
+# readings so a spend can be quoted in dollars beside the minutes it blocks on.
+UBICLOUD_INVOICE_MONEY = ("status", "begin", "end", "invoice_number", "currency",
+                          "subtotal", "discount", "credit", "tax", "total",
+                          "projected_total", "charge_currency", "charge_amount_cents")
+# What a field named like a spending cutoff is looked for by: `billing/invoice/
+# current` is documented to carry an amount, and whether it also carries the
+# project's limit is what the first real read is asked to say.
+UBICLOUD_LIMIT_WORDS = ("limit", "cap", "budget", "quota", "threshold")
 BLACKSMITH_USAGE = "blacksmith usage --format json"
 BEARER = "Bearer "
 UBICLOUD_FAMILY = re.compile(r"(standard|premium)-(\d+)(?:-arm)?\Z")
@@ -531,6 +540,51 @@ def github_hosted_reading(client, account, kind, private_names, *, at=None, mont
                        "unknown_skus": sorted(unknown)}}
 
 
+def _invoice_money(invoice):
+    """The money the invoice itself names, and what its runner lines cost.
+
+    The allowance is written in minutes and the invoice in dollars, so both are
+    kept: the dollars are the month as charged, the minutes are what stands the
+    tier down, and a reader can put the two beside the job records.
+    """
+    money = {key: invoice[key] for key in UBICLOUD_INVOICE_MONEY
+             if invoice.get(key) is not None}
+    runner = [item for item in invoice.get("items") or []
+              if str(item.get("resource_type") or "") == UBICLOUD_RUNNER_TYPE]
+    money["runner_items"] = len(runner)
+    money["runner_cost"] = round(sum(float(item.get("cost") or 0) for item in runner), 4)
+    return money
+
+
+def _invoice_limits(invoice, depth=5):
+    """Every field the invoice names that reads as a spending cutoff, if any.
+
+    Whether the provider publishes the cap beside the spend is a question only a
+    real read answers, so the answer is recorded rather than assumed: an empty
+    mapping says this document carries no cutoff, and a named one says the pass
+    can read the limit instead of inferring it from an allowance we chose.
+    """
+    found = {}
+
+    def walk(value, path, left):
+        if not left:
+            return
+        if isinstance(value, dict):
+            for key, item in value.items():
+                where = "%s.%s" % (path, key) if path else str(key)
+                if any(word in str(key).lower() for word in UBICLOUD_LIMIT_WORDS):
+                    if not isinstance(item, (dict, list)):
+                        found[where] = item
+                        continue
+                walk(item, where, left - 1)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, "%s[%d]" % (path, index), left - 1)
+
+    walk(invoice, "", depth)
+    return found
+
+
 def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=None):
     """The month Ubicloud has billed this project, from its current invoice.
 
@@ -569,7 +623,9 @@ def ubicloud_reading(token, project, *, api=None, at=None, timeout=30, opener=No
             "reason": "",
             "detail": {"sizes": sizes, "rates": rates,
                        "unplaced_sizes": sorted(set(unplaced)),
-                       "project": project}}
+                       "project": project,
+                       "invoice": _invoice_money(invoice),
+                       "limits": _invoice_limits(invoice)}}
 
 
 def blacksmith_minutes(payload):
@@ -783,15 +839,22 @@ def verdicts_from(used, minutes, threshold_percent, allowances=None, jobs=None, 
 
 
 def _figure(verdict):
-    """The one figure a consumer should read, and what it rests on.
+    """The one figure a consumer should read, and which side of the check it is.
 
-    Where the provider publishes its own count, that number is preferred: it is
-    the month as billed, complete by definition, and no reading of job records
-    can improve on it. Otherwise the job-record figure is published with its
-    coverage attached, so a reader can tell a measurement from a floor.
+    The two readings stay separate everywhere: `used` is this pass's own sum of
+    the month's job records and `provider_used` is the provider's count, and
+    `figure` names the one a reader should quote with `basis` saying which side
+    it came from and the other left beside it.
+
+    The dearer of the two is quoted, because a budget that under-counts spends
+    the allowance before it blocks, and a provider reading is a measurement of
+    the whole month only where it is not contradicted by the job records that
+    saw more. Where a provider measured, its figure carries no bound and its
+    completeness is stated; where none did, the job-record floor is published
+    with the coverage attached, so a reader can tell a measurement from a floor.
     """
     provider_used = verdict.get("provider_used")
-    if provider_used is not None:
+    if provider_used is not None and provider_used >= (verdict.get("used") or 0):
         return {"value": provider_used, "unit": verdict["unit"], "basis": "provider",
                 "complete": True, "unread": False, "unread_runs": 0, "upper": None}
     return {"value": verdict["used"], "unit": verdict["unit"], "basis": "job-records",
