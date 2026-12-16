@@ -271,21 +271,51 @@ jobs:
   ladder-preflight:
     name: Runner ladder (preflight)
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '["ubuntu-24.04"]') }}
+    # A preflight that cannot start is a missing opinion, not a verdict: the tiers
+    # behind it wait on this job, so a lane it cannot reach would stop the whole
+    # ladder on a repository whose own lane is perfectly healthy. It therefore
+    # falls back from the control lane to the repository's ordinary lane, then to
+    # the lane its automation runs on, and only then to a hosted worker.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || vars.CI_RUNNER_LABELS || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 10
     permissions:
       actions: read
     outputs:
+      ran: ${{ steps.lane.outputs.ran }}
       refused: ${{ steps.check.outputs.refused }}
-      github-hosted: ${{ steps.check.outputs.github-hosted }}
-      blacksmith: ${{ steps.check.outputs.blacksmith }}
-      sengi: ${{ steps.check.outputs.sengi }}
-      ubicloud: ${{ steps.check.outputs.ubicloud }}
-      runcloud: ${{ steps.check.outputs.runcloud }}
-      self-hosted: ${{ steps.check.outputs.self-hosted }}
+      github-hosted: ${{ steps.check.outputs.github-hosted || steps.lane.outputs.github-hosted }}
+      blacksmith: ${{ steps.check.outputs.blacksmith || steps.lane.outputs.blacksmith }}
+      sengi: ${{ steps.check.outputs.sengi || steps.lane.outputs.sengi }}
+      ubicloud: ${{ steps.check.outputs.ubicloud || steps.lane.outputs.ubicloud }}
+      runcloud: ${{ steps.check.outputs.runcloud || steps.lane.outputs.runcloud }}
+      self-hosted: ${{ steps.check.outputs.self-hosted || steps.lane.outputs.self-hosted }}
     steps:
+      - name: Report a repository with no lane to check from
+        id: lane
+        env:
+          CONTROL: ${{ vars.CI_RUNNER_CONTROL_LABELS }}
+          LANE: ${{ vars.CI_RUNNER_LABELS }}
+        run: |
+          set -euo pipefail
+          # No control lane and no ordinary lane means there is nothing to compare
+          # a tier against, and nothing this job could refuse with. Every tier
+          # keeps its own condition, so the ladder proceeds exactly as it would
+          # have without a preflight.
+          if [ -z "${CONTROL}" ] && [ -z "${LANE}" ]; then
+            echo "preflight not run: no control lane in this repository"
+            {
+              echo "ran=false"
+              echo "refused="
+              for tier in github-hosted blacksmith sengi ubicloud runcloud self-hosted; do
+                echo "${tier}=unknown"
+              done
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Refuse a tier no runner can serve
         id: check
+        if: ${{ steps.lane.outputs.ran == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
