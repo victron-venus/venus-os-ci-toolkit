@@ -191,6 +191,39 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(" ".join(str(preflight["if"]).split()), "${{ !cancelled() }}")
         self.assertIn("timeout-minutes", preflight)
 
+    def test_the_preflight_falls_back_to_the_repositorys_own_lane(self):
+        """A preflight that cannot reach a control lane must not stop the ladder.
+
+        Every tier waits on the preflight, so a lane it cannot reach is a lane
+        that stops the whole pipeline on a repository whose own lane is healthy —
+        measured on six private repositories on 2026-12-16, where the control lane
+        was unset and hosted minutes were exhausted, and all six tiers skipped
+        behind a job that died with no runner and no steps. The placement falls
+        back from the control lane to the repository's ordinary lane, then to its
+        automation lane, and only then to a hosted worker.
+        """
+        runs_on = " ".join(str(self.workflow["jobs"]["ladder-preflight"]["runs-on"]).split())
+        for lane in ("CI_RUNNER_CONTROL_LABELS", "CI_RUNNER_LABELS",
+                     "CI_RUNNER_AUTOMATION_LABELS"):
+            self.assertIn(lane, runs_on)
+        self.assertLess(runs_on.index("CI_RUNNER_CONTROL_LABELS"),
+                        runs_on.index("CI_RUNNER_LABELS"))
+
+    def test_a_repository_with_no_lane_reports_that_the_preflight_did_not_run(self):
+        """No lane means no verdict, and the message says so instead of refusing.
+
+        The tiers read `!= 'refused'`, so an empty verdict attempts the tier: the
+        ladder then runs exactly as it would have without a preflight at all.
+        """
+        steps = self.workflow["jobs"]["ladder-preflight"]["steps"]
+        lane = next(step for step in steps if step.get("id") == "lane")
+        body = " ".join(str(lane.get("run", "")).split())
+        self.assertIn("preflight not run: no control lane in this repository", body)
+        self.assertIn("refused=", body)
+        check = next(step for step in steps if step.get("id") == "check")
+        self.assertEqual(" ".join(str(check["if"]).split()),
+                         "${{ steps.lane.outputs.ran == 'true' }}")
+
     @staticmethod
     def _condition(job):
         return str(job.get("if", "")).strip().removeprefix("${{ ").strip()
