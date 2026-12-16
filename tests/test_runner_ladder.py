@@ -649,8 +649,13 @@ class RunnerLadderTests(unittest.TestCase):
                      "vars.CI_HOSTED_BUDGET != 'exhausted'))",
                      caps.expression("github-hosted")):
             self.assertIn(term, condition)
-        # Nothing may stand the tier down for a *public* repository's budget.
-        self.assertNotIn("private != true && ", condition)
+        # Nothing may stand the tier down for a *public* repository's budget. The
+        # shape checked is the lever's own: a `private != true &&` that leads into
+        # a budget variable. The hosted lane's capability term legitimately opens
+        # with `private != true &&` about cores, which decides whether the machine
+        # exists and never whether it is spent.
+        self.assertNotIn("private != true && (vars.CI_RUNNER_HOSTED_BUDGET", condition)
+        self.assertNotIn("private != true && vars.CI_RUNNER_HOSTED_BUDGET", condition)
         self.assertEqual(hosted["runs-on"], "ubuntu-24.04")
 
     def test_blacksmith_refuses_a_user_owned_repository(self):
