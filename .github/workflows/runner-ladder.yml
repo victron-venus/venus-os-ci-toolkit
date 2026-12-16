@@ -847,7 +847,7 @@ jobs:
       needs.ladder-preflight.outputs.sengi != 'refused' &&
       vars.CI_RUNNER_SENGI_LABELS != '' &&
       vars.CI_RUNNER_SENGI_BUDGET != 'exhausted' &&
-      (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 8 && inputs.platform-memory-gb <= 32)
+      (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 16)
     continue-on-error: true
     runs-on: ${{ fromJSON(vars.CI_RUNNER_SENGI_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -1133,7 +1133,7 @@ jobs:
       needs.ladder-preflight.outputs.ubicloud != 'refused' &&
       vars.CI_RUNNER_UBICLOUD_LABELS != '' &&
       vars.CI_RUNNER_UBICLOUD_BUDGET != 'exhausted' &&
-      (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch) && inputs.platform-cores <= 30 && inputs.platform-memory-gb <= 120)
+      (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 16)
     continue-on-error: true
     runs-on: ${{ fromJSON(vars.CI_RUNNER_UBICLOUD_LABELS) }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
@@ -2069,7 +2069,13 @@ jobs:
           # on its lane, so it cannot import scripts/runner_capabilities.py; the
           # expressions are repeated here and a test refuses any drift.
           CAPABILITY: >-
-            {"github-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch)) }}, "blacksmith": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4) }}, "sengi": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 8 && inputs.platform-memory-gb <= 32) }}, "ubicloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch) && inputs.platform-cores <= 30 && inputs.platform-memory-gb <= 120) }}, "runcloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch)) }}, "self-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 6 && !inputs.platform-docker) }}}
+            {"github-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch)) }}, "blacksmith": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4) }}, "sengi": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 16) }}, "ubicloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 16) }}, "runcloud": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64","arm64"]'), inputs.platform-arch)) }}, "self-hosted": ${{ (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 6 && !inputs.platform-docker) }}}
+          # What each tier's lit label serves, in the words a refusal quotes, so
+          # the account names the machine the lane actually lights instead of
+          # pointing at a table the reader has to go and find. Rendered from the
+          # same table; a test refuses drift.
+          CAPABILITY_LIMITS: >-
+            {"github-hosted": "github-hosted serves linux on x64 with a Docker daemon", "blacksmith": "blacksmith serves linux on x64 with a Docker daemon; its lit label blacksmith-4vcpu-ubuntu-2604 serves 4 cores", "sengi": "sengi serves linux on x64 with a Docker daemon; its lit label sengi-basic-4-ubuntu-2404 serves 4 cores / 16 GiB", "ubicloud": "ubicloud serves linux on x64/arm64 with a Docker daemon; its lit label ubicloud-standard-4 serves 4 cores / 16 GiB", "runcloud": "runcloud serves linux on x64/arm64 with a Docker daemon", "self-hosted": "self-hosted serves linux on x64 with no Docker daemon; its measured class serves 4 cores / 6 GiB"}
           PLATFORM: >-
             ${{ inputs.platform-os }}/${{ inputs.platform-arch }}
             ${{ inputs.platform-cores }} cores, ${{ inputs.platform-memory-gb }} GiB,
@@ -2143,6 +2149,7 @@ jobs:
           # Whitespace-collapsed: a folded YAML scalar that keeps a newline
           # would otherwise reach json.loads as "Extra data: line 2".
           CAPABLE = json.loads(" ".join((os.environ.get("CAPABILITY") or "{}").split()))
+          LIMITS = json.loads(" ".join((os.environ.get("CAPABILITY_LIMITS") or "{}").split()))
           OWNER_TYPE = (os.environ.get("OWNER_TYPE") or "").strip()
           PLATFORM = " ".join((os.environ.get("PLATFORM") or "").split())
           OWN_JOB = gate_name
@@ -2340,8 +2347,10 @@ jobs:
               # tier's own condition. Every reason that applies is named, so a tier
               # that is both out of allowance and unable to serve the platform does
               # not hide the second fact behind the first.
-              cannot = ("the tier's declared capability does not cover %s "
-                        "(see scripts/runner_capabilities.py)" % PLATFORM)
+              # What the lane serves, so the refusal names the machine behind the
+              # label rather than only the requirement it could not meet.
+              cannot = ("the job asks for %s; %s (see scripts/runner_capabilities.py)"
+                        % (PLATFORM, LIMITS.get(key) or "the tier declares nothing"))
               reasons = []
               if key == "github-hosted":
                   # The first tier, so "an earlier tier passed" is never its reason.

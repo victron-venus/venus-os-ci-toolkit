@@ -1,6 +1,7 @@
 """Hold the ladder to the capability table, and the table to what was verified."""
 
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -48,13 +49,27 @@ class TableTests(unittest.TestCase):
         for tier in ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud"):
             self.assertTrue(caps.CAPABILITIES[tier]["docker"], tier)
 
-    def test_a_size_ceiling_is_declared_the_size_the_allowance_was_written_at(self):
-        # sengi's labels stop at 8 vCPU and 32 GB; Ubicloud publishes up to 30 and
-        # 120. A ceiling nobody published would refuse a job that would have run.
-        self.assertEqual(caps.CAPABILITIES["sengi"]["cores"], 8)
-        self.assertEqual(caps.CAPABILITIES["sengi"]["memory_gb"], 32)
-        self.assertEqual(caps.CAPABILITIES["ubicloud"]["cores"], 30)
-        self.assertEqual(caps.CAPABILITIES["ubicloud"]["memory_gb"], 120)
+    def test_a_size_ceiling_is_the_size_the_lit_label_serves(self):
+        # The ceiling is a claim about the lane, not about the provider's
+        # catalogue: every organisation lights `sengi-basic-4-ubuntu-2404` and
+        # `ubicloud-standard-4`, so 4 cores and 16 GiB is what these tiers serve.
+        # Advertising sengi's 8 and Ubicloud's 30 said yes to a job that would
+        # land on a 4-vCPU machine.
+        self.assertEqual(caps.CAPABILITIES["sengi"]["cores"], 4)
+        self.assertEqual(caps.CAPABILITIES["sengi"]["memory_gb"], 16)
+        self.assertEqual(caps.CAPABILITIES["ubicloud"]["cores"], 4)
+        self.assertEqual(caps.CAPABILITIES["ubicloud"]["memory_gb"], 16)
+        self.assertEqual(caps.CAPABILITIES["blacksmith"]["cores"], 4)
+
+    def test_a_ceiling_is_derived_from_a_lit_label_and_never_declared_beside_it(self):
+        # Two records of one fact drift; one cannot. Every sized tier's ceiling
+        # has to be the maximum of the labels this table declares it lights.
+        for tier, lit in caps.LIT_LABELS.items():
+            self.assertEqual(caps.CAPABILITIES[tier]["cores"],
+                             max(entry[1] for entry in lit), tier)
+            memories = [entry[2] for entry in lit]
+            if all(memories):
+                self.assertEqual(caps.CAPABILITIES[tier]["memory_gb"], max(memories), tier)
 
 
 class AllowsTests(unittest.TestCase):
@@ -71,15 +86,21 @@ class AllowsTests(unittest.TestCase):
         self.assertFalse(caps.allows("sengi", needed))
         self.assertFalse(caps.allows("self-hosted", needed))
 
-    def test_a_job_that_asks_for_more_cores_passes_the_smaller_tiers(self):
-        needed = caps.requirement("linux", "x64", cores=16)
-        self.assertFalse(caps.allows("blacksmith", needed))
-        self.assertFalse(caps.allows("sengi", needed))
-        self.assertFalse(caps.allows("self-hosted", needed))
-        self.assertTrue(caps.allows("ubicloud", needed))
-        # A tier with no published ceiling is still attempted: refusing it would
-        # be a guess, and the ladder is where the guess becomes a measurement.
+    def test_a_job_that_asks_for_more_cores_than_a_lane_serves_is_refused_by_name(self):
+        needed = caps.requirement("linux", "x64", cores=8)
+        for tier in ("blacksmith", "sengi", "ubicloud", "self-hosted"):
+            self.assertFalse(caps.allows(tier, needed), tier)
+        # The refusal names the machine the lane lights, not just the number it
+        # could not meet: a reader has to be able to see which label was too
+        # small without opening the table.
+        self.assertIn("ubicloud-standard-4", caps.refuses("ubicloud", needed))
+        self.assertIn("sengi-basic-4-ubuntu-2404", caps.refuses("sengi", needed))
+        self.assertIn("8 cores", caps.refuses("ubicloud", needed))
+        # A tier that declares no size ceiling is still attempted: refusing it
+        # would be a guess, and the ladder is where the guess becomes a
+        # measurement.
         self.assertTrue(caps.allows("runcloud", needed))
+        self.assertTrue(caps.allows("github-hosted", needed))
 
     def test_a_docker_suite_passes_every_tier_but_the_private_pool(self):
         needed = caps.requirement("linux", "x64", docker=True)
@@ -112,6 +133,17 @@ class LadderTests(unittest.TestCase):
         for tier in caps.TIERS:
             condition = self._condition(self.workflow["jobs"]["ladder-" + tier])
             self.assertIn(caps.expression(tier), condition, tier)
+
+    def test_the_gate_publishes_what_each_lit_label_serves(self):
+        # The gate runs on a lane with no checkout, so it carries the sentences
+        # the table renders; a refusal that quoted only a requirement would leave
+        # the reader to find the label themselves.
+        env = self.workflow["jobs"]["ladder-gate"]["steps"][0]["env"]
+        limits = json.loads(" ".join(env["CAPABILITY_LIMITS"].split()))
+        self.assertEqual(sorted(limits), sorted(caps.TIERS))
+        for tier in caps.TIERS:
+            self.assertEqual(limits[tier], caps.serves(tier), tier)
+        self.assertIn("ubicloud-standard-4", limits["ubicloud"])
 
     def test_the_ladder_takes_the_platform_as_inputs_once(self):
         inputs = self.workflow["on"]["workflow_call"]["inputs"]
