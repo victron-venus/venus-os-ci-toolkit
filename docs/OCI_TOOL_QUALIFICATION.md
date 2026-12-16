@@ -634,20 +634,31 @@ anything in the closure — is 119 packages and 861 MB on ARM64, 231 and 1.47 GB
 AMD64, because it pulls cross-architecture binutils, multilib, gnat and gccgo.
 
 The reviewed input is therefore the image itself. `actions/runner-images` publishes
-what each hosted image installs — `images/ubuntu/toolsets/toolset-2404.json` and
-its `-arm64` twin for the apt roots, and `Ubuntu2404-Readme.md` /
-`Ubuntu2404-Arm64-Readme.md` for the compilers installed on top (`GNU C++ 12.4.0,
-13.3.0, 14.2.0`, `GNU Fortran` the same three, `Clang 16.0.6, 17.0.6, 18.1.3`).
+what each hosted image installs, in **three** places, and all three are derivation
+inputs:
+
+1. `images/ubuntu/toolsets/toolset-2404.json` and its `-arm64` twin name the apt
+   roots.
+2. `Ubuntu2404-Readme.md` / `Ubuntu2404-Arm64-Readme.md` name the compilers
+   installed on top (`GNU C++ 12.4.0, 13.3.0, 14.2.0`, `GNU Fortran` the same
+   three, `Clang 16.0.6, 17.0.6, 18.1.3`).
+3. The image's **own setup scripts** install packages that neither of the first two
+   names. On AMD64 that is `lib32gcc-s1`, `lib32stdc++6`, `libclang-rt-16-dev` and
+   `libclang-rt-18-dev` — the 32-bit multilib pay and the two clang runtime dev
+   packages — and `lib32gcc-s1` pins `gcc-14-base` exactly, so the closure has to
+   own the whole set or the plan removes it.
+
 Resolving that set against the snapshot and keeping only the members that pin a
-closure version exactly gives **four packages on each architecture**, 13–14 MB:
-`g++-12`, `libstdc++-12-dev`, `libobjc4`, `libobjc-13-dev`. They join the roots, so
-the extension reproduces from the lock file alone.
+closure version exactly gives **four packages on ARM64** — `g++-12`,
+`libstdc++-12-dev`, `libobjc4`, `libobjc-13-dev`, 13–14 MB — and **eight on
+AMD64**, those four plus the four above. They join the roots, so the extension
+reproduces from the lock file alone.
 
 Both locks own that set on `20261216T000000Z`, together: ARM64 47 → 75 records,
-AMD64 49 → 77. Every record is read from the snapshot's own indexes — name,
+AMD64 49 → 81. Every record is read from the snapshot's own indexes — name,
 version, pool path, size and SHA-256, nothing inferred — and every `.deb` was
 downloaded from that snapshot and matched against its locked size and digest (75
-and 77 files, zero mismatches).
+and 81 files, zero mismatches).
 
 ### The acceptance test: the image's own package set, both rotations, both architectures
 
@@ -655,27 +666,45 @@ The CI command (`apt-get --no-download --no-install-recommends --allow-downgrade
 --no-remove <staged debs>`) was replayed on hosts shaped like the image, not like a
 convenience: each host installed the image's compiler set first
 (`gcc/g++/gfortran-12,13,14`, `clang-16,17,18`, `clang-tidy-16,17,18`) from the
-rotation under test, and `dpkg-query` confirmed the rotation before the replay.
+rotation under test, and `dpkg-query` confirmed the rotation before the replay. The
+AMD64 hosts carry the multilib and clang-runtime set as well, because that is what
+the amd64 image installs — the row below without it is a narrower host than the
+image, kept because it shows what a closure that does not own the third input does
+there: it installs all four as new packages rather than removing them.
 
 | architecture | host rotation | host before | install plan | host after |
 | --- | --- | --- | --- | --- |
 | ARM64 | newer | `~24.04.2`, `binutils .12`, `libstdc++-12-dev ~24.04.2` | `0 upgraded, 6 newly installed, 0 to remove`, exit 0 | unchanged |
 | ARM64 | older | `~24.04.1`, `binutils .11`, `libobjc4 ~24.04.1`, `libstdc++-12-dev ~24.04.1` | `54 upgraded, 0 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `.12` |
-| AMD64 | newer | `~24.04.2`, `binutils .12`, `libstdc++-12-dev ~24.04.2` | `0 upgraded, 7 newly installed, 0 to remove`, exit 0 | unchanged |
-| AMD64 | older | `~24.04.1`, `binutils .11`, `libobjc4 ~24.04.1`, `libstdc++-12-dev ~24.04.1` | `55 upgraded, 0 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `.12` |
+| AMD64, image shape | newer | `~24.04.2`, `binutils .12`, `lib32gcc-s1 ~24.04.2`, `libclang-rt-16-dev 1:16.0.6-23ubuntu4` | `0 upgraded, 6 newly installed, 0 to remove`, exit 0 | unchanged |
+| AMD64, image shape | older | `~24.04.1`, `binutils .11`, `lib32gcc-s1 ~24.04.1`, `libclang-rt-18-dev 1:18.1.3-1ubuntu1` | `57 upgraded, 0 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `.12` |
+| AMD64, no multilib | newer | `~24.04.2`, `binutils .12`, `libstdc++-12-dev ~24.04.2` | `0 upgraded, 11 newly installed, 0 to remove`, exit 0 | unchanged |
+
+The older-rotation AMD64 host *without* multilib could not be built for this
+table: on a bare `ubuntu:24.04` base the `20261211T000000Z` snapshot cannot satisfy
+the compiler set's dependencies without the older staged set, so the shape step
+stops before any replay runs. The image-shaped older row is built from that older
+staged set instead — which is what a worker on that rotation already carries — and
+that is the row that governs.
 
 Both rotations converge on the same state with nothing removed, which is the
-property that was missing: the worker's rotation stops being an input.
+property that was missing: the worker's rotation stops being an input. The image
+shape is the row that matters on AMD64 — the narrower host answered `0 to remove`
+for a lock that still removed four packages there, which is why the shape has to
+follow the third input and not the convenient one.
 
 **What it still reads from the host:** apt's dependency graph over the installed
-set. The closure satisfies every package the hosted image installs from these
-sources, which is what the toolset and readme above define — but an image that
-begins preinstalling a *new* package pinning a base version is a new input, and
-this lane will fail in exactly this way when that happens. Installing outside the
-worker's own package database removes the dependency; it also changes what this
-lane's evidence means, because the build would describe a root rather than the
-machine that produced it. That is recorded as the lane's next step, with its
-trigger and its cost, and not started.
+set. The closure satisfies every package the hosted image installs, through all
+three inputs above — but an image that begins preinstalling through a **setup
+script** a package that pins a base version is a new input, and this lane will
+fail in exactly this way when that happens. The AMD64 multilib set is that case
+already met once: it is in no toolset file and no readme line, and it was found
+because a failing plan named it. A host that starts preinstalling past the manifest
+is the fourth input, and the way to find it is the plan line, not the manifest.
+Installing outside the worker's own package database removes the dependency; it
+also changes what this lane's evidence means, because the build would describe a
+root rather than the machine that produced it. That is recorded as the lane's next
+step, with its trigger and its cost, and not started.
 
 `--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade, package
 removal, wildcard or scanner rule changed.

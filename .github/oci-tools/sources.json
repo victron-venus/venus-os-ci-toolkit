@@ -49,7 +49,7 @@
   "header_disposition_sha256": "6791a442c9a0b43c8edf7d15f4bc19390d14f6b7dba8771e098862ca90b436be",
   "locks_reviewed": true,
   "native_locks": {
-    "amd64": "cc44915be4860d722badb473c45fc51578c8376f6b75c4c5f17452c73c9a1907",
+    "amd64": "54c7d060c6ef0f98e47739ab9517ee1327741de978cf4485602b6207946a0e19",
     "arm64": "ad70eea6bd70db20b637c1e8c2f03062ead36b19cddbffc96546155b9708c72f"
   },
   "schema": 1,
