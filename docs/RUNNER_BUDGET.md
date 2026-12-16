@@ -293,7 +293,7 @@ renders — a test fails when the two disagree.
 
 | tier | os | arches | docker | largest declared class | source |
 | --- | --- | --- | --- | --- | --- |
-| `github-hosted` | linux | x64 | yes | not declared | the ladder's hosted job requests `ubuntu-24.04`; GitHub's standard class differs between public and private repositories, so a ceiling would be a guess |
+| `github-hosted` | linux | x64 | yes | 4 vCPU / 16 GiB public, 2 vCPU / 8 GiB private | the ladder's hosted job requests `ubuntu-24.04`, and GitHub's standard class for that request depends on the repository: the condition carries both, keyed on `github.event.repository.private` |
 | `blacksmith` | linux | x64 | yes | 4 vCPU, memory unproven | the fleet's label is `blacksmith-4vcpu-ubuntu-2604`; Blacksmith publishes macOS and arm64 offerings this fleet has never qualified |
 | `sengi` | linux | x64 | yes | 4 vCPU / 16 GiB | its known-good label `sengi-basic-4-ubuntu-2404`; sengi publishes 2, 4 and 8 vCPU, and the fleet lights the 4 |
 | `ubicloud` | linux | x64, arm64 | yes | 4 vCPU / 16 GiB | its known-good label `ubicloud-standard-4`; Ubicloud publishes 2 to 30 vCPU, and the fleet lights the 4 |
@@ -307,6 +307,15 @@ repository that states nothing keeps exactly the four-tier attempt it had before
 An undeclared ceiling is not a ceiling of zero: a provider whose classes nobody
 has recorded is still attempted, because the attempt is where the fact gets
 measured.
+
+One lane has two classes and the workflow knows which one it gets. GitHub answers
+an `ubuntu-24.04` request with 4 vCPU / 16 GiB on a public repository and 2 vCPU /
+8 GiB on a private one, so `PRIVATE_CLASS` declares the second beside the first
+and the rendered condition carries both —
+`((github.event.repository.private != true && platform-cores <= 4 && platform-memory-gb <= 16) || (github.event.repository.private == true && platform-cores <= 2 && platform-memory-gb <= 8))`.
+A single ceiling would have been wrong in one direction or the other: 4 alone
+offers a private repository a machine GitHub will not give it, and 2 alone
+refuses a job a public repository can run.
 
 **A ceiling is what the lit label serves, not what the provider's catalogue
 holds.** `LIT_LABELS` in `scripts/runner_capabilities.py` records the label each
