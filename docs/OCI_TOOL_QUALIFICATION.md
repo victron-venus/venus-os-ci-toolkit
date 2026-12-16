@@ -607,71 +607,80 @@ upgrade, package removal, wildcard or scanner rule changed.
 The `ubuntu-24.04-arm` lane failed intermittently for a day: the same commit passed
 on one worker and failed on the next (`76c6877e` 06:45Z success, `1d077a8e` 03:22Z
 failure, `3eae04fd` 14:52Z failure), always at the itemized install with
-`E: Packages need to be removed but remove is disabled.` The cause is that both
-rotations of the hosted image are served at once. Reading the same packages out of
-the snapshot indexes shows only one thing moved: `noble` and `noble-updates` serve
-identical bytes at `20261211T000000Z` and `20261216T000000Z`, while
-`noble-security` published `gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime
-at `14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. Workers rebuilt after
+`E: Packages need to be removed but remove is disabled.` Both rotations of the
+hosted image are served at once. Reading the same packages out of the snapshot
+indexes shows only one thing moved: `noble` and `noble-updates` serve identical
+bytes at `20261211T000000Z` and `20261216T000000Z`, while `noble-security`
+published `gcc-13 13.3.0-6ubuntu2~24.04.2`, the `gcc-14` runtime at
+`14.2.0-4ubuntu2~24.04.2` and `binutils 2.42-4ubuntu2.12`. Workers rebuilt after
 that publication carry the new revisions; workers from the older rotation carry
-`~24.04.1`, and both kinds keep taking jobs.
+`~24.04.1`, and both keep taking jobs.
 
-A date alone cannot fix that, and neither can a closure that only pins the packages
-the build compiles against. `libgcc-s1`, `libstdc++6` and every `gcc-1x-*`
-package pin `gcc-13-base` and `gcc-14-base` to an *exact* version, so any closure
-that moves those bases also breaks the image's `libstdc++-1x-dev`, `libgcc-1x-dev`,
-`libgfortran5`, `libobjc4`, `g++-1x`, `gcc-1x` and `gfortran-*`; `--no-download`
-cannot stage their upgrades, so apt plans their removal. Pinning the older
-revisions instead breaks the same way on the newer rotation. Whichever half the
-pin matches, the other half fails.
+A date alone cannot fix that, and neither can a closure that pins only what the
+build compiles against. `libgcc-s1`, `libstdc++6` and every `gcc-1x-*` package pin
+`gcc-13-base` and `gcc-14-base` to an *exact* version, so any closure that moves
+those bases breaks whatever the image installed from the same sources, and
+`--no-download` cannot stage the upgrades it would need. Whichever half the pin
+matches, the other half fails.
 
-So the closure now owns that family on **both** architectures, together, on
-`20261216T000000Z` — the ARM64 and AMD64 locks each cover what their image
-preinstalls, and the two splits stay separate because the images roll
-independently. The roots gain `g++-13`, `g++-14` and `gfortran-12/13/14`, which is
-what makes apt resolve the whole family at install-plan time, and the ARM64 lock
-goes from 47 to 71 records, the AMD64 lock from 49 to 73. Every record is read
-from the snapshot's own indexes — name, version, pool path, size and SHA-256,
-nothing inferred — and every `.deb` was downloaded from that snapshot and matched
-against its locked size and digest (71 and 73 files, zero mismatches).
+### The extension is derived from the image, not from a failure log
 
-What the closure no longer depends on: **which rotation the worker is from.** The
-CI install command (`apt-get --no-download --no-install-recommends
---allow-downgrades --no-remove <staged debs>`) was replayed on both shapes, per
-architecture, and both converge to the same state with nothing removed:
+The first attempt extended the closure with the packages a failing job named, and
+the next job named four more — `g++-12`, `libstdc++-12-dev`, `libobjc4`,
+`libobjc-13-dev` — because adding `gfortran-12` brought `gcc-12-base` into the
+closure and orphaned the image's own `gcc-12` packages. Chasing that list is a loop:
+the complete mechanical rule — every index package that depends exactly on
+anything in the closure — is 119 packages and 861 MB on ARM64, 231 and 1.47 GB on
+AMD64, because it pulls cross-architecture binutils, multilib, gnat and gccgo.
 
-| architecture | host before | install plan | host after |
-| --- | --- | --- | --- |
-| ARM64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `44 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
-| ARM64 | already `~24.04.2` / `.12` | `0 upgraded, 12 newly installed, 0 to remove`, exit 0 | unchanged |
-| AMD64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `45 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
-| AMD64 | already `~24.04.2` / `.12` | `0 upgraded, 13 newly installed, 0 to remove`, exit 0 | unchanged |
+The reviewed input is therefore the image itself. `actions/runner-images` publishes
+what each hosted image installs — `images/ubuntu/toolsets/toolset-2404.json` and
+its `-arm64` twin for the apt roots, and `Ubuntu2404-Readme.md` /
+`Ubuntu2404-Arm64-Readme.md` for the compilers installed on top (`GNU C++ 12.4.0,
+13.3.0, 14.2.0`, `GNU Fortran` the same three, `Clang 16.0.6, 17.0.6, 18.1.3`).
+Resolving that set against the snapshot and keeping only the members that pin a
+closure version exactly gives **four packages on each architecture**, 13–14 MB:
+`g++-12`, `libstdc++-12-dev`, `libobjc4`, `libobjc-13-dev`. They join the roots, so
+the extension reproduces from the lock file alone.
 
-**What it still reads from the host, and will drift next:** apt's own dependency
-graph over the installed packages. The closure satisfies every installed package
-that pins the versions it moves, so it holds for any subset of the family the image
-carries — but a *new* package the image begins preinstalling that pins
-`gcc-14-base` (or any future base) is a new input, and this lane will break on it in
-exactly this way. That is the third occurrence of the same shape: `libzstd` on
-2026-12-07, the security pocket on 2026-12-16, and whichever package the image adds
-next. The structural answer is to stop installing into the worker's own package
-database at all; that is a redesign of this lane rather than a re-lock, and it is
-recorded here as its next step rather than started. What it would buy, and its
-trigger: it removes the dependency above, so a hosted image that begins
-preinstalling a package pinning any base version this closure moves would stop
-being able to fail the install — today that package is the trigger and the job
-stops at `E: Packages need to be removed but remove is disabled`, tomorrow it
-would be installed beside the closure instead. What it costs: the build would run
-inside a container or an isolated root rather than in the worker's own `/`, so
-every step that reaches the host — the compiler invocation, the scanner on the
-installed tree, the recorded `dpkg-query` closure in the evidence — has to read
-from that root, and the lane loses the property that its evidence describes the
-machine that produced it.
+Both locks own that set on `20261216T000000Z`, together: ARM64 47 → 75 records,
+AMD64 49 → 77. Every record is read from the snapshot's own indexes — name,
+version, pool path, size and SHA-256, nothing inferred — and every `.deb` was
+downloaded from that snapshot and matched against its locked size and digest (75
+and 77 files, zero mismatches).
+
+### The acceptance test: the image's own package set, both rotations, both architectures
+
+The CI command (`apt-get --no-download --no-install-recommends --allow-downgrades
+--no-remove <staged debs>`) was replayed on hosts shaped like the image, not like a
+convenience: each host installed the image's compiler set first
+(`gcc/g++/gfortran-12,13,14`, `clang-16,17,18`, `clang-tidy-16,17,18`) from the
+rotation under test, and `dpkg-query` confirmed the rotation before the replay.
+
+| architecture | host rotation | host before | install plan | host after |
+| --- | --- | --- | --- | --- |
+| ARM64 | newer | `~24.04.2`, `binutils .12`, `libstdc++-12-dev ~24.04.2` | `0 upgraded, 6 newly installed, 0 to remove`, exit 0 | unchanged |
+| ARM64 | older | `~24.04.1`, `binutils .11`, `libobjc4 ~24.04.1`, `libstdc++-12-dev ~24.04.1` | `54 upgraded, 0 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `.12` |
+| AMD64 | newer | `~24.04.2`, `binutils .12`, `libstdc++-12-dev ~24.04.2` | `0 upgraded, 7 newly installed, 0 to remove`, exit 0 | unchanged |
+| AMD64 | older | `~24.04.1`, `binutils .11`, `libobjc4 ~24.04.1`, `libstdc++-12-dev ~24.04.1` | `55 upgraded, 0 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `.12` |
+
+Both rotations converge on the same state with nothing removed, which is the
+property that was missing: the worker's rotation stops being an input.
+
+**What it still reads from the host:** apt's dependency graph over the installed
+set. The closure satisfies every package the hosted image installs from these
+sources, which is what the toolset and readme above define — but an image that
+begins preinstalling a *new* package pinning a base version is a new input, and
+this lane will fail in exactly this way when that happens. Installing outside the
+worker's own package database removes the dependency; it also changes what this
+lane's evidence means, because the build would describe a root rather than the
+machine that produced it. That is recorded as the lane's next step, with its
+trigger and its cost, and not started.
 
 `--no-remove` and `--no-download` stay. No apt fallback, implicit upgrade, package
 removal, wildcard or scanner rule changed.
 
-## Pinned scanner database
+## Pinned scanner database## Pinned scanner database
 
 Trivy publishes its vulnerability database under the moving `:2` tag about every
 six hours. Ubuntu kept `linux-libc-dev` at `6.8.0-151.151` as the newest

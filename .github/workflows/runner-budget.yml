@@ -314,6 +314,42 @@ jobs:
           for account, report in sorted(document["months"][name]["accounts"].items()):
               print("**%s** (%s)" % (account, report.get("scope", {}).get("kind", "?")))
               print("")
+              # How much of the month this account's figures rest on, before the
+              # figures themselves: a number summed from part of a month is a
+              # floor, and a reader who does not see that will trust it as a
+              # measurement.
+              coverage = report.get("coverage") or {}
+              if coverage:
+                  remaining = coverage.get("unread_runs", 0)
+                  bounds = coverage.get("bounds") or {}
+                  print("* **%d of this month's runs read** (%d this pass); **%d still unread**%s"
+                        % (coverage.get("read_runs", 0), coverage.get("read_this_pass", 0),
+                           remaining,
+                           (", %d in flight and re-read every pass"
+                            % coverage.get("in_flight_runs", 0))
+                           if coverage.get("in_flight_runs") else ""))
+                  if remaining:
+                      bound = ", ".join(
+                          "%s at most %s %s" % (provider, value,
+                                                (report.get("providers", {}).get(provider)
+                                                 or {}).get("unit", ""))
+                          for provider, value in sorted(bounds.items()))
+                      print("* the figures below are **floors**: every unread run is unknown "
+                            "minutes, not zero. Error bound: %s."
+                            % (bound or "no bound yet, because no run carrying the tier has "
+                                        "been read"))
+                      position = (coverage.get("cursor") or {}).get("after")
+                      print("* the backfill resumes after %s"
+                            % ("%s run %s of %s" % (position[0], position[2], position[1])
+                               if position else "the oldest run of the month"))
+                  else:
+                      print("* the month is read in full, so these figures are measurements")
+                  for truncation in coverage.get("truncated_repositories") or []:
+                      print("* **%s listed %d run(s) and hit the listing bound of %d** — the "
+                            "run count is a floor as well: %s"
+                            % (truncation["repository"], truncation["listed"],
+                               truncation["bound"], truncation["why"]))
+              print("")
               print("| provider | GitHub's job records | the provider's own count | "
                     "allowance | decision | decided by |")
               print("| --- | --- | --- | --- | --- | --- |")
@@ -344,6 +380,19 @@ jobs:
                             % (row["provider"], row["github"], unit, row["provider_used"], unit,
                                row["read_at"] or "an unrecorded instant", row["delta"] or 0,
                                unit, row["decision"]))
+                  elif row["agreement"] == "floor":
+                      # The distinction this pass exists to keep: a partial read sits
+                      # under a complete figure without contradicting it.
+                      print("")
+                      print("* **%s: the job-record figure is a floor, not a counter-claim** — "
+                            "%s %s summed from GitHub's job records against %s %s the provider "
+                            "reported, with %d run(s) of this month unread (%s). An unread run "
+                            "is unknown minutes, not zero, so the divergence guard did not "
+                            "fire. The provider's figure is the one published."
+                            % (row["provider"], row["github"], unit, row["provider_used"], unit,
+                               row.get("unread_runs") or 0,
+                               ("at most %s %s once every unread run is read" % (row["upper"], unit))
+                               if row.get("upper") is not None else "no bound yet"))
                   elif row["agreement"] == "unverified":
                       print("* %s: the provider's own count is **unverified** — %s"
                             % (row["provider"], row["reason"]))
