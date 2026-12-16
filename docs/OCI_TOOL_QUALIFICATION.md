@@ -645,6 +645,7 @@ architecture, and both converge to the same state with nothing removed:
 | ARM64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `44 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
 | ARM64 | already `~24.04.2` / `.12` | `0 upgraded, 12 newly installed, 0 to remove`, exit 0 | unchanged |
 | AMD64 | `gcc-14-base ~24.04.1`, `libstdc++6 ~24.04.1`, `binutils .11`, `libstdc++-14-dev ~24.04.1`, `g++-14 ~24.04.1` | `45 upgraded, 6 newly installed, 0 to remove`, exit 0 | `~24.04.2`, `binutils .12` |
+| AMD64 | already `~24.04.2` / `.12` | `0 upgraded, 13 newly installed, 0 to remove`, exit 0 | unchanged |
 
 **What it still reads from the host, and will drift next:** apt's own dependency
 graph over the installed packages. The closure satisfies every installed package
