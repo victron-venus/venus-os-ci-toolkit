@@ -30,6 +30,19 @@
 
 ### Fixed
 
+- renderer: the vendored GitHub CLI release lock is formatted the way a JavaScript
+consumer's formatter prints it, so re-rendering no longer reddens their lint. `#827`
+rewrote `.github/gh/release.json` with one-space indentation; the renderer copies that
+file verbatim into every consumer, and a consumer that formats its JSON — `ottplay-foss`
+runs `biome check .` over the tree — reports `Formatter would have printed the following
+content` for it and exits 1, so `Lint, types, and core playback tests`, `CI gate` and
+`Release gate` failed on `dca1290e` where the parent revision was green. The file is now
+written at two-space indentation, which is what Biome 2.6.8 with the consumer's own
+`biome.json` prints: `biome check` reports `No fixes applied`, the bytes are 1392 rather
+than 1322, and `json.load` of both is equal, so no value, key or order moved. The lock's
+producer and consumer both read it with `json.load`, so the whitespace is the only thing
+that changes; consumers pick it up when they are re-rendered onto a revision carrying it.
+
 - budget: the pass ceiling is divided between the accounts it measures, so a pass advances all of them instead of only the first. One token carries the whole pass and `measure_account` compared the client's running total against `--api-budget`, so the first account in the list spent the ceiling and every account behind it was left with its listing and nothing else. The first real pass after the resumable backfill landed (run 49879174417) shows it exactly: `victron-venus` read 848 runs and moved its cursor to `2026-12-04T04:29:07Z`, while `ha-homelab`, `open-ott-play` and `4alvit` each read **0** and reported a month that had not moved — 17,612 to 18,095 unread on `4alvit` is new runs landing, not progress. `--api-budget` is now a pass ceiling split equally across the accounts (`account_budget`), and each account's spend is counted from its own start rather than from a client counter that never resets, so every account gets a turn in one window and `unread_runs` falls on all four. A share below the reserve is raised to it, because an account that cannot read a lever cannot plan one.
 
 - source archive: the archive states the revision it was built from, so a render taken inside one can record where it came from. `#813` made the renderer refuse to record a render it cannot attribute, which is right for a consumer tree — but an extracted source archive is not a checkout, `git rev-parse` answers nothing there, and the archive is exactly the shape a consumer unpacks: the packager's own acceptance run (`build / package`, run 49876658141) went red on 63 render tests with `ValueError: Cannot record a render without the revision it came from`, every one of them a consumer render taken in a tree that could not name itself. Removing the record is not an option, because the read side now depends on it — a consumer's private-boundary check admits render output only where the record's revision matches the revision that tree pins — and making the record optional for a tree without a revision would license exactly the unattributed record that check refuses. The archive now carries `SOURCE_REVISION` beside `SOURCE_VERSION`, written by `toolkit_source.py` from the checkout it packaged and compared by acceptance with that checkout's own commit, so an archive cannot name a commit other than the one it was built at, and a build that cannot name its own commit refuses instead of shipping one that states nothing. `scripts/source_revision.py` owns both sides — the name the archive writes and the name a render reads — and `toolkit_revision()` prefers a checkout's own commit, falls back to the stated one, and still answers nothing for a tree that states neither. `source-files.json` gains the module and its test.
