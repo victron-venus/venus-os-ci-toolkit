@@ -209,6 +209,24 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertLess(runs_on.index("CI_RUNNER_CONTROL_LABELS"),
                         runs_on.index("CI_RUNNER_LABELS"))
 
+    def test_the_preflight_prefers_hosted_compute_in_a_public_repository(self):
+        """The one runner choice the rendered resolver cannot reach carries the rule.
+
+        The preflight's `runs-on` is hand-written beside the resolver, and every
+        tier in the ladder waits on it: `ha-homelab/scripts` resolved it onto
+        `jit-control-scripts` for twelve seconds a run on the only machine that
+        always answers, on a public repository whose standard runners are free and
+        unlimited. A public repository therefore reaches its hosted labels first
+        and the private lanes are behind the private-repository guard; a private
+        repository keeps its lane order untouched.
+        """
+        runs_on = " ".join(str(self.workflow["jobs"]["ladder-preflight"]["runs-on"]).split())
+        self.assertIn("github.event.repository.private != true", runs_on)
+        self.assertLess(runs_on.index("github.event.repository.private != true"),
+                        runs_on.index("CI_RUNNER_CONTROL_LABELS"))
+        self.assertLess(runs_on.index("CI_RUNNER_CONTROL_LABELS"),
+                        runs_on.index("CI_RUNNER_LABELS"))
+
     def test_a_repository_with_no_lane_reports_that_the_preflight_did_not_run(self):
         """No lane means no verdict, and the message says so instead of refusing.
 
