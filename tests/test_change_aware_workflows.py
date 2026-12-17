@@ -665,6 +665,30 @@ class GeneratedGateExecution(unittest.TestCase):
                     self.assertNotIn("security-events", job.get("permissions", {}))
 
 
+class PlatformSurfacePolicyTests(unittest.TestCase):
+    """Only exact files and one trailing-slash directory reach the classifier."""
+
+    def test_surface_entries_are_exact_files_or_declared_directories(self):
+        for value in ("src/", "src/main.kt", ".github/workflows/toolkit.lock.json"):
+            with self.subTest(accepted=value):
+                config = installer.scope_policy(
+                    policy(change_scope={"platform_paths": [value]})
+                )
+                self.assertEqual(config["platform_paths"], [value])
+        for value in ("/src", "../src", "src//", "src/*", "src/../app", "", "."):
+            with self.subTest(rejected=value):
+                with self.assertRaises(ValueError):
+                    installer.scope_policy(
+                        policy(change_scope={"platform_paths": [value]})
+                    )
+
+    def test_duplicate_surface_entries_are_rejected(self):
+        with self.assertRaises(ValueError):
+            installer.scope_policy(
+                policy(change_scope={"platform_paths": ["src/", "src/"]})
+            )
+
+
 class GeneratedReleaseScopeExecution(unittest.TestCase):
     """The real classifier decides whether allocation may start in either renderer."""
 
@@ -737,6 +761,7 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
             GITHUB_OUTPUT=str(output),
             DOCUMENTATION_PATHS=step["env"]["DOCUMENTATION_PATHS"],
             REQUIRED_PATHS=step["env"]["REQUIRED_PATHS"],
+            PLATFORM_PATHS=step["env"].get("PLATFORM_PATHS", "[]"),
             FORCE_FULL=(
                 step["env"]["FORCE_FULL"]
                 if step["env"]["FORCE_FULL"] in {"true", "false"}
@@ -780,6 +805,38 @@ class GeneratedReleaseScopeExecution(unittest.TestCase):
             for name, job in jobs.items():
                 if name == "prepare" or name.startswith("check-"):
                     self.assertTrue(job_runs(job, values), name)
+
+    def test_declared_platform_surface_answers_the_second_question(self):
+        """A consumer that declares a surface can gate a leg on the third verdict."""
+        surface = ["src/", "app/"]
+        jobs = rendered(installer.quality(policy(change_scope={"platform_paths": surface})))["jobs"]
+        step = next(entry for entry in jobs["scope"]["steps"] if entry.get("id") == "scope")
+        self.assertEqual(json.loads(step["env"]["PLATFORM_PATHS"]), surface)
+        self.assertIn('--platform-paths-json "$PLATFORM_PATHS"', step["run"])
+        self.assertEqual(
+            jobs["scope"]["outputs"]["platform"], "${{ steps.scope.outputs.platform }}"
+        )
+        # A documentation change is outside the declared surface.
+        outside = self.scope_outputs(jobs["scope"])
+        self.assertEqual((outside["run"], outside["platform"]), ("false", "false"))
+        # A change inside it must reach the legs that observe that surface.
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "core.kt").write_text("val core = 1\n")
+        self.event = self.root / "inside.json"
+        self.event.write_text(
+            json.dumps({"before": self.base, "after": self.commit()})
+        )
+        inside = self.scope_outputs(jobs["scope"])
+        self.assertEqual((inside["run"], inside["platform"]), ("true", "true"))
+
+    def test_undeclared_surface_keeps_every_leg_running(self):
+        """Without a declared surface the third verdict stays shut, as before."""
+        jobs = rendered(installer.quality(policy(change_scope={})))["jobs"]
+        written = self.scope_outputs(jobs["scope"])
+        self.assertEqual(
+            (written["platform"], written["platform_reason"]),
+            ("true", "no-platform-surface"),
+        )
 
     def test_explicit_scope_reduces_quality_but_preserves_full_release(self):
         """PR optimization must not turn a successor release into a no-op."""
