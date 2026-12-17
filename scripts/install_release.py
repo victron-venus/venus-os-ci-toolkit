@@ -3020,6 +3020,9 @@ def workflow_pins(directory: Path) -> set[str]:
         text = path.read_text(encoding="utf-8", errors="replace")
         revisions.update(TOOLKIT_PIN.findall(text))
         revisions.update(LOCAL_BUNDLE_PIN.findall(text))
+    # A step that checks the toolkit out at a commit builds from that commit, so
+    # it is one of the revisions this tree executes.
+    revisions.update(checkout_pin_sites(directory))
     return revisions
 
 
@@ -3037,6 +3040,43 @@ def executed_revision(directory: Path) -> str | None:
     return revisions.pop()
 
 
+def checkout_pin_sites(directory: Path) -> dict[str, list[str]]:
+    """Return every toolkit revision a step checks out by `ref:`, with the files naming it.
+
+    A consumer that builds a toolkit tool - the scorecard scanner, the ESP web
+    installer, a qualification job - checks the toolkit out beside its own tree,
+    and that revision decides which bytes are compiled. It is not a `uses:` ref
+    and not a bundle name, so a scan that reads only those calls a tree with two
+    revisions clean, and the drift gate then reports it as one revision while the
+    job it runs is built from another.
+    """
+    sites: dict[str, list[str]] = {}
+    workflows = directory / WORKFLOWS
+    if not workflows.is_dir():
+        return sites
+    for path in sorted(workflows.glob("*.y*ml")):
+        try:
+            workflow = yaml.load(  # nosec B506 - only scalars, lists and dictionaries
+                path.read_text(encoding="utf-8", errors="replace"), Loader=yaml.BaseLoader)
+        except yaml.YAMLError:
+            continue
+        jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+        if not isinstance(jobs, dict):
+            continue
+        for job in jobs.values():
+            steps = job.get("steps") if isinstance(job, dict) else None
+            if not isinstance(steps, list):
+                continue
+            for step in steps:
+                inputs = step.get("with") if isinstance(step, dict) else None
+                if not isinstance(inputs, dict) or inputs.get("repository") != TOOLKIT:
+                    continue
+                revision = inputs.get("ref")
+                if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}", revision):
+                    sites.setdefault(revision, []).append(path.name + " (checkout ref)")
+    return sites
+
+
 def workflow_pin_sites(directory: Path) -> dict[str, list[str]]:
     """Return every revision the consumer's workflows name, with the files naming it."""
     sites: dict[str, list[str]] = {}
@@ -3048,6 +3088,10 @@ def workflow_pin_sites(directory: Path) -> dict[str, list[str]]:
         # One file may name a revision as a reusable call and as a bundle it runs.
         for revision in set(TOOLKIT_PIN.findall(text)) | set(LOCAL_BUNDLE_PIN.findall(text)):
             sites.setdefault(revision, []).append(path.name)
+    # A step that checks the toolkit out beside this tree is a pin too: it decides
+    # which bytes the job builds from, and nothing else here would report it.
+    for revision, names in checkout_pin_sites(directory).items():
+        sites.setdefault(revision, []).extend(names)
     return sites
 
 

@@ -92,6 +92,51 @@ class RecordRevisionTests(unittest.TestCase):
             self.assertEqual(installer.executed_revision(root), PIN)
             installer.record_revision(root)
 
+    def test_a_checkout_ref_is_a_pin_too(self):
+        # A consumer that builds a toolkit tool checks the toolkit out beside its
+        # own tree: the scorecard scanner, the ESP web installer, a qualification
+        # job. That revision decides which bytes the job is built from, so a tree
+        # that names it and calls another is two renders wearing one record - and
+        # a scan that reads only `uses:` refs reports it as clean.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {
+                "auto-approve.yml": self.caller(),
+                "scorecard.yml": (
+                    "jobs:\n  score:\n    steps:\n"
+                    "      - uses: actions/checkout@" + PIN + "\n"
+                    "        with:\n"
+                    "          repository: victron-venus/venus-os-ci-toolkit\n"
+                    "          ref: " + OTHER_PIN + "\n"
+                    "          path: .scorecard-toolkit\n"
+                ),
+            })
+            self.assertEqual(installer.checkout_pin_sites(root),
+                             {OTHER_PIN: ["scorecard.yml (checkout ref)"]})
+            self.assertIsNone(installer.executed_revision(root))
+            with self.assertRaises(ValueError) as caught:
+                installer.require_record_matches_workflows(root)
+            self.assertIn(OTHER_PIN, str(caught.exception))
+            self.assertIn("scorecard.yml (checkout ref)", str(caught.exception))
+
+    def test_a_checkout_ref_that_is_an_expression_is_not_a_pin(self):
+        # The drift check names its own checkout after the revision it reads, so
+        # the match has to be a literal commit and not an expression: reading one
+        # as a pin would make every consumer ambiguous with itself.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {
+                "auto-approve.yml": self.caller(),
+                "toolkit-drift.yml": (
+                    "jobs:\n  drift:\n    steps:\n"
+                    "      - uses: actions/checkout@" + PIN + "\n"
+                    "        with:\n"
+                    "          repository: victron-venus/venus-os-ci-toolkit\n"
+                    "          ref: ${{ steps.revision.outputs.revision }}\n"
+                    "          path: .toolkit\n"
+                ),
+            })
+            self.assertEqual(installer.checkout_pin_sites(root), {})
+            self.assertEqual(installer.executed_revision(root), PIN)
+
     def test_a_tree_naming_two_revisions_fails_and_says_which(self):
         # Two revisions describe two renders, so there is nothing to compare — and
         # returning early on an input the check cannot read is how these trees read
