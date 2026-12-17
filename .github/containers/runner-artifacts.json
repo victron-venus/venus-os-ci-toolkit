@@ -4,9 +4,9 @@
   "private": {
    "files": {
     ".github/gh/release.json": {
-     "bytes": 1322,
+     "bytes": 1392,
      "mode": "100644",
-     "sha256": "3140a6365ac7c78fa12f99683942e880ed884bcb9312c4f7de4a3620ca30d3e3"
+     "sha256": "27a84cf0ffca99b7631c0584ea2cba87a88f37f58f6078a928337578110997e9"
     },
     "deploy/arc-private/Dockerfile": {
      "bytes": 3584,
@@ -179,9 +179,9 @@
      "sha256": "4e8934ed57a12336f8cbcb9871900b2df39b292dfe25e481f06b0f1640835c20"
     },
     ".github/gh/release.json": {
-     "bytes": 1322,
+     "bytes": 1392,
      "mode": "100644",
-     "sha256": "3140a6365ac7c78fa12f99683942e880ed884bcb9312c4f7de4a3620ca30d3e3"
+     "sha256": "27a84cf0ffca99b7631c0584ea2cba87a88f37f58f6078a928337578110997e9"
     },
     "deploy/runner-reserve/Dockerfile": {
      "bytes": 17886,
