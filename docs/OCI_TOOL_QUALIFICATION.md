@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 933 observed
+commit; the reviewed finite applicability guard below now covers all 981 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,9 +219,9 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 933 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+set of 981 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
-100-ID extension, an 80-ID extension and a 5-ID extension)
+100-ID extension, an 80-ID extension, a 5-ID extension and a 48-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-155.155`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -575,6 +575,110 @@ with these advisories finds none of them and under-reports exactly the class of
 finding this lane has to clear. The authority for what the gate sees is the native
 Trivy scan of the installed package inventory: the five advisories above appear in
 that scan on both architectures and are absent from a purl-only view.
+
+## Fifth scanner database refresh: 2026-12-17
+
+The pinned scanner dump moved to `sha256:563cebbf4e99aefc61fbf663a645765686919bb2eaa9b141830d13ec1be2830e`
+(downloaded `trivy.db` `d563217f3507c7eeb92b7c56ea3a55543e6da4bbd9d43f4b6d872feb88cc9e0e`,
+published 2026-12-17T19:10:02Z, next update 2026-12-18T19:10:02Z). It reports 48
+HIGH/CRITICAL Linux kernel advisories for the unchanged `linux-libc-dev 6.8.0-155.155`
+package, every one with no fixed version, so the native gate refused the run
+(OCI native Trivy run 50158617780, both architectures, the same 48 IDs):
+
+| Advisory | Severity | CVEProject CNA record SHA-256 | CNA `programFiles` |
+| --- | --- | --- | --- |
+| `CVE-2026-145930` | HIGH | `70441cd3eb371679cd51dc0cf822a85787b682df785b092e48e8708944259135` | `net/tls/tls_sw.c` |
+| `CVE-2026-145931` | HIGH | `d007540ad3bd25972e2be5df9c1f9d9d12cdaaf95e1e482e6b38d1c50bc834f6` | `fs/ntfs3/attrib.c` |
+| `CVE-2026-145951` | HIGH | `07c120072265e6d6b9df24ea42e93003be3f28fa3ab87a28aef847dc3c19d026` | `net/ipv4/udp_offload.c` |
+| `CVE-2026-145964` | HIGH | `d5bfee1700efd72d3dc1ef2114acf36231c3bc3232af67e5f57b73d811da47cf` | `fs/9p/vfs_inode_dotl.c` |
+| `CVE-2026-145992` | HIGH | `02d56374ed197a0e9b5fe8e512b1d7f96f8e6eb6542bb063b6ee08df6eafcd46` | `drivers/usb/renesas_usbhs/mod_host.c` |
+| `CVE-2026-145997` | HIGH | `983d61642929c012ef67f42c160b0a4ed5b73feb85653f806eeaadd413444507` | `drivers/usb/dwc2/hcd.c` |
+| `CVE-2026-146010` | HIGH | `40879e106a03b6b8b0e24bc00a12a969a5ab5eb4e76bfaa8c58f7137802a044a` | `net/mptcp/subflow.c` |
+| `CVE-2026-146014` | HIGH | `ad3567befdab01345f4792a172f8b28aafe28b49361b5d659df97dc41b9b708e` | `net/mptcp/protocol.c` |
+| `CVE-2026-146025` | HIGH | `6e926974be9ba88b7d5fa61dcb1c6af87430f4f2998ac7d5291737067e14a966` | `drivers/target/iscsi/iscsi_target.c`, `drivers/target/iscsi/iscsi_target_erl0.c`, `drivers/target/iscsi/iscsi_target_erl0.h`, `drivers/target/iscsi/iscsi_target_login.c`, `include/target/iscsi/iscsi_target_core.h` |
+| `CVE-2026-146027` | HIGH | `e0132ac527f931b97624b877467ef9763ab9e47964c3dbfebb04da6886506a8c` | `include/net/xfrm.h`, `net/xfrm/xfrm_compat.c`, `net/xfrm/xfrm_state.c` |
+| `CVE-2026-146036` | HIGH | `7dd6a6b7f268bd0e82f2c090096e6d2cee93e8f46962d82f08d0b52e4ba80515` | `net/core/skbuff.c` |
+| `CVE-2026-146038` | HIGH | `46dad094163a23b121539724a2a8387dc1e2b8b01acac5b222d12fe7c7d42641` | `include/linux/skbuff_ref.h`, `net/core/skbuff.c` |
+| `CVE-2026-146050` | HIGH | `b482a5bb481fa9e4e23bbaf686b0872553460eb07503974e7a80d00dfc6cdf5d` | `drivers/target/target_core_sbc.c` |
+| `CVE-2026-146062` | HIGH | `3c19100ba22640f25f789909df33049ecc8879a11207825b3612ab2e798e6e9f` | `drivers/firewire/core-topology.c` |
+| `CVE-2026-146063` | HIGH | `94d18bb5915b9646b97f72ac04c9b742dbcf9c7f9325d32e51cd05c47aa37e17` | `include/linux/bpf_lsm.h`, `kernel/bpf/bpf_inode_storage.c`, `security/bpf/hooks.c` |
+| `CVE-2026-146079` | HIGH | `d6f9e05c1bffe9291ca5ea2a95fdcd59dd9ddae0365e167a90de77b8caaf7848` | `drivers/gpu/drm/xe/xe_guc_submit.c` |
+| `CVE-2026-146082` | HIGH | `ddfa6efebd1e0d6e27dc9667f80aaddf316c677d7d172407788511b2bb6c03f6` | `drivers/gpu/drm/xe/xe_migrate.c` |
+| `CVE-2026-146083` | HIGH | `357096480b184d2d9297ffe356622bd1159af07d88e09733aa528a09f9bf9fd3` | `net/core/dev.c` |
+| `CVE-2026-146090` | HIGH | `a8056dbe9b363cd3fe402937d8e79b90a3afaddf4b4610a750f53de7f5011fb6` | `net/tipc/link.c` |
+| `CVE-2026-146105` | HIGH | `2c80164ee607b7960be9645a0bb9175bfd0d11c542edd1141534623f269a20bf` | `drivers/nvme/host/auth.c` |
+| `CVE-2026-146107` | HIGH | `bba875fb8bbc84301c3d683f29d92755b764bf6f8e73916da38fef55a43edc66` | `drivers/nvme/target/fc.c` |
+| `CVE-2026-146116` | HIGH | `47d36ce2239b8e8b1e27ec99a97a0ab3911e738f310e8e19d4d950d57627befb` | `net/xfrm/xfrm_device.c`, `net/xfrm/xfrm_state.c` |
+| `CVE-2026-146117` | HIGH | `603bc6b8fa07b518d61a9df5524ec4a8a0540f0b3b30e3bb80d92908931eb7bd` | `include/net/xfrm.h`, `net/xfrm/xfrm_state.c` |
+| `CVE-2026-146123` | HIGH | `417e1a696ccf07533986e3044f39f0fb099c43338090e117801c2508ae42b161` | `fs/ext4/file.c` |
+| `CVE-2026-146131` | HIGH | `1af4440d7e16532f5f55934552ac271930f314e78982055ff126e1c2ad457165` | `net/mac802154/scan.c` |
+| `CVE-2026-146132` | HIGH | `18f0c4d54fc2e9dd412c2363eb8b136a5431bfad6a79cebde1a4b3a88e98328c` | `net/mac802154/scan.c` |
+| `CVE-2026-146140` | HIGH | `89503960057ead790ef512e7beb473ff84bde2fac3717942e45ee6a737d4b99b` | `net/bluetooth/rfcomm/sock.c` |
+| `CVE-2026-146141` | HIGH | `46b3fe35f23cc95c10eba09d104918ce4c49590eea4643f6ceff9059df1d770c` | `net/bluetooth/rfcomm/tty.c` |
+| `CVE-2026-146151` | HIGH | `a39b5fe5edad5986b0c9fee10550d694a86058e784974437ae0e01eb71386e90` | `net/xfrm/xfrm_policy.c`, `net/xfrm/xfrm_state.c` |
+| `CVE-2026-146152` | HIGH | `0526269f16f2b7be4bf3ab0959bbf862ca5d6afc01b9115a66758ef2f27fba89` | `net/xfrm/xfrm_policy.c` |
+| `CVE-2026-146153` | HIGH | `9c888cc655a802bcf420670854bfbe50d4b1d0d676667845175d95d885510835` | `net/xfrm/xfrm_user.c` |
+| `CVE-2026-146163` | HIGH | `123f9065092da36c0a0dd524fc6c98b542b11161adff8d108d3cbbe6233c34bc` | `net/mptcp/protocol.c`, `net/mptcp/protocol.h`, `net/mptcp/subflow.c` |
+| `CVE-2026-146166` | HIGH | `e7046a7ce10f7078e9966e88210591307d8603ced003fe6b4586282b6ad24c96` | `net/ipv4/inet_connection_sock.c` |
+| `CVE-2026-146167` | HIGH | `47c103fc198417416227c8ee8119eda1f036bdd5de8b8c2fe28f6a3102effc16` | `net/ipv4/inet_timewait_sock.c` |
+| `CVE-2026-146174` | HIGH | `a31158037e37365d33635a5faba69961b7aeab1da5f0adbd613dbc86fc4dddb7` | `drivers/usb/usbip/vhci_rx.c` |
+| `CVE-2026-146177` | CRITICAL | `0949d2ae497b71611371597bf5b20b902f35f1fbc9249163b996504edb2a707c` | `net/core/skbuff.c` |
+| `CVE-2026-146178` | HIGH | `f244a8f7d49f7867e49053e4912678a3322516ab4112637f8f16ac281b87777d` | `net/core/skbuff.c` |
+| `CVE-2026-146180` | HIGH | `29dc871a0bc3104065dd2bff3b65e4f7a76f11507ff984b0da8636854747caf1` | `include/linux/migrate.h`, `mm/migrate_device.c` |
+| `CVE-2026-146195` | HIGH | `e5a16a7e85ef168c7f99de17cf99088a088b42f3046555530c0fc281f19033e4` | `mm/hugetlb.c` |
+| `CVE-2026-146197` | HIGH | `f35150650b2bd591df8e23419cd997218a9b80c031a7ec0537feb8073cc1c41f` | `fs/hugetlbfs/inode.c` |
+| `CVE-2026-146199` | HIGH | `8888b8b4c62a59d296931a61590cabcd2e97de8bade413d0e65789387c4b8a5a` | `kernel/fork.c` |
+| `CVE-2026-146206` | HIGH | `be070f4b31f92b6a6ebdb8600154d5520885e647c8774ea8e2007d4fe14446ce` | `net/openvswitch/actions.c` |
+| `CVE-2026-146209` | HIGH | `a725cc45c623ed33659f905a8dbc118dd177a7088fbe21d2445e8ffe0f0fe530` | `net/key/af_key.c` |
+| `CVE-2026-146212` | HIGH | `ec1144ee6351c8d1001e0aeb06c4c675c3b3a5fc8b81a6b945e0a79d1d4b6f6e` | `drivers/nvme/target/zns.c` |
+| `CVE-2026-146213` | HIGH | `b008c52581c2292b1cab369ab7502d767d27f443e5b8fddc01dfa424b2ca3ad4` | `drivers/nvme/target/tcp.c` |
+| `CVE-2026-146224` | HIGH | `d6e46f94613bffcf780159b2a97037273361b34501e7a805387941d3b07ecde9` | `arch/arm64/kvm/vgic/vgic.c` |
+| `CVE-2026-146226` | HIGH | `ed6f622e4c8624bc675409752c5d83d9f76640ba481b0900c4cac7d4fa70339b` | `drivers/irqchip/irq-gic-v3-its.c` |
+| `CVE-2026-146227` | HIGH | `6005e589be86e570109af1cb7c6513092ef247876a20c1be8ea2de315ccf1813` | `arch/arm64/kvm/vgic/vgic-its.c` |
+
+Every CNA record was fetched from the CVEProject list and SHA-256 bound, and all 232
+referenced stable patches were fetched from the `gregkh/linux` mirror with their own
+URLs, SHA-256 digests and enumerated path lists in the
+[per-ID evidence](../.github/oci-tools/header-cve-evidence.json). Neither the
+`programFiles` paths nor the patched paths appear in the locked `linux-libc-dev`
+inventory of either architecture (990 regular data files on amd64, 962 on arm64):
+every affected implementation is kernel source this userspace package does not ship.
+No referenced patch touches `include/uapi` or an architecture UAPI path, so none of
+the 48 changes an exported header, and no header byte moved between the fourth
+refresh and this one.
+
+The tenth review batch therefore adds these 48 finite dispositions, bound to the gate
+evidence of that run: `oci-source-evidence-amd64` (artifact 17167235412, `gate.json`
+`e18d7ddc68e35d826bea6961c880eefe34b658a9fde09a781b74a6a2dace64c0`, `native-trivy.json` `cf3717e3181a807ff9ec68af1d183aedf69d6b474cd01a670ee556e7ef380937`) and `oci-source-evidence-arm64`
+(artifact 17166998658, `gate.json` `9d377ea6e02094036f93ca3e64442db1c5b42253786192e70759b919ce21f368`, `native-trivy.json`
+`004d6f6e08fbb0feaa6cb32278d723dc26d88d3de569d911b34dec5ddd51a9a2`). The package, its inventories, the snapshot and the scanner rules
+are unchanged; no finding was suppressed and no package version was changed.
+
+Every entry in this batch states the date it must be re-reviewed by, `2027-03-17`, and
+the loader now refuses a disposition whose date has arrived or is within fourteen days
+of arriving, along with one dated beyond a two-year cap as a permanent waiver with a
+date attached. A batch with no expiry is the same failure as a pinned dump with no
+review deadline, with better manners: the reason this refresh exists is that a five-day
+deadline lapsed and reddened every pull request in the repository. The entries reviewed
+before this rule carry no date and are still held by the run-level review above; the
+next batch after this one starts with the mechanism already in place.
+
+The runner-image lane is **not** covered by this batch and must not be read as covered:
+it carries its own finite per-CVE advisory map for the headers in its own image, and a
+later scan of that image against a dump containing these 48 needs its own reviewed
+additions there.
+
+The same dump also **promoted two `golang.org/x/net` advisories from UNKNOWN to HIGH**
+for the component module graphs: `CVE-2026-97044` and `CVE-2026-97047`, both fixed in
+`0.64.0`, against `v0.59.0` in the buildkit graph and `v0.55.0` in the runc graph.
+They carry a fixed version, so the header disposition cannot cover them and they are
+not suppressed. The shipped binaries do not link that module - four other `x/net`
+HIGHs were already HIGH under the previous dump and the binary gate passes on them -
+so they do not block this refresh, and they are recorded here as a dependency update
+to take rather than a finding to exempt.
+
+The fourth refresh also dropped `CVE-2026-98890` from the observed set; this dump
+removes nothing: every advisory the previous database reported is still reported.
 
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
