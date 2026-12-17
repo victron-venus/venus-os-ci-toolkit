@@ -104,6 +104,21 @@
       "matchCurrentValue": "/^main$/",
       "overrideDatasource": "git-refs",
       "overridePackageName": "https://github.com/victron-venus/venus-os-ci-toolkit"
+    },
+    {
+      "description": "The toolkit revision must move as a unit through a render: a bot that moves one of its pin forms creates a tree that cannot pass its own gate, so the upgrade runs the toolkit's own renderer and is refused, not published, when the pin cannot be made whole.",
+      "matchManagers": ["github-actions", "custom.regex", "custom.jsonata"],
+      "matchPackageNames": [
+        "victron-venus/venus-os-ci-toolkit",
+        "https://github.com/victron-venus/venus-os-ci-toolkit"
+      ],
+      "constraints": {"uv": "0.13.4"},
+      "postUpgradeTasks": {
+        "commands": ["uv run --no-project --with pyyaml==6.0.1 --with ruamel.yaml==0.19.1 python3 /toolkit/scripts/renovate_toolkit_pin.py ."],
+        "fileFilters": [".release-policy.json", ".github/**", "scripts/**", "docs/**", "tests/**"],
+        "executionMode": "branch",
+        "installTools": {"uv": {}}
+      }
     }
   ]
 }
