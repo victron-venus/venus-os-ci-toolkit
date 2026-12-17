@@ -4,14 +4,15 @@
 from one successful source/runtime workflow. It neither compiles nor executes
 the candidates and does not publish a release, build an image or deploy anything.
 The checked-in `promotion.json` binds the fresh artifacts from
-[run 41779973736](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/41779973736),
-source `25d4f9fb419c12889be0428eb25e94617c3ed76e`. Both native source/security
+[run 49940768691](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/49940768691),
+source `43718659f2c5873e9988763f968309051bcc26b3`. Both native source/security
 and actual runtime jobs passed on AMD64 and ARM64. Independent audits of the
 original evidence archives verified the production package graphs, raw scanner
 reports, installed inputs, seccomp/device restrictions and BuildKit confinement.
 Staging and the existing reviewed image recipe are enabled for these exact
 artifacts. Their actual outputs still need separate acceptance; this does not
-approve publication or deployment. The earlier v0.34.1 artifacts are not reused.
+approve publication or deployment. The earlier v0.34.1 artifacts and the
+`25d4f9fb` lock are not reused.
 
 ## Current source refresh
 
@@ -28,7 +29,9 @@ failed before image assembly because its Buildx binary scanner reported the
 deprecated OpenPGP package and vulnerable `x/net` HTML code. That attempt remains
 failed. The replacement locks pin `x/net` 0.62.0 and the corrected `x/crypto`
 module layout, while preserving the existing `go-archive` fix and retained
-namesgenerator source and notices.
+namesgenerator source and notices. The current lock moves the whole tool closure
+to Go 1.27.5 and `x/net` 0.64.0 at `43718659`, so the advisory ranges cleared by
+those versions no longer apply to the accepted binaries.
 
 [Source-only preparation 41775119688](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/41775119688)
 resolved and verified both full upstream trees without building binaries. Its
