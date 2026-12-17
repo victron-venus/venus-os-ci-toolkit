@@ -466,5 +466,29 @@ class DeclaredRevisionTests(unittest.TestCase):
         self.assertIs(converge.install_release.workflow_pins, install_release.workflow_pins)
 
 
+class WorkflowDependencyTests(unittest.TestCase):
+    """Every job that runs the converger installs the stack it imports."""
+
+    def test_each_job_running_the_converger_installs_its_locked_dependencies(self):
+        # The summary job opens no branch and renders no tree, and it still runs
+        # this program: importing it loads the renderer's YAML stack. A job left
+        # without the requirements fails on `No module named 'yaml'` after the
+        # matrix has already published the wave, which is a run that did its work
+        # and reported none of it.
+        import yaml
+
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/toolkit-pin-converge.yml").read_text())
+        running = {name: job for name, job in workflow["jobs"].items()
+                   if any("converge_toolkit_pins.py" in str(step.get("run", ""))
+                          for step in job.get("steps", []))}
+        self.assertEqual(sorted(running), ["converge", "summary"])
+        for name, job in running.items():
+            commands = [str(step.get("run", "")) for step in job.get("steps", [])]
+            self.assertTrue(any(".github/requirements-generator.txt" in command
+                                and "--require-hashes" in command for command in commands),
+                            name + " runs the converger without installing its dependencies")
+
+
 if __name__ == "__main__":
     unittest.main()
