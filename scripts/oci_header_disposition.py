@@ -4,6 +4,7 @@ Headers can contain compiled inline code. The review must identify the affected
 implementation for every CVE; filename suffixes alone never establish safety.
 """
 
+import datetime
 import hashlib
 import io
 import json
@@ -19,6 +20,16 @@ CONNTRACK_HEADER = "usr/include/linux/netfilter/nf_conntrack_common.h"
 # The single CNA affected path allowed to name a packaged header. That record's
 # referenced patches only add NF_CT_EXPECT_DEAD inside an existing __KERNEL__
 # branch, and verify_exported_conntrack checks the exact exported bytes.
+# A reviewed disposition is a time-boxed acceptance, like the inline
+# `trivy:ignore:...:exp:` comments this repository already refuses to let lapse.
+# An entry that states no review date is a disposition nobody reopens, and one
+# dated decades out is a permanent waiver with a date attached, so a declared
+# date must sit in the future, outside the lead window that would make it a merge
+# window surprise, and inside the cap.
+REVIEW_DUE_LEAD = datetime.timedelta(days=14)
+REVIEW_DUE_CAP = datetime.timedelta(days=730)
+
+
 EXPORTED_PATH_EXCEPTIONS = {
     "CVE-2026-80668": frozenset({"include/uapi/linux/netfilter/nf_conntrack_common.h"}),
 }
@@ -289,7 +300,30 @@ def review_record(cve, record, exported):
              or source_path in EXPORTED_PATH_EXCEPTIONS.get(cve, frozenset()),
              "Linux CNA affected path intersects an exported header")
     check_patch_provenance(record.get("patches", []))
+    check_review_due(cve, record)
     return record["severity"]
+
+
+def check_review_due(cve, record, today: datetime.date | None = None) -> None:
+    """Refuse a disposition whose re-review date has arrived or cannot be reached.
+
+    Entries that declare no date keep working, because the batches reviewed
+    before this rule exists did not name one; an entry that does declare one is
+    held to it, so a batch cannot become permanent by accident.
+    """
+    due = record.get("review_due")
+    if due is None:
+        return
+    need(isinstance(due, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", due, re.ASCII),
+         "Per-CVE disposition review date is not an ISO date")
+    deadline = datetime.date.fromisoformat(due)
+    now = today or datetime.date.today()
+    require_not_expired = REVIEW_DUE_LEAD
+    need(deadline - now > require_not_expired,
+         "Reviewed header disposition for " + cve + " is due for re-review by " + due)
+    need(deadline - now <= REVIEW_DUE_CAP,
+         "Reviewed header disposition for " + cve + " is dated beyond the " +
+         str(REVIEW_DUE_CAP.days) + "-day cap, which is a permanent waiver")
 
 
 def check_patch_provenance(patches) -> None:
