@@ -121,122 +121,75 @@ consumer must wait for that allowlist to reach the runner default branch before
 enabling its task. Unsupported source builds and local-interpreter contracts
 remain explicit manual boundaries. See [post-upgrade task configuration](https://docs.renovatebot.com/configuration-options/#postupgradetasks).
 
-### The toolkit revision moves as a unit or not at all
+### The toolkit revision is a render, and the render is its only writer
 
 A toolkit revision is written in more than one place in a consumer: the `uses:`
-refs and `with.toolkit-ref` inputs the bot can see, the policy fields the renderer
-reads (`fuzzing`, `coverage`, `runner_ladder`), the record the drift check
-compares against (`versioning.toolkit_revision`, or `provenance`), and the
-generated files whose names carry the revision. An upgrade that moves only the
-part the bot can see lands a tree that calls one revision while the policy records
-another, and the drift check refuses the pull request — the state the fleet was in
-after every dependency wave. `renovate-ci.json` therefore attaches one
-`postUpgradeTasks` entry to the `victron-venus/venus-os-ci-toolkit` package alone:
-`scripts/renovate_toolkit_pin.py` runs the renderer from the toolkit checkout at
-the revision the branch calls, derives the record with `--record-revision`, then
-runs `--vendored-check --check` (and `vendor_workflows.py --check` where the
-repository carries the bundle lock) in the same task. The task is mounted at
-`/toolkit` from this checkout, read-only, so the renderer that writes the files is
-the revision they record — a renderer from any other revision is refused rather
-than stamped onto the wrong name.
+refs and `with.toolkit-ref` inputs a bot can see, the policy fields the renderer
+reads, the record the drift check compares against, the generated files whose
+names carry the revision, the calls and source digests in the vendor lock, a
+composite action self-reference, the digest table a consumer's own suite
+enforces, and a `checkout` whose `ref:` decides which bytes a job builds from.
 
-It fails closed. A branch that names two toolkit revisions, whose policy does not
-own the pin, or whose renderer is not the revision it records is refused: every
-file the task touched is restored to the state the bot left it in, and the task
-exits non-zero, so Renovate treats the upgrade as an artifact error instead of
-publishing a half-moved pin. Renovate moves `uses:` itself, so the task never
-edits a pin by hand; it only completes the move the renderer and the record
-already describe.
+A dependency update that moves only the part the bot can see therefore lands a
+tree that calls one revision while its record names another. That is not a
+narrow miss: **the 2026-12-17 wave left 42 trees in exactly that state, and two of
+them passed their own drift gate while split**, because a gate that compares the
+record with the files it can render never looks at the `checkout` `ref:` a job
+builds from. A passing gate is evidence that the gate looked, not that the tree
+holds one revision.
 
-Two consequences worth naming. A toolkit upgrade now carries the full render of
-every revision between the consumer's pin and the new one, which is what a
-reviewed `render at <revision>` commit has always carried. And a consumer that
-calls a toolkit workflow from a hand-authored file, or at a revision its policy
-does not name, cannot be completed this way — that call site and the policy
-disagree about which revision the repository runs, and no render can reconcile
-what the policy does not own.
+`renovate-ci.json` therefore proposes no toolkit pin at all: its last package
+rule disables `victron-venus/venus-os-ci-toolkit` as a package, in every manager
+that can name it, and nothing else in the preset changes. Application
+dependencies, GitHub Actions versions and every other CI component still flow
+through the grouped and security paths above.
 
-`BOT_PAT` must permit repository contents and workflow writes (`repo` and
-`workflow` for a classic PAT). The preflight rejects a classic token missing
-`workflow`: Renovate otherwise logs a rejected workflow push while exiting
-successfully. A fine-grained token must grant Contents and Workflows read/write,
-as well as the other permissions required by Renovate's GitHub platform.
-Tokens without an `X-OAuth-Scopes` response header produce an explicit warning:
-authentication succeeded, but workflow write permissions remain unverified.
-The preflight does not check fine-grained permissions for each target repository;
-confirm those permissions separately before enabling write sweeps.
+The pin is owned by `toolkit-pin-converge.yml`, which runs
+`scripts/converge_toolkit_pins.py`. One pass:
 
-Commits use the dedicated SSH signing key in the repository Actions secret
-`RENOVATE_SIGNING_KEY`, registered as a signing-only public key on `4alvit`.
-`gitAuthor` matches that account's verified email. This key was generated for
-this runner; it is not a personal authentication key. To rotate it, register the
-replacement public signing key, update the secret, verify a signed Renovate PR,
-then remove the old public key. Keep required-signature branch rules enabled.
+1. resolves the target as toolkit `main` at run time and refuses a target this
+   checkout is not, because a render records the revision it was taken from;
+2. enumerates the accounts **by reading them** - never from a list - with two
+   independent readings (each owner's own listing and the token's affiliations),
+   and reports a repository the roster names that no reading returned;
+3. reads each tree's pins through the renderer's own readers, and leaves a tree
+   that already names the target alone (re-rendering it to prove it is its own
+   render when verification is on);
+4. for a drifting tree, in a scratch clone: rewrites every pin site at the
+   target, renders with the renderer pinned at the target, re-renders the vendored
+   bundles, derives the record from what was written, and proves the result with
+   `--vendored-check --check` (`Verified N files`) and `vendor_workflows.py
+   --check` (`changed 0`) where a lock exists;
+5. commits that result signed, pushes `ci/render-<target>`, and opens one pull
+   request per repository, with the receipts in its body and no `automerge` label.
 
-Before contacting GitHub, the preflight checks the signing key's public metadata.
-It accepts the [Renovate signing formats](https://docs.renovatebot.com/self-hosted-configuration/#gitprivatekey):
-SSH private keys and ASCII-armored OpenPGP private keys (including Renovate's
-Base64-encoded OpenPGP input). SSH keys must be Ed25519, NIST ECDSA P-256/P-384/P-521,
-or RSA with at least 2048 bits. OpenPGP must contain one primary identity; every
-private primary key and subkey must use RSA with at least 2048 bits, the same
-NIST curves, or Ed25519/Ed448 and their Curve25519/Curve448 encryption counterparts.
-At least one key must support signing. DSA, smaller keys, unknown algorithms and
-malformed material fail before the dependency sweep starts. These are GnuPG-compatible
-OpenPGP packets: GnuPG represents Ed25519/Ed448 with algorithm ID 22 and its curve
-field. This does not claim support for RFC 9580 version-6 keys or algorithm IDs
-27/28, which the Renovate runner's GnuPG import must support before they can be used. The inspector
-accepts GnuPG Ed448 sizes of 448 bits and the
-[legacy rounded 456-bit encoding](https://github.com/gpg/gnupg/blob/gnupg-2.4.4/common/openpgp-oid.c#L54) only with the Ed448 curve and algorithm 22; other curve/algorithm
-mismatches remain rejected. Signing tests explicitly select GnuPG compatibility
-when generating synthetic Ed448 fixtures on distributions that require it.
+A tree that cannot be made whole is named in the renderer's own words and left
+exactly as it was; the wave continues, and the summary job is the run's only
+verdict - it is red when anything could not be rendered, listing those
+repositories, and it closes the tracking issue a previous failure opened. A pass
+that finds nothing drifting is green and says so.
 
-The runner needs OpenSSH, GnuPG and OpenSSL. Inspection uses temporary storage,
-does not import into the operator's keyring, and removes temporary material on
-success or failure. Each inspection command has a 15-second timeout and receives
-no GitHub token. Key material and passphrases are never printed by the preflight.
-The scheduled workflow currently supplies an unencrypted dedicated SSH key.
-When invoking the preflight separately for a passphrase-protected SSH key, pass
-`RENOVATE_GIT_PRIVATE_KEY_PASSPHRASE` to both the preflight and Renovate, as described
-by [Renovate's passphrase option](https://docs.renovatebot.com/self-hosted-configuration/#gitprivatekeypassphrase).
-OpenPGP passphrases remain unsupported by Renovate. A strength check is not a
-claim of FIPS certification or proof that the remote account registered the key.
+Two properties are deliberate. The branch name carries the revision it was
+rendered at, so a wave that starts after `main` moved supersedes the older pull
+request with a pointer instead of updating a branch that would then name one
+revision and carry another. And the triggers are `workflow_dispatch` plus one
+off-minute `schedule`, not a push to `main`: a cron is not a promise (the budget
+publisher's hourly entry produced no `schedule` events in a day), so the dispatch
+is the trigger that is certain and the schedule is the drift detector.
 
-Run the offline regression suite with
-`python3 -m unittest discover -s tests -p 'test_renovate_signing.py' -v`.
-It generates disposable keys locally and never needs a repository secret.
+Credentials and identity. `BOT_PAT` is the organisation secret every dependency
+pull request in all four accounts has been opened with, and the auto-approve and
+auto-merge workflows have been approving and merging with it; an account the
+token cannot read is a failure with its HTTP status, never a skip. Commits are
+signed with the same dedicated SSH key described below (`RENOVATE_SIGNING_KEY`,
+registered on `4alvit`), because these repositories require signed commits and an
+unsigned branch would look like a successful wave while being unmergeable: a
+branch whose commit GitHub reports as unverified is a failure with its reason.
 
-To onboard another full-fleet repository:
-
-1. Audit the default branch and choose the public or private runner. Verify bot
-   access and add the repository to exactly one explicit inventory.
-2. Create `renovate.json` extending `renovate-fleet`, preserving version holds,
-   source exclusions and dependency groups. Explicitly enable required native
-   managers alongside `github-actions`, `custom.regex` and `custom.jsonata`.
-3. Review SHA-pinned workflow references and add missing version comments without
-   changing their executable values. Use the repository's verified action-pin
-   manifest, or verify an upstream tag resolves to that exact commit (including
-   annotated-tag dereferencing). Only use `# main` for a toolkit reference after
-   verifying its branch identity. Preserve existing prose after the version
-   comment. Stop for unknown pins; never guess a version from neighboring steps.
-4. Confirm the workflow-contract guard checks coupled CodeQL and toolkit pins.
-   Validate the configuration with the pinned Renovate validator and run
-   workflow contracts and actionlint for any changed workflow metadata.
-5. Merge the reviewed configuration and inventory through normal repository
-   gates. Run a dry sweep and verify the repository and expected managers.
-6. Remove the old Dependabot YAML, disable Dependabot security updates and run
-   a live sweep. Keep vulnerability alerts and project-specific source policies.
-
-`scripts/migrate_ci_updates.py` is a historical CI-only migration helper. It
-rejects full-fleet configurations and recreates the old Dependabot stub. Do not
-run it during full-fleet onboarding or use it as an annotation-only command.
-
-Do not merge old standalone Dependabot action PRs after migration. Close them
-when their changes are superseded by the verified Renovate path. Preserve any
-unique fixes until the replacement covers them.
-
-References: [GitHub Actions manager](https://docs.renovatebot.com/modules/manager/github-actions/)
-and [grouping options](https://docs.renovatebot.com/configuration-options/#groupname).
-
+`scripts/renovate_toolkit_pin.py` remains in the tree as the refusal it always
+was - it names the two revisions a half-moved branch carries - but nothing runs
+it now: the branch it would have refused is no longer proposed, and a render is
+the only thing that can reconcile the sites it used to complete.
 ### Security branch compatibility
 
 The two fleet runners use the official Renovate 44.215.0 image with a narrowly

@@ -1,0 +1,197 @@
+# Toolkit pin convergence: the render is the only writer of the toolkit revision.
+#
+# A toolkit revision reaches a consumer in eight places - a policy record and its
+# `toolkit_ref` fields, `uses:` callers and `toolkit-ref` inputs, generated bundle
+# names, a vendor lock's calls and source digests, a composite action
+# self-reference, a digest table the consumer's own suite enforces, and a
+# `checkout` `ref:` at a literal commit. A dependency bot that moves a subset of
+# them leaves a tree that records one revision and calls another, and two such
+# trees passed their own drift gate while split: a passing gate is evidence that
+# the gate looked, not that the tree holds one revision.
+#
+# So the pin belongs to the render, and this run is that render for the whole
+# estate. It enumerates the accounts by reading them (never from a list - the
+# population of this estate moved 19 -> 23 -> 42 in one night as each probe got
+# closer to the tree), renders every drifting tree in scratch with the renderer
+# pinned at the target, publishes one branch and one pull request per repository,
+# and leaves a tree it cannot verify exactly as it was, named in the render's own
+# words.
+#
+# Two jobs, and the second is the only verdict: a matrix job records what happened
+# to each account and stays green, and the summary job is red when anything could
+# not be rendered, listing those repositories. That is one red for one reason,
+# instead of a matrix of anonymous reds.
+#
+# A cron is not a promise: the budget publisher's hourly entry produced no
+# `schedule` events in a day. The schedule here is a drift detector, and the
+# dispatch is the trigger that is certain.
+name: Toolkit pin convergence
+
+on:
+  schedule:
+    # Off-minute on purpose: a cron at :00 queues behind every other quarter-hour
+    # job on a shared account, and this wave is minutes of cloning.
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      accounts:
+        description: Comma-separated organisations and user accounts to render
+        type: string
+        default: 4alvit,ha-homelab,victron-venus,open-ott-play
+      no-push:
+        description: Render every drifting tree in scratch and publish nothing
+        type: boolean
+        default: false
+      verify-clean:
+        description: Re-render the trees that already name the target, and fail if one is not its render
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One wave at a time: two passes would open two branches named for the same
+  # revision and race each other for the same pull requests.
+  group: toolkit-pin-converge
+  cancel-in-progress: false
+
+env:
+  # This token reaches all four accounts: every dependency pull request in them
+  # was opened with it, and the auto-approve and auto-merge workflows have been
+  # approving and merging with it all night. An account it cannot read is a
+  # failure with its HTTP status, never a skip.
+  GH_TOKEN: ${{ secrets.BOT_PAT }}
+  # The commit is signed with the key the dependency bot already signs with, and
+  # named for the account that key belongs to: these repositories require signed
+  # commits, so an unsigned branch would look like a successful wave and be
+  # unmergeable.
+  COMMITTER_NAME: Toolkit pin render
+  COMMITTER_EMAIL: 272257197+4alvit@users.noreply.github.com
+
+jobs:
+  converge:
+    name: Render ${{ matrix.account }}
+    # Never from a pull request: this job writes to other repositories.
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        account:
+          - 4alvit
+          - ha-homelab
+          - victron-venus
+          - open-ott-play
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the renderer's locked YAML dependencies
+        run: >-
+          python3 -m pip install --require-hashes --only-binary=:all:
+          -r .github/requirements-generator.txt
+          -r .github/requirements-workflow-contracts.txt
+
+      - name: Write the signing key this pass commits with
+        if: ${{ !inputs.no-push }}
+        env:
+          RENOVATE_SIGNING_KEY: ${{ secrets.RENOVATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          key = os.environ.get('RENOVATE_SIGNING_KEY', '').strip()
+          if not key:
+              raise SystemExit('::error title=No signing key::RENOVATE_SIGNING_KEY is unset,'
+                               ' so every branch this pass opened would be unmergeable')
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'converge-signing-key'
+          path.write_text(key + '\n')
+          path.chmod(0o600)
+          print('Wrote the signing key to ' + str(path))
+          PY
+
+      - name: Render every drifting tree in ${{ matrix.account }}
+        env:
+          ACCOUNT: ${{ matrix.account }}
+          REPORT: ${{ runner.temp }}/converge-report.json
+          NO_PUSH: ${{ inputs.no-push && 'true' || 'false' }}
+          VERIFY_CLEAN: ${{ inputs.verify-clean && 'true' || 'false' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          arguments=(--accounts "$ACCOUNT" --report-json "$REPORT" --record-only --run-url "$RUN_URL")
+          if [ "$NO_PUSH" = 'true' ]; then
+            arguments+=(--no-push)
+          fi
+          if [ "$VERIFY_CLEAN" = 'false' ]; then
+            arguments+=(--no-verify-clean)
+          fi
+          arguments+=(--signing-key "$RUNNER_TEMP/converge-signing-key"
+                      --committer-name "$COMMITTER_NAME" --committer-email "$COMMITTER_EMAIL")
+          # A tree that cannot be rendered is recorded here and decided in the
+          # summary job, so one stuck repository never takes this whole account's
+          # wave down with it.
+          python3 scripts/converge_toolkit_pins.py "${arguments[@]}"
+      - name: Remove the temporary signing material
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/converge-signing-key"
+
+      - name: Keep this account's report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: converge-report-${{ matrix.account }}
+          path: ${{ runner.temp }}/converge-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  summary:
+    name: Converge summary
+    # The only verdict of this run: the matrix records, and this decides.
+    if: ${{ !cancelled() }}
+    needs: [converge]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Collect every account's report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: converge-report-*
+          path: reports
+          merge-multiple: true
+
+      - name: Decide the run, and keep the tracking issue honest
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mapfile -t reports < <(find reports -name '*.json' -type f | sort)
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo '::error title=No report::no matrix job wrote a report, so this wave read nothing'
+            exit 1
+          fi
+          # A failing tree is a red run with a list of names, and a clean run
+          # closes the issue the previous failure opened.
+          python3 scripts/converge_toolkit_pins.py --summarise "${reports[@]}" --run-url "$RUN_URL"
