@@ -17,6 +17,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -3022,10 +3023,78 @@ def executed_revision(directory: Path) -> str | None:
     return revisions.pop()
 
 
+def workflow_pin_sites(directory: Path) -> dict[str, list[str]]:
+    """Return every revision the consumer's workflows name, with the files naming it."""
+    sites: dict[str, list[str]] = {}
+    workflows = directory / WORKFLOWS
+    if not workflows.is_dir():
+        return sites
+    for path in sorted(workflows.glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        # One file may name a revision as a reusable call and as a bundle it runs.
+        for revision in set(TOOLKIT_PIN.findall(text)) | set(LOCAL_BUNDLE_PIN.findall(text)):
+            sites.setdefault(revision, []).append(path.name)
+    return sites
+
+
+def publish_pin_notice(text: str) -> None:
+    """Print a notice where the run's reader looks, and count it in the summary."""
+    print(text)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary:
+        return
+    try:
+        with open(summary, "a", encoding="utf-8") as handle:  # noqa: PTH123 - the runner names it
+            handle.write(
+                "\n**Toolkit pin ambiguity**\n\n" +
+                "\n".join("> " + line for line in text.splitlines()) + "\n"
+            )
+    except OSError:
+        return
+
+
+def ambiguous_pin_notice(directory: Path) -> str | None:
+    """Describe a tree that names more than one toolkit revision, or say nothing.
+
+    A tree with two revisions describes two renders, so no single record is true
+    for it and the recorded-revision comparison is skipped. Skipping it in silence
+    is how these trees passed: the run reported success while the repository
+    called two toolkit revisions. The notice counts what the tree names and where,
+    so the ambiguity is visible in the run summary and greppable in the log.
+    """
+    sites = workflow_pin_sites(directory)
+    if len(sites) < 2:
+        return None
+    files = [(revision, sorted(names)) for revision, names in sites.items()]
+    files.sort(key=lambda row: (-len(row[1]), row[0]))
+    lines = [
+        "NOTICE: this tree names " + str(len(sites)) + " toolkit revisions across " +
+        str(sum(len(names) for _, names in files)) + " workflow files, so it describes " +
+        str(len(sites)) + " renders and no single record describes it:",
+    ]
+    for revision, names in files:
+        lines.append("    " + revision + " -> " + ", ".join(names))
+    lines.append(
+        "    the recorded-revision comparison is SKIPPED, not passed: neither revision "
+        "has been checked against the policy"
+    )
+    recorded = recorded_revision(directory)
+    if recorded is not None:
+        lines.append("    the policy records " + recorded)
+    lines.append(
+        "ambiguous_pins=" + str(len(sites)) +
+        " ambiguous_pin_files=" + str(sum(len(names) for _, names in files))
+    )
+    return "\n".join(lines)
+
+
 def require_record_matches_workflows(directory: Path) -> None:
     """Refuse a record that no longer names the revision the workflows execute."""
     recorded = recorded_revision(directory)
     executed = executed_revision(directory)
+    notice = ambiguous_pin_notice(directory)
+    if notice is not None:
+        publish_pin_notice(notice)
     if recorded is None or executed is None or recorded == executed:
         return
     raise ValueError(
