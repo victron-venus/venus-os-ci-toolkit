@@ -146,7 +146,7 @@ jobs:
       # Deliberately no checkout: the consumer has no Python dependency files.
       # Update this source pin when changing the composite action under test.
       - name: Exercise the downloaded composite action
-        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@6340be591c49134cf3dbf4d00959ef54c6edb6eb # main
+        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@83e3e723ee230c485d745bda3e75fcbd4d3eb8aa # main
         with:
           python-version: '3.12'
       - name: Verify tools in an empty consumer
