@@ -14,9 +14,13 @@ GO-2026-7052): unbounded CPU in IDNA hostname conversion and in
 `ReverseProxy` trailer forwarding. x/crypto v0.60.0, which x/net v0.64.0
 requires, removes the `openpgp` packages it deprecated, and rekor v1.5.3
 imports them from `pkg/pki/pgp`; the rekor update is what drops that import,
-and v1.6.6 is the current release. That release no longer carries rekor's
-OpenPGP artifact support; Cosign never imported it and this build does not use
-it. The go-jose and go-openapi swag updates follow from rekor. The compress
+and v1.6.6 is the current release. That release keeps OpenPGP artifact support but backs it with
+`github.com/ProtonMail/go-crypto` v1.5.2 — the maintained fork the Go project
+points at — instead of the removed `x/crypto/openpgp` packages; the fork carries
+no advisory. `rekor/pkg/pki/pgp` is therefore still in the binary's dependency
+closure, which is a fact about the linked library and not about the verbs this
+toolkit runs: `cosign sign-blob` and `cosign verify-blob` never build a
+PGP-keyed rekord. The go-jose and go-openapi swag updates follow from rekor. The compress
 update fixes CVE-2026-63209; it is the upstream security-only patch release.
 The chi update removes the affected ClientIPFromXFF version
 (GHSA-j6qf-3m9c-vwj3); no claim is made that the Cosign CLI exposes that HTTP
