@@ -92,34 +92,43 @@ class RecordRevisionTests(unittest.TestCase):
             self.assertEqual(installer.executed_revision(root), PIN)
             installer.record_revision(root)
 
-    def test_a_tree_naming_two_revisions_says_so_and_says_it_was_skipped(self):
-        # Two revisions describe two renders. Skipping the comparison in silence is
-        # how these trees read as passes, so the notice counts what the tree names.
+    def test_a_tree_naming_two_revisions_fails_and_says_which(self):
+        # Two revisions describe two renders, so there is nothing to compare — and
+        # returning early on an input the check cannot read is how these trees read
+        # as passes for two days. The failure names every revision and every file.
         with tempfile.TemporaryDirectory() as temporary:
             root = self.consumer(temporary, {
                 "auto-approve.yml": self.caller(),
                 "ci.yml": self.caller(OTHER_PIN),
             }, policy=POLICY_TEXT)
-            notice = installer.ambiguous_pin_notice(root)
-            self.assertIsNotNone(notice)
-            self.assertIn(PIN, notice)
-            self.assertIn(OTHER_PIN, notice)
-            self.assertIn("auto-approve.yml", notice)
-            self.assertIn("ci.yml", notice)
-            self.assertIn("SKIPPED, not passed", notice)
-            self.assertIn("ambiguous_pins=2", notice)
-            self.assertIn("ambiguous_pin_files=2", notice)
             summary = Path(temporary) / "summary.md"
             with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}):
                 with patch("sys.stdout", new_callable=io.StringIO) as printed:
-                    installer.require_record_matches_workflows(root)
+                    with self.assertRaises(ValueError) as caught:
+                        installer.require_record_matches_workflows(root)
+            message = str(caught.exception)
+            for expected in (PIN, OTHER_PIN, "auto-approve.yml", "ci.yml",
+                             "ambiguous_pins=2", "ambiguous_pin_files=2",
+                             "align the call sites with a render"):
+                self.assertIn(expected, message)
             self.assertIn("ambiguous_pins=2", printed.getvalue())
             self.assertIn("ambiguous_pins=2", summary.read_text())
+
+    def test_the_read_only_check_fails_on_an_ambiguous_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.consumer(temporary, {
+                "auto-approve.yml": self.caller(),
+                "ci.yml": self.caller(OTHER_PIN),
+            }, policy=POLICY_TEXT)
+            with patch.object(installer, "render", side_effect=AssertionError("must not render")):
+                with self.assertRaises(ValueError) as caught:
+                    installer.check_vendored(root)
+            self.assertIn("no single record describes it", str(caught.exception))
 
     def test_one_revision_has_no_notice(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = self.consumer(temporary, {"auto-approve.yml": self.caller()})
-            self.assertIsNone(installer.ambiguous_pin_notice(root))
+            self.assertIsNone(installer.ambiguous_pin_notice(root, "verdict"))
 
     def test_two_revisions_are_never_recorded_as_one(self):
         with tempfile.TemporaryDirectory() as temporary:

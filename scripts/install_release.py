@@ -3067,14 +3067,15 @@ def publish_pin_notice(text: str) -> None:
         return
 
 
-def ambiguous_pin_notice(directory: Path) -> str | None:
+def ambiguous_pin_notice(directory: Path, verdict: str) -> str | None:
     """Describe a tree that names more than one toolkit revision, or say nothing.
 
     A tree with two revisions describes two renders, so no single record is true
-    for it and the recorded-revision comparison is skipped. Skipping it in silence
-    is how these trees passed: the run reported success while the repository
-    called two toolkit revisions. The notice counts what the tree names and where,
-    so the ambiguity is visible in the run summary and greppable in the log.
+    for it and there is nothing to compare. Saying nothing about that is how these
+    trees passed for two days: the run reported success while the repository
+    called two toolkit revisions, and the record it never checked was stale as
+    well. The notice counts what the tree names and where, so the reader gets the
+    revisions, the files and the numbers in one place.
     """
     sites = workflow_pin_sites(directory)
     if len(sites) < 2:
@@ -3082,16 +3083,13 @@ def ambiguous_pin_notice(directory: Path) -> str | None:
     files = [(revision, sorted(names)) for revision, names in sites.items()]
     files.sort(key=lambda row: (-len(row[1]), row[0]))
     lines = [
-        "NOTICE: this tree names " + str(len(sites)) + " toolkit revisions across " +
+        "This tree names " + str(len(sites)) + " toolkit revisions across " +
         str(sum(len(names) for _, names in files)) + " workflow files, so it describes " +
         str(len(sites)) + " renders and no single record describes it:",
     ]
     for revision, names in files:
         lines.append("    " + revision + " -> " + ", ".join(names))
-    lines.append(
-        "    the recorded-revision comparison is SKIPPED, not passed: neither revision "
-        "has been checked against the policy"
-    )
+    lines.append("    " + verdict)
     recorded = recorded_revision(directory)
     if recorded is not None:
         lines.append("    the policy records " + recorded)
@@ -3103,12 +3101,23 @@ def ambiguous_pin_notice(directory: Path) -> str | None:
 
 
 def require_record_matches_workflows(directory: Path) -> None:
-    """Refuse a record that no longer names the revision the workflows execute."""
+    """Refuse a record that no longer names the revision the workflows execute.
+
+    A tree that names two revisions is refused rather than skipped: one revision
+    per tree is what makes the record comparable at all, and a comparison that
+    returns early on an input it cannot read is an absent comparison wearing a
+    green badge.
+    """
     recorded = recorded_revision(directory)
     executed = executed_revision(directory)
-    notice = ambiguous_pin_notice(directory)
-    if notice is not None:
-        publish_pin_notice(notice)
+    ambiguous = ambiguous_pin_notice(
+        directory,
+        "one revision for the whole tree is what makes this comparison possible: "
+        "align the call sites with a render, then record the revision they name",
+    )
+    if ambiguous is not None:
+        publish_pin_notice(ambiguous)
+        raise ValueError(ambiguous)
     if recorded is None or executed is None or recorded == executed:
         return
     raise ValueError(
