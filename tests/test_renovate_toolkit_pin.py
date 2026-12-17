@@ -123,41 +123,45 @@ class SnapshotTests(unittest.TestCase):
 
 
 class PresetTests(unittest.TestCase):
-    """The published preset and runner agree on one reviewed command."""
+    """The bot proposes no toolkit pin, because the render is its only writer."""
 
-    def test_the_ci_preset_completes_only_the_toolkit_package(self):
+    def test_the_ci_preset_disables_the_toolkit_package_and_runs_no_task(self):
         preset = json.loads((ROOT / "renovate-ci.json").read_text())
-        rules = [rule for rule in preset["packageRules"] if "postUpgradeTasks" in rule]
-        self.assertEqual(len(rules), 1)
-        rule = rules[0]
-        self.assertEqual(rule["matchPackageNames"], [
-            "victron-venus/venus-os-ci-toolkit",
-            "https://github.com/victron-venus/venus-os-ci-toolkit",
-        ])
-        self.assertEqual(rule["matchManagers"], ["github-actions", "custom.regex", "custom.jsonata"])
-        self.assertEqual(rule["postUpgradeTasks"]["commands"],
-                         ['uv run --no-project --with pyyaml==6.0.1 --with ruamel.yaml==0.19.1 python3 /toolkit/scripts/renovate_toolkit_pin.py .'])
-        self.assertEqual(rule["postUpgradeTasks"]["executionMode"], "branch")
-        filters = rule["postUpgradeTasks"]["fileFilters"]
-        for required in (".release-policy.json", ".github/**", "scripts/**", "docs/**"):
-            self.assertIn(required, filters)
+        self.assertEqual([rule for rule in preset["packageRules"] if "postUpgradeTasks" in rule], [])
+        toolkit = [
+            rule for rule in preset["packageRules"]
+            if "victron-venus/venus-os-ci-toolkit" in (rule.get("matchDepNames") or [])
+        ]
+        self.assertEqual(len(toolkit), 1)
+        rule = toolkit[0]
+        # Disabled, so no manager can propose it: a rule that merely restricts
+        # where the pin moves still leaves a bot writing part of the tree.
+        self.assertIs(rule["enabled"], False)
+        self.assertNotIn("matchManagers", rule)
+        # Last, so nothing after it can re-enable what it disables.
+        self.assertIs(preset["packageRules"][-1], rule)
 
-    def test_the_runner_allows_the_preset_command_and_mounts_the_toolkit(self):
+    def test_the_runner_offers_no_command_that_renders_a_pin(self):
         import subprocess
+        runner = (ROOT / "renovate-runner.cjs").read_text()
+        self.assertNotIn("/toolkit/", runner)
+        # The reviewed generators are still exact literals, and still refuse a
+        # command with anything appended to it.
         script = r"""
 const assert = require('node:assert/strict');
 const config = require(process.argv[1]);
-const command = 'uv run --no-project --with pyyaml==6.0.1 --with ruamel.yaml==0.19.1 python3 /toolkit/scripts/renovate_toolkit_pin.py .';
+const command = 'uv export --locked --offline --no-build --no-dev --no-emit-project --format requirements-txt --output-file .renovate-constraints.txt';
 assert(config.allowedCommands.some((pattern) => new RegExp(pattern).test(command)));
-for (const candidate of [command + ' --force', 'python3 /toolkit/scripts/other.py .',
-  'sh -c "' + command + '"', 'python3 /evil/scripts/renovate_toolkit_pin.py .'])
+for (const candidate of [command + ' --force', 'python3 /toolkit/scripts/renovate_toolkit_pin.py .',
+  'sh -c "' + command + '"'])
   assert(!config.allowedCommands.some((pattern) => new RegExp(pattern).test(candidate)));
 """
         completed = subprocess.run(["node", "-e", script, str(ROOT / "renovate-runner.cjs")],
                                    capture_output=True, text=True, check=False)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        # And the sweep no longer mounts this checkout to run a task in.
         workflow = (ROOT / ".github/workflows/renovate.yml").read_text()
-        self.assertIn("${{ github.workspace }}:/toolkit:ro", workflow)
+        self.assertNotIn(":/toolkit", workflow)
 
 
 if __name__ == "__main__":

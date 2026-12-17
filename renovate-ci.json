@@ -106,19 +106,9 @@
       "overridePackageName": "https://github.com/victron-venus/venus-os-ci-toolkit"
     },
     {
-      "description": "The toolkit revision must move as a unit through a render: a bot that moves one of its pin forms creates a tree that cannot pass its own gate, so the upgrade runs the toolkit's own renderer and is refused, not published, when the pin cannot be made whole.",
-      "matchManagers": ["github-actions", "custom.regex", "custom.jsonata"],
-      "matchPackageNames": [
-        "victron-venus/venus-os-ci-toolkit",
-        "https://github.com/victron-venus/venus-os-ci-toolkit"
-      ],
-      "constraints": {"uv": "0.13.4"},
-      "postUpgradeTasks": {
-        "commands": ["uv run --no-project --with pyyaml==6.0.1 --with ruamel.yaml==0.19.1 python3 /toolkit/scripts/renovate_toolkit_pin.py ."],
-        "fileFilters": [".release-policy.json", ".github/**", "scripts/**", "docs/**", "tests/**"],
-        "executionMode": "branch",
-        "installTools": {"uv": {}}
-      }
+      "description": "The toolkit revision is not a dependency: it is a render. Two writers produced trees that recorded one revision and called another, and two of them passed their own drift gate while split; a completion task cannot reconcile that either, because it must render a branch that names two revisions and is refused before it renders. So the bot proposes no toolkit pin, and `toolkit-pin-converge.yml` renders every consumer and opens one pull request per repository. Keyed on the dependency name, because every manager that can name the toolkit reports it as this one value and a package name is not always set at the moment a rule is applied. Application dependencies, GitHub Actions versions and every other CI component are untouched by this rule.",
+      "matchDepNames": ["victron-venus/venus-os-ci-toolkit"],
+      "enabled": false
     }
   ]
 }

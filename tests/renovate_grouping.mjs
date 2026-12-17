@@ -343,10 +343,13 @@ const coupledUpdates = await flattenUpdates(config, {
   regex: [{ packageFile: contractFile, deps: contractPins.deps }],
   jsonata: [{ packageFile: revisionFile, deps: revisionPins.deps }],
 });
-assert.equal(coupledUpdates.length, 3);
-assert.deepEqual([...new Set(coupledUpdates.map((update) => update.branchName))], ['renovate/ci-workflows']);
-assert.ok(coupledUpdates.every((update) => update.automerge === false && prepareLabels(update).includes('automerge')));
-console.log('Coupled toolkit delivery and explicit contract pins: native extraction, replacement, negative controls and atomic CI grouping passed.');
+// The toolkit revision is a render, not a dependency. Every manager can still
+// read it - the extraction above proves that - and the preset refuses to propose
+// it, in all three shapes at once, because the only writer is
+// `toolkit-pin-converge.yml`. A bot that proposed part of the pin is the defect
+// this rule removes, so zero updates here is the pass condition.
+assert.equal(coupledUpdates.length, 0, 'no manager may propose a toolkit pin');
+console.log('Toolkit pins: native extraction, replacement and negative controls pass, and no manager proposes the pin.');
 
 const updates = await flattenUpdates(config, {
   'github-actions': [{ packageFile: '.github/workflows/ci.yml', deps: actions }],
@@ -356,7 +359,13 @@ const updates = await flattenUpdates(config, {
   ],
   jsonata: [{ packageFile: runtimeFile, deps: runtimePins.deps }],
 });
-assert.equal(updates.length, actions.length + pins.deps.length + policyPins.deps.length + runtimePins.deps.length);
+// Every dependency the preset may propose, which is every extracted dependency
+// except the toolkit's own pins: those are a render, and the rule above refuses
+// them in every manager.
+const proposable = (deps) => deps.filter((dep) => dep.depName !== 'victron-venus/venus-os-ci-toolkit').length;
+assert.equal(updates.length,
+  proposable(actions) + proposable(pins.deps) + proposable(policyPins.deps)
+  + proposable(runtimePins.deps));
 assert.deepEqual([...new Set(updates.map((update) => update.branchName))], ['renovate/ci-workflows']);
 assert.ok(updates.every((update) => update.automerge === false));
 assert.ok(updates.every((update) => prepareLabels(update).includes('automerge')));
@@ -366,7 +375,7 @@ for await (const filename of glob(['.github/workflows/*.{yml,yaml}', 'actions/**
     assert.notEqual(dep.skipReason, 'unversioned-reference', `${filename}: ${dep.depName} needs a version comment`);
   }
 }
-console.log('Renovate groups CodeQL majors, reusable workflow digests, action patches, generator pins, release policy digests and toolkit runtime inputs into one PR; custom updaters preserve immutable SHAs.');
+console.log('Renovate groups CodeQL majors, reusable workflow digests, action patches and generator pins into one PR while proposing no toolkit pin; custom updaters preserve immutable SHAs.');
 
 // Full-fleet ownership must keep the CI unit while exposing real uv/PEP 621 deps.
 const fleetPreset = JSON.parse(await readFile('renovate-fleet.json', 'utf8'));
@@ -619,7 +628,11 @@ assert.equal(advisoryConfig.packageRules.filter((rule) => rule.isVulnerabilityAl
 assert.ok(advisoryConfig.packageRules.filter((rule) => rule.isVulnerabilityAlert)
   .every((rule) => !Object.hasOwn(rule.force, 'enabled')));
 const securityUpdates = await flattenUpdates(advisoryConfig, structuredClone(securityPackages));
-assert.equal(securityUpdates.length, 5);
+// The toolkit pin this fixture feeds through custom.jsonata is not proposed, by
+// the same rule that refuses it everywhere; the other four, including both
+// advisories that group into the atomic CI branch, are.
+assert.equal(securityUpdates.length, 4);
+assert.equal(securityUpdates.filter((update) => update.depName === 'victron-venus/venus-os-ci-toolkit').length, 0);
 assert.equal(securityUpdates.filter((update) => update.isVulnerabilityAlert).length, 3);
 assert.ok(securityUpdates.every((update) => prepareLabels(update).includes('automerge')));
 assert.ok(securityUpdates.filter((update) => update.manager !== 'pip_requirements')
@@ -633,12 +646,17 @@ const heldConfig = mergeChildConfig(fleetConfig, { packageRules: [{
   matchPackageNames: ['example/action', 'example-package'], enabled: false,
 }] });
 const heldUpdates = await flattenUpdates(await detectVulnerabilityAlerts(heldConfig), structuredClone(securityPackages));
-assert.equal(heldUpdates.length, 2);
+// One update survives the hold: the ordinary action. The toolkit pin is refused
+// by the preset itself, so no hold is needed to keep it off this branch.
+assert.equal(heldUpdates.length, 1);
 assert.ok(heldUpdates.every((update) => !['example/action', 'example-package'].includes(update.depName)));
+assert.ok(heldUpdates.every((update) => update.depName !== 'victron-venus/venus-os-ci-toolkit'));
 const ciSecurityPackages = Object.fromEntries(Object.entries(structuredClone(securityPackages))
   .filter(([manager]) => manager !== 'pip_requirements'));
 const ciSecurityUpdates = await flattenUpdates(await detectVulnerabilityAlerts(config), ciSecurityPackages);
-assert.equal(ciSecurityUpdates.length, 4);
+// Three CI updates: the advisory, the ordinary action and the action-pin digest.
+// The toolkit pin the fixture feeds through custom.jsonata is not proposed.
+assert.equal(ciSecurityUpdates.length, 3);
 assert.ok(ciSecurityUpdates.some((update) => update.isVulnerabilityAlert));
 assert.ok(ciSecurityUpdates.every((update) => update.branchName === 'renovate/ci-workflows'));
 console.log('Default security detection respects dependency holds and keeps the CI-only preset atomic.');
