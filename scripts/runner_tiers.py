@@ -23,6 +23,12 @@ at step 4 for the opposite reason: it serves gates and classifiers, which mostly
 wait, and step 3 is the lane that serves work jobs. `runner_selection` puts the
 control lane ahead of this chain for exactly those jobs.
 
+Steps 1 and 3 name the private pool, so both are reachable only from a private
+repository: standard runners are free and unlimited on a public one, and a public
+repository that still carries the pool variable would otherwise pin its scopes and
+scans onto the one machine the estate cannot spare. The role variable in step 2
+stays unguarded because a public repository may mean any image by it.
+
 Nothing here replaces the ladder. The ladder is the ordered attempt — a job per
 tier, each one standing down when a tier ahead of it passed. This resolver is for
 the jobs the ladder cannot carry and, as a last resort, it is what keeps a job
@@ -103,8 +109,25 @@ def chain(role: str, trusted: str | None = None) -> str:
         able to resolve onto hardware inside the LAN by setting a variable."""
         return "(%s && %s)" % (trusted, term) if trusted else term
 
-    terms = [guarded("(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
-                     % (role.upper(), role.upper())),
+    def private_only(term):
+        """Standard runners are free and unlimited on a public repository, so the
+        private pool is never the cheaper answer there and must never be the
+        branch taken.
+
+        A public repository that still carries the pool variable used to pin its
+        scopes, its security scans and its contract checks onto the one machine
+        the estate cannot spare: `4alvit/terraform-github-victron` queued two jobs
+        for 34 minutes on a host it never needed while its free hosted minutes sat
+        idle, and five of its seven pool jobs were work that same run had already
+        done on `ubuntu-24.04`. The guard is written on the term rather than left
+        to each repository to keep its variables tidy, so the disposition survives
+        a variable nobody remembers setting.
+        """
+        return "(github.event.repository.private == true && %s)" % term
+
+    terms = [guarded(private_only(
+                 "(vars.CI_RUNNER_PIN_%s != '' && vars.CI_RUNNER_PIN_%s)"
+                 % (role.upper(), role.upper()))),
              guarded("(vars.%s != '' && vars.%s)" % (role_variable, role_variable))]
     # The organisation-wide CI_METADATA_LABELS is deliberately absent: it holds a
     # hosted label with visibility "all", so it pinned every scope job to a runner
@@ -113,7 +136,8 @@ def chain(role: str, trusted: str | None = None) -> str:
     if role == "closer":
         terms.append(guarded("(vars.CI_RUNNER_CLOUD_LABELS != '' && vars.CI_RUNNER_CLOUD_LABELS)"))
     if pool_eligible:
-        terms.append(guarded("(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)"))
+        terms.append(guarded(private_only(
+            "(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)")))
     if role != "macos":
         terms.append("(vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)")
     return " || ".join(terms)
