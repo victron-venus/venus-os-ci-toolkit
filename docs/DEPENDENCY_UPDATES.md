@@ -121,6 +121,41 @@ consumer must wait for that allowlist to reach the runner default branch before
 enabling its task. Unsupported source builds and local-interpreter contracts
 remain explicit manual boundaries. See [post-upgrade task configuration](https://docs.renovatebot.com/configuration-options/#postupgradetasks).
 
+### The toolkit revision moves as a unit or not at all
+
+A toolkit revision is written in more than one place in a consumer: the `uses:`
+refs and `with.toolkit-ref` inputs the bot can see, the policy fields the renderer
+reads (`fuzzing`, `coverage`, `runner_ladder`), the record the drift check
+compares against (`versioning.toolkit_revision`, or `provenance`), and the
+generated files whose names carry the revision. An upgrade that moves only the
+part the bot can see lands a tree that calls one revision while the policy records
+another, and the drift check refuses the pull request — the state the fleet was in
+after every dependency wave. `renovate-ci.json` therefore attaches one
+`postUpgradeTasks` entry to the `victron-venus/venus-os-ci-toolkit` package alone:
+`scripts/renovate_toolkit_pin.py` runs the renderer from the toolkit checkout at
+the revision the branch calls, derives the record with `--record-revision`, then
+runs `--vendored-check --check` (and `vendor_workflows.py --check` where the
+repository carries the bundle lock) in the same task. The task is mounted at
+`/toolkit` from this checkout, read-only, so the renderer that writes the files is
+the revision they record — a renderer from any other revision is refused rather
+than stamped onto the wrong name.
+
+It fails closed. A branch that names two toolkit revisions, whose policy does not
+own the pin, or whose renderer is not the revision it records is refused: every
+file the task touched is restored to the state the bot left it in, and the task
+exits non-zero, so Renovate treats the upgrade as an artifact error instead of
+publishing a half-moved pin. Renovate moves `uses:` itself, so the task never
+edits a pin by hand; it only completes the move the renderer and the record
+already describe.
+
+Two consequences worth naming. A toolkit upgrade now carries the full render of
+every revision between the consumer's pin and the new one, which is what a
+reviewed `render at <revision>` commit has always carried. And a consumer that
+calls a toolkit workflow from a hand-authored file, or at a revision its policy
+does not name, cannot be completed this way — that call site and the policy
+disagree about which revision the repository runs, and no render can reconcile
+what the policy does not own.
+
 `BOT_PAT` must permit repository contents and workflow writes (`repo` and
 `workflow` for a classic PAT). The preflight rejects a classic token missing
 `workflow`: Renovate otherwise logs a rejected workflow push while exiting

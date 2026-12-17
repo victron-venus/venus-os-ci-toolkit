@@ -1,5 +1,8 @@
 // Exact reviewed generators only; never execute repository scripts or a shell.
 const postUpgradeCommands = [
+  // The toolkit revision moves as a unit: the reviewable task renders it and
+  // re-records it, and refuses rather than publishing a half-moved pin.
+  "uv run --no-project --with pyyaml==6.0.1 --with ruamel.yaml==0.19.1 python3 /toolkit/scripts/renovate_toolkit_pin.py .",
   "uv export --locked --offline --no-build --extra dev --group build --group security --no-emit-project --output-file .github/requirements-ci.txt",
   "uv export --locked --offline --no-build --no-default-groups --no-emit-project --output-file .github/requirements-runtime.txt",
   "uv export --locked --offline --no-build --no-dev --extra monitor --no-emit-project --format requirements-txt --output-file requirements-docker.txt",
