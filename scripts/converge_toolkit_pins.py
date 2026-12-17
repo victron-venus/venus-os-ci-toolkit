@@ -971,13 +971,27 @@ def identity_of(github: Api, name: str, email: str) -> tuple[str, str]:
 
 
 def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
-              expected: tuple[str, ...] = ACCOUNTS) -> int:
+              expected: tuple[str, ...] = ACCOUNTS, matrix_result: str = "") -> int:
     """Join the per-account reports, print them once, and be the run's only verdict."""
     # A report that never arrived is not a clean account. The matrix publishes
     # pull requests and stays green while the summary is the only thing that
     # reads them, so an absent report has to be a named plumbing failure: a wave
     # that opened a hundred pull requests and delivered no report must never read
     # as a wave that found nothing to do.
+    if not reports:
+        # Two causes, one symptom, and they are different defects: the matrix
+        # concluded without writing, or it wrote and the reports did not reach
+        # this job. Saying which is the difference between reading a suite and
+        # reading a plumbing fault, and the wave's pull requests are unaffected
+        # either way — this job decides a verdict, it never touches the work.
+        cause = ("the render matrix concluded " + matrix_result
+                 if matrix_result and matrix_result != "success"
+                 else "the render matrix finished and no report reached this job")
+        print("::error title=No report::no account report was readable for " +
+              ", ".join(expected) + ": " + cause + ", so this run can verify nothing"
+              " about the wave — the pull requests it opened stand as they are",
+              file=sys.stderr)
+        return 1
     reported = {account for report in reports for account in report.get("accounts") or []}
     missing = [account for account in expected if account not in reported]
     if missing:
@@ -1029,6 +1043,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect", default=",".join(ACCOUNTS),
                         help="the accounts whose reports this run must join; one that arrives"
                              " with no report is a named failure, never an empty account")
+    parser.add_argument("--matrix-result", default="",
+                        help="the render matrix's conclusion, so a run that received no report"
+                             " can say whether the job failed or the hand-off did")
     parser.add_argument("--run-url", default="")
     parser.add_argument("--record-only", action="store_true",
                         help="report failures in the JSON instead of failing this job")
@@ -1049,12 +1066,10 @@ def main(argv: list[str] | None = None) -> int:
                 if path.is_file():
                     reports.append(json.loads(path.read_text(encoding="utf-8")))
             expected = tuple(name.strip() for name in arguments.expect.split(",") if name.strip())
-            if not reports:
-                print("::error title=No report::no matrix job wrote a report for " +
-                      ", ".join(expected) + ", so nothing about this wave can be verified",
-                      file=sys.stderr)
-                return 1
-            return summarise(reports, github, arguments.repository, arguments.run_url, expected)
+            # The program owns the message for a run that received nothing: the
+            # workflow hands it whatever it collected, including an empty list.
+            return summarise(reports, github, arguments.repository, arguments.run_url, expected,
+                             arguments.matrix_result)
         target = resolve_target(github, arguments.target)
         key = signing_key(required=not arguments.no_push)
         identity = identity_of(github, arguments.committer_name, arguments.committer_email)
