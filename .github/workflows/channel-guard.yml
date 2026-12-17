@@ -95,3 +95,13 @@ jobs:
             fi
             exit 1
           fi
+          # A verification that recovers closes the record its failure opened. The
+          # issue is only ever created by this job, so a passing run is the proof it
+          # asks for: leave it open and the repository reads as broken long after the
+          # tags verify again. #667 stayed open five days on six consecutive passes.
+          for number in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search 'Channel tag verification failed in:title' --json number --jq '.[].number' || true); do
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "Every channel tag verifies. Run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} passed the check that opened this issue." \
+              || true
+          done
