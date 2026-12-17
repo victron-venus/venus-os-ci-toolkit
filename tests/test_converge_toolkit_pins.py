@@ -8,6 +8,8 @@ pull request.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -343,7 +345,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Generated workflow drift", markdown)
 
     def test_the_verdict_is_one_red_for_the_repositories_that_failed(self):
-        report = [{"target": TARGET, "trees": [
+        report = [{"target": TARGET, "accounts": ["4alvit"], "trees": [
             {"repository": "owner/other", "state": "rendered", "pr": 3,
              "url": "https://example/3", "receipts": {"vendored": "Verified 12 files"}},
             {"repository": "owner/broken", "state": "failed", "detail": "refused"}], "reading": []}]
@@ -353,7 +355,7 @@ class ReportTests(unittest.TestCase):
         })
         with patch.object(converge, "publish_summary"):
             self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                ""), 1)
+                                                "", ("4alvit",)), 1)
         created = [call for call in github.calls if call[0] == "POST"]
         self.assertEqual(len(created), 1)
         self.assertIn("owner/broken", created[0][2]["body"])
@@ -361,21 +363,67 @@ class ReportTests(unittest.TestCase):
     def test_a_clean_run_closes_the_issue_the_failure_opened(self):
         issue = {"number": 12, "body": converge.ISSUE_MARKER + "\n\ntrees"}
         github = FakeApi({("GET", "/repos/victron-venus/venus-os-ci-toolkit/issues"): (200, [issue])})
-        report = [{"target": TARGET, "trees": [
+        report = [{"target": TARGET, "accounts": ["4alvit"], "trees": [
             {"repository": "owner/other", "state": "at-target", "detail": "clean"}], "reading": []}]
         with patch.object(converge, "publish_summary"):
             self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                ""), 0)
+                                                "", ("4alvit",)), 0)
         patches = [call for call in github.calls if call[0] == "PATCH"]
         self.assertTrue(patches and patches[0][2]["state"] == "closed")
 
     def test_a_clean_run_with_no_open_issue_creates_nothing(self):
         github = FakeApi()
-        report = [{"target": TARGET, "trees": [], "reading": []}]
+        report = [{"target": TARGET, "accounts": ["4alvit"], "trees": [], "reading": []}]
         with patch.object(converge, "publish_summary"):
             self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                ""), 0)
+                                                "", ("4alvit",)), 0)
         self.assertEqual([call for call in github.calls if call[0] != "GET"], [])
+
+
+class SummaryReportPlumbingTests(unittest.TestCase):
+    """A report that never arrived is a named failure, not a clean account."""
+
+    def reports(self, accounts):
+        return [{"target": TARGET, "accounts": [account], "trees": [], "reading": []}
+                for account in accounts]
+
+    def test_a_wave_where_every_account_reported_and_nothing_drifts_is_green(self):
+        published = []
+        with patch.object(converge, "publish_summary", published.append):
+            self.assertEqual(converge.summarise(
+                self.reports(converge.ACCOUNTS), FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                "", converge.ACCOUNTS), 0)
+        self.assertTrue(published and "Nothing is drifting" in published[0])
+
+    def test_a_matrix_job_that_delivered_no_report_is_named_and_publishes_no_verdict(self):
+        # The subagent-style failure that reddened the first dispatched wave: the
+        # matrix published its pull requests and one job delivered no report. The
+        # summary must say which account, and must not publish a wave verdict.
+        published = []
+        error = io.StringIO()
+        with patch.object(converge, "publish_summary", published.append), \
+                contextlib.redirect_stderr(error):
+            verdict = converge.summarise(self.reports(converge.ACCOUNTS[:3]), FakeApi(),
+                                         "victron-venus/venus-os-ci-toolkit", "", converge.ACCOUNTS)
+        self.assertEqual(verdict, 1)
+        self.assertIn(converge.ACCOUNTS[3], error.getvalue())
+        self.assertIn("::error title=No report from " + converge.ACCOUNTS[3], error.getvalue())
+        self.assertEqual(published, [])
+
+    def test_the_expected_accounts_are_the_accounts_the_matrix_renders(self):
+        # Two places hold the list: the matrix and the summary's expectation. A
+        # wave that renders four accounts and joins three must fail the build, not
+        # the reader.
+        import yaml
+
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/toolkit-pin-converge.yml").read_text())
+        expected = [name.strip() for name in workflow["env"]["CONVERGE_ACCOUNTS"].split(",")]
+        matrix = workflow["jobs"]["converge"]["strategy"]["matrix"]["account"]
+        self.assertEqual(expected, matrix)
+        summary_run = " ".join(str(step.get("run", ""))
+                               for step in workflow["jobs"]["summary"]["steps"])
+        self.assertIn('--expect "$CONVERGE_ACCOUNTS"', summary_run)
 
 
 class TargetTests(unittest.TestCase):
@@ -464,6 +512,30 @@ class DeclaredRevisionTests(unittest.TestCase):
         # A pin class the renderer learns to see must be a class this command
         # moves, so the discovery path is shared rather than re-implemented.
         self.assertIs(converge.install_release.workflow_pins, install_release.workflow_pins)
+
+
+class WorkflowDependencyTests(unittest.TestCase):
+    """Every job that runs the converger installs the stack it imports."""
+
+    def test_each_job_running_the_converger_installs_its_locked_dependencies(self):
+        # The summary job opens no branch and renders no tree, and it still runs
+        # this program: importing it loads the renderer's YAML stack. A job left
+        # without the requirements fails on `No module named 'yaml'` after the
+        # matrix has already published the wave, which is a run that did its work
+        # and reported none of it.
+        import yaml
+
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/toolkit-pin-converge.yml").read_text())
+        running = {name: job for name, job in workflow["jobs"].items()
+                   if any("converge_toolkit_pins.py" in str(step.get("run", ""))
+                          for step in job.get("steps", []))}
+        self.assertEqual(sorted(running), ["converge", "summary"])
+        for name, job in running.items():
+            commands = [str(step.get("run", "")) for step in job.get("steps", [])]
+            self.assertTrue(any(".github/requirements-generator.txt" in command
+                                and "--require-hashes" in command for command in commands),
+                            name + " runs the converger without installing its dependencies")
 
 
 if __name__ == "__main__":
