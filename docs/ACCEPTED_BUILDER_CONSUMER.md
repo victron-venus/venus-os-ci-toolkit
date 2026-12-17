@@ -30,7 +30,7 @@ The original verified OCI layout is an explicit `accepted-tools` build context. 
 
 The final gate requires that exact regular executable and all 27 expected Go package/version records, including Go 1.27.3 and x/net 0.62.0. Measured file size and full file evidence are retained from the final OCI filesystem. Missing, duplicate, partial or older runc inventory fails even with zero findings. New HIGH/CRITICAL findings still block.
 
-The old runc exclusions for CVE-2026-46600 and CVE-2026-78669 are removed from active policy. Historical applicability/reassessment JSON remains unchanged as evidence for the previous binary; it grants no exclusion to the replacement. Other components' exact scoped policies are unchanged.
+The old runc exclusions for CVE-2026-46600 and CVE-2026-78669 are removed from active policy. `runner-runc-applicability.json` now records the inventory of the binary the promotion lock binds — the bytes the builder copies verbatim — and keeps the previous binary's record under `historical` as retained evidence; neither grants an exclusion. Its fields are derived from the binary (`sha256`, `go_version`, platform/build tags, module versions, `golang.org/x/net` packages present in the symbol table) or from the reviewed source manifest, and the file names the fields neither can supply. Other components' exact scoped policies are unchanged.
 
 ## Execution and troubleshooting
 
