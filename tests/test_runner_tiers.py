@@ -54,6 +54,25 @@ class ResolverTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             runner_tiers.resolver("gpu")
 
+    def test_the_private_pool_is_never_reachable_from_a_public_repository(self):
+        # A public repository has free, unlimited hosted minutes, so the pool can
+        # never be the cheaper answer there. Without the guard a repository that
+        # still carried the pool variable pinned its scopes and scans onto it:
+        # 4alvit/terraform-github-victron queued two public jobs for 34 minutes
+        # for a machine it never needed.
+        for role in ("ci", "release", "security", "automation", "closer"):
+            line = runner_tiers.resolver(role)
+            for term in ("vars.CI_RUNNER_LABELS", "vars.CI_RUNNER_PIN_" + role.upper()):
+                guarded = "(github.event.repository.private == true && (%s != ''" % term
+                self.assertIn(guarded, line, "%s: %s is ungated" % (role, term))
+
+    def test_a_private_repository_still_prefers_its_pool_over_hosted(self):
+        # The guard must not reorder the chain: on a private repository the pool
+        # is the tier that costs nothing, so it stays ahead of the hosted one.
+        line = runner_tiers.resolver("ci")
+        self.assertLess(line.index("vars.CI_RUNNER_LABELS"),
+                        line.index("CI_RUNNER_HOSTED_LABELS"))
+
 
 JAVASCRIPT = """
 const p = JSON.parse(process.argv[1]);
@@ -158,8 +177,12 @@ class UntrustedEventTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertEqual(
                     [row], self.resolved(push, variables, browser, matrix={"os": row}))
-        # The one row a pool may serve is the one the guard names.
-        self.assertEqual(["private-ci"], self.resolved(push, variables, browser))
+        # The one row a pool may serve is the one the guard names — and only in the
+        # repository type that owns a pool. A public repository has free, unlimited
+        # hosted minutes, so the pool is never the answer there.
+        self.assertEqual(["ubuntu-latest"], self.resolved(push, variables, browser))
+        self.assertEqual(["private-ci"],
+                         self.resolved(PRIVATE_PUSH, variables, browser))
 
 
 class MetadataLaneTests(unittest.TestCase):

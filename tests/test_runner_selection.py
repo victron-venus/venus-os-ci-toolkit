@@ -56,7 +56,10 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             self.assertEqual(selected(github, variables | changed), ["private-runner-not-configured"])
         public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
         self.assertEqual(selected(public, variables), ["hosted-runners-disabled"])
-        self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["reviewed-ci"])
+        # A public repository never takes the private pool: standard runners are
+        # free and unlimited there, so the pool is never the cheaper answer and
+        # must not become the branch taken just because a variable survived.
+        self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["hosted-runners-disabled"])
         fork = github | {"event_name": "pull_request", "event": github["event"] | {
             "pull_request": {"head": {"repo": {"full_name": "other/fork"}}}}}
         self.assertEqual(selected(fork, variables), ["untrusted-event-refused"])
@@ -188,13 +191,15 @@ console.log(JSON.stringify([evaluate(p.condition), evaluate(p.runner)]));
         github = {'event_name': 'workflow_dispatch', 'ref': 'refs/heads/main', 'repository': 'owner/project',
                   'event': {'inputs': {'channel': 'rc'}, 'repository': {'private': False, 'default_branch': 'main'}}}
         # The tier follows the labels, so a mode value no longer changes the
-        # answer: the pool is selected wherever the event boundary allows it.
-        cases = [(github, 'self-hosted', True, ['candidate-ci']),
-                 (github, 'github', True, ['candidate-ci']),
+        # answer: the pool is selected wherever the event boundary allows it —
+        # and only in a private repository, because a public one has free,
+        # unlimited hosted minutes and must never be offered the pool.
+        cases = [(github, 'self-hosted', True, ['ubuntu-24.04']),
+                 (github, 'github', True, ['ubuntu-24.04']),
                  (github | {'ref': 'refs/heads/topic'}, 'self-hosted', False, ['ubuntu-24.04']),
-                 (github | {'event_name': 'schedule'}, 'self-hosted', False, ['candidate-ci']),
+                 (github | {'event_name': 'schedule'}, 'self-hosted', False, ['ubuntu-24.04']),
                  (github | {'event': github['event'] | {'inputs': {'channel': 'beta'}}},
-                  'self-hosted', False, ['candidate-ci']),
+                  'self-hosted', False, ['ubuntu-24.04']),
                  (github | {'event': github['event'] | {'repository': {'private': True, 'default_branch': 'main'}}},
                   'self-hosted', False, ['candidate-ci'])]
         for event, mode, enabled, labels in cases:
