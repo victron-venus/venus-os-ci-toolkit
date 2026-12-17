@@ -1,32 +1,94 @@
 {
   "schema": 1,
-  "status": "scoped-non-applicability",
+  "status": "shipping-binary-inventory",
   "component": "runc",
   "release_tag": "v1.5.2",
   "source_repository": "opencontainers/runc",
   "source_commit": "29dd3dc2b13b4123162e5fe132504bb4b15569f1",
   "source_archive_sha256": "5386e1968f70cc1482b4b2a93dc1a88ea7fa5517fba49b9e0fafe614d5a4c97a",
-  "binary_sha256": "6043541aca928890ab8ad0630cafd2b272c3880779d8ada1b3fe81bc22e80d20",
-  "go_version": "go1.26.10",
+  "binary_sha256": "507d51c2add84bffeced097f3fe439399a7b7f9db49ca3ff0aedbfceb5da0745",
+  "go_version": "go1.27.5",
   "platform": {
     "GOOS": "linux",
     "GOARCH": "amd64",
     "GOAMD64": "v1",
     "CGO_ENABLED": "1",
     "tags": [
-      "seccomp",
-      "urfave_cli_no_docs",
+      "apparmor",
+      "cgo",
       "netgo",
-      "osusergo"
-    ]
+      "osusergo",
+      "seccomp",
+      "static_build"
+    ],
+    "buildmode": "exe",
+    "trimpath": "true"
+  },
+  "module": {
+    "golang.org/x/net": "v0.64.0"
   },
   "advisories": {
-    "GO-2026-6611": "golang.org/x/net/http2",
-    "GO-2026-5942": "golang.org/x/net/dns/dnsmessage"
+    "GO-2026-6611": {
+      "package": "golang.org/x/net/http2",
+      "fixed_in": "0.60.0",
+      "linked_in_binary": false
+    },
+    "GO-2026-5942": {
+      "package": "golang.org/x/net/dns/dnsmessage",
+      "fixed_in": "0.56.0",
+      "linked_in_binary": true
+    }
   },
   "observed_external_x_net_packages": [
-    "golang.org/x/net/bpf"
+    "golang.org/x/net/bpf",
+    "golang.org/x/net/dns/dnsmessage"
   ],
-  "assessment": "Matching release-source build graph and actual binary package/symbol inventory do not include the two affected external packages. Retain raw module findings. Reassess if any source, platform, build tag, binary hash or advisory changes.",
+  "derived_from": {
+    "binary_sha256": "sha256 of the amd64 runc extracted from promotion artifact 17066430463 (run 49940768691), the same bytes the accepted builder copies to /usr/local/bin/runc",
+    "go_version": "go version -m <binary>, first line",
+    "platform": "go version -m <binary>, build settings",
+    "module": "go version -m <binary>, dep records",
+    "observed_external_x_net_packages": "go tool nm <binary>, package paths present in the symbol table",
+    "advisories.fixed_in": "OSV /v1/vulns/<id> affected[].ranges[].events[].fixed",
+    "not_derivable": {
+      "release_tag / source_repository / source_commit / source_archive_sha256": "source identity comes from .github/oci-tools/sources.json, the reviewed input manifest; a compiled binary cannot prove which source tree produced it, so these are cross-checked against the manifest rather than derived",
+      "advisories.ids": "the advisory set comes from the vulnerability service and scanner policy, not from the binary"
+    }
+  },
+  "historical": [
+    {
+      "schema": 1,
+      "status": "scoped-non-applicability",
+      "component": "runc",
+      "release_tag": "v1.5.2",
+      "source_repository": "opencontainers/runc",
+      "source_commit": "29dd3dc2b13b4123162e5fe132504bb4b15569f1",
+      "source_archive_sha256": "5386e1968f70cc1482b4b2a93dc1a88ea7fa5517fba49b9e0fafe614d5a4c97a",
+      "binary_sha256": "6043541aca928890ab8ad0630cafd2b272c3880779d8ada1b3fe81bc22e80d20",
+      "go_version": "go1.26.10",
+      "platform": {
+        "GOOS": "linux",
+        "GOARCH": "amd64",
+        "GOAMD64": "v1",
+        "CGO_ENABLED": "1",
+        "tags": [
+          "seccomp",
+          "urfave_cli_no_docs",
+          "netgo",
+          "osusergo"
+        ]
+      },
+      "advisories": {
+        "GO-2026-6611": "golang.org/x/net/http2",
+        "GO-2026-5942": "golang.org/x/net/dns/dnsmessage"
+      },
+      "observed_external_x_net_packages": [
+        "golang.org/x/net/bpf"
+      ],
+      "assessment": "Matching release-source build graph and actual binary package/symbol inventory do not include the two affected external packages. Retain raw module findings. Reassess if any source, platform, build tag, binary hash or advisory changes.",
+      "automatic_scanner_ignore": false
+    }
+  ],
+  "assessment": "The shipping runc is built from the locked source at Go 1.27.5 with golang.org/x/net v0.64.0. Both x/net advisories recorded for the previous binary are fixed below that version (GO-2026-5942 in 0.56.0, GO-2026-6611 in 0.60.0), so the binary is clear by module version and needs no exclusion. dns/dnsmessage is now linked (it was not in the previous binary), which is why the previous record's absence argument must not be carried forward. Reassess if any source, platform, build tag, binary hash, module version or advisory fixed-version changes.",
   "automatic_scanner_ignore": false
 }
