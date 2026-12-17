@@ -924,7 +924,7 @@ def report_path(name: str) -> Path:
     to write a report into a checkout or over a path of somebody else's choosing.
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", name):
-        raise Refused("--report-name must be a plain file name ending in .json: " + str(name))
+        raise Refused("A report must be named as a plain file name ending in .json: " + str(name))
     area = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
     return area / name
 
@@ -1009,8 +1009,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--committer-email", default="")
     parser.add_argument("--repository", default=TOOLKIT,
                         help="the repository the tracking issue lives in")
-    parser.add_argument("--summarise", nargs="*", default=None, metavar="REPORT",
-                        help="join the reports these jobs wrote, and be the run's verdict")
+    parser.add_argument("--summarise", nargs="*", default=None, metavar="REPORT.json",
+                        help="join the reports these jobs wrote, by bare name in the temporary"
+                             " area, and be the run's verdict")
     parser.add_argument("--run-url", default="")
     parser.add_argument("--record-only", action="store_true",
                         help="report failures in the JSON instead of failing this job")
@@ -1023,8 +1024,13 @@ def main(argv: list[str] | None = None) -> int:
     github = Api(token)
     try:
         if arguments.summarise is not None:
-            reports = [json.loads(Path(name).read_text(encoding="utf-8"))
-                       for name in arguments.summarise if Path(name).is_file()]
+            # The same rule as the writer: a report is read by its bare name from
+            # the runner's temporary area, never by a path an argument chose.
+            reports = []
+            for name in arguments.summarise:
+                path = report_path(name)
+                if path.is_file():
+                    reports.append(json.loads(path.read_text(encoding="utf-8")))
             if not reports:
                 print("::error title=No report::no job wrote a report, so this run read nothing",
                       file=sys.stderr)

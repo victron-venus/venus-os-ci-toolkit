@@ -180,7 +180,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: converge-report-*
-          path: reports
+          # Into the runner's own temporary area: the summary reads a report by its
+          # bare name, and no argument chooses where a file is read from.
+          path: ${{ runner.temp }}/reports
           merge-multiple: true
 
       - name: Decide the run, and keep the tracking issue honest
@@ -188,8 +190,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          mapfile -t reports < <(find reports -name '*.json' -type f | sort)
-          if [ "${#reports[@]}" -eq 0 ]; then
+          mapfile -t reports < <(find "$RUNNER_TEMP/reports" -maxdepth 1 -name '*.json' -type f \
+            -exec basename {} \; | sort)
+          if [ -z "${reports[0]:-}" ]; then
             echo '::error title=No report::no matrix job wrote a report, so this wave read nothing'
             exit 1
           fi
