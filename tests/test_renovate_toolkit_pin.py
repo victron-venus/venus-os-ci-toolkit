@@ -80,8 +80,8 @@ class RefusalTests(unittest.TestCase):
         self.assertIn(OTHER, str(caught.exception))
         self.assertIn(PIN, str(caught.exception))
         # Nothing is written when the renderer cannot prove it is the record.
-        self.assertEqual(json.loads((self.consumer / ".release-policy.json").read_text()),
-                         json.loads((self.consumer / ".release-policy.json").read_text()))
+        self.assertNotIn("provenance", json.loads((self.consumer / ".release-policy.json").read_text()))
+        self.assertEqual((self.consumer / ".github/workflows/ci.yml").read_text(), CALLER % PIN)
 
 
 class SnapshotTests(unittest.TestCase):

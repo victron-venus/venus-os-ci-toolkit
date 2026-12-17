@@ -75,31 +75,32 @@ def snapshot(root: Path) -> dict[str, tuple[bytes, int] | None]:
     return saved
 
 
+def restore_one(root: Path, name: str, saved: dict[str, tuple[bytes, int] | None]) -> bool:
+    """Return one path to what the bot left: its own bytes, else the committed blob."""
+    path = root / name
+    if name in saved:
+        entry = saved[name]
+        if entry is None:
+            if not path.exists():
+                return False
+            path.unlink()
+            return True
+        contents, mode = entry
+        if path.is_file() and path.read_bytes() == contents:
+            return False
+        path.write_bytes(contents)
+        path.chmod(mode)
+        return True
+    if git(root, "cat-file", "-e", "HEAD:" + name).returncode == 0:
+        git(root, "checkout", "--", name)
+    elif path.exists():
+        path.unlink()
+    return True
+
+
 def restore(root: Path, saved: dict[str, tuple[bytes, int] | None]) -> list[str]:
     """Return every path this task touched to the state the bot left behind."""
-    restored = []
-    for name in dirty_paths(root):
-        path = root / name
-        if name in saved:
-            entry = saved[name]
-            if entry is None:
-                if path.exists():
-                    path.unlink()
-                restored.append(name)
-                continue
-            contents, mode = entry
-            if path.read_bytes() != contents:
-                path.write_bytes(contents)
-                path.chmod(mode)
-                restored.append(name)
-            continue
-        tracked = git(root, "cat-file", "-e", "HEAD:" + name).returncode == 0
-        if tracked:
-            git(root, "checkout", "--", name)
-        elif path.exists():
-            path.unlink()
-        restored.append(name)
-    return restored
+    return [name for name in dirty_paths(root) if restore_one(root, name, saved)]
 
 
 def policy_of(consumer: Path) -> dict:
