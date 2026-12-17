@@ -83,9 +83,15 @@ def _budget_boundary(profile, trusted, fallback):
     # An empty runner selection is a configuration error before allocation,
     # never an implicit fallback to paid hosted compute — but it is written as a
     # label that states the error, because GitHub routes an empty selection to
-    # whatever self-hosted fleet is installed rather than refusing it.
-    budget_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[\"hosted-runners-disabled\"]' "
-                       "|| '[\"ubuntu-latest\"]')")
+    # whatever self-hosted fleet is installed rather than refusing it. The
+    # switch is a private-repository switch: a public repository's standard
+    # runners are free and unlimited, so no budget or mode variable may veto
+    # them, and a public job that lands on the pool is a bug rather than a
+    # policy. A private repository keeps the veto, because it is the half of
+    # this rule that spends money.
+    budget_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' "
+                       "&& github.event.repository.private == true "
+                       "&& '[\"hosted-runners-disabled\"]' || '[\"ubuntu-latest\"]')")
     return budget_trusted, budget_fallback
 
 
@@ -134,10 +140,13 @@ def control_lane():
 
     The term stays behind the trusted-event boundary for the same reason every
     other private-infrastructure term does: the control lane is self-hosted too,
-    so a fork pull request must not resolve onto it by naming a variable.
+    so a fork pull request must not resolve onto it by naming a variable. It also
+    stays inside a private repository: a public one has free, unlimited hosted
+    minutes, and a public drift or scope job queued behind a busy control lane is
+    work the platform would have done for nothing.
     """
-    return ("(" + METADATA_EVENT + " && vars.CI_RUNNER_CONTROL_LABELS != '' "
-            "&& vars.CI_RUNNER_CONTROL_LABELS)")
+    return ("(" + METADATA_EVENT + " && github.event.repository.private == true "
+            "&& vars.CI_RUNNER_CONTROL_LABELS != '' && vars.CI_RUNNER_CONTROL_LABELS)")
 
 
 def metadata_labels():

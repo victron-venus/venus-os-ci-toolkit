@@ -206,7 +206,11 @@ class MetadataLaneTests(unittest.TestCase):
     def test_the_gate_prefers_the_control_lane_when_the_repository_has_one(self):
         variables = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
                      "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+        # The lane is private infrastructure, so it belongs to a private
+        # repository; a public one answers on its free hosted minutes.
         self.assertEqual(["jit-control-owner-repo"],
+                         resolved_runner(PRIVATE_PUSH, variables, self.runner))
+        self.assertEqual(["ubuntu-24.04"],
                          resolved_runner(PUBLIC_PUSH, variables, self.runner))
 
     def test_the_work_pool_is_never_the_gates_fallback(self):
@@ -294,6 +298,10 @@ class RenderedWorkflowTests(unittest.TestCase):
                               "a metadata job must ask for the control lane")
                 self.assertEqual(
                     ["jit-control-owner-repo"],
+                    resolved_runner(PRIVATE_PUSH, variables,
+                                    line.split("runs-on:", 1)[1].strip()))
+                self.assertEqual(
+                    ["ubuntu-24.04"],
                     resolved_runner(PUBLIC_PUSH, variables,
                                     line.split("runs-on:", 1)[1].strip()))
                 self.assertEqual(

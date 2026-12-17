@@ -55,11 +55,11 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
         for changed in ({"CI_RUNNER_LABELS": ""},):
             self.assertEqual(selected(github, variables | changed), ["private-runner-not-configured"])
         public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
-        self.assertEqual(selected(public, variables), ["hosted-runners-disabled"])
+        self.assertEqual(selected(public, variables), ["ubuntu-latest"])
         # A public repository never takes the private pool: standard runners are
         # free and unlimited there, so the pool is never the cheaper answer and
         # must not become the branch taken just because a variable survived.
-        self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["hosted-runners-disabled"])
+        self.assertEqual(selected(public | {"ref": "refs/heads/main"}, variables), ["ubuntu-latest"])
         fork = github | {"event_name": "pull_request", "event": github["event"] | {
             "pull_request": {"head": {"repo": {"full_name": "other/fork"}}}}}
         self.assertEqual(selected(fork, variables), ["untrusted-event-refused"])
