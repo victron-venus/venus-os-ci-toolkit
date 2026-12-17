@@ -281,22 +281,30 @@ observed in this run, so a later metadata change still fails closed.
 This review does not rewrite the failed run or the previous review. Complete
 image and runtime qualification remain separate requirements.
 
-### Historical retained runc applicability
+### Retained runc applicability
 
-The current artifact consumer replaces this executable with source-built runc
+The current artifact consumer replaces the image's own runc with source-built runc
 and removes its two old exclusions. See [accepted builder consumption](ACCEPTED_BUILDER_CONSUMER.md).
-The following records describe the previous executable, not active exclusions
-for its replacement.
+`runner-runc-applicability.json` describes the shipping executable at the top
+level and keeps the previous binary under `historical`, so neither record can be
+read as an exclusion for the other.
 
-The module scanner's runc findings are retained. For the exact Linux amd64 binary
-in `runner-runc-applicability.json`, the upstream release source and its matching
-CGO/build-tag dependency graph import only `golang.org/x/net/bpf`. Neither the
-external `golang.org/x/net/http2` package from
-[GO-2026-6611](https://pkg.go.dev/vuln/GO-2026-6611) nor
-`golang.org/x/net/dns/dnsmessage` from
-[GO-2026-5942](https://pkg.go.dev/vuln/GO-2026-5942) is imported. The actual binary's
-package/symbol inventory independently corroborates that graph. Its Go standard
-library was built with Go 1.26.10.
+The module scanner's runc findings are retained. For the shipping Linux amd64
+binary the locked source is built at Go 1.27.5 with `golang.org/x/net` v0.64.0.
+Both advisories recorded for the previous binary are fixed below that module
+version — [GO-2026-5942](https://pkg.go.dev/vuln/GO-2026-5942) in 0.56.0 and
+[GO-2026-6611](https://pkg.go.dev/vuln/GO-2026-6611) in 0.60.0 — so the binary is
+clear by version rather than by package absence. That distinction matters because
+the binary's symbol inventory now **does** contain `golang.org/x/net/dns/dnsmessage`,
+the package behind GO-2026-5942, where the previous binary imported only
+`golang.org/x/net/bpf`; the absence argument that held for the old executable does
+not carry forward. Its Go standard library was built with Go 1.27.5.
+
+This is a narrow statement about two advisory IDs and one binary hash, not an
+ignore rule or a zero-findings claim. No other x/net finding, architecture,
+component or changed binary inherits it. The raw full scan remains part of image
+qualification; the JSON record contains only public source and binary identities,
+not deployment inventory.
 
 This is a narrow non-applicability assessment for two advisory IDs and one
 binary hash, not an ignore rule or a zero-findings claim. No other x/net finding,
