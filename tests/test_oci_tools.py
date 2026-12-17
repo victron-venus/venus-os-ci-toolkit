@@ -1,6 +1,7 @@
 """Local adversarial tests; no network, Go compilation, root or daemons."""
 
 import copy
+import datetime
 from datetime import timedelta
 import hashlib
 import io
@@ -173,6 +174,74 @@ NINTH_HEADER_REVIEW_FILES = {
     "CVE-2026-145926": ["drivers/net/xen-netback/hash.c",
                         "drivers/net/xen-netback/interface.c"],
     "CVE-2026-145927": ["drivers/block/xen-blkback/xenbus.c"],
+}
+
+# Tenth batch: the 48 kernel advisories the 2026-12-17 scanner database reports
+# for this unchanged package. Every path is kernel implementation source; none is
+# an exported UAPI path or a packaged header.
+TENTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-145930": ["net/tls/tls_sw.c"],
+    "CVE-2026-145931": ["fs/ntfs3/attrib.c"],
+    "CVE-2026-145951": ["net/ipv4/udp_offload.c"],
+    "CVE-2026-145964": ["fs/9p/vfs_inode_dotl.c"],
+    "CVE-2026-145992": ["drivers/usb/renesas_usbhs/mod_host.c"],
+    "CVE-2026-145997": ["drivers/usb/dwc2/hcd.c"],
+    "CVE-2026-146010": ["net/mptcp/subflow.c"],
+    "CVE-2026-146014": ["net/mptcp/protocol.c"],
+    "CVE-2026-146025": [
+        "drivers/target/iscsi/iscsi_target.c",
+        "drivers/target/iscsi/iscsi_target_erl0.c",
+        "drivers/target/iscsi/iscsi_target_erl0.h",
+        "drivers/target/iscsi/iscsi_target_login.c",
+        "include/target/iscsi/iscsi_target_core.h",
+    ],
+    "CVE-2026-146027": [
+        "include/net/xfrm.h",
+        "net/xfrm/xfrm_compat.c",
+        "net/xfrm/xfrm_state.c",
+    ],
+    "CVE-2026-146036": ["net/core/skbuff.c"],
+    "CVE-2026-146038": ["include/linux/skbuff_ref.h", "net/core/skbuff.c"],
+    "CVE-2026-146050": ["drivers/target/target_core_sbc.c"],
+    "CVE-2026-146062": ["drivers/firewire/core-topology.c"],
+    "CVE-2026-146063": [
+        "include/linux/bpf_lsm.h",
+        "kernel/bpf/bpf_inode_storage.c",
+        "security/bpf/hooks.c",
+    ],
+    "CVE-2026-146079": ["drivers/gpu/drm/xe/xe_guc_submit.c"],
+    "CVE-2026-146082": ["drivers/gpu/drm/xe/xe_migrate.c"],
+    "CVE-2026-146083": ["net/core/dev.c"],
+    "CVE-2026-146090": ["net/tipc/link.c"],
+    "CVE-2026-146105": ["drivers/nvme/host/auth.c"],
+    "CVE-2026-146107": ["drivers/nvme/target/fc.c"],
+    "CVE-2026-146116": ["net/xfrm/xfrm_device.c", "net/xfrm/xfrm_state.c"],
+    "CVE-2026-146117": ["include/net/xfrm.h", "net/xfrm/xfrm_state.c"],
+    "CVE-2026-146123": ["fs/ext4/file.c"],
+    "CVE-2026-146131": ["net/mac802154/scan.c"],
+    "CVE-2026-146132": ["net/mac802154/scan.c"],
+    "CVE-2026-146140": ["net/bluetooth/rfcomm/sock.c"],
+    "CVE-2026-146141": ["net/bluetooth/rfcomm/tty.c"],
+    "CVE-2026-146151": ["net/xfrm/xfrm_policy.c", "net/xfrm/xfrm_state.c"],
+    "CVE-2026-146152": ["net/xfrm/xfrm_policy.c"],
+    "CVE-2026-146153": ["net/xfrm/xfrm_user.c"],
+    "CVE-2026-146163": ["net/mptcp/protocol.c", "net/mptcp/protocol.h", "net/mptcp/subflow.c"],
+    "CVE-2026-146166": ["net/ipv4/inet_connection_sock.c"],
+    "CVE-2026-146167": ["net/ipv4/inet_timewait_sock.c"],
+    "CVE-2026-146174": ["drivers/usb/usbip/vhci_rx.c"],
+    "CVE-2026-146177": ["net/core/skbuff.c"],
+    "CVE-2026-146178": ["net/core/skbuff.c"],
+    "CVE-2026-146180": ["include/linux/migrate.h", "mm/migrate_device.c"],
+    "CVE-2026-146195": ["mm/hugetlb.c"],
+    "CVE-2026-146197": ["fs/hugetlbfs/inode.c"],
+    "CVE-2026-146199": ["kernel/fork.c"],
+    "CVE-2026-146206": ["net/openvswitch/actions.c"],
+    "CVE-2026-146209": ["net/key/af_key.c"],
+    "CVE-2026-146212": ["drivers/nvme/target/zns.c"],
+    "CVE-2026-146213": ["drivers/nvme/target/tcp.c"],
+    "CVE-2026-146224": ["arch/arm64/kvm/vgic/vgic.c"],
+    "CVE-2026-146226": ["drivers/irqchip/irq-gic-v3-its.c"],
+    "CVE-2026-146227": ["arch/arm64/kvm/vgic/vgic-its.c"],
 }
 
 # Extension batch: the two advisories published after the 45-ID review.
@@ -422,7 +491,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 9, "Unexpected header review batch count")
+    headers.need(len(batches) == 10, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -549,6 +618,21 @@ def validate_new_header_review(review, policy, inventories):
     headers.need(set(ninth["finding_ids"]) == set(NINTH_HEADER_REVIEW_FILES),
                  "Xen advisory review batch changed")
     validate_header_batch(review, ninth, NINTH_HEADER_REVIEW_FILES, 30, policy, inventories)
+
+    tenth = batches[9]
+    headers.need(tenth["finding_count"] == 48
+                 and len(tenth["finding_ids"]) == 48
+                 and tenth["finding_ids"] == sorted(set(tenth["finding_ids"]))
+                 and tenth["severity_counts"] == {"CRITICAL": 1, "HIGH": 47}
+                 and tenth["referenced_stable_patch_count"] == 232
+                 and tenth["exported_uapi_patch_hits"] == []
+                 and tenth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and tenth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64"
+                 and not set(tenth["finding_ids"]) & set(ninth["finding_ids"]),
+                 "Kernel advisory review batch changed")
+    headers.need(set(tenth["finding_ids"]) == set(TENTH_HEADER_REVIEW_FILES),
+                 "Kernel advisory review batch changed")
+    validate_header_batch(review, tenth, TENTH_HEADER_REVIEW_FILES, 232, policy, inventories)
     headers.need(len({cve for unit in (review["base_review"], *batches)
                       for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
                  "Review units overlap or miss a policy finding")
@@ -556,10 +640,10 @@ def validate_new_header_review(review, policy, inventories):
     revalidation = policy["input_revalidation"]
     # The refresh to 6.8.0-155.155 moved the finite policy to its final size and
     # re-anchored the exported-header diff; no exported header changed there.
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 933,
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 981,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == ninth["finding_count"]
-                 and revalidation["new_dispositions"] == ninth["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == tenth["finding_count"]
+                 and revalidation["new_dispositions"] == tenth["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
@@ -1822,6 +1906,47 @@ class QualificationTests(unittest.TestCase):
         payload = "\n".join(map(json.dumps, vulnerable))
         with self.assertRaisesRegex(ValueError, "trace"):
             vulnerability.evaluate(payload, "binary", completed=True)
+
+
+class ReviewDueTests(unittest.TestCase):
+    """A reviewed disposition states the date it must be reviewed again."""
+
+    def setUp(self):
+        self.today = datetime.date(2026, 12, 17)
+
+    def test_a_disposition_that_states_no_date_is_left_alone(self):
+        # The batches reviewed before this rule existed carry no date; the rule
+        # holds every entry that names one, so a new batch cannot become permanent.
+        headers.check_review_due("CVE-2026-0001", {}, self.today)
+
+    def test_a_lapsed_disposition_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "due for re-review by 2026-12-15"):
+            headers.check_review_due("CVE-2026-0001", {"review_due": "2026-12-15"}, self.today)
+
+    def test_a_disposition_inside_the_lead_window_is_refused_before_it_lapses(self):
+        with self.assertRaisesRegex(ValueError, "due for re-review"):
+            headers.check_review_due("CVE-2026-0001", {"review_due": "2026-12-24"}, self.today)
+
+    def test_a_disposition_far_enough_ahead_is_accepted(self):
+        headers.check_review_due("CVE-2026-0001", {"review_due": "2027-03-17"}, self.today)
+
+    def test_a_permanent_waiver_with_a_date_attached_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "beyond the 730-day cap"):
+            headers.check_review_due("CVE-2026-0001", {"review_due": "2036-12-17"}, self.today)
+
+    def test_a_malformed_date_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "not an ISO date"):
+            headers.check_review_due("CVE-2026-0001", {"review_due": "next spring"}, self.today)
+
+    def test_every_entry_of_the_2026_12_17_batch_states_its_review_date(self):
+        review = json.loads((build.INPUTS / "header-cve-evidence.json").read_text())
+        for cve in TENTH_HEADER_REVIEW_FILES:
+            record = review["records"][cve]
+            self.assertEqual(record["fixed_version"], None)
+            self.assertEqual(record["review_due"], "2027-03-17")
+            self.assertTrue(record["reviewed_at"].startswith("2026-12-17"))
+            self.assertIn("no fixed version", record["disposition_reason"])
+        self.assertEqual(review["review_batches"][-1]["review_due"], "2027-03-17")
 
 
 class HeaderApplicabilityTests(unittest.TestCase):
