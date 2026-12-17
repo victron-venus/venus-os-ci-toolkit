@@ -22,9 +22,11 @@ reviewed `.github/cosign/go.mod` and `go.sum`. This is a downstream patched buil
 not Sigstore's official 3.1.3 executable (which embeds Go 1.26.4). The Apache-2.0
 license and source provenance are retained beside the locked module files.
 
-The changed direct modules are x/net v0.60.0, x/text v0.42.0 and grpc v1.83.2.
-Their transitive updates include x/crypto v0.57.0. No Cosign source code is
-patched. Inspect the module-file diff against the pinned upstream commit when
+The changed direct modules are x/net v0.64.0, x/text v0.44.0 and grpc v1.85.0,
+with rekor at v1.6.6, go-jose/v4 at v4.1.9 and x/crypto at v0.60.0. No Cosign
+source code is patched; rekor v1.5.3 could not be kept beside x/net v0.64.0
+because x/crypto v0.60.0 removes the `openpgp` packages rekor imported, so the
+rekor release that dropped that import is the one this lock selects. Inspect the module-file diff against the pinned upstream commit when
 updating this profile. The `+dirty` source marker is intentional and identifies
 the changed dependency inputs.
 
