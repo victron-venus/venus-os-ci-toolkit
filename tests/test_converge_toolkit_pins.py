@@ -390,6 +390,38 @@ class TargetTests(unittest.TestCase):
         with self.assertRaisesRegex(converge.Refused, "full 40-character commit SHA"):
             converge.resolve_target(FakeApi(), "main")
 
+    def test_a_report_name_is_a_plain_file_name_in_the_temporary_area(self):
+        with patch.dict(converge.os.environ, {"RUNNER_TEMP": tempfile.gettempdir()}, clear=False):
+            written = converge.report_path("converge-report.json")
+            self.assertEqual(written.parent, Path(tempfile.gettempdir()).resolve())
+            for rejected in ("../report.json", "/etc/passwd", "report.txt", "a/b.json", ""):
+                with self.subTest(rejected), self.assertRaisesRegex(converge.Refused, "plain file name"):
+                    converge.report_path(rejected)
+
+    def test_a_signing_key_is_read_from_the_runners_own_temp_and_never_from_an_argument(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.dict(converge.os.environ, {"RUNNER_TEMP": temporary}, clear=False):
+                with self.assertRaisesRegex(converge.Refused, "No signing key at"):
+                    converge.signing_key(required=True)
+                self.assertIsNone(converge.signing_key(required=False))
+                key = Path(temporary) / converge.SIGNING_KEY_NAME
+                key.write_text("not a key")
+                key.chmod(0o600)
+                with self.assertRaisesRegex(converge.Refused, "cannot be read"):
+                    converge.signing_key(required=True)
+                key.unlink()
+                made = converge.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)])
+                self.assertEqual(made.returncode, 0, made.stderr)
+                self.assertEqual(converge.signing_key(required=True), key.resolve())
+
+    def test_a_commit_identity_that_is_not_one_safe_line_is_refused(self):
+        github = FakeApi()
+        for name, email in (("a\nb", "b@example.com"), ("ok", "not an email"),
+                            ("ok", "b@example.com\nfoo")):
+            with self.subTest(name=name, email=email), self.assertRaisesRegex(
+                    converge.Refused, "single safe line"):
+                converge.identity_of(github, name, email)
+
     def test_the_identity_falls_back_to_the_account_the_token_belongs_to(self):
         github = FakeApi({("GET", "/user"): (200, {"login": "californiantiramisu"})})
         self.assertEqual(converge.identity_of(github, "", ""),

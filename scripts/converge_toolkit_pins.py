@@ -85,6 +85,12 @@ BRANCH_PREFIX = "ci/render-"
 ISSUE_MARKER = "<!-- toolkit-pin-converge -->"
 ISSUE_TITLE = "Toolkit pin convergence: trees the render could not move"
 SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
+REPOSITORIES = "/repos/"
+# The one place the runner writes this pass's commit key; never a CLI argument.
+SIGNING_KEY_NAME = "converge-signing-key"
+IDENTITY = re.compile(r"[A-Za-z0-9 ._+@-]{1,128}\Z")
+ISSUES = "/issues"
+NO_OUTPUT = "exit 0"
 
 
 class Refused(Exception):
@@ -127,7 +133,9 @@ class Api:
 
     def paged(self, path: str) -> tuple[int, list]:
         """Read every page of a listing, following the Link header."""
-        url = path if "per_page=" in path else path + ("&" if "?" in path else "?") + "per_page=100"
+        url = path
+        if "per_page=" not in url:
+            url += ("&" if "?" in url else "?") + "per_page=100"
         rows, status = [], 200
         while url:
             status, body, headers = self.call("GET", url)
@@ -159,7 +167,7 @@ def run(arguments: list[str], cwd: Path | None = None) -> subprocess.CompletedPr
 def last_line(completed: subprocess.CompletedProcess[str]) -> str:
     """The one line of output a receipt is worth."""
     lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
-    return lines[-1] if lines else "exit 0"
+    return lines[-1] if lines else NO_OUTPUT
 
 
 def verdict(completed: subprocess.CompletedProcess[str]) -> str:
@@ -317,7 +325,7 @@ def retarget_lock(directory: Path, target: str, stale: set[str]) -> list[str]:
     for jobs in (lock.get("calls") or {}).values():
         if not isinstance(jobs, dict):
             continue
-        for job_id, source in list(jobs.items()):
+        for job_id, source in jobs.items():
             if not isinstance(source, str) or "@" not in source:
                 continue
             name, _separator, revision = source.rpartition("@")
@@ -468,7 +476,7 @@ def supersede(github: Api, full_name: str, keep: str, target: str) -> list[str]:
     a pointer rather than updated in place. Only branches this command names are
     touched, and only in the repository it is rendering.
     """
-    status, pulls = github.paged("/repos/" + full_name + "/pulls?state=open")
+    status, pulls = github.paged(REPOSITORIES + full_name + "/pulls?state=open")
     closed = []
     if status != 200:
         return closed
@@ -476,13 +484,13 @@ def supersede(github: Api, full_name: str, keep: str, target: str) -> list[str]:
         branch = (pull.get("head") or {}).get("ref") or ""
         if branch == keep or not branch.startswith(BRANCH_PREFIX):
             continue
-        github.call("POST", "/repos/" + full_name + "/issues/" + str(pull["number"]) + "/comments",
+        github.call("POST", REPOSITORIES + full_name + ISSUES + "/" + str(pull["number"]) + "/comments",
                     {"body": "Superseded by the render at `" + target + "`: this branch named the"
                              " revision before it, and a render is the only thing that moves the"
                              " toolkit pin."})
-        github.call("PATCH", "/repos/" + full_name + "/pulls/" + str(pull["number"]),
+        github.call("PATCH", REPOSITORIES + full_name + "/pulls/" + str(pull["number"]),
                     {"state": "closed"})
-        github.call("DELETE", "/repos/" + full_name + "/git/refs/heads/" + branch)
+        github.call("DELETE", REPOSITORIES + full_name + "/git/refs/heads/" + branch)
         closed.append("#" + str(pull["number"]) + " (" + branch + ")")
     return closed
 
@@ -533,7 +541,7 @@ def commit_verification(github: Api, full_name: str, revision: str) -> tuple[boo
     a branch whose only problem is its signature would look like a successful wave
     and sit unmergeable. That is a failure this report states, not a pass.
     """
-    status, body, _headers = github.call("GET", "/repos/" + full_name + "/commits/" + revision)
+    status, body, _headers = github.call("GET", REPOSITORIES + full_name + "/commits/" + revision)
     if status != 200 or not isinstance(body, dict):
         return None, "reading the commit answered HTTP " + str(status)
     verification = body.get("verification") or {}
@@ -546,18 +554,18 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
     """Open this branch's pull request, and prove its commit is verified."""
     superseded = supersede(github, full_name, branch, target)
     head = urllib.parse.quote(full_name.split("/")[0] + ":" + branch, safe="")
-    status, existing = github.paged("/repos/" + full_name + "/pulls?state=open&head=" + head)
+    status, existing = github.paged(REPOSITORIES + full_name + "/pulls?state=open&head=" + head)
     if status != 200:
         raise Refused("reading the open pull requests answered HTTP " + str(status))
     body = pull_body(target, branch, receipts, changed, run_url)
     title = "ci: render the toolkit pin at " + target[:8]
     if existing:
         number = existing[0]["number"]
-        github.call("PATCH", "/repos/" + full_name + "/pulls/" + str(number),
+        github.call("PATCH", REPOSITORIES + full_name + "/pulls/" + str(number),
                     {"title": title, "body": body})
     else:
         status, created, _headers = github.call(
-            "POST", "/repos/" + full_name + "/pulls",
+            "POST", REPOSITORIES + full_name + "/pulls",
             {"title": title, "head": branch, "base": base, "body": body})
         if status not in (200, 201):
             raise Refused("opening the pull request answered HTTP " + str(status) + ": " +
@@ -586,7 +594,7 @@ def census(github: Api, accounts: tuple[str, ...]) -> tuple[dict[str, dict], lis
     found: dict[str, dict] = {}
     reading: list[dict] = []
     for owner in accounts:
-        status, body, _headers = github.call("GET", "/orgs/" + owner)
+        status, _body, _headers = github.call("GET", "/orgs/" + owner)
         kind = "org" if status == 200 else "user" if status == 404 else "unknown"
         if kind == "org":
             status, rows = github.paged("/orgs/" + owner + "/repos?type=all")
@@ -627,7 +635,7 @@ def roster_problems(github: Api, found: dict[str, dict]) -> list[dict]:
     for full_name in json.loads(path.read_text(encoding="utf-8")):
         if full_name in found:
             continue
-        status, body, _headers = github.call("GET", "/repos/" + full_name)
+        status, body, _headers = github.call("GET", REPOSITORIES + full_name)
         if status == 200 and isinstance(body, dict) and body.get("archived"):
             continue
         rows.append({
@@ -847,7 +855,7 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
     timestamp, so the clean run is the one that closes it. Nothing else here
     creates state: the wave's own record is the run summary.
     """
-    status, issues = github.paged("/repos/" + repository + "/issues?state=open")
+    status, issues = github.paged(REPOSITORIES + repository + ISSUES + "?state=open")
     existing = []
     if status == 200:
         existing = [issue for issue in issues
@@ -863,21 +871,21 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
                 "This issue closes itself on the next run that finds nothing to report.\n")
         if existing:
             number = existing[0]["number"]
-            github.call("PATCH", "/repos/" + repository + "/issues/" + str(number),
+            github.call("PATCH", REPOSITORIES + repository + ISSUES + "/" + str(number),
                         {"title": title, "body": body})
             return "#" + str(number) + " updated"
-        status, created, _headers = github.call("POST", "/repos/" + repository + "/issues",
+        status, created, _headers = github.call("POST", REPOSITORIES + repository + "/issues",
                                                 {"title": title, "body": body})
         if status not in (200, 201):
             return "could not open the tracking issue: HTTP " + str(status)
         return "#" + str(created["number"]) + " opened"
     for issue in existing:
         number = issue["number"]
-        github.call("POST", "/repos/" + repository + "/issues/" + str(number) + "/comments",
+        github.call("POST", REPOSITORIES + repository + ISSUES + "/" + str(number) + "/comments",
                     {"body": (ISSUE_MARKER + "\n\nClosed by a run that found nothing drifting at `" +
                               report["target"] + "`." +
                               ("\n\n" + run_url if run_url else ""))})
-        github.call("PATCH", "/repos/" + repository + "/issues/" + str(number),
+        github.call("PATCH", REPOSITORIES + repository + ISSUES + "/" + str(number),
                     {"state": "closed"})
     if not existing:
         return ""
@@ -896,7 +904,7 @@ def resolve_target(github: Api, requested: str | None) -> str:
         if not SHA.match(target):
             raise Refused("--target must be a full 40-character commit SHA")
     else:
-        status, body, _headers = github.call("GET", "/repos/" + TOOLKIT + "/commits/main")
+        status, body, _headers = github.call("GET", REPOSITORIES + TOOLKIT + "/commits/main")
         if status != 200 or not isinstance(body, dict):
             raise Refused("resolving toolkit main answered HTTP " + str(status))
         target = body["sha"]
@@ -908,13 +916,31 @@ def resolve_target(github: Api, requested: str | None) -> str:
     return target
 
 
-def signing_key(path: str | None) -> Path | None:
-    """The signing key this pass commits with, validated before any tree is touched."""
-    if not path:
+def report_path(name: str) -> Path:
+    """The one place this pass writes its report: a bare name in the temporary area.
+
+    The name is checked against the shape a file name may have and then joined to a
+    directory this process did not take from the caller, so a pass cannot be asked
+    to write a report into a checkout or over a path of somebody else's choosing.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", name):
+        raise Refused("--report-name must be a plain file name ending in .json: " + str(name))
+    area = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
+    return area / name
+
+
+def signing_key(required: bool) -> Path | None:
+    """The signing key this pass commits with, validated before any tree is touched.
+
+    It is read from the one place the runner writes it rather than from a command
+    line, so no argument can point the signing step at another file.
+    """
+    if not required:
         return None
-    key = Path(path)
+    key = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve() / SIGNING_KEY_NAME
     if not key.is_file():
-        raise Refused("The signing key named by --signing-key is not a file: " + str(key))
+        raise Refused("No signing key at " + str(key) + ": write it there before a publishing"
+                      " pass, because a branch without a signed commit cannot be merged")
     completed = run(["ssh-keygen", "-y", "-P", "", "-f", str(key)])
     if completed.returncode != 0:
         raise Refused("The signing key cannot be read: " + (completed.stderr or "").strip())
@@ -926,8 +952,15 @@ def signing_key(path: str | None) -> Path | None:
 
 
 def identity_of(github: Api, name: str, email: str) -> tuple[str, str]:
-    """Who is committing: named explicitly, or the token's own account."""
+    """Who is committing: named explicitly, or the token's own account.
+
+    An identity is one line of text written into a commit header and into a git
+    option, so it is checked before either uses it.
+    """
     if name and email:
+        if not (IDENTITY.match(name) and IDENTITY.match(email) and "@" in email):
+            raise Refused("The commit identity must be a single safe line: " + repr(name) +
+                          " " + repr(email))
         return name, email
     status, body, _headers = github.call("GET", "/user")
     login = body.get("login") if status == 200 and isinstance(body, dict) else ""
@@ -965,16 +998,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="comma-separated organisations and user accounts to read")
     parser.add_argument("--only", default="",
                         help="comma-separated owner/repository names to consider, for a narrowed pass")
-    parser.add_argument("--work-dir", type=Path, default=None,
-                        help="where the scratch clones go; default: a temporary directory")
-    parser.add_argument("--report-json", type=Path, default=None,
-                        help="write this pass's report here, for a summary job to join")
+    parser.add_argument("--report-name", default=None, metavar="NAME.json",
+                        help="write this pass's report as NAME.json in the runner's temporary"
+                             " area, for a summary job to join")
     parser.add_argument("--no-push", action="store_true",
                         help="render in scratch and report what would be published, publishing nothing")
     parser.add_argument("--no-verify-clean", dest="verify_clean", action="store_false",
                         help="do not re-render a tree that already names the target")
-    parser.add_argument("--signing-key", default=None,
-                        help="an SSH private key to sign each commit with")
     parser.add_argument("--committer-name", default="")
     parser.add_argument("--committer-email", default="")
     parser.add_argument("--repository", default=TOOLKIT,
@@ -1001,22 +1031,18 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             return summarise(reports, github, arguments.repository, arguments.run_url)
         target = resolve_target(github, arguments.target)
-        key = signing_key(arguments.signing_key)
-        if key is None and not arguments.no_push:
-            raise Refused("A publishing pass needs --signing-key: this estate requires signed"
-                          " commits, and an unsigned branch could not be merged")
+        key = signing_key(required=not arguments.no_push)
         identity = identity_of(github, arguments.committer_name, arguments.committer_email)
         accounts = tuple(name.strip() for name in arguments.accounts.split(",") if name.strip())
-        work_root = arguments.work_dir or Path(tempfile.mkdtemp(prefix="converge-"))
-        work_root.mkdir(parents=True, exist_ok=True)
+        # The scratch clones are this process's own; nothing outside it names them.
+        work_root = Path(tempfile.mkdtemp(prefix="converge-"))
         only = {name.strip() for name in arguments.only.split(",") if name.strip()} or None
         report = wave(github, accounts, target, work_root, token, identity, key,
                       arguments.verify_clean, not arguments.no_push, arguments.run_url, only)
         publish_summary(report_markdown(report, arguments.run_url))
-        if arguments.report_json:
-            arguments.report_json.parent.mkdir(parents=True, exist_ok=True)
-            arguments.report_json.write_text(json.dumps(report, indent=2) + "\n",
-                                             encoding="utf-8")
+        if arguments.report_name:
+            report_path(arguments.report_name).write_text(
+                json.dumps(report, indent=2) + "\n", encoding="utf-8")
         failed = failures_of(report["trees"])
         print("Converged at " + target + ": " + ", ".join(
             key_name + " " + str(value) for key_name, value in sorted(counts(report["trees"]).items())))

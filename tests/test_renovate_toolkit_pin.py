@@ -130,10 +130,7 @@ class PresetTests(unittest.TestCase):
         self.assertEqual([rule for rule in preset["packageRules"] if "postUpgradeTasks" in rule], [])
         toolkit = [
             rule for rule in preset["packageRules"]
-            if rule.get("matchPackageNames") in (
-                ["victron-venus/venus-os-ci-toolkit",
-                 "https://github.com/victron-venus/venus-os-ci-toolkit"],
-            )
+            if "victron-venus/venus-os-ci-toolkit" in (rule.get("matchDepNames") or [])
         ]
         self.assertEqual(len(toolkit), 1)
         rule = toolkit[0]

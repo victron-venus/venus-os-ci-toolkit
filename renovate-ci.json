@@ -106,11 +106,8 @@
       "overridePackageName": "https://github.com/victron-venus/venus-os-ci-toolkit"
     },
     {
-      "description": "The toolkit revision is not a dependency: it is a render. Two writers produced trees that recorded one revision and called another, and two of them passed their own drift gate while split; a completion task cannot reconcile that either, because it must render a branch that names two revisions and is refused before it renders. So the bot proposes no toolkit pin, and `toolkit-pin-converge.yml` renders every consumer and opens one pull request per repository. Application dependencies, GitHub Actions versions and every other CI component are untouched by this rule.",
-      "matchPackageNames": [
-        "victron-venus/venus-os-ci-toolkit",
-        "https://github.com/victron-venus/venus-os-ci-toolkit"
-      ],
+      "description": "The toolkit revision is not a dependency: it is a render. Two writers produced trees that recorded one revision and called another, and two of them passed their own drift gate while split; a completion task cannot reconcile that either, because it must render a branch that names two revisions and is refused before it renders. So the bot proposes no toolkit pin, and `toolkit-pin-converge.yml` renders every consumer and opens one pull request per repository. Keyed on the dependency name, because every manager that can name the toolkit reports it as this one value and a package name is not always set at the moment a rule is applied. Application dependencies, GitHub Actions versions and every other CI component are untouched by this rule.",
+      "matchDepNames": ["victron-venus/venus-os-ci-toolkit"],
       "enabled": false
     }
   ]

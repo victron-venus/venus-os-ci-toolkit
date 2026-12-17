@@ -123,21 +123,22 @@ jobs:
       - name: Render every drifting tree in ${{ matrix.account }}
         env:
           ACCOUNT: ${{ matrix.account }}
-          REPORT: ${{ runner.temp }}/converge-report.json
+          REPORT: converge-report.json
           NO_PUSH: ${{ inputs.no-push && 'true' || 'false' }}
           VERIFY_CLEAN: ${{ inputs.verify-clean && 'true' || 'false' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          arguments=(--accounts "$ACCOUNT" --report-json "$REPORT" --record-only --run-url "$RUN_URL")
+          arguments=(--accounts "$ACCOUNT" --report-name "$REPORT" --record-only --run-url "$RUN_URL")
           if [ "$NO_PUSH" = 'true' ]; then
             arguments+=(--no-push)
           fi
           if [ "$VERIFY_CLEAN" = 'false' ]; then
             arguments+=(--no-verify-clean)
           fi
-          arguments+=(--signing-key "$RUNNER_TEMP/converge-signing-key"
-                      --committer-name "$COMMITTER_NAME" --committer-email "$COMMITTER_EMAIL")
+          # The pass reads the key from $RUNNER_TEMP/converge-signing-key, where the
+          # step above wrote it: no argument names a file to sign with.
+          arguments+=(--committer-name "$COMMITTER_NAME" --committer-email "$COMMITTER_EMAIL")
           # A tree that cannot be rendered is recorded here and decided in the
           # summary job, so one stuck repository never takes this whole account's
           # wave down with it.
