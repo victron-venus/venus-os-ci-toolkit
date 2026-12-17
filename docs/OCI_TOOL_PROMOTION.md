@@ -209,8 +209,12 @@ and its first full-source scan, run `41770467501`.
 
 ## Preserve accepted builder images through the existing release adapter
 
-The toolkit release package includes the exact builder artifacts accepted in run
-`41787720088`, attempt 1, image source
+The accepted builder lock names run `49947099214`, attempt 1, image source
+`c80c3c7e191ad0d32c605ebb7968b5315e9c0974`; its transport is `actions` mode
+while those artifacts are retained, so the release adapter described below is
+how the same bytes become durable, and re-staging it is a separate reviewed
+step. The published package described in this section preserves the earlier
+run `41787720088`, image source
 `d42d0f0e7976a34d99a6b85f5d424bb148ffc909`. This image source is independent of
 the toolkit release commit and version. `accepted-builder-provenance.json`
 records both identities, the checked-in lock hash, original Actions artifact
