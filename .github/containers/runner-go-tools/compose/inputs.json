@@ -11,8 +11,8 @@
     "go.sum": "c7958ca4e417c9da1dc013e51923633385fe1e7814f651cdc432719bb0607dd8"
   },
   "fixed_locks": {
-    "go.mod": "becaadbed8134e29507fa5273b6a320cf4c0440b03d9f173d2f03f0d6a582449",
-    "go.sum": "50e0650ba31c22b796c5ba5f1b6ce1f6df36272668e4b626555dd174753f57b8"
+    "go.mod": "3dbcb63360e336445668ab96ec59bdca438f6a5f1c47ac783a3a6c65985d738f",
+    "go.sum": "bfbc089c3d05a2f2fcaa92be2e46d1b183cf37a6e2a3e9fcbe8277220b8f3cfb"
   },
   "oci_error_test_fix": {
     "before_sha256": "2d070da80c42b6efbd59b9280556d914522e21515c7199fd89dd46123fa8ad18",
@@ -22,7 +22,8 @@
     "github.com/containerd/containerd/v2@v2.4.2",
     "Retain the bounded-read rejection asserted by the compose OCI blob test; the fixed containerd reports the capacity error directly instead of a size-mismatch wrapper",
     "golang.org/x/net@v0.62.0",
-    "OpenTelemetry root/SDK/trace1.47.0 via actual Go1.27.4 resolution; all changed selected ZIP+module sums verified, including log and SDK metric companions; fresh binary/image qualification required"
+    "OpenTelemetry root/SDK/trace1.47.0 via actual Go1.27.4 resolution; all changed selected ZIP+module sums verified, including log and SDK metric companions; fresh binary/image qualification required",
+    "golang.org/x/net@v0.64.0 with its x/* closure (crypto 0.60.0, mod 0.42.0, sync 0.25.0, sys 0.50.0, term 0.48.0, text 0.44.0) for CVE-2026-97044/97047; sums read from the checksum database by MVS resolution, no module outside the x/* family moved"
   ],
   "qualification": "Lock preparation only. Source tests and final image acceptance are separate required gates."
 }

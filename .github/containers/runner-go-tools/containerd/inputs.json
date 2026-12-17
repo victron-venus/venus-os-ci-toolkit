@@ -11,14 +11,15 @@
     "go.sum": "a38ac3f5c1c0a5ea2747e12b57fbd3547703251bfe02e49647939bec8860b4ff"
   },
   "fixed_locks": {
-    "go.mod": "830d76b7d23b82038c775c9675f1f576156646b8e39a86b61d3c74c3cbf198ce",
-    "go.sum": "c67e811ead74e58da9d135be350474be5eaff8ad9bc41214eb92455c88774a8d"
+    "go.mod": "b44d795dfa7e21fe60d10874a0ac87b8a45ddd1d1832d33d65cb613ed5710161",
+    "go.sum": "412c6e9ad47510d7ba64128bd84c2261f5c5967b6354eba9faeb736b5cb30c63"
   },
   "updates": [
     "golang.org/x/net@v0.62.0",
     "github.com/cilium/ebpf@v0.22.0",
     "github.com/go-jose/go-jose/v4@v4.1.6",
-    "OpenTelemetry root/SDK/trace1.47.0 via actual Go1.27.4 resolution; all changed selected ZIP+module sums verified, including log and SDK metric companions; fresh binary/image qualification required"
+    "OpenTelemetry root/SDK/trace1.47.0 via actual Go1.27.4 resolution; all changed selected ZIP+module sums verified, including log and SDK metric companions; fresh binary/image qualification required",
+    "golang.org/x/net@v0.64.0 with its x/* closure (crypto 0.60.0, mod 0.42.0, sync 0.25.0, sys 0.50.0, term 0.48.0, text 0.44.0) for CVE-2026-97044/97047; sums read from the checksum database by MVS resolution, no module outside the x/* family moved"
   ],
   "qualification": "Lock preparation only. Source tests and final image acceptance are separate required gates.",
   "upstream_backport": "https://github.com/containerd/containerd/commit/1350ed10d68320f0f3e944b86b92c4dfdf4791a3",
