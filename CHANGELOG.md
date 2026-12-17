@@ -42,6 +42,10 @@ written at two-space indentation, which is what Biome 2.6.8 with the consumer's 
 than 1322, and `json.load` of both is equal, so no value, key or order moved. The lock's
 producer and consumer both read it with `json.load`, so the whitespace is the only thing
 that changes; consumers pick it up when they are re-rendered onto a revision carrying it.
+The runner image bakes the file and `.github/containers/runner-artifacts.json` records its
+digest, so that record moves with it in the same change — 1322 bytes and
+`3140a636…` before, 1392 bytes and `27a84cf0…` after — because a manifest that describes
+the previous bytes is a control that cannot pass.
 
 - budget: the pass ceiling is divided between the accounts it measures, so a pass advances all of them instead of only the first. One token carries the whole pass and `measure_account` compared the client's running total against `--api-budget`, so the first account in the list spent the ceiling and every account behind it was left with its listing and nothing else. The first real pass after the resumable backfill landed (run 49879174417) shows it exactly: `victron-venus` read 848 runs and moved its cursor to `2026-12-04T04:29:07Z`, while `ha-homelab`, `open-ott-play` and `4alvit` each read **0** and reported a month that had not moved — 17,612 to 18,095 unread on `4alvit` is new runs landing, not progress. `--api-budget` is now a pass ceiling split equally across the accounts (`account_budget`), and each account's spend is counted from its own start rather than from a client counter that never resets, so every account gets a turn in one window and `unread_runs` falls on all four. A share below the reserve is raised to it, because an account that cannot read a lever cannot plan one.
 
