@@ -1,0 +1,1064 @@
+#!/usr/bin/env python3
+"""Render every consumer of the toolkit at one revision, and open one pull request per tree.
+
+The toolkit revision is written in more than one place in a consumer: the `uses:`
+refs and `with.toolkit-ref` inputs a dependency bot can see, the policy fields the
+renderer reads, the record the drift gate compares against, the generated files
+whose names carry the revision, the bundle calls and source digests in the vendor
+lock, the digest table a consumer's own suite enforces, and a `checkout` whose
+`ref:` decides which bytes a job builds from. Two writers produced trees that
+recorded one revision and called another, and two of them passed their own drift
+gate while split, because a passing gate is evidence that the gate looked.
+
+So the render is the only writer of the pin. This command is that writer for the
+whole estate: it enumerates the accounts by reading them, decides per tree
+whether anything moved, renders a drifting tree in a scratch directory with the
+renderer pinned at the target revision, refuses to publish anything its own two
+checks do not verify, and opens exactly one pull request per repository. A tree
+that cannot be made whole is named in the render's own words and left untouched,
+so one stuck repository never stops the wave.
+
+Enumerate by reading, never from a list: this estate's population moved 19 -> 23
+-> 42 in one night as each probe got closer to the tree, and never once backwards.
+The roster in `renovate-repositories.json` is read here as a cross-check only - a
+repository it names that no read returned is a failure, never a silent omission.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - fixed argument vectors, never shell text
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import install_release  # pylint: disable=wrong-import-position
+import source_revision  # pylint: disable=wrong-import-position
+from tls_profile import open_url  # pylint: disable=wrong-import-position
+
+API = "https://api.github.com"
+TOOLKIT_ROOT = Path(__file__).resolve().parents[1]
+TOOLKIT = install_release.TOOLKIT_REPOSITORY
+ACCOUNTS = ("4alvit", "ha-homelab", "victron-venus", "open-ott-play")
+# The one repository this wave must never touch: the owner's own working tree,
+# deliberately one revision behind. Named, so its absence from every run is a
+# decision the report states rather than a silence.
+HELD = {
+    "open-ott-play/ottplay-lg": "the owner's working tree, deliberately one revision behind",
+}
+ROSTER = "renovate-repositories.json"
+WORKFLOWS = install_release.WORKFLOWS
+POLICY = install_release.POLICY_FILE
+LOCK = ".github/ci-toolkit-workflows.lock.json"
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+# The pin fields of a release policy, at any depth: the record the drift gate
+# compares against and the refs the renderer writes its own calls from.
+POLICY_PIN_KEYS = ("toolkit_ref", "toolkit_revision")
+# A composite action the toolkit publishes is a pin too: a consumer's job runs
+# the action at that commit, and no scan of a reusable-workflow `uses:` reads it.
+COMPOSITE_PIN = re.compile(re.escape(TOOLKIT) + r"/actions/[\w.-]+@([0-9a-f]{40})")
+# The literal a consumer's own suite pins the toolkit with, marked for the
+# dependency bot that used to move it. The marker stays: it says what the value
+# is, and this command is now what moves it.
+MARKED_LITERAL = re.compile(
+    r"(# renovate: toolkit-reference\r?\n(?:const )?TOOLKIT_REF = [\"'])([0-9a-f]{40})([\"'])"
+)
+MARKED_SURFACE = ("scripts/*.py", "scripts/*.mjs", "scripts/*.cjs", "scripts/*.js",
+                  "tests/*.py", "tests/*.mjs", "tests/*.cjs", "tests/*.js",
+                  ".github/scripts/**/*.py", ".github/scripts/**/*.mjs")
+# A vendored bundle is this generator's own output and its name carries the
+# revision it was rendered from. It is never edited by hand - the render retires
+# the old file and writes the new one - so a pin wave rewrites the caller that
+# names it and the lock that records it, never the bundle itself.
+BUNDLE_NAME = re.compile(r"toolkit-[\w.-]+?-[0-9a-f]{40}\.ya?ml\Z")
+BRANCH_PREFIX = "ci/render-"
+ISSUE_MARKER = "<!-- toolkit-pin-converge -->"
+ISSUE_TITLE = "Toolkit pin convergence: trees the render could not move"
+SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
+REPOSITORIES = "/repos/"
+# The one place the runner writes this pass's commit key; never a CLI argument.
+SIGNING_KEY_NAME = "converge-signing-key"
+IDENTITY = re.compile(r"[A-Za-z0-9 ._+@-]{1,128}\Z")
+ISSUES = "/issues"
+NO_OUTPUT = "exit 0"
+
+
+class Refused(Exception):
+    """This tree cannot be made whole; it is named and left exactly as it was."""
+
+
+class Api:
+    """The smallest GitHub client this pass needs, and its status on every call."""
+
+    def __init__(self, token: str, base: str = API):
+        self.token = token
+        self.base = base
+
+    def call(self, method: str, path: str, payload=None):
+        """Return (status, body, headers) for one call; never raise for a status."""
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "venus-os-ci-toolkit-converge",
+        }
+        if data:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(self.base + path, data=data, method=method,
+                                         headers=headers)
+        try:
+            with open_url(request, timeout=60) as response:
+                raw = response.read()
+                return response.status, (json.loads(raw) if raw else None), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            try:
+                parsed = json.loads(body) if body else None
+            except ValueError:
+                parsed = None
+            return error.code, parsed, dict(error.headers or {})
+        except OSError as error:  # a refused connection is a status too, never a stack
+            return 0, {"message": str(error)}, {}
+
+    def paged(self, path: str) -> tuple[int, list]:
+        """Read every page of a listing, following the Link header."""
+        url = path
+        if "per_page=" not in url:
+            url += ("&" if "?" in url else "?") + "per_page=100"
+        rows, status = [], 200
+        while url:
+            status, body, headers = self.call("GET", url)
+            if status != 200:
+                return status, rows
+            rows.extend(body if isinstance(body, list) else [])
+            url = next_link(headers.get("Link") or headers.get("link") or "")
+        return 200, rows
+
+
+def next_link(header: str) -> str:
+    """The path of the `rel="next"` page in a Link header, or nothing."""
+    for part in header.split(","):
+        if 'rel="next"' in part:
+            match = re.search(r"<([^>]+)>", part)
+            if match:
+                return match.group(1).replace(API, "", 1)
+    return ""
+
+
+def run(arguments: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Run one reviewed command and keep its words for the report."""
+    return subprocess.run(  # nosec B603, B607 - fixed argv without a shell
+        arguments, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
+        check=False, timeout=3600,
+    )
+
+
+def last_line(completed: subprocess.CompletedProcess[str]) -> str:
+    """The one line of output a receipt is worth."""
+    lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
+    return lines[-1] if lines else NO_OUTPUT
+
+
+def verdict(completed: subprocess.CompletedProcess[str]) -> str:
+    """What a check said, in its own words: a stated absence is not a receipt of zero."""
+    text = (completed.stdout or "").strip()
+    if "No .release-policy.json" in text:
+        # The renderer's own notice: nothing to compare, and the bundles are the
+        # only part of this tree that is verified. Quoting it beats printing
+        # `Verified 0 files`, which reads like a pass and means the opposite.
+        for sentence in text.split(". "):
+            if "No .release-policy.json" in sentence:
+                return sentence.strip() + " (exit 0)"
+    return last_line(completed)
+
+
+def refusal(completed: subprocess.CompletedProcess[str], command: str) -> Refused:
+    """Name what refused in its own words: the last line it wrote."""
+    lines = [line.strip() for line in (completed.stderr or completed.stdout).splitlines()
+             if line.strip() and not line.startswith("::")]
+    return Refused(command + ": " + (lines[-1] if lines else "exit " + str(completed.returncode)))
+
+
+def policy_pin_values(directory: Path) -> set[str]:
+    """Every value held under a pin field of the release policy, at any depth."""
+    path = directory / POLICY
+    if not path.is_file():
+        return set()
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return set()
+    found: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in POLICY_PIN_KEYS and isinstance(value, str) and SHA.match(value):
+                    found.add(value)
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(policy)
+    return found
+
+
+def lock_pin_values(directory: Path) -> set[str]:
+    """Every revision the vendor lock names: a call's ref and each source digest."""
+    path = directory / LOCK
+    if not path.is_file():
+        return set()
+    try:
+        lock = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return set()
+    found: set[str] = set()
+    for jobs in (lock.get("calls") or {}).values():
+        if isinstance(jobs, dict):
+            for source in jobs.values():
+                if isinstance(source, str) and "@" in source:
+                    revision = source.rsplit("@", 1)[1]
+                    if SHA.match(revision):
+                        found.add(revision)
+    for metadata in (lock.get("files") or {}).values():
+        if isinstance(metadata, dict):
+            revision = metadata.get("source_sha")
+            if isinstance(revision, str) and SHA.match(revision):
+                found.add(revision)
+    return found
+
+
+def marked_literal_values(directory: Path) -> set[str]:
+    """Every revision a consumer's own suite pins the toolkit with, by marker."""
+    found: set[str] = set()
+    for pattern in MARKED_SURFACE:
+        for path in sorted(directory.glob(pattern)):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for match in MARKED_LITERAL.findall(text):
+                found.add(match[1])
+    return found
+
+
+def stated_revisions(directory: Path) -> set[str]:
+    """Every toolkit revision this tree states, read through the renderer's readers.
+
+    A tree that states one revision states it in several places; a tree that
+    states two describes two renders. The readers are the renderer's own, so a
+    class it learns to see is a class this command moves.
+    """
+    revisions = set(install_release.workflow_pins(directory))
+    record = install_release.recorded_revision(directory)
+    if record:
+        revisions.add(record)
+    revisions |= policy_pin_values(directory)
+    revisions |= lock_pin_values(directory)
+    revisions |= marked_literal_values(directory)
+    workflows = directory / WORKFLOWS
+    if workflows.is_dir():
+        for path in sorted(workflows.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            revisions.update(COMPOSITE_PIN.findall(text))
+    return revisions
+
+
+def text_pin_files(directory: Path) -> list[Path]:
+    """The hand-written files a pin wave moves: the policy, its workflows, marked literals."""
+    files = []
+    if (directory / POLICY).is_file():
+        files.append(directory / POLICY)
+    workflows = directory / WORKFLOWS
+    if workflows.is_dir():
+        files.extend(path for path in sorted(workflows.glob("*.y*ml"))
+                     if not BUNDLE_NAME.match(path.name))
+    for pattern in MARKED_SURFACE:
+        files.extend(sorted(path for path in directory.glob(pattern) if path.is_file()))
+    return sorted(set(files))
+
+
+def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
+    """Write this tree's toolkit pins at the target revision, and name what moved.
+
+    Plain substitution of the exact revisions the tree states, in the files that
+    write a pin by hand: an occurrence of a stated revision in a workflow, the
+    policy or a marked literal is a statement about which toolkit revision the job
+    runs. The vendor lock is edited structurally instead, because its keys name
+    files that exist on disk and rewriting them would point at a file the render
+    has not written yet.
+    """
+    stale = {revision for revision in revisions if revision != target}
+    if not stale:
+        return []
+    changed = []
+    for path in text_pin_files(directory):
+        text = path.read_text(encoding="utf-8")
+        new = text
+        for revision in sorted(stale):
+            new = new.replace(revision, target)
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+            changed.append(str(path.relative_to(directory)))
+    changed.extend(retarget_lock(directory, target, stale))
+    return sorted(set(changed))
+
+
+def retarget_lock(directory: Path, target: str, stale: set[str]) -> list[str]:
+    """Move a vendor lock's calls and source digests; never the bundle file names."""
+    path = directory / LOCK
+    if not path.is_file():
+        return []
+    lock = json.loads(path.read_text(encoding="utf-8"))
+    touched = False
+    for jobs in (lock.get("calls") or {}).values():
+        if not isinstance(jobs, dict):
+            continue
+        for job_id, source in jobs.items():
+            if not isinstance(source, str) or "@" not in source:
+                continue
+            name, _separator, revision = source.rpartition("@")
+            if revision in stale:
+                jobs[job_id] = name + "@" + target
+                touched = True
+    for metadata in (lock.get("files") or {}).values():
+        if isinstance(metadata, dict) and metadata.get("source_sha") in stale:
+            metadata["source_sha"] = target
+            touched = True
+    if not touched:
+        return []
+    path.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return [LOCK]
+
+
+def render_tree(directory: Path) -> dict[str, str]:
+    """Render a retargeted tree at the target, prove it twice, and keep the receipts.
+
+    The renderer runs pinned at the target revision - the checkout this command
+    itself came from - because a render records the revision it was taken from,
+    and a record written by another revision is the defect this wave removes.
+
+    Three orders are load-bearing. The vendored bundles come first, because a
+    caller that names `toolkit-runner-smoke-<revision>.yml` names a file the
+    render validates before it writes anything, and that file only exists once the
+    bundle pass has written it. The policy record is derived last, from what the
+    render and the bundle pass actually wrote: until the old bundles are retired
+    the files they leave behind still state the revision before, and a derivation
+    that runs ahead of them refuses a tree it is about to make whole. And a tree
+    with no policy has no render - the renderer reads the policy first - so it is
+    retargeted and bundle-verified only, which is the whole of what its own gate
+    checks either.
+    """
+    receipts: dict[str, str] = {}
+    renderer = TOOLKIT_ROOT / "scripts/install_release.py"
+    vendor = TOOLKIT_ROOT / "scripts/vendor_workflows.py"
+    has_policy = (directory / POLICY).is_file()
+    has_lock = (directory / LOCK).is_file()
+    if has_lock:
+        completed = run([sys.executable, str(vendor), str(directory),
+                         "--toolkit-repository", str(TOOLKIT_ROOT)])
+        if completed.returncode != 0:
+            raise refusal(completed, "vendor_workflows.py")
+        receipts["vendor"] = last_line(completed)
+    if has_policy:
+        completed = run([sys.executable, str(renderer), str(directory)])
+        if completed.returncode != 0:
+            raise refusal(completed, "install_release.py")
+        receipts["render"] = last_line(completed)
+    if has_policy and install_release.workflow_pins(directory):
+        completed = run([sys.executable, str(renderer), str(directory), "--record-revision"])
+        if completed.returncode != 0:
+            raise refusal(completed, "install_release.py --record-revision")
+        receipts["record"] = last_line(completed)
+    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check"])
+    if completed.returncode != 0:
+        raise refusal(completed, "install_release.py --vendored-check --check")
+    receipts["vendored"] = verdict(completed)
+    if has_lock:
+        completed = run([sys.executable, str(vendor), str(directory),
+                         "--toolkit-repository", str(TOOLKIT_ROOT), "--check"])
+        if completed.returncode != 0:
+            raise refusal(completed, "vendor_workflows.py --check")
+        receipts["lock"] = last_line(completed)
+    return receipts
+
+
+def verify_only(directory: Path) -> dict[str, str]:
+    """Prove a tree that already names the target is the render it claims to be."""
+    receipts: dict[str, str] = {}
+    renderer = TOOLKIT_ROOT / "scripts/install_release.py"
+    vendor = TOOLKIT_ROOT / "scripts/vendor_workflows.py"
+    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check"])
+    if completed.returncode != 0:
+        raise refusal(completed, "install_release.py --vendored-check --check")
+    receipts["vendored"] = verdict(completed)
+    if (directory / LOCK).is_file():
+        completed = run([sys.executable, str(vendor), str(directory),
+                         "--toolkit-repository", str(TOOLKIT_ROOT), "--check"])
+        if completed.returncode != 0:
+            raise refusal(completed, "vendor_workflows.py --check")
+        receipts["lock"] = last_line(completed)
+    return receipts
+
+
+def authorization(token: str) -> str:
+    """The one header a clone and a push authenticate with, never a URL."""
+    encoded = base64.b64encode(("x-access-token:" + token).encode("utf-8")).decode("ascii")
+    return "AUTHORIZATION: basic " + encoded
+
+
+def git_arguments(token: str) -> list[str]:
+    """The git options every call here needs: no hooks, and this token."""
+    return ["-c", "core.hooksPath=/dev/null",
+            "-c", "http.https://github.com/.extraheader=" + authorization(token)]
+
+
+def clone(full_name: str, destination: Path, branch: str, token: str) -> None:
+    """Shallow-clone one default branch; the token travels in a header, never a URL."""
+    completed = run(["git", *git_arguments(token), "clone", "--quiet", "--depth", "1",
+                     "--no-tags", "--branch", branch,
+                     "https://github.com/" + full_name + ".git", str(destination)])
+    if completed.returncode != 0:
+        raise refusal(completed, "git clone")
+
+
+def changed_paths(directory: Path) -> list[str]:
+    """Every path this render touched, tracked or not."""
+    completed = run(["git", "-C", str(directory), "status", "--porcelain"])
+    names = []
+    for line in completed.stdout.splitlines():
+        if len(line) > 3:
+            names.append(line[3:].strip())
+    return sorted(names)
+
+
+def commit(directory: Path, target: str, identity: tuple[str, str], key: Path) -> str:
+    """Commit what the render wrote, signed with the key that makes it mergeable."""
+    completed = run(["git", "-C", str(directory), "add", "--all"])
+    if completed.returncode != 0:
+        raise refusal(completed, "git add")
+    message = ("ci: render the toolkit pin at " + target[:8] + "\n\n"
+               "Rendered by " + TOOLKIT + " at " + target + ".\n")
+    completed = run(["git", "-C", str(directory),
+                     "-c", "user.name=" + identity[0], "-c", "user.email=" + identity[1],
+                     "-c", "gpg.format=ssh", "-c", "commit.gpgsign=true",
+                     "-c", "user.signingkey=" + str(key),
+                     "commit", "--quiet", "--message", message])
+    if completed.returncode != 0:
+        raise refusal(completed, "git commit")
+    return run(["git", "-C", str(directory), "rev-parse", "HEAD"]).stdout.strip()
+
+
+def push(directory: Path, branch: str, token: str) -> None:
+    """Publish the branch this render wrote, with a lease on its own previous head."""
+    completed = run(["git", "-C", str(directory), *git_arguments(token), "push", "--quiet",
+                     "--force-with-lease", "origin", "HEAD:refs/heads/" + branch])
+    if completed.returncode != 0:
+        raise refusal(completed, "git push")
+
+
+def supersede(github: Api, full_name: str, keep: str, target: str) -> list[str]:
+    """Close this command's own older render pull requests, and delete their branches.
+
+    A branch named for one revision while carrying another is the defect this
+    command exists to remove, so an earlier wave's pull request is superseded with
+    a pointer rather than updated in place. Only branches this command names are
+    touched, and only in the repository it is rendering.
+    """
+    status, pulls = github.paged(REPOSITORIES + full_name + "/pulls?state=open")
+    closed = []
+    if status != 200:
+        return closed
+    for pull in pulls:
+        branch = (pull.get("head") or {}).get("ref") or ""
+        if branch == keep or not branch.startswith(BRANCH_PREFIX):
+            continue
+        github.call("POST", REPOSITORIES + full_name + ISSUES + "/" + str(pull["number"]) + "/comments",
+                    {"body": "Superseded by the render at `" + target + "`: this branch named the"
+                             " revision before it, and a render is the only thing that moves the"
+                             " toolkit pin."})
+        github.call("PATCH", REPOSITORIES + full_name + "/pulls/" + str(pull["number"]),
+                    {"state": "closed"})
+        github.call("DELETE", REPOSITORIES + full_name + "/git/refs/heads/" + branch)
+        closed.append("#" + str(pull["number"]) + " (" + branch + ")")
+    return closed
+
+
+def pull_body(target: str, branch: str, receipts: dict[str, str], changed: list[str],
+              run_url: str) -> str:
+    """What this pull request is, in the render's own terms, so a reader can check it."""
+    lines = [
+        "The render is the only writer of the toolkit pin. This branch is that render.",
+        "",
+        "```",
+        "target     " + target,
+        "branch     " + branch,
+        "renderer   " + TOOLKIT + " at " + target,
+        "```",
+        "",
+        "What moved: every pin site this tree states - the policy record and its",
+        "`toolkit_ref` fields, every `uses:` caller and `toolkit-ref` input, the",
+        "generated bundle names and the vendor lock's calls and source digests, a",
+        "composite action self-reference, and any `checkout` `ref:` at a literal commit.",
+        "",
+        "Receipts, from the written tree:",
+        "",
+    ]
+    for name, receipt in receipts.items():
+        lines.append("* `" + name + "`: `" + (receipt or "exit 0") + "`")
+    if changed:
+        lines += ["", "Paths this branch carries:", "", "```", *changed[:60], "```"]
+        if len(changed) > 60:
+            lines.append("and " + str(len(changed) - 60) + " more.")
+    lines += [
+        "",
+        "No check was weakened: no ignore entry, no `assessed_not_affected`, no",
+        "`continue-on-error`, and nothing under `operations/**/revisions/`.",
+        "",
+        "This pull request carries no `automerge` label: the toolkit pin is a render,",
+        "and a render is merged by a person who read it.",
+    ]
+    if run_url:
+        lines += ["", "Opened by the pin converger: " + run_url]
+    return "\n".join(lines) + "\n"
+
+
+def commit_verification(github: Api, full_name: str, revision: str) -> tuple[bool | None, str]:
+    """Whether GitHub verified the commit's signature, and its own reason if not.
+
+    A repository with `required_signatures` cannot merge an unverified commit, so
+    a branch whose only problem is its signature would look like a successful wave
+    and sit unmergeable. That is a failure this report states, not a pass.
+    """
+    status, body, _headers = github.call("GET", REPOSITORIES + full_name + "/commits/" + revision)
+    if status != 200 or not isinstance(body, dict):
+        return None, "reading the commit answered HTTP " + str(status)
+    verification = body.get("verification") or {}
+    return bool(verification.get("verified")), str(verification.get("reason") or "")
+
+
+def publish(github: Api, full_name: str, branch: str, target: str, base: str,
+            receipts: dict[str, str], changed: list[str], revision: str,
+            run_url: str) -> dict:
+    """Open this branch's pull request, and prove its commit is verified."""
+    superseded = supersede(github, full_name, branch, target)
+    head = urllib.parse.quote(full_name.split("/")[0] + ":" + branch, safe="")
+    status, existing = github.paged(REPOSITORIES + full_name + "/pulls?state=open&head=" + head)
+    if status != 200:
+        raise Refused("reading the open pull requests answered HTTP " + str(status))
+    body = pull_body(target, branch, receipts, changed, run_url)
+    title = "ci: render the toolkit pin at " + target[:8]
+    if existing:
+        number = existing[0]["number"]
+        github.call("PATCH", REPOSITORIES + full_name + "/pulls/" + str(number),
+                    {"title": title, "body": body})
+    else:
+        status, created, _headers = github.call(
+            "POST", REPOSITORIES + full_name + "/pulls",
+            {"title": title, "head": branch, "base": base, "body": body})
+        if status not in (200, 201):
+            raise Refused("opening the pull request answered HTTP " + str(status) + ": " +
+                          str((created or {}).get("message") or ""))
+        number = created["number"]
+    verified, reason = commit_verification(github, full_name, revision)
+    return {
+        "pr": number,
+        "url": "https://github.com/" + full_name + "/pull/" + str(number),
+        "verified": verified,
+        "verification_reason": reason,
+        "superseded": superseded,
+    }
+
+
+def census(github: Api, accounts: tuple[str, ...]) -> tuple[dict[str, dict], list[dict]]:
+    """Every live repository these accounts own or share with this token, by reading.
+
+    Two independent readings, because one view is a view: the owner's own listing
+    and the token's own affiliations. The owner's listing is the only one that
+    returns an organisation's private repositories; `/users/<name>/repos` returns
+    a user's public ones alone, so a user account is read through the affiliations
+    as well, which is also the only reading that returns a private repository this
+    account merely collaborates on.
+    """
+    found: dict[str, dict] = {}
+    reading: list[dict] = []
+    for owner in accounts:
+        status, _body, _headers = github.call("GET", "/orgs/" + owner)
+        kind = "org" if status == 200 else "user" if status == 404 else "unknown"
+        if kind == "org":
+            status, rows = github.paged("/orgs/" + owner + "/repos?type=all")
+        elif kind == "user":
+            status, rows = github.paged("/users/" + owner + "/repos?type=owner")
+        else:
+            rows = []
+        reading.append({"account": owner, "kind": kind, "status": status,
+                        "read": len(rows or [])})
+        for row in rows or []:
+            found[row["full_name"]] = dict(row, readings={kind})
+    status, affiliations = github.paged(
+        "/user/repos?affiliation=owner,collaborator,organization_member")
+    reading.append({"account": "affiliations", "kind": "token", "status": status,
+                    "read": len(affiliations or [])})
+    for row in affiliations or []:
+        owner = (row.get("owner") or {}).get("login") or ""
+        if owner not in accounts:
+            continue
+        if row["full_name"] in found:
+            found[row["full_name"]]["readings"].add("affiliations")
+        else:
+            found[row["full_name"]] = dict(row, readings={"affiliations"})
+    return found, reading
+
+
+def roster_problems(github: Api, found: dict[str, dict]) -> list[dict]:
+    """Name a repository the roster holds that no reading returned, and say why.
+
+    The roster is not the census: it is the one list that exists, and a repository
+    on it that this pass cannot see is a failure with a status, not a repository
+    that quietly stopped needing a render.
+    """
+    path = TOOLKIT_ROOT / ROSTER
+    if not path.is_file():
+        return []
+    rows = []
+    for full_name in json.loads(path.read_text(encoding="utf-8")):
+        if full_name in found:
+            continue
+        status, body, _headers = github.call("GET", REPOSITORIES + full_name)
+        if status == 200 and isinstance(body, dict) and body.get("archived"):
+            continue
+        rows.append({
+            "repository": full_name,
+            "state": "failed",
+            "detail": "Named by " + ROSTER + " but returned by no reading: GET /repos/" +
+                      full_name + " answered HTTP " + str(status),
+        })
+    return rows
+
+
+def converge_tree(github: Api, full_name: str, row: dict, target: str, work_root: Path,
+                  token: str, identity: tuple[str, str], key: Path | None,
+                  verify: bool, publish_allowed: bool, run_url: str) -> dict:
+    """Clone one tree into scratch, converge it there, and discard the scratch either way."""
+    base = row.get("default_branch") or "main"
+    scratch = Path(tempfile.mkdtemp(prefix="converge-", dir=str(work_root)))
+    checkout = scratch / "tree"
+    try:
+        clone(full_name, checkout, base, token)
+        return converge_checkout(github, checkout, full_name, base, target, token, identity,
+                                 key, verify, publish_allowed, run_url)
+    except Refused as error:
+        return {"repository": full_name, "state": "failed", "detail": str(error)}
+    except (ValueError, OSError) as error:
+        return {"repository": full_name, "state": "failed", "detail": str(error)}
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, target: str,
+                      token: str, identity: tuple[str, str], key: Path | None, verify: bool,
+                      publish_allowed: bool, run_url: str) -> dict:
+    """Make one checkout whole at the target, or leave it exactly as it is and say why."""
+    branch = BRANCH_PREFIX + target
+    try:
+        revisions = stated_revisions(checkout)
+        record = install_release.recorded_revision(checkout)
+        if not revisions:
+            return {"repository": full_name, "state": "no-toolkit-pin",
+                    "detail": "Nothing in this tree names the toolkit"}
+        if revisions == {target}:
+            if not verify:
+                return {"repository": full_name, "state": "at-target",
+                        "detail": "States one revision, and it is the target"}
+            receipts = verify_only(checkout)
+            return {"repository": full_name, "state": "at-target", "receipts": receipts,
+                    "detail": "States the target, and re-renders to itself"}
+        touched = retarget(checkout, target, revisions)
+        receipts = render_tree(checkout)
+        after = stated_revisions(checkout)
+        if after != {target}:
+            raise Refused("The render left this tree naming " +
+                          ", ".join(sorted(after)) + " rather than " + target +
+                          ", so a pin site moved outside what this command rewrites")
+        carried = changed_paths(checkout)
+        if not carried:
+            raise Refused("The render produced no change although this tree named " +
+                          ", ".join(sorted(revisions)) + ", so there is nothing to propose")
+        if not publish_allowed:
+            return {"repository": full_name, "state": "would-render",
+                    "detail": "Rendered at the target over record " + str(record),
+                    "record": record, "receipts": receipts, "changed": carried}
+        if key is None:
+            raise Refused("No signing key is configured, so a branch here would be"
+                          " unmergeable under required_signatures: not published")
+        revision = commit(checkout, target, identity, key)
+        push(checkout, branch, token)
+        published = publish(github, full_name, branch, target, base, receipts, carried,
+                            revision, run_url)
+        result = {
+            "repository": full_name,
+            "state": "rendered",
+            "detail": "Rendered at the target over record " + str(record),
+            "record": record,
+            "revision": revision,
+            "receipts": receipts,
+            "changed": carried,
+            "retargeted": touched,
+            "pr": published["pr"],
+            "url": published["url"],
+            "superseded": published.get("superseded") or [],
+        }
+        if published.get("verified") is False:
+            result["state"] = "failed"
+            result["detail"] = ("The branch cannot merge: GitHub reports the commit as"
+                                " unverified (" + (published.get("verification_reason") or
+                                                   "no reason given") + ")")
+        return result
+    except Refused as error:
+        return {"repository": full_name, "state": "failed", "detail": str(error)}
+    except (ValueError, OSError) as error:
+        return {"repository": full_name, "state": "failed", "detail": str(error)}
+
+
+def wave(github: Api, accounts: tuple[str, ...], target: str, work_root: Path, token: str,
+         identity: tuple[str, str], key: Path | None, verify: bool, publish_allowed: bool,
+         run_url: str, only: set[str] | None = None) -> dict:
+    """Read the accounts, decide and render every tree in them, and report every outcome."""
+    found, reading = census(github, accounts)
+    rows: list[dict] = []
+    for decision in reading:
+        if decision["status"] == 200:
+            continue
+        rows.append({"repository": decision["account"], "state": "failed",
+                     "detail": "This credential cannot read " + decision["account"] +
+                               ": the listing answered HTTP " + str(decision["status"])})
+    for full_name in sorted(found):
+        row = found[full_name]
+        if only is not None and full_name not in only:
+            continue
+        if row.get("archived"):
+            rows.append({"repository": full_name, "state": "archived",
+                         "detail": "Archived: a named exception, not a consumer"})
+            continue
+        if full_name in HELD:
+            rows.append({"repository": full_name, "state": "held", "detail": HELD[full_name]})
+            continue
+        if not (row.get("permissions") or {}).get("push", True):
+            rows.append({"repository": full_name, "state": "failed",
+                         "detail": "This credential cannot push here: the listing reports no"
+                                   " push permission"})
+            continue
+        # One line per tree as it is decided: a wave that goes quiet for twenty
+        # minutes is indistinguishable, in a run log, from one that has hung.
+        outcome = converge_tree(github, full_name, row, target, work_root, token, identity,
+                                key, verify, publish_allowed, run_url)
+        print(f"{outcome['state']:<14} {full_name}  {outcome.get('detail', '')}", flush=True)
+        rows.append(outcome)
+    rows.extend(roster_problems(github, found))
+    return {"target": target, "accounts": list(accounts), "reading": reading, "trees": rows}
+
+
+def counts(trees: list[dict]) -> dict[str, int]:
+    """How many trees are in each state, so a run says what it did in one line."""
+    summary: dict[str, int] = {}
+    for tree in trees:
+        summary[tree["state"]] = summary.get(tree["state"], 0) + 1
+    return summary
+
+
+def failures_of(trees: list[dict]) -> list[dict]:
+    """The trees a reader has to act on."""
+    return [tree for tree in trees if tree["state"] == "failed"]
+
+
+def report_markdown(report: dict, run_url: str) -> str:
+    """One table a reader can act on: every tree, its state and the render's own words."""
+    trees = report["trees"]
+    lines = ["## Toolkit pin convergence at `" + report["target"] + "`", ""]
+    lines.append(", ".join("**" + key + "** " + str(value)
+                           for key, value in sorted(counts(trees).items())) or "nothing read")
+    lines.append("")
+    if report.get("reading"):
+        lines += ["| account | kind | HTTP | repositories read |", "| --- | --- | --- | --- |"]
+        for row in report["reading"]:
+            lines.append("| " + str(row["account"]) + " | " + str(row.get("kind")) + " | " +
+                         str(row["status"]) + " | " + str(row.get("read")) + " |")
+        lines.append("")
+    failed = failures_of(trees)
+    if failed:
+        lines += ["### Trees the render could not move", ""]
+        for tree in failed:
+            lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
+        lines.append("")
+    rendered = [tree for tree in trees if tree["state"] in ("rendered", "would-render")]
+    if rendered:
+        lines += ["### " + ("Pull requests this wave opened" if any(
+            tree["state"] == "rendered" for tree in rendered) else "Renders this pass made"),
+            "", "| repository | pull request | head | receipts |", "| --- | --- | --- | --- |"]
+        for tree in rendered:
+            receipts = "; ".join(name + ": " + (value or "exit 0")
+                                 for name, value in (tree.get("receipts") or {}).items())
+            lines.append("| " + tree["repository"] + " | " +
+                         ("[#" + str(tree["pr"]) + "](" + tree["url"] + ")"
+                          if tree.get("pr") else "not published") + " | `" +
+                         (tree.get("revision") or "-")[:12] + "` | " +
+                         receipts.replace("|", "/") + " |")
+        lines.append("")
+    at_target = [tree for tree in trees if tree["state"] == "at-target"]
+    if at_target:
+        lines += ["### Trees that already hold the target", "",
+                  ", ".join("`" + tree["repository"] + "`" for tree in at_target), ""]
+    quiet = [tree for tree in trees if tree["state"] in ("no-toolkit-pin", "held", "archived")]
+    if quiet:
+        lines += ["### Read, and deliberately not rendered", "",
+                  "| repository | state | why |", "| --- | --- | --- |"]
+        for tree in quiet:
+            lines.append("| " + tree["repository"] + " | " + tree["state"] + " | " +
+                         tree["detail"] + " |")
+        lines.append("")
+    if not failed and not rendered:
+        lines += ["Nothing is drifting: every tree that pins the toolkit states `" +
+                  report["target"] + "`.", ""]
+    if run_url:
+        lines += ["Run: " + run_url, ""]
+    return "\n".join(lines)
+
+
+def publish_summary(markdown: str) -> None:
+    """Print the report where a reader looks, and onto the job summary when there is one."""
+    print(markdown)
+    path = os.environ.get(SUMMARY_ENV)
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:  # noqa: PTH123 - the runner names it
+            handle.write("\n" + markdown + "\n")
+    except OSError:
+        return
+
+
+def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
+    """Keep exactly one open issue for the trees that could not be rendered, or none.
+
+    An issue that opens on a failure and never closes is a red claim with a
+    timestamp, so the clean run is the one that closes it. Nothing else here
+    creates state: the wave's own record is the run summary.
+    """
+    status, issues = github.paged(REPOSITORIES + repository + ISSUES + "?state=open")
+    existing = []
+    if status == 200:
+        existing = [issue for issue in issues
+                    if ISSUE_MARKER in (issue.get("body") or "") and "pull_request" not in issue]
+    failed = failures_of(report["trees"])
+    if failed:
+        title = ISSUE_TITLE + " (" + str(len(failed)) + ")"
+        body = (ISSUE_MARKER + "\n\nThe toolkit pin converger renders every consumer at `" +
+                report["target"] + "`. These trees could not be made whole, and were left exactly"
+                " as they were:\n\n" +
+                "\n".join("* `" + tree["repository"] + "` — " + tree["detail"] for tree in failed) +
+                "\n\n" + (run_url + "\n\n" if run_url else "") +
+                "This issue closes itself on the next run that finds nothing to report.\n")
+        if existing:
+            number = existing[0]["number"]
+            github.call("PATCH", REPOSITORIES + repository + ISSUES + "/" + str(number),
+                        {"title": title, "body": body})
+            return "#" + str(number) + " updated"
+        status, created, _headers = github.call("POST", REPOSITORIES + repository + "/issues",
+                                                {"title": title, "body": body})
+        if status not in (200, 201):
+            return "could not open the tracking issue: HTTP " + str(status)
+        return "#" + str(created["number"]) + " opened"
+    for issue in existing:
+        number = issue["number"]
+        github.call("POST", REPOSITORIES + repository + ISSUES + "/" + str(number) + "/comments",
+                    {"body": (ISSUE_MARKER + "\n\nClosed by a run that found nothing drifting at `" +
+                              report["target"] + "`." +
+                              ("\n\n" + run_url if run_url else ""))})
+        github.call("PATCH", REPOSITORIES + repository + ISSUES + "/" + str(number),
+                    {"state": "closed"})
+    if not existing:
+        return ""
+    return "closed " + ", ".join("#" + str(issue["number"]) for issue in existing)
+
+
+def resolve_target(github: Api, requested: str | None) -> str:
+    """The toolkit's `main` at run time, refusing a target this tree does not state.
+
+    A render records the revision it was taken from, so rendering at a revision
+    this checkout is not is the very defect the wave removes: the record would
+    name the target while the files came from somewhere else.
+    """
+    if requested:
+        target = requested
+        if not SHA.match(target):
+            raise Refused("--target must be a full 40-character commit SHA")
+    else:
+        status, body, _headers = github.call("GET", REPOSITORIES + TOOLKIT + "/commits/main")
+        if status != 200 or not isinstance(body, dict):
+            raise Refused("resolving toolkit main answered HTTP " + str(status))
+        target = body["sha"]
+    running = source_revision.current(TOOLKIT_ROOT)
+    if running != target:
+        raise Refused("This checkout is " + str(running) + " but the target is " + target +
+                      ": a render must be the revision it records, so run this pass from " +
+                      target)
+    return target
+
+
+def report_path(name: str) -> Path:
+    """The one place this pass writes its report: a bare name in the temporary area.
+
+    The name is checked against the shape a file name may have and then joined to a
+    directory this process did not take from the caller, so a pass cannot be asked
+    to write a report into a checkout or over a path of somebody else's choosing.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", name):
+        raise Refused("A report must be named as a plain file name ending in .json: " + str(name))
+    area = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
+    return area / name
+
+
+def signing_key(required: bool) -> Path | None:
+    """The signing key this pass commits with, validated before any tree is touched.
+
+    It is read from the one place the runner writes it rather than from a command
+    line, so no argument can point the signing step at another file.
+    """
+    if not required:
+        return None
+    key = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve() / SIGNING_KEY_NAME
+    if not key.is_file():
+        raise Refused("No signing key at " + str(key) + ": write it there before a publishing"
+                      " pass, because a branch without a signed commit cannot be merged")
+    completed = run(["ssh-keygen", "-y", "-P", "", "-f", str(key)])
+    if completed.returncode != 0:
+        raise Refused("The signing key cannot be read: " + (completed.stderr or "").strip())
+    fingerprint = run(["ssh-keygen", "-lf", str(key), "-E", "sha256"])
+    if fingerprint.returncode != 0:
+        raise Refused("The signing key's fingerprint cannot be read: " +
+                      (fingerprint.stderr or "").strip())
+    return key
+
+
+def identity_of(github: Api, name: str, email: str) -> tuple[str, str]:
+    """Who is committing: named explicitly, or the token's own account.
+
+    An identity is one line of text written into a commit header and into a git
+    option, so it is checked before either uses it.
+    """
+    if name and email:
+        if not (IDENTITY.match(name) and IDENTITY.match(email) and "@" in email):
+            raise Refused("The commit identity must be a single safe line: " + repr(name) +
+                          " " + repr(email))
+        return name, email
+    status, body, _headers = github.call("GET", "/user")
+    login = body.get("login") if status == 200 and isinstance(body, dict) else ""
+    if not login:
+        raise Refused("Cannot read this token's account (HTTP " + str(status) + "), so a commit"
+                      " identity cannot be named")
+    return login + " (toolkit pin render)", login + "@users.noreply.github.com"
+
+
+def summarise(reports: list[dict], github: Api, repository: str, run_url: str) -> int:
+    """Join the per-account reports, print them once, and be the run's only verdict."""
+    trees = [tree for report in reports for tree in report.get("trees") or []]
+    reading = [row for report in reports for row in report.get("reading") or []]
+    target = reports[0].get("target", "")
+    report = {"target": target, "trees": trees, "reading": reading}
+    markdown = report_markdown(report, run_url)
+    published = sync_issue(github, repository, report, run_url) if repository else ""
+    if published:
+        markdown += "\nTracking issue: " + published + "\n"
+    publish_summary(markdown)
+    failed = failures_of(trees)
+    if failed:
+        print("::error title=Toolkit pin convergence::" + str(len(failed)) +
+              " tree(s) could not be rendered at " + target + ": " +
+              ", ".join(tree["repository"] for tree in failed))
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Converge one account or the whole estate, or join what a matrix of jobs reported."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", help="the toolkit revision to render at; default: main")
+    parser.add_argument("--accounts", default=",".join(ACCOUNTS),
+                        help="comma-separated organisations and user accounts to read")
+    parser.add_argument("--only", default="",
+                        help="comma-separated owner/repository names to consider, for a narrowed pass")
+    parser.add_argument("--report-name", default=None, metavar="NAME.json",
+                        help="write this pass's report as NAME.json in the runner's temporary"
+                             " area, for a summary job to join")
+    parser.add_argument("--no-push", action="store_true",
+                        help="render in scratch and report what would be published, publishing nothing")
+    parser.add_argument("--no-verify-clean", dest="verify_clean", action="store_false",
+                        help="do not re-render a tree that already names the target")
+    parser.add_argument("--committer-name", default="")
+    parser.add_argument("--committer-email", default="")
+    parser.add_argument("--repository", default=TOOLKIT,
+                        help="the repository the tracking issue lives in")
+    parser.add_argument("--summarise", nargs="*", default=None, metavar="REPORT.json",
+                        help="join the reports these jobs wrote, by bare name in the temporary"
+                             " area, and be the run's verdict")
+    parser.add_argument("--run-url", default="")
+    parser.add_argument("--record-only", action="store_true",
+                        help="report failures in the JSON instead of failing this job")
+    arguments = parser.parse_args(argv)
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    if not token:
+        print("::error title=No token::GH_TOKEN is unset, so no account could be read",
+              file=sys.stderr)
+        return 2
+    github = Api(token)
+    try:
+        if arguments.summarise is not None:
+            # The same rule as the writer: a report is read by its bare name from
+            # the runner's temporary area, never by a path an argument chose.
+            reports = []
+            for name in arguments.summarise:
+                path = report_path(name)
+                if path.is_file():
+                    reports.append(json.loads(path.read_text(encoding="utf-8")))
+            if not reports:
+                print("::error title=No report::no job wrote a report, so this run read nothing",
+                      file=sys.stderr)
+                return 1
+            return summarise(reports, github, arguments.repository, arguments.run_url)
+        target = resolve_target(github, arguments.target)
+        key = signing_key(required=not arguments.no_push)
+        identity = identity_of(github, arguments.committer_name, arguments.committer_email)
+        accounts = tuple(name.strip() for name in arguments.accounts.split(",") if name.strip())
+        # The scratch clones are this process's own; nothing outside it names them.
+        work_root = Path(tempfile.mkdtemp(prefix="converge-"))
+        only = {name.strip() for name in arguments.only.split(",") if name.strip()} or None
+        report = wave(github, accounts, target, work_root, token, identity, key,
+                      arguments.verify_clean, not arguments.no_push, arguments.run_url, only)
+        publish_summary(report_markdown(report, arguments.run_url))
+        if arguments.report_name:
+            report_path(arguments.report_name).write_text(
+                json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        failed = failures_of(report["trees"])
+        print("Converged at " + target + ": " + ", ".join(
+            key_name + " " + str(value) for key_name, value in sorted(counts(report["trees"]).items())))
+        if failed and not arguments.record_only:
+            return 1
+        return 0
+    except Refused as error:
+        print("::error title=Toolkit pin convergence::" + str(error), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
