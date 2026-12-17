@@ -26,6 +26,12 @@ CLASSIFIER_FORMAT_UPGRADE = (
     "bbe924d8a807a0bfb0c8560b81c7664571568a6ee067fcad290821eef504ebc6",
 )
 SCOPE_FIELDS = ("DOCUMENTATION_PATHS", "REQUIRED_PATHS", "FORCE_FULL")
+# The declared platform surface is an addition to the classifier inputs: a graph
+# rendered before it existed keeps exactly two verdicts and is admitted as such.
+PLATFORM_FIELD = "PLATFORM_PATHS"
+CLASSIFIER_FLAG = ' --platform-paths-json "$PLATFORM_PATHS"'
+LEGACY_SCOPE_OUTPUTS = {"run": "${{ steps.scope.outputs.run }}",
+                        "reason": "${{ steps.scope.outputs.reason }}"}
 
 
 def normalized(value):
@@ -195,9 +201,11 @@ def scope_step(workflow, canonical):
     allowed = {"name", "runs-on", "timeout-minutes", "outputs", "steps", "if"}
     if set(job) - allowed:
         raise ValueError("Unknown scope-job customization")
-    for name in ("name", "timeout-minutes", "outputs"):
+    for name in ("name", "timeout-minutes"):
         if job.get(name) != canonical[name]:
             raise ValueError("Unknown classifier " + name)
+    if job.get("outputs") not in (canonical["outputs"], LEGACY_SCOPE_OUTPUTS):
+        raise ValueError("Unknown classifier outputs")
     steps = job.get("steps", [])
     offset = classifier_offset(steps)
     if len(steps) != offset + 2:
@@ -205,10 +213,18 @@ def scope_step(workflow, canonical):
     checkout, decision = steps[offset:]
     check_classifier_checkout(checkout, canonical)
     expected = canonical["steps"][1]
-    for key in ("id", "name", "run"):
+    # A graph rendered before the platform surface existed runs the same classifier
+    # without that flag; admit it and leave the command byte-for-byte as it was.
+    commands = {expected["run"], expected["run"].replace(CLASSIFIER_FLAG, "")}
+    for key in ("id", "name"):
         if decision.get(key) != expected[key]:
             raise ValueError("Unknown classifier command or identity")
-    if set(decision) != set(expected) or set(decision.get("env", {})) != set(SCOPE_FIELDS):
+    if decision.get("run") not in commands:
+        raise ValueError("Unknown classifier command or identity")
+    if set(decision) != set(expected):
+        raise ValueError("Unknown classifier inputs")
+    written = set(decision.get("env", {}))
+    if written not in (set(SCOPE_FIELDS), set(SCOPE_FIELDS) | {PLATFORM_FIELD}):
         raise ValueError("Unknown classifier inputs")
     if decision["env"]["FORCE_FULL"] not in {"true", "false", "${{ inputs.force-full && 'true' || 'false' }}"}:
         raise ValueError("Unknown classifier force policy")
@@ -230,6 +246,8 @@ def old_policy(policy, jobs, env, generator):
         "required_paths": json.loads(env["REQUIRED_PATHS"]),
         "always_validate_workflows": always,
     }
+    if PLATFORM_FIELD in env:
+        old["change_scope"]["platform_paths"] = json.loads(env[PLATFORM_FIELD])
     generator.scope_policy(old)
     return old
 
@@ -288,8 +306,17 @@ def migrate_quality(editor, policy, generator):
         raise ValueError("Unknown gate proof command")
     if gate_index == 1 and not old_steps[0].get("uses", "").startswith("step-security/harden-runner@"):
         raise ValueError("Unknown gate preflight")
+    if policy.get("change_scope", {}).get("platform_paths") and PLATFORM_FIELD not in env:
+        # This migration edits declared scope values inside an admitted graph; it
+        # never adds a classifier input. Silently dropping a declared surface would
+        # leave the consumer believing a skip it does not have.
+        raise ValueError(
+            "Declared platform_paths needs a full render, not the change-scope migration"
+        )
     for key in SCOPE_FIELDS:
         editor.set(("jobs", "scope", "steps", index, "env", key), desired["jobs"]["scope"]["steps"][-1]["env"][key])
+    if PLATFORM_FIELD in env:
+        editor.set(("jobs", "scope", "steps", index, "env", PLATFORM_FIELD), desired["jobs"]["scope"]["steps"][-1]["env"][PLATFORM_FIELD])
     for name, job in desired["jobs"].items():
         if name != "scope":
             editor.condition(name, job.get("if"))
