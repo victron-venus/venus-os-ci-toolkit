@@ -519,11 +519,22 @@ def dump_gate(data):
     return text.replace(note, "\n" + GATE_PERMISSION_NOTE)
 
 
+def platform_path(value, key):
+    """Admit one trailing slash for a platform surface directory prefix.
+
+    The classifier distinguishes an exact file from a directory written with its
+    trailing slash, and only `platform_paths` names directories.
+    """
+    if key == "platform_paths" and value.endswith("/"):
+        return value[:-1]
+    return value
+
+
 def scope_policy(policy):
     """Validate explicit documentation exceptions and mandatory validators."""
     config = policy.get("change_scope", {})
     allowed = {"documentation_paths", "required_paths", "always_validate_workflows",
-               "automatic_release_test_paths"}
+               "automatic_release_test_paths", "platform_paths"}
     if not isinstance(config, dict) or set(config) - allowed:
         raise ValueError(
             "change_scope must contain only reviewed path and workflow lists"
@@ -538,7 +549,7 @@ def scope_policy(policy):
                 or not value
                 or not value.isprintable()
                 or value.startswith("/")
-                or any(part in {"", ".", ".."} for part in value.split("/"))
+                or any(part in {"", ".", ".."} for part in platform_path(value, key).split("/"))
                 or any(char in value for char in "\\*?[]")
                 for value in values
             )
@@ -597,6 +608,7 @@ def scope_job(policy, *, force_input=False):
         "outputs": {
             "run": "${{ steps.scope.outputs.run }}",
             "reason": "${{ steps.scope.outputs.reason }}",
+            "platform": "${{ steps.scope.outputs.platform }}",
         },
         "steps": [
             {
@@ -609,13 +621,15 @@ def scope_job(policy, *, force_input=False):
                 "env": {
                     "DOCUMENTATION_PATHS": json.dumps(config["documentation_paths"]),
                     "REQUIRED_PATHS": json.dumps(config["required_paths"]),
+                    "PLATFORM_PATHS": json.dumps(config["platform_paths"]),
                     "FORCE_FULL": force_full,
                 },
                 "run": (
                     'args=()\nif [[ "$FORCE_FULL" == true ]]; then args+=(--force); fi\n'
                     'python3 scripts/change_scope.py "${args[@]}" '
                     '--documentation-paths-json "$DOCUMENTATION_PATHS" '
-                    '--required-paths-json "$REQUIRED_PATHS"\n'
+                    '--required-paths-json "$REQUIRED_PATHS" '
+                    '--platform-paths-json "$PLATFORM_PATHS"\n'
                 ),
             },
         ],
@@ -3801,9 +3815,14 @@ faster queue cleanup. Keep the separate release publication and signing guards
 unchanged: cancellation must still stop those operations.
 
 The optional `change_scope` policy provides exact `documentation_paths`, exact
-`required_paths` for documentation used as a build input, and
-`always_validate_workflows` for independently required checks. Documentation paths
-cannot exempt source, tests, fixtures, build configuration or dependencies.
+`required_paths` for documentation used as a build input,
+`always_validate_workflows` for independently required checks, and
+`platform_paths` naming the exact files and directory prefixes a compiled or
+browser leg observes. The scope job answers a third question from the same diff:
+`platform` is `true` unless the complete change provably touches none of that
+surface, so a consumer that declares nothing keeps every leg running and only the
+consumer can narrow it. Documentation paths cannot exempt source, tests,
+fixtures, build configuration or dependencies.
 Documentation-only PRs may skip expensive validation after explicit opt-in.
 Main-branch release pushes, manual dispatch and scheduled runs keep full
 preparation and qualification. A newer automatic run supersedes unfinished

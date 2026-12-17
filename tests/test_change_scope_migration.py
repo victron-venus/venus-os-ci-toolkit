@@ -57,6 +57,35 @@ class ChangeScopeMigrationTests(unittest.TestCase):
         callback(document)
         self.write(name, migration.MARKER + yaml.safe_dump(document, sort_keys=False))
 
+    def test_declared_platform_surface_needs_a_full_render(self):
+        """The narrow migration edits values; it must never invent a classifier input."""
+        self.policy["change_scope"]["platform_paths"] = ["src/"]
+        self.save_policy()
+        with self.assertRaisesRegex(ValueError, "needs a full render"):
+            self.render()
+
+    def test_platform_surface_round_trips_through_an_updated_graph(self):
+        """A graph carrying the surface keeps exactly the declared entries."""
+        self.policy["change_scope"]["platform_paths"] = ["src/", "app/main.kt"]
+        self.save_policy()
+        surfaces = []
+
+        def add_platform(document):
+            scope = document["jobs"]["scope"]
+            scope["outputs"]["platform"] = "${{ steps.scope.outputs.platform }}"
+            step = next(entry for entry in scope["steps"] if entry.get("id") == "scope")
+            step["env"]["PLATFORM_PATHS"] = json.dumps(surfaces)
+            step["run"] = step["run"].rstrip("\n") + ' --platform-paths-json "$PLATFORM_PATHS"\n'
+
+        surfaces.extend(["src/"])
+        self.mutate(migration.QUALITY, add_platform)
+        self.policy["change_scope"]["platform_paths"] = ["app/main.kt"]
+        self.save_policy()
+        result = self.render()
+        updated = yaml.load(result[migration.QUALITY], Loader=yaml.BaseLoader)
+        step = next(entry for entry in updated["jobs"]["scope"]["steps"] if entry.get("id") == "scope")
+        self.assertEqual(json.loads(step["env"]["PLATFORM_PATHS"]), ["app/main.kt"])
+
     def test_actual_public_workflows_only_change_selected_source_bytes(self):
         original = {name: (self.root / name).read_text() for name in
                     (migration.QUALITY, migration.RELEASE, migration.CLASSIFIER, ".release-policy.json")}
