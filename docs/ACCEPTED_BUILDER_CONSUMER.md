@@ -1,6 +1,6 @@
 # Consume the qualified native builder without rebuilding it
 
-The manual runner artifact workflow imports the exact builder images accepted in [run 41787720088](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/41787720088), source d42d0f0e7976a34d99a6b85f5d424bb148ffc909. Both native architectures passed image scans, TLS pulls, actual RUN/cgroup checks, multistage builds, persistent cache, OCI exports and owned cleanup. This does not qualify a new final runner image or authorize deployment.
+The manual runner artifact workflow imports the exact builder images accepted in [run 49947099214](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/49947099214), source c80c3c7e191ad0d32c605ebb7968b5315e9c0974, which was assembled from the promoted Go 1.27.5 / x/net 0.64.0 tool closure and scanned clean on both architectures. Both native architectures passed image scans, TLS pulls, actual RUN/cgroup checks, multistage builds, persistent cache, OCI exports and owned cleanup. This does not qualify a new final runner image or authorize deployment.
 
 The consumer remains amd64 and uses the same two sequential hosted jobs, public then private. The lock retains arm64 identities for a future reviewed consumer; this change does not claim an arm64 runner build.
 
@@ -10,7 +10,7 @@ The consumer remains amd64 and uses the same two sequential hosted jobs, public 
 
 `.github/oci-tools/accepted-builder-transport.json` selects the download source explicitly. Its `release` mode pins one published stable release ID, tag and source commit; the provenance asset; and the original OCI, Docker and evidence asset IDs, names, sizes and SHA-256 digests for both architectures. Acquisition checks release ownership and uploaded state, streams bounded original bytes, and replays the same evidence and OCI/Docker verification. It neither resolves `latest` nor calls Actions APIs or checks historical artifact expiry. A missing or changed release asset fails without a fallback.
 
-The current transport is [stable v0.1.12](https://github.com/victron-venus/venus-os-ci-toolkit/releases/tag/v0.1.12), release ID `433653669`, source `31427ec808648f30b98fe81be466cd91f2971e88`. It was promoted unchanged from [RC v0.1.12-rc.1](https://github.com/victron-venus/venus-os-ci-toolkit/releases/tag/v0.1.12-rc.1) after its package, source, security and fuzzing checks. That toolkit source differs from the original image qualification source above. Updating transport does not requalify a final runner image.
+The current transport is `actions` mode against run `49947099214`: it names the run, the source and the four artifact IDs, and acquisition validates that run's provenance and that every artifact is unexpired before streaming it. The image artifacts are retained until 2026-12-24 UTC and the evidence until 2026-12-31; past those dates the lock needs a fresh reviewed transport rather than a re-qualification to buy time. The durable `release` route (stable `v0.1.12`, release ID `433653669`, source `31427ec808648f30b98fe81be466cd91f2971e88`, promoted unchanged from `v0.1.12-rc.1`) remains the published-construction path and is re-staged only as a separate reviewed step. Updating transport does not requalify a final runner image.
 
 Transport selection and its hash come from one immutable copy of the file bytes. Both architecture acquisitions in a publication use that same copy. A changed transport file aborts before a successful receipt, image import or publication checksum commit. Consumer receipts and the reviewed runner manifest bind the transport identity separately from the original image lock.
 
@@ -26,9 +26,9 @@ The docker-container driver, 2 CPU/4 GiB/no-swap limits, real cgroup/RUN proof, 
 
 The original verified OCI layout is an explicit `accepted-tools` build context. The Dockerfile copies `/usr/bin/buildkit-runc` to `/usr/local/bin/runc` with its original licenses. No host rootfs extraction or executable rebuild is involved. The accepted amd64 SHA-256 is:
 
-`266ee9ba59f57fd4285d64f2542641bf70f61aacf88b68dc42ab92ff2767ef46`
+`507d51c2add84bffeced097f3fe439399a7b7f9db49ca3ff0aedbfceb5da0745`
 
-The final gate requires that exact regular executable and all 27 expected Go package/version records, including Go 1.27.3 and x/net 0.62.0. Measured file size and full file evidence are retained from the final OCI filesystem. Missing, duplicate, partial or older runc inventory fails even with zero findings. New HIGH/CRITICAL findings still block.
+The final gate requires that exact regular executable and all 27 expected Go package/version records, including `stdlib v1.27.5` and x/net 0.64.0, in the form the scanner emits them. Measured file size and full file evidence are retained from the final OCI filesystem. Missing, duplicate, partial or older runc inventory fails even with zero findings. New HIGH/CRITICAL findings still block.
 
 The old runc exclusions for CVE-2026-46600 and CVE-2026-78669 are removed from active policy. `runner-runc-applicability.json` now records the inventory of the binary the promotion lock binds — the bytes the builder copies verbatim — and keeps the previous binary's record under `historical` as retained evidence; neither grants an exclusion. Its fields are derived from the binary (`sha256`, `go_version`, platform/build tags, module versions, `golang.org/x/net` packages present in the symbol table) or from the reviewed source manifest, and the file names the fields neither can supply. Other components' exact scoped policies are unchanged.
 
@@ -36,7 +36,7 @@ The old runc exclusions for CVE-2026-46600 and CVE-2026-78669 are removed from a
 
 Review and merge the consumer source first. Dispatch the existing `runner-image-artifacts.yml` on main with `reviewed_commit` equal to that commit. Only attempt 1 is admitted; another execution requires a fresh reviewed dispatch. Import success is not final-image qualification: both full image scans, input and cleanup receipts, and the final gate must pass. Cold CI qualification remains separate.
 
-The original Actions image artifacts expire November 11, 2026 UTC; evidence expires November 18. Those deadlines apply to explicit Actions acquisition. The retained release route uses independently pinned stable assets and keeps the original qualification metadata as historical evidence. If its assets are unavailable or no longer match, stop and review a replacement transport; never silently rebuild, change stores or resolve a moving tag. Durable publication uses the existing release adapter and RC/stable process with explicit architecture mapping and unchanged image configs/layers.
+The Actions image artifacts of run 49947099214 expire December 24, 2026 UTC; evidence expires December 31. Those deadlines apply to explicit Actions acquisition. The retained release route uses independently pinned stable assets and keeps the original qualification metadata as historical evidence. If its assets are unavailable or no longer match, stop and review a replacement transport; never silently rebuild, change stores or resolve a moving tag. Durable publication uses the existing release adapter and RC/stable process with explicit architecture mapping and unchanged image configs/layers.
 
 Direct Dockerfile builds now require the same verified `accepted-tools` OCI context. Do not substitute an arbitrary registry image. The supported artifact workflow prepares that context automatically.
 
