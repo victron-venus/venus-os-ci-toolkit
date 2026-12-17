@@ -45,7 +45,7 @@ class BuildSignerTests(unittest.TestCase):
         self.assertEqual(upload['with']['path'].splitlines(), [
             '${{ runner.temp }}/release-signer/cosign', '${{ runner.temp }}/release-signer/receipt.json'])
         code = receipt_step['run'].split("python3 - <<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
-        for version in ('v4.1.6', 'v4.1.4'):
+        for version in ('v4.1.9', 'v4.1.6'):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory, contextlib.chdir(root):
                 binary = Path(directory) / 'release-signer/cosign'
                 binary.parent.mkdir()
@@ -60,7 +60,7 @@ class BuildSignerTests(unittest.TestCase):
                                'UNRELATED_SECRET': 'must-never-be-exported'}
                 with patch.dict(os.environ, environment), patch.object(subprocess, 'check_output',
                         side_effect=[metadata, builder.SOURCE, 'b' * 40]):
-                    if version != 'v4.1.6':
+                    if version != 'v4.1.9':
                         compiled = compile(code, '<qualification receipt>', 'exec')
                         with self.assertRaisesRegex(SystemExit, 'does not match'):
                             exec(compiled, {})

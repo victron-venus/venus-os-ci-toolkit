@@ -329,7 +329,7 @@ jobs:
           jose = [line.split('\t')[3] for line in metadata.splitlines()
                   if line.startswith('\tdep\tgithub.com/go-jose/go-jose/v4\t')]
           upstream = subprocess.check_output(['git', '-C', '.release-cosign-source', 'rev-parse', 'HEAD'], text=True).strip()
-          if (toolchain != GO_VERSION or upstream != SOURCE or jose != ['v4.1.6']
+          if (toolchain != GO_VERSION or upstream != SOURCE or jose != ['v4.1.9']
                   or settings.get('CGO_ENABLED') != '0'
                   or settings.get('GOOS') not in ('linux', 'darwin')
                   or settings.get('GOARCH') not in ('amd64', 'arm64')):
