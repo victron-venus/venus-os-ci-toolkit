@@ -410,6 +410,63 @@ class SummaryReportPlumbingTests(unittest.TestCase):
         self.assertIn("::error title=No report from " + converge.ACCOUNTS[3], error.getvalue())
         self.assertEqual(published, [])
 
+    def test_a_summary_that_received_nothing_says_whether_the_matrix_failed(self):
+        # Two causes, one symptom, and they are different defects: the matrix
+        # concluded without writing, or it wrote and the reports did not reach
+        # this job. The message must name which, so the reader is not left
+        # guessing between a suite and a plumbing fault.
+        error = io.StringIO()
+        with patch.object(converge, "publish_summary"), contextlib.redirect_stderr(error):
+            verdict = converge.summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                                        "", converge.ACCOUNTS, "failure")
+        self.assertEqual(verdict, 1)
+        self.assertIn("the render matrix concluded failure", error.getvalue())
+
+    def test_a_summary_that_received_nothing_names_lost_reports_not_a_failed_job(self):
+        error = io.StringIO()
+        with patch.object(converge, "publish_summary"), contextlib.redirect_stderr(error):
+            verdict = converge.summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                                        "", converge.ACCOUNTS, "success")
+        self.assertEqual(verdict, 1)
+        self.assertIn("no report reached this job", error.getvalue())
+        self.assertNotIn("concluded failure", error.getvalue())
+
+    def test_the_summary_never_touches_the_pull_requests_the_wave_opened(self):
+        # The pull requests are the work and the summary is the verdict. A broken
+        # verdict must never roll back or hide the work, so this asserts the
+        # summary only ever reads pull requests and writes the tracking issue.
+        github = FakeApi()
+        trees = [{"repository": "4alvit/example", "state": "rendered", "pull_request": 7,
+                  "branch": "ci/render-x", "reason": "", "lines": 3, "receipt": ""}]
+        reports = [{"target": TARGET, "accounts": list(converge.ACCOUNTS), "trees": trees,
+                    "reading": []}]
+        with patch.object(converge, "publish_summary"):
+            converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit", "",
+                               converge.ACCOUNTS)
+        mutating = [(method, path) for method, path, _payload in github.calls
+                    if method != "GET" and "/pulls" in path]
+        self.assertEqual([], mutating)
+        self.assertTrue(all(method in ("GET", "POST", "PATCH") for method, _path, _payload
+                            in github.calls))
+
+    def test_every_account_writes_a_report_under_its_own_name(self):
+        # Four artifacts carrying one file name merge into one file, so a
+        # collection that worked was still discarding three of the four reports.
+        import yaml
+
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/toolkit-pin-converge.yml").read_text())
+        steps = workflow["jobs"]["converge"]["steps"]
+        render = next(step for step in steps
+                      if "Render every drifting tree" in str(step.get("name")))
+        self.assertIn("${{ matrix.account }}", render["env"]["REPORT"])
+        upload = next(step for step in steps if "upload-artifact" in str(step.get("uses")))
+        self.assertIn("${{ matrix.account }}", upload["with"]["path"])
+        collect = " ".join(str(step.get("run", ""))
+                           for step in workflow["jobs"]["summary"]["steps"])
+        self.assertNotIn("-maxdepth 1", collect)
+        self.assertIn("--matrix-result", collect)
+
     def test_the_expected_accounts_are_the_accounts_the_matrix_renders(self):
         # Two places hold the list: the matrix and the summary's expectation. A
         # wave that renders four accounts and joins three must fail the build, not

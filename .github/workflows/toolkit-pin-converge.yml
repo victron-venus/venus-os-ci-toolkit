@@ -127,7 +127,10 @@ jobs:
       - name: Render every drifting tree in ${{ matrix.account }}
         env:
           ACCOUNT: ${{ matrix.account }}
-          REPORT: converge-report.json
+          # Named for the account: four artifacts carrying one file name merge into
+          # one file, and three of the four reports were being discarded by a
+          # collection that worked.
+          REPORT: converge-report-${{ matrix.account }}.json
           NO_PUSH: ${{ inputs.no-push && 'true' || 'false' }}
           VERIFY_CLEAN: ${{ inputs.verify-clean && 'true' || 'false' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -156,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: converge-report-${{ matrix.account }}
-          path: ${{ runner.temp }}/converge-report.json
+          path: ${{ runner.temp }}/converge-report-${{ matrix.account }}.json
           if-no-files-found: error
           retention-days: 14
 
@@ -203,14 +206,26 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          mapfile -t reports < <(find "$RUNNER_TEMP/reports" -maxdepth 1 -name '*.json' -type f \
-            -exec basename {} \; | sort)
-          if [ -z "${reports[0]:-}" ]; then
-            echo "::error title=No report::no matrix job wrote a report for $CONVERGE_ACCOUNTS," \
-              "so nothing about this wave can be verified"
-            exit 1
-          fi
+          # The download action may hand an artifact back flat or under a directory
+          # of its own name, so the collection walks the whole area rather than its
+          # top level: a report one level down is a report the summary must read.
+          # Each is staged into the runner's own temporary area, because the
+          # summariser reads a report by its bare name and never by a path an
+          # argument chose.
+          mapfile -t found < <(find "$RUNNER_TEMP/reports" -name 'converge-report-*.json' \
+            -type f 2>/dev/null | sort)
+          echo "collected ${#found[@]} report file(s) for $CONVERGE_ACCOUNTS"
+          reports=()
+          for path in "${found[@]:-}"; do
+            [ -n "$path" ] || continue
+            cp "$path" "$RUNNER_TEMP/$(basename "$path")"
+            reports+=("$(basename "$path")")
+            echo "  $(basename "$path")"
+          done
           # A failing tree is a red run with a list of names, and a clean run
-          # closes the issue the previous failure opened.
-          python3 scripts/converge_toolkit_pins.py --summarise "${reports[@]}" \
-            --expect "$CONVERGE_ACCOUNTS" --run-url "$RUN_URL"
+          # closes the issue the previous failure opened. An empty list is not a
+          # pass: the program decides that case and says whether the matrix failed
+          # or the hand-off did.
+          python3 scripts/converge_toolkit_pins.py --summarise ${reports[@]+"${reports[@]}"} \
+            --expect "$CONVERGE_ACCOUNTS" --matrix-result "${{ needs.converge.result }}" \
+            --run-url "$RUN_URL"
