@@ -3096,6 +3096,19 @@ def require_revision_on_default(revision: str, directory: Path) -> None:
         )
 
 
+def revision_owner(directory: Path) -> Path:
+    """Return the checkout that owns the revision a policy records.
+
+    A consumer records a revision of the toolkit, so the history that can prove
+    the pin is the toolkit tree the renderer runs from. Asking the consumer's own
+    repository instead answers no for every pin that has ever worked: it holds no
+    other repository's commits, so `--record-revision` refused in exactly the
+    repositories the drift check names it in. The toolkit's own policy names its
+    own commits and is proved in its own checkout.
+    """
+    return ROOT if is_consumer(directory) else directory
+
+
 def record_revision(directory: Path) -> dict[str, str]:
     """Write the policy's recorded revision from the workflows that run it.
 
@@ -3113,7 +3126,7 @@ def record_revision(directory: Path) -> dict[str, str]:
             "); pin them to one revision before recording it"
         )
     revision = revisions.pop()
-    require_revision_on_default(revision, directory)
+    require_revision_on_default(revision, revision_owner(directory))
     path = directory / POLICY_FILE
     text = path.read_text(encoding="utf-8")
     policy = json.loads(text)

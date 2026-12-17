@@ -178,6 +178,33 @@ class ProvenanceRecordTests(unittest.TestCase):
         self.assertIn("more than one toolkit revision", str(caught.exception))
         self.assertNotIn("provenance", json.loads((self.root / ".release-policy.json").read_text()))
 
+    def test_the_pin_is_proved_in_the_toolkit_checkout_not_the_consumers(self):
+        # A consumer holds no other repository's commits, so asking its own history
+        # whether the pin is on main answers no for every pin that has ever worked.
+        self.policy()
+        asked = []
+
+        def answer(directory, *given):
+            asked.append((Path(directory).resolve(), given))
+            if Path(directory).resolve() == self.root.resolve():
+                return subprocess.CompletedProcess(["git", *given], 1, "", "not a git repository")
+            if given[:1] == ("symbolic-ref",):
+                return subprocess.CompletedProcess(["git", *given], 0, "refs/remotes/origin/main", "")
+            if given[:1] == ("rev-parse",) and "HEAD" not in given:
+                return subprocess.CompletedProcess(["git", *given], 0, PIN, "")
+            return subprocess.CompletedProcess(["git", *given], 0, "", "")
+
+        real = installer._git  # type: ignore[attr-defined]
+        self.addCleanup(setattr, installer, "_git", real)
+        installer._git = answer  # type: ignore[attr-defined]
+        text = installer.record_revision(self.root)  # type: ignore[attr-defined]
+        self.assertEqual(json.loads(text[".release-policy.json"])["provenance"]["toolkit_revision"], PIN)
+        self.assertTrue(asked)
+        self.assertEqual(
+            [directory for directory, _ in asked if directory == self.root.resolve()], [],
+            "the consumer's own history must not be asked about the toolkit's commits",
+        )
+
     def test_a_versioning_policy_keeps_the_canonical_gate(self):
         canonical = (ROOT / "docs/examples/toolkit-drift.yml").read_text()
         policy = {"repository": "owner/repo", "versioning": {"schema": 1}}
