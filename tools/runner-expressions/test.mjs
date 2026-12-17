@@ -51,14 +51,28 @@ for (const kind of ['ci', 'automation', 'release', 'legacy', 'scope']) {
   equal(kind, vars, 'workflow_dispatch', { ref: 'refs/heads/feature' }, hosted);
 }
 for (const event of ['push', 'schedule', 'workflow_dispatch', 'pull_request']) {
-  equal('ci', vars, event, {}, pool);
+  // A public repository has free, unlimited hosted minutes, so the pool is never
+  // the answer there however the variables read; the role's own label variable
+  // still applies because a public repository may mean another image by it.
+  equal('ci', vars, event, {}, hosted);
   equal('automation', vars, event, {}, ['isolated-automation']);
   equal('release', vars, event, {}, event === 'pull_request' ? hosted : ['isolated-release']);
+  // The same variables in the repository that owns a pool.
+  equal('ci', vars, event, { private: true }, pool);
+  equal('automation', vars, event, { private: true }, ['isolated-automation']);
+  // The release role is bounded to default-branch events, so a private
+  // repository refuses a pull request instead of falling back to hosted.
+  equal('release', vars, event, { private: true },
+        event === 'pull_request' ? ['untrusted-event-refused'] : ['isolated-release']);
 }
-// A role's pin beats its own label variable, which beats the repository pool.
-equal('ci', { ...vars, CI_RUNNER_PIN_CI: '["pinned-ci"]' }, 'push', {}, ['pinned-ci']);
-equal('automation', { ...vars, CI_RUNNER_PIN_AUTOMATION: '["pinned-automation"]' }, 'push', {}, ['pinned-automation']);
-equal('release', { CI_RUNNER_PIN_RELEASE: '["pinned-release"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' }, 'push', {}, ['pinned-release']);
+// A role's pin beats its own label variable, which beats the repository pool —
+// in a private repository, the only one that can reach either.
+equal('ci', { ...vars, CI_RUNNER_PIN_CI: '["pinned-ci"]' }, 'push', { private: true }, ['pinned-ci']);
+equal('ci', { ...vars, CI_RUNNER_PIN_CI: '["pinned-ci"]' }, 'push', {}, hosted);
+equal('automation', { ...vars, CI_RUNNER_PIN_AUTOMATION: '["pinned-automation"]' }, 'push', { private: true }, ['pinned-automation']);
+equal('automation', { ...vars, CI_RUNNER_PIN_AUTOMATION: '["pinned-automation"]' }, 'push', {}, ['isolated-automation']);
+equal('release', { CI_RUNNER_PIN_RELEASE: '["pinned-release"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' }, 'push', { private: true }, ['pinned-release']);
+equal('release', { CI_RUNNER_PIN_RELEASE: '["pinned-release"]', CI_RUNNER_RELEASE_LABELS: '["isolated-release"]' }, 'push', {}, ['isolated-release']);
 equal('ci', { CI_RUNNER_LABELS: '' }, 'push', {}, hosted);
 equal('ci', { CI_RUNNER_HOSTED_LABELS: '["org-hosted"]' }, 'push', {}, ['org-hosted']);
 equal('ci', vars, 'pull_request_target', {}, hosted);
@@ -75,8 +89,11 @@ equal('legacy', vars, 'pull_request_target', { fork: true, inputs: { 'runner-lab
 equal('scope', {}, 'workflow_dispatch', { private: true, inputs: { runner: 'existing-private' } }, 'existing-private');
 equal('scope', vars, 'pull_request', { fork: true, inputs: { runner: 'forbidden' } }, hosted);
 // A matrix row names a concrete runner image, so an untrusted event keeps that image.
-equal('browser', vars, 'push', {}, pool);
-equal('browser', vars, 'pull_request', {}, pool);
+// The pool row belongs to the repository that owns a pool.
+equal('browser', vars, 'push', { private: true }, pool);
+equal('browser', vars, 'pull_request', { private: true }, pool);
+equal('browser', vars, 'push', {}, ['ubuntu-latest']);
+equal('browser', vars, 'pull_request', {}, ['ubuntu-latest']);
 // A row that is not the pool's row keeps its own image, pool labels or not.
 for (const os of ['windows-latest', 'macos-15', 'ubuntu-24.04']) {
   equal('browser', vars, 'push', { os }, [os]);
@@ -90,5 +107,46 @@ for (const os of ['ubuntu-latest', 'ubuntu-24.04', 'windows-2022', 'macos-15', '
     equal('browser', {}, event, { os, fork: true }, [os]);
   }
 }
-assert.throws(() => evaluate('ci', { ...vars, CI_RUNNER_LABELS: 'not json' }));
+// A public repository short-circuits before it reads the pool variable, so the
+// malformed value only has to be refused where the pool is reachable.
+assert.throws(() => evaluate('ci', { ...vars, CI_RUNNER_LABELS: 'not json' }, 'push', { private: true }));
 console.log(`PASS: ${checks + 1} cases evaluated by GitHub expressions ${expected}`);
+
+// The hosted-minutes policy, in both directions, in the budget-aware expression
+// a private-dispatch boundary renders. Alvit, 2026-12-17: a public repository's
+// standard runners are free and unlimited, so it always attempts hosted and no
+// budget, mode or switch variable may veto it; a private repository must not use
+// hosted once its allowance is spent.
+const budgetExpression = JSON.parse(execFileSync(
+  python, ['-c', 'import sys,json;sys.path.insert(0,"scripts");'
+    + 'from runner_selection import runner_labels;'
+    + 'print(json.dumps(runner_labels(hosted_budget=True)))'],
+  { encoding: 'utf8', cwd: new URL('../../', import.meta.url) }));
+function evaluateBudget(variables, options) {
+  const expression = budgetExpression.slice(3, -2).trim();
+  const ast = new Parser(new Lexer(expression).lex().tokens, ['vars', 'inputs', 'github', 'matrix'], []).parse();
+  const context = {
+    vars: variables,
+    matrix: { os: 'ubuntu-latest' },
+    inputs: {},
+    github: {
+      repository: 'owner/project', event_name: 'push', ref: 'refs/heads/main',
+      event: { repository: { default_branch: 'main', private: options.private || false } },
+    },
+  };
+  return JSON.parse(JSON.stringify(new Evaluator(ast, JSON.parse(JSON.stringify(context), data.reviver)).evaluate(), data.replacer));
+}
+const exhausted = {
+  CI_HOSTED_BUDGET: 'exhausted', CI_RUNNER_CLOUD_BUDGET: 'exhausted',
+  CI_RUNNER_HOSTED_BUDGET: 'exhausted', CI_RUNNER_MODE: 'self-hosted',
+  CI_HOSTED_RUNNERS_ENABLED: 'false',
+  CI_RUNNER_LABELS: '["self-hosted","linux","x64","isolated-ci"]',
+};
+assert.deepEqual(evaluateBudget(exhausted, {}), ['ubuntu-latest'],
+  'a public repository must always attempt hosted, whatever the budget says');
+assert.deepEqual(evaluateBudget(exhausted, { private: true }), pool,
+  'a private repository keeps its pool when the allowance is spent');
+assert.deepEqual(evaluateBudget({ ...exhausted, CI_RUNNER_LABELS: '' }, { private: true }),
+                 ['private-runner-not-configured'],
+                 'a private repository with no pool must refuse rather than reach hosted');
+console.log('PASS: the hosted-minutes policy holds in both directions');
