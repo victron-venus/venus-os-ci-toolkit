@@ -84,11 +84,11 @@ jobs:
         run: |
           needed=$(python3 scripts/build_runner_go_tools.py --check-changes)
           printf 'needed=%s\n' "$needed" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./actions/setup-go
         if: steps.changes.outputs.needed == 'true'
         with:
           go-version: '1.27.5'
-          cache-dependency-path: .github/containers/runner-go-tools/${{ matrix.component }}/go.sum
+          tools: 'false'
       - name: Test and compile the exact patched release source
         if: steps.changes.outputs.needed == 'true'
         env:
@@ -123,10 +123,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./actions/setup-go
         with:
           go-version: '1.27.5'
-          cache-dependency-path: tools/scorecard-scan/go.sum
+          tools: 'false'
       - name: Test the scan-completeness and SARIF contracts
         working-directory: tools/scorecard-scan
         run: go test -mod=readonly ./...
@@ -143,10 +143,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./actions/setup-go
         with:
           go-version-file: tests/cel/go.mod
-          cache-dependency-path: tests/cel/go.sum
+          tools: 'false'
       - name: Evaluate emitted CEL against production and qualification fixtures
         working-directory: tests/cel
         run: go test -count=1 -mod=readonly ./...
@@ -287,10 +287,10 @@ jobs:
           ref: 11926fa5bbbbde47e88fc006b625a17769b743b2
           path: .release-cosign-source
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./actions/setup-go
         with:
           go-version: 1.27.5
-          cache-dependency-path: .github/cosign/go.sum
+          tools: 'false'
       - name: Build the reviewed patched release signer
         run: |
           python3 scripts/build_release_signer.py --source .release-cosign-source --output "$RUNNER_TEMP/release-signer/cosign"

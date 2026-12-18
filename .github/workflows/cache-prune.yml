@@ -1,0 +1,60 @@
+# Reclaim the caches a closed pull request owns.
+#
+# A cache is scoped to the ref it was saved on, so a pull-request run saves under
+# `refs/pull/<n>/merge`. That scope is exact: a key `main` already holds is still a
+# miss there, so every go job on a pull request saves a second copy of the same
+# module and build tree. Measured on 2026-12-18 — two merged pull requests held
+# 1 386 MB + 830 MB each, verbatim copies of what `main` carried, and five closed
+# pull requests together held 5 683 MB of a pool capped at 10 GB.
+#
+# Nothing reclaimed them. A pull-ref cache was left to the seven-day rule or to an
+# eviction, and eviction deletes by last access, so the smallest and most valuable
+# entry in the repository — the runner-budget measurement, 0.7 MB — was what a full
+# pool took first. This is the missing reclaim, and it is deliberately narrow: one
+# ref, by id, only for a pull request the API says is closed, bounded per pass, with
+# every refusal named. `scripts/prune_pull_request_caches.sh` holds the rules.
+name: Cache prune
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number whose merge-ref caches should be deleted
+        type: string
+        required: true
+      dry_run:
+        description: List what would be deleted, delete nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+
+# One prune at a time: two passes over the same ref would both list it and both
+# delete, and the second would report the first's work as its own.
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete the caches of a closed pull request
+    # The control lane, never a work pool: housekeeping must not take the slot of
+    # the work it is cleaning up after.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_CONTROL_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete the caches scoped to this pull request's merge ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          bash scripts/prune_pull_request_caches.sh "$PR"
