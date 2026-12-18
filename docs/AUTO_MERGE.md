@@ -116,6 +116,28 @@ belongs in the gate; non-PR events report it as not applicable without skipping 
 Keep specialized independent PR validation in the legacy merge mode until it is also
 covered by a required gate. This migration does not change release approval policy.
 
+### What fires the updater
+
+`behind-head-updater.yml` runs on two events and a dispatch, not on a schedule. The
+`*/10 * * * *` entry it shipped with produced **zero** scheduled events in its entire
+history; the only run it ever had was a dispatch, and this repository produced 3 scheduled
+events in 72 hours against 21 expected. A pass that is right and never fires advances no
+head.
+
+- `workflow_run` on `Toolkit pin convergence` completing: a wave opens the estate's render
+  pull requests and lands them into ~30 default branches within the hour, and that merge is
+  what strands every other open head in those repositories.
+- `push` to `main`: this repository's main moves several times an hour, so the clock is
+  made of real events rather than a promise.
+- `workflow_dispatch`, with `dry-run`.
+
+**The one gap that stays.** A merge into a *consumer* default branch is unobservable from
+this repository: `workflow_run` fires only for runs of workflows defined where the listener
+lives, and the run that merged is in the consumer. Closing it needs a `repository_dispatch`
+sent by whatever lands the merge - the rendered `auto-merge.yml` after a successful merge,
+or the merge loop itself. Neither is in place, so between a merge and the next event this
+repository sees, a stranded head waits.
+
 ## Reviewed merge for repositories without protected branch rules
 
 A private repository may have no branch protection on its current GitHub plan.

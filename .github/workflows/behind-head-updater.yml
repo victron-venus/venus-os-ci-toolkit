@@ -25,17 +25,38 @@
 # human's, in a repository this token cannot write to, or in the owner's held working
 # tree is named in the report and left alone.
 #
-# A cron is not a promise in this estate: a scheduled entry has produced no events for
-# a day. The dispatch is the trigger that is certain, and the dispatch is read-only
-# with `dry-run` so a person can see what a pass would do before it does it.
+# THE TRIGGER. A cron is not a promise in this estate, and this one was measured to be
+# worth nothing: `*/10 * * * *` over 144 expected entries a day produced ZERO scheduled
+# events in the workflow's entire history - the only run it ever had was a dispatch - and
+# the toolkit as a whole produced 3 scheduled events in 72 hours against 21 expected. A
+# pass that is right and never fires advances no head, so the mechanism is now an event:
+#
+#   * `workflow_run` on the pin converger completing. A wave opens the estate's render
+#     pull requests and lands them into ~30 default branches within the hour, and a merge
+#     into a default branch is exactly what strands every other open head there. That
+#     merge happens in ANOTHER repository, and `workflow_run` fires only for runs of
+#     workflows defined in this one, so the wave's completion is the closest causal event
+#     this repository can observe for it. A dispatch from the merge side is the one
+#     remaining gap, and it is named in `docs/AUTO_MERGE.md` rather than pretended.
+#   * `push` to `main`. This repository's main moves several times an hour, so this is a
+#     heartbeat made of real events rather than a promise, and it costs one bounded pass
+#     that usually advances nothing.
+#   * `workflow_dispatch`, kept: it is read-only with `dry-run` so a person can see what a
+#     pass would do before it does it, and it is what proved the refusals above.
+#
+# The schedule stays as a backstop and is NOT the mechanism.
 name: Behind head updater
 
 on:
+  workflow_run:
+    workflows: ["Toolkit pin convergence"]
+    types: [completed]
+  push:
+    branches: [main]
   schedule:
-    # Minutes, not hours: the cost of a head stranded here is a finished gate that
-    # cannot merge, and the whole estate strands at once when a wave lands. Ten
-    # minutes bounds that at ten minutes without reading 30 repository listings
-    # every five.
+    # A backstop, not the mechanism. Minutes, not hours, because the cost of a head
+    # stranded here is a finished gate that cannot merge and the whole estate strands at
+    # once when a wave lands - but this entry has never produced a run.
     - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
