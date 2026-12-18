@@ -17,6 +17,19 @@
 # and leaves a tree it cannot verify exactly as it was, named in the render's own
 # words.
 #
+# The target is a channel, not a commit. The toolkit cuts a release on every push
+# to `main`, so a target read from the head made every commit a wave - 105 pull
+# requests, three times in one hour on 2026-12-18, for two commits that changed
+# nothing a consumer runs - while `channel/stable` moves only through
+# `channel-promote.yml`, onto a commit whose check runs and commit statuses are
+# all green. So this run resolves `channel/<name>` at the start of every run,
+# checks that revision out, renders from it, and names both the channel and the
+# revision in its own summary: a reader can then tell "nothing drifted" from "the
+# channel did not move". A tree already at the channel's revision is a no-op, the
+# render is still pinned at the exact revision the tag names (a consumer pins an
+# immutable commit, because `uses:` cannot follow a moving ref), and the record
+# the render writes names the channel beside that revision.
+#
 # Two jobs, and the second is the only verdict: a matrix job records what happened
 # to each account and stays green, and the summary job is red when anything could
 # not be rendered, listing those repositories. That is one red for one reason,
@@ -34,6 +47,11 @@ on:
     - cron: '41 5 * * *'
   workflow_dispatch:
     inputs:
+      channel:
+        description: Channel whose tag names the revision the estate is held to
+        type: choice
+        options: [stable, beta, prototype]
+        default: stable
       accounts:
         description: Comma-separated organisations and user accounts to render
         type: string
@@ -61,6 +79,10 @@ env:
   # list, in one place, because a summary that joins fewer reports than the matrix
   # was asked for is exactly how a wave that published says it read nothing.
   CONVERGE_ACCOUNTS: 4alvit,ha-homelab,victron-venus,open-ott-play
+  # The channel this run holds the estate to. A dispatch may name another one; the
+  # schedule always reads the released channel, and a run whose channel has not
+  # moved renders nothing.
+  CONVERGE_CHANNEL: ${{ inputs.channel || 'stable' }}
   # This token reaches all four accounts: every dependency pull request in them
   # was opened with it, and the auto-approve and auto-merge workflows have been
   # approving and merging with it all night. An account it cannot read is a
@@ -106,6 +128,26 @@ jobs:
           -r .github/requirements-generator.txt
           -r .github/requirements-workflow-contracts.txt
 
+      # The revision is resolved before anything is rendered, and the checkout that
+      # follows is that revision: a render records the revision it was taken from,
+      # so rendering from another tree would write a record its own files do not
+      # match. A channel that does not exist, or a read that fails, is a refusal
+      # with its own words and no wave - never an empty run of "nothing drifted".
+      - name: Resolve the channel this run holds the estate to
+        id: channel
+        env:
+          CHANNEL: ${{ inputs.channel || 'stable' }}
+        run: |
+          set -euo pipefail
+          revision=$(python3 scripts/converge_toolkit_pins.py --resolve-channel "$CHANNEL")
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+          echo "channel/$CHANNEL names $revision"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.channel.outputs.revision }}
+          persist-credentials: false
+
       - name: Write the signing key this pass commits with
         if: ${{ !inputs.no-push }}
         env:
@@ -136,7 +178,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          arguments=(--accounts "$ACCOUNT" --report-name "$REPORT" --record-only --run-url "$RUN_URL")
+          arguments=(--accounts "$ACCOUNT" --channel "$CONVERGE_CHANNEL"
+                     --report-name "$REPORT" --record-only --run-url "$RUN_URL")
           if [ "$NO_PUSH" = 'true' ]; then
             arguments+=(--no-push)
           fi

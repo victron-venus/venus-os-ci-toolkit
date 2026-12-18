@@ -296,6 +296,15 @@ def pump(selector, processes, output, errors, deadline):
             else:
                 output.write(chunk)
         require(time.monotonic() < deadline, "pipeline deadline")
+    # The loop's own status check runs before the last drain, so a stage that
+    # exits while the final bytes move is never examined by it - and the loop
+    # then ends with the selector empty and every child reaped. Measured on
+    # 2026-12-18: 3 of 200 direct runs of a two-stage pipeline whose first stage
+    # exited 7 returned `passed: true` with `returncodes: [7, 0]`. So the status
+    # is read once more after the loop, where the exit code that landed during
+    # the final drain is the one thing left to decide.
+    require(not any(child_status(process) not in (None, 0) for process in processes),
+            "pipeline nonzero exit")
 
 
 def verify_output(output, verified, expected_sha256, reserve):

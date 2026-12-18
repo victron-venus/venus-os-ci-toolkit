@@ -9,6 +9,7 @@ instead of quietly describing a tree that has moved on.
 
 import hashlib
 import importlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -117,6 +118,76 @@ class RenderRecordTests(unittest.TestCase):
             self.assertEqual(
                 record["files"][name], hashlib.sha256(text.encode("utf-8")).hexdigest()
             )
+
+
+class RenderChannelTests(unittest.TestCase):
+    """The record names the promotion the pin followed, beside the revision it pins.
+
+    `revision` stays the full 40-character commit a consumer pins, because a
+    `uses:` reference cannot follow a moving ref. `channel` is the other half of
+    the same fact: which promotion the pin followed, so a reader of the record can
+    tell a deliberate release from a render somebody made from a commit.
+    """
+
+    def test_the_record_names_the_channel_beside_the_revision(self):
+        record = json.loads(installer.render_record(dict(DELIVERED), REVISION, "stable"))  # type: ignore[attr-defined]
+        self.assertEqual(record["revision"], REVISION)
+        self.assertEqual(record["channel"], "stable")
+        self.assertEqual(sorted(record["files"]), sorted(DELIVERED))
+        self.assertEqual(list(record), ["schema", "source", "revision", "channel", "files"])
+
+    def test_a_render_that_was_told_no_channel_writes_none(self):
+        self.assertNotIn("channel", json.loads(installer.render_record(dict(DELIVERED), REVISION)))  # type: ignore[attr-defined]
+
+    def test_a_channel_that_is_not_a_channel_name_is_refused(self):
+        for bad in ("Stable", "channel/stable", "", "stable\n", "-stable", "a" * 40, "stable "):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as raised:
+                installer.render_record(dict(DELIVERED), REVISION, bad)  # type: ignore[attr-defined]
+            self.assertIn("channel", str(raised.exception).lower())
+
+    def test_a_channel_a_check_cannot_compute_is_not_drift_and_a_revision_is(self):
+        # A consumer's drift gate renders the record from the revision it pins and
+        # knows no channel, so the channel is not a fact it can dispute - while the
+        # delivered bytes and the revision are the whole of what it compares.
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        files = dict(DELIVERED)
+        files[installer.RENDER_RECORD_PATH] = installer.render_record(  # type: ignore[attr-defined]
+            dict(DELIVERED), REVISION, "stable"
+        )
+        installer.compare_or_write(directory, files, check=False)  # type: ignore[attr-defined]
+        unchecked = dict(files)
+        unchecked[installer.RENDER_RECORD_PATH] = installer.render_record(  # type: ignore[attr-defined]
+            dict(DELIVERED), REVISION
+        )
+        self.assertEqual(installer.compare_or_write(directory, unchecked, check=True), [])  # type: ignore[attr-defined]
+        other = dict(files)
+        other[installer.RENDER_RECORD_PATH] = installer.render_record(  # type: ignore[attr-defined]
+            dict(DELIVERED), "c" * 40, "stable"
+        )
+        self.assertEqual(
+            installer.compare_or_write(directory, other, check=True),  # type: ignore[attr-defined]
+            [installer.RENDER_RECORD_PATH],  # type: ignore[attr-defined]
+        )
+
+    def test_the_channel_is_given_to_a_render_and_to_the_check_and_to_no_other_mode(self):
+        """`--render-channel` writes a record, so it belongs to a render or a check."""
+        errors = io.StringIO()
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (
+            mock.patch.object(sys, "argv", ["install_release.py", str(directory),
+                                            "--record-revision", "--render-channel", "stable"]),
+            mock.patch.object(sys, "stderr", errors),
+        ):
+            self.assertEqual(installer.main(), 1)
+        self.assertIn("--render-channel", errors.getvalue())
+
+    def test_a_render_told_the_channel_writes_it_into_the_record(self):
+        with mock.patch.object(installer, "is_consumer", return_value=True):
+            with mock.patch.object(installer, "prepare_consumer_files",
+                                  lambda _directory, files: files):
+                files = installer.render(ROOT, "stable")  # type: ignore[attr-defined]
+        record = json.loads(files[installer.RENDER_RECORD_PATH])  # type: ignore[attr-defined]
+        self.assertEqual(record["channel"], "stable")
 
 
 if __name__ == "__main__":

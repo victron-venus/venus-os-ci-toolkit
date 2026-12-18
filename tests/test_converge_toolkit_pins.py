@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -229,9 +230,10 @@ class RetargetTests(unittest.TestCase):
 class DecisionTests(unittest.TestCase):
     """The state machine, with the renderer replaced by what each state has to mean."""
 
-    def converge(self, tree, github=None, publish_allowed=False, verify=False, key=None):
+    def converge(self, tree, github=None, publish_allowed=False, verify=False, key=None,
+                 channel="stable"):
         return converge.converge_checkout(
-            github or FakeApi(), tree.root, "owner/other", "main", TARGET, "token",
+            github or FakeApi(), tree.root, "owner/other", "main", TARGET, channel, "token",
             ("Toolkit pin render", "bot@example.com"), key, verify, publish_allowed, "")
 
     def test_a_tree_that_already_states_the_target_is_left_alone(self):
@@ -242,6 +244,41 @@ class DecisionTests(unittest.TestCase):
                 result = self.converge(tree)
             self.assertEqual(result["state"], "at-target")
             verify.assert_not_called()
+
+    def test_a_tree_at_the_channel_revision_is_a_no_op_however_it_was_dispatched(self):
+        # A run is not a wave because it happened: a tree already at the revision
+        # the channel names publishes nothing, which is what makes "nothing is
+        # drifting" a statement about the channel rather than about the calendar.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER.replace(OLD, TARGET))
+            github = FakeApi()
+            with (
+                patch.object(converge, "render_tree") as render,
+                patch.object(converge, "publish") as publish,
+            ):
+                result = self.converge(tree, github, publish_allowed=True, key=Path("/dev/null"))
+            self.assertEqual(result["state"], "at-target")
+            render.assert_not_called()
+            publish.assert_not_called()
+            self.assertEqual(github.calls, [])
+
+    def test_a_tree_at_another_revision_renders_at_the_channel_and_opens_one_wave(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            with (
+                patch.object(converge, "render_tree", return_value={}) as render,
+                patch.object(converge, "changed_paths", return_value=["ci.yml"]),
+                patch.object(converge, "commit", return_value="c" * 40),
+                patch.object(converge, "push"),
+                patch.object(converge, "publish", return_value={
+                    "pr": 7, "url": "https://example/7", "verified": True,
+                    "verification_reason": "valid", "superseded": []}),
+            ):
+                result = self.converge(tree, publish_allowed=True, key=Path("/dev/null"))
+            self.assertEqual(result["state"], "rendered")
+            render.assert_called_once_with(tree.root, "stable")
 
     def test_a_clean_tree_that_is_not_its_own_render_is_a_failure_with_its_words(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -448,6 +485,21 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Nothing is drifting", markdown)
         self.assertIn("owner/other", markdown)
 
+    def test_the_report_names_the_channel_and_the_revision_the_run_held_to(self):
+        # A reader has to be able to tell "nothing drifted" from "the channel did
+        # not move", and neither from "the run did not say what it held to".
+        report = {"channel": "stable", "target": TARGET, "trees": [
+            {"repository": "owner/other", "state": "at-target", "detail": "States the target"}]}
+        markdown = converge.report_markdown(report, "")
+        self.assertIn("channel `stable`", markdown)
+        self.assertIn("`channel/stable` = `" + TARGET + "`", markdown)
+        self.assertIn("every tree that pins the toolkit states `" + TARGET + "`, the revision",
+                      markdown)
+
+    def test_a_run_that_held_to_no_channel_does_not_claim_one(self):
+        markdown = converge.report_markdown({"target": TARGET, "trees": []}, "")
+        self.assertNotIn("channel", markdown.lower())
+
     def test_a_failing_tree_leads_the_report_with_its_renderer_message(self):
         report = {"target": TARGET, "trees": [
             {"repository": "owner/broken", "state": "failed",
@@ -506,6 +558,27 @@ class SummaryReportPlumbingTests(unittest.TestCase):
                 self.reports(converge.ACCOUNTS), FakeApi(), "victron-venus/venus-os-ci-toolkit",
                 "", converge.ACCOUNTS), 0)
         self.assertTrue(published and "Nothing is drifting" in published[0])
+
+    def test_a_channel_that_moved_while_the_matrix_read_it_publishes_no_verdict(self):
+        # Four jobs resolve the channel one after another. A promotion between two
+        # of them describes two revisions, and joining those reports would say the
+        # estate converged on whichever report was read first.
+        reports = self.reports(converge.ACCOUNTS)
+        for report in reports:
+            report["channel"] = "stable"
+        reports[-1]["target"] = OLD
+        errors = io.StringIO()
+        published = []
+        with (
+            patch.object(converge, "publish_summary", published.append),
+            patch.object(sys, "stderr", errors),
+        ):
+            self.assertEqual(converge.summarise(
+                reports, FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                "", converge.ACCOUNTS), 1)
+        self.assertEqual(published, [])
+        self.assertIn("a channel moved while the matrix was reading it", errors.getvalue())
+        self.assertIn(OLD, errors.getvalue())
 
     def test_a_matrix_job_that_delivered_no_report_is_named_and_publishes_no_verdict(self):
         # The subagent-style failure that reddened the first dispatched wave: the
@@ -595,17 +668,110 @@ class SummaryReportPlumbingTests(unittest.TestCase):
         self.assertIn('--expect "$CONVERGE_ACCOUNTS"', summary_run)
 
 
-class TargetTests(unittest.TestCase):
-    def test_a_target_this_checkout_is_not_is_refused(self):
-        github = FakeApi({("GET", "/repos/victron-venus/venus-os-ci-toolkit/commits/main"):
-                          (200, {"sha": TARGET})})
-        with patch.object(converge.source_revision, "current", return_value=OLD):
-            with self.assertRaisesRegex(converge.Refused, "a render must be the revision"):
-                converge.resolve_target(github, TARGET)
+CHANNEL_REF = "/repos/victron-venus/venus-os-ci-toolkit/git/ref/tags/channel/"
+ANNOTATION = "/repos/victron-venus/venus-os-ci-toolkit/git/tags/"
 
-    def test_a_target_that_is_not_a_full_commit_sha_is_refused(self):
+
+class ChannelTargetTests(unittest.TestCase):
+    """The target is a channel a promotion moved, never a raw commit on `main`.
+
+    The toolkit cuts a release on every push to `main`, so a target read from the
+    head made every commit a wave: 105 pull requests, three times in one hour on
+    2026-12-18, for two commits that changed nothing a consumer runs. A channel
+    moves only through `channel-promote.yml`, onto a commit whose checks are all
+    green, so the pin follows that promotion and the render is still pinned at the
+    exact revision the tag names.
+    """
+
+    def resolve(self, answers=None, channel="stable", requested=None, running=TARGET):
+        github = FakeApi(answers or {})
+        with patch.object(converge.source_revision, "current", return_value=running):
+            return converge.resolve_target(github, channel, requested), github
+
+    def test_the_target_is_the_commit_the_channel_tag_peels_to(self):
+        # The promotion writes an annotated tag, so the ref names a tag object and
+        # never the commit a consumer can pin.
+        target, github = self.resolve({
+            ("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "tag", "sha": "d" * 40}}),
+            ("GET", ANNOTATION + "d" * 40): (200, {"object": {"type": "commit", "sha": TARGET}}),
+        })
+        self.assertEqual(target, TARGET)
+        self.assertEqual([path for _method, path, _payload in github.calls],
+                         [CHANNEL_REF + "stable", ANNOTATION + "d" * 40])
+
+    def test_a_lightweight_channel_names_its_commit_directly(self):
+        target, github = self.resolve({
+            ("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "commit", "sha": TARGET}}),
+        })
+        self.assertEqual(target, TARGET)
+        self.assertEqual(len(github.calls), 1)
+
+    def test_a_channel_that_does_not_exist_is_refused_in_its_own_words(self):
+        with self.assertRaisesRegex(converge.Refused,
+                                    "channel/stable does not exist in victron-venus"):
+            self.resolve({("GET", CHANNEL_REF + "stable"): (404, {"message": "Not Found"})})
+
+    def test_a_channel_read_that_fails_is_not_a_channel_that_does_not_exist(self):
+        # "The channel is absent" and "I could not read it" are different facts,
+        # and only the first is a reason to hold the estate where it is.
+        for status in (403, 429, 500, 0):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(converge.Refused,
+                                            "answered HTTP " + str(status)) as raised:
+                    self.resolve({("GET", CHANNEL_REF + "stable"): (status, {"message": "no"})})
+                self.assertNotIn("does not exist", str(raised.exception))
+
+    def test_an_annotation_that_cannot_be_read_refuses_rather_than_target_the_tag_object(self):
+        # Rendering at a tag object's sha is not rendering at a commit, and a
+        # record written there names a revision nothing can check out.
+        with self.assertRaisesRegex(converge.Refused, "annotation of channel/stable"):
+            self.resolve({
+                ("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "tag", "sha": "d" * 40}}),
+                ("GET", ANNOTATION + "d" * 40): (500, {"message": "no"}),
+            })
+
+    def test_an_annotation_that_names_no_commit_is_refused(self):
+        with self.assertRaisesRegex(converge.Refused, "does not name a commit"):
+            self.resolve({
+                ("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "tag", "sha": "d" * 40}}),
+                ("GET", ANNOTATION + "d" * 40): (200, {"object": {"type": "blob", "sha": "e" * 40}}),
+            })
+
+    def test_a_requested_target_must_be_what_the_channel_names(self):
+        answers = {("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "commit",
+                                                                     "sha": TARGET}})}
+        with self.assertRaisesRegex(converge.Refused, "is not what channel/stable names"):
+            self.resolve(answers, requested=OLD)
+        self.assertEqual(self.resolve(answers, requested=TARGET)[0], TARGET)
+
+    def test_a_requested_target_that_is_not_a_full_commit_sha_is_refused(self):
+        answers = {("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "commit",
+                                                                     "sha": TARGET}})}
         with self.assertRaisesRegex(converge.Refused, "full 40-character commit SHA"):
-            converge.resolve_target(FakeApi(), "main")
+            self.resolve(answers, requested="main")
+
+    def test_a_checkout_that_is_not_the_channel_revision_is_refused(self):
+        answers = {("GET", CHANNEL_REF + "stable"): (200, {"object": {"type": "commit",
+                                                                     "sha": TARGET}})}
+        with self.assertRaisesRegex(converge.Refused, "a render must be the revision"):
+            self.resolve(answers, running=OLD)
+
+    def test_a_channel_that_is_not_a_channel_name_is_refused(self):
+        for bad in ("channel/stable", "Stable", "", "stable\n", "../stable"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(converge.Refused,
+                                                               "must name a channel"):
+                converge.resolve_target(FakeApi(), bad)
+
+    def test_the_channel_that_reaches_a_command_line_is_the_published_one(self):
+        # The name is selected from the channels this toolkit publishes, so a
+        # caller's string never reaches a git ref or a renderer's argv itself.
+        self.assertEqual(converge.channel_name("stable"), "stable")
+        for bad in ("Stable", "stable ", "channel/stable", "", "../stable", "beta\n"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(converge.Refused, "publishes"):
+                converge.channel_name(bad)
+
+
+class TargetTests(unittest.TestCase):
 
     def test_a_report_name_is_a_plain_file_name_in_the_temporary_area(self):
         with patch.dict(converge.os.environ, {"RUNNER_TEMP": tempfile.gettempdir()}, clear=False):
@@ -828,7 +994,7 @@ class PushRefusalTests(unittest.TestCase):
             patch.object(converge, "remote_stated_revisions", return_value=revisions),
             patch.object(converge, "converge_tree") as converge_tree,
         ):
-            report = converge.wave(github, ("4alvit",), TARGET,
+            report = converge.wave(github, ("4alvit",), TARGET, "stable",
                                    Path(tempfile.gettempdir()), "token", ("n", "e@x"), None,
                                    False, False, "")
         tree = next(row for row in report["trees"] if row["repository"] == "4alvit/pull-only")
@@ -882,12 +1048,56 @@ class CensusTests(unittest.TestCase):
         github = FakeApi({("GET", "/orgs/victron-venus"): (403, {"message": "Forbidden"}),
                           ("GET", "/user/repos"): (200, [])})
         with patch.object(converge, "ROSTER", "no-such-roster.json"):
-            report = converge.wave(github, ("victron-venus",), TARGET,
+            report = converge.wave(github, ("victron-venus",), TARGET, "stable",
                                    Path(tempfile.gettempdir()), "token", ("n", "e@x"), None,
                                    False, False, "")
         failure = next(tree for tree in report["trees"] if tree["repository"] == "victron-venus")
         self.assertEqual(failure["state"], "failed")
         self.assertIn("HTTP 403", failure["detail"])
+
+
+class RenderChannelTests(unittest.TestCase):
+    """A render is told the channel, and so is every check that proves the render.
+
+    The record carries two facts: the revision whose bytes were delivered, and the
+    channel the promotion named. The render and its verification are separate
+    invocations, and a check told no channel renders a record without one - which
+    is drift on every consumer at once, the very defect the record's comparison
+    exists to catch.
+    """
+
+    def offline(self):
+        calls = []
+
+        def recorded(arguments, cwd=None):
+            calls.append(list(arguments))
+            return subprocess.CompletedProcess(arguments, 0, "Rendered 4 files in .\n", "")
+
+        return calls, recorded
+
+    def test_the_render_and_its_verification_are_both_told_the_channel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".release-policy.json", POLICY)
+            calls, recorded = self.offline()
+            with patch.object(converge, "run", side_effect=recorded):
+                receipts = converge.render_tree(tree.root, "stable")
+        self.assertTrue(receipts)
+        renders = [call for call in calls if "--vendored-check" not in call]
+        checks = [call for call in calls if "--vendored-check" in call]
+        self.assertEqual(len(renders), 1, calls)
+        self.assertEqual(renders[0][-2:], ["--render-channel", "stable"])
+        self.assertTrue(checks, calls)
+        for call in checks:
+            self.assertEqual(call[-2:], ["--render-channel", "stable"], call)
+
+    def test_a_tree_that_already_holds_the_target_is_verified_on_the_channel_too(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            calls, recorded = self.offline()
+            with patch.object(converge, "run", side_effect=recorded):
+                converge.verify_only(tree.root, "stable")
+        self.assertEqual([call[-2:] for call in calls], [["--render-channel", "stable"]])
 
 
 class DeclaredRevisionTests(unittest.TestCase):

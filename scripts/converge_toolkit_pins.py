@@ -18,6 +18,14 @@ checks do not verify, and opens exactly one pull request per repository. A tree
 that cannot be made whole is named in the render's own words and left untouched,
 so one stuck repository never stops the wave.
 
+The target is a channel and not a commit. The toolkit cuts a release on every
+push to `main`, so a target read from the head made every commit a wave - 105 pull
+requests, three times in one hour - while `channel/stable` moves only through
+`channel-promote.yml`, onto a commit whose checks are all green. The channel is
+resolved at the start of the run, the renderer is still pinned at the exact
+revision it names, and the run names both so a reader can tell "nothing drifted"
+from "the channel did not move".
+
 Enumerate by reading, never from a list: this estate's population moved 19 -> 23
 -> 42 in one night as each probe got closer to the tree, and never once backwards.
 The roster in `renovate-repositories.json` is read here as a cross-check only - a
@@ -82,6 +90,20 @@ MARKED_SURFACE = ("scripts/*.py", "scripts/*.mjs", "scripts/*.cjs", "scripts/*.j
 # names it and the lock that records it, never the bundle itself.
 BUNDLE_NAME = re.compile(r"toolkit-[\w.-]+?-[0-9a-f]{40}\.ya?ml\Z")
 BRANCH_PREFIX = "ci/render-"
+# The toolkit cuts a release on every push to `main`, so a commit is not a
+# decision: the pin follows the channel that `channel-promote.yml` moved onto a
+# verified commit, and the channel is read at the start of every run and named in
+# the run's own summary. `revision` in the record stays a full commit, because a
+# consumer's `uses:` reference cannot follow a moving ref.
+CHANNEL_PREFIX = "channel/"
+DEFAULT_CHANNEL = "stable"
+# The channels this toolkit publishes (`channels/<name>.json`), which is also the
+# set `channel-promote.yml` offers. A channel name reaches a git ref, a pull
+# request body and a renderer's command line, so it is chosen from this set and
+# never passed through.
+CHANNEL_NAMES = ("stable", "beta", "prototype")
+GIT_TAGS = "/git/tags/"
+ANSWERED_HTTP = " answered HTTP "
 ISSUE_MARKER = "<!-- toolkit-pin-converge -->"
 ISSUE_TITLE = "Toolkit pin convergence: trees the render could not move"
 SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
@@ -342,7 +364,7 @@ def retarget_lock(directory: Path, target: str, stale: set[str]) -> list[str]:
     return [LOCK]
 
 
-def render_tree(directory: Path) -> dict[str, str]:
+def render_tree(directory: Path, channel: str) -> dict[str, str]:
     """Render a retargeted tree at the target, prove it twice, and keep the receipts.
 
     The renderer runs pinned at the target revision - the checkout this command
@@ -372,7 +394,8 @@ def render_tree(directory: Path) -> dict[str, str]:
             raise refusal(completed, "vendor_workflows.py")
         receipts["vendor"] = last_line(completed)
     if has_policy:
-        completed = run([sys.executable, str(renderer), str(directory)])
+        completed = run([sys.executable, str(renderer), str(directory),
+                         "--render-channel", channel])
         if completed.returncode != 0:
             raise refusal(completed, "install_release.py")
         receipts["render"] = last_line(completed)
@@ -381,7 +404,8 @@ def render_tree(directory: Path) -> dict[str, str]:
         if completed.returncode != 0:
             raise refusal(completed, "install_release.py --record-revision")
         receipts["record"] = last_line(completed)
-    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check"])
+    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check",
+                     "--render-channel", channel])
     if completed.returncode != 0:
         raise refusal(completed, "install_release.py --vendored-check --check")
     receipts["vendored"] = verdict(completed)
@@ -394,12 +418,19 @@ def render_tree(directory: Path) -> dict[str, str]:
     return receipts
 
 
-def verify_only(directory: Path) -> dict[str, str]:
-    """Prove a tree that already names the target is the render it claims to be."""
+def verify_only(directory: Path, channel: str) -> dict[str, str]:
+    """Prove a tree that already names the target is the render it claims to be.
+
+    The check is told the channel the wave holds the estate to, because a record
+    written with a channel and compared by a check that was told none is drift on
+    every consumer at once - the check owns the delivered bytes and the revision,
+    and a channel it cannot compute is not a fact it can dispute.
+    """
     receipts: dict[str, str] = {}
     renderer = TOOLKIT_ROOT / "scripts/install_release.py"
     vendor = TOOLKIT_ROOT / "scripts/vendor_workflows.py"
-    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check"])
+    completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check",
+                     "--render-channel", channel])
     if completed.returncode != 0:
         raise refusal(completed, "install_release.py --vendored-check --check")
     receipts["vendored"] = verdict(completed)
@@ -495,17 +526,21 @@ def supersede(github: Api, full_name: str, keep: str, target: str) -> list[str]:
     return closed
 
 
-def pull_body(target: str, branch: str, receipts: dict[str, str], changed: list[str],
-              run_url: str) -> str:
+def pull_body(target: str, channel: str, branch: str, receipts: dict[str, str],
+              changed: list[str], run_url: str) -> str:
     """What this pull request is, in the render's own terms, so a reader can check it."""
     lines = [
         "The render is the only writer of the toolkit pin. This branch is that render.",
         "",
         "```",
         "target     " + target,
+        "channel    " + CHANNEL_PREFIX + channel,
         "branch     " + branch,
         "renderer   " + TOOLKIT + " at " + target,
         "```",
+        "",
+        "The pin follows a deliberate promotion: `" + CHANNEL_PREFIX + channel + "` names",
+        "that commit, and the record this render writes names the channel beside it.",
         "",
         "What moved: every pin site this tree states - the policy record and its",
         "`toolkit_ref` fields, every `uses:` caller and `toolkit-ref` input, the",
@@ -555,7 +590,7 @@ def commit_verification(github: Api, full_name: str, revision: str) -> tuple[boo
     """
     status, body, _headers = github.call("GET", REPOSITORIES + full_name + "/commits/" + revision)
     if status != 200 or not isinstance(body, dict):
-        return None, "reading the commit answered HTTP " + str(status)
+        return None, "reading the commit" + ANSWERED_HTTP + str(status)
     commit = body.get("commit")
     verification = commit.get("verification") if isinstance(commit, dict) else None
     if not isinstance(verification, dict):
@@ -569,15 +604,15 @@ def commit_verification(github: Api, full_name: str, revision: str) -> tuple[boo
 
 
 def publish(github: Api, full_name: str, branch: str, target: str, base: str,
-            receipts: dict[str, str], changed: list[str], revision: str,
+            channel: str, receipts: dict[str, str], changed: list[str], revision: str,
             run_url: str) -> dict:
     """Open this branch's pull request, and prove its commit is verified."""
     superseded = supersede(github, full_name, branch, target)
     head = urllib.parse.quote(full_name.split("/")[0] + ":" + branch, safe="")
     status, existing = github.paged(REPOSITORIES + full_name + "/pulls?state=open&head=" + head)
     if status != 200:
-        raise Refused("reading the open pull requests answered HTTP " + str(status))
-    body = pull_body(target, branch, receipts, changed, run_url)
+        raise Refused("reading the open pull requests" + ANSWERED_HTTP + str(status))
+    body = pull_body(target, channel, branch, receipts, changed, run_url)
     title = "ci: render the toolkit pin at " + target[:8]
     if existing:
         number = existing[0]["number"]
@@ -588,7 +623,7 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
             "POST", REPOSITORIES + full_name + "/pulls",
             {"title": title, "head": branch, "base": base, "body": body})
         if status not in (200, 201):
-            raise Refused("opening the pull request answered HTTP " + str(status) + ": " +
+            raise Refused("opening the pull request" + ANSWERED_HTTP + str(status) + ": " +
                           str((created or {}).get("message") or ""))
         number = created["number"]
     verified, reason = commit_verification(github, full_name, revision)
@@ -688,7 +723,7 @@ def roster_problems(github: Api, found: dict[str, dict],
             "repository": full_name,
             "state": "failed",
             "detail": "Named by " + ROSTER + " but returned by no reading: GET /repos/" +
-                      full_name + " answered HTTP " + str(status),
+                      full_name + ANSWERED_HTTP + str(status),
         })
     return rows
 
@@ -715,8 +750,8 @@ def remote_stated_revisions(full_name: str, row: dict, work_root: Path,
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def converge_tree(github: Api, full_name: str, row: dict, target: str, work_root: Path,
-                  token: str, identity: tuple[str, str], key: Path | None,
+def converge_tree(github: Api, full_name: str, row: dict, target: str, channel: str,
+                  work_root: Path, token: str, identity: tuple[str, str], key: Path | None,
                   verify: bool, publish_allowed: bool, run_url: str) -> dict:
     """Clone one tree into scratch, converge it there, and discard the scratch either way."""
     base = row.get("default_branch") or "main"
@@ -724,8 +759,8 @@ def converge_tree(github: Api, full_name: str, row: dict, target: str, work_root
     checkout = scratch / "tree"
     try:
         clone(full_name, checkout, base, token)
-        return converge_checkout(github, checkout, full_name, base, target, token, identity,
-                                 key, verify, publish_allowed, run_url)
+        return converge_checkout(github, checkout, full_name, base, target, channel, token,
+                                 identity, key, verify, publish_allowed, run_url)
     except Refused as error:
         return {"repository": full_name, "state": "failed", "detail": str(error)}
     except (ValueError, OSError) as error:
@@ -735,8 +770,8 @@ def converge_tree(github: Api, full_name: str, row: dict, target: str, work_root
 
 
 def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, target: str,
-                      token: str, identity: tuple[str, str], key: Path | None, verify: bool,
-                      publish_allowed: bool, run_url: str) -> dict:
+                      channel: str, token: str, identity: tuple[str, str], key: Path | None,
+                      verify: bool, publish_allowed: bool, run_url: str) -> dict:
     """Make one checkout whole at the target, or leave it exactly as it is and say why."""
     branch = BRANCH_PREFIX + target
     try:
@@ -749,11 +784,11 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
             if not verify:
                 return {"repository": full_name, "state": "at-target",
                         "detail": "States one revision, and it is the target"}
-            receipts = verify_only(checkout)
+            receipts = verify_only(checkout, channel)
             return {"repository": full_name, "state": "at-target", "receipts": receipts,
                     "detail": "States the target, and re-renders to itself"}
         touched = retarget(checkout, target, revisions)
-        receipts = render_tree(checkout)
+        receipts = render_tree(checkout, channel)
         after = stated_revisions(checkout)
         if after != {target}:
             raise Refused("The render left this tree naming " +
@@ -772,8 +807,8 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
                           " unmergeable under required_signatures: not published")
         revision = commit(checkout, target, identity, key)
         push(checkout, branch, token)
-        published = publish(github, full_name, branch, target, base, receipts, carried,
-                            revision, run_url)
+        published = publish(github, full_name, branch, target, base, channel, receipts,
+                            carried, revision, run_url)
         result = {
             "repository": full_name,
             "state": "rendered",
@@ -815,9 +850,9 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         return {"repository": full_name, "state": "failed", "detail": str(error)}
 
 
-def wave(github: Api, accounts: tuple[str, ...], target: str, work_root: Path, token: str,
-         identity: tuple[str, str], key: Path | None, verify: bool, publish_allowed: bool,
-         run_url: str, only: set[str] | None = None) -> dict:
+def wave(github: Api, accounts: tuple[str, ...], target: str, channel: str, work_root: Path,
+         token: str, identity: tuple[str, str], key: Path | None, verify: bool,
+         publish_allowed: bool, run_url: str, only: set[str] | None = None) -> dict:
     """Read the accounts, decide and render every tree in them, and report every outcome."""
     found, reading = census(github, accounts)
     rows: list[dict] = []
@@ -826,7 +861,7 @@ def wave(github: Api, accounts: tuple[str, ...], target: str, work_root: Path, t
             continue
         rows.append({"repository": decision["account"], "state": "failed",
                      "detail": "This credential cannot read " + decision["account"] +
-                               ": the listing answered HTTP " + str(decision["status"])})
+                               ": the listing" + ANSWERED_HTTP + str(decision["status"])})
     for full_name in sorted(found):
         row = found[full_name]
         if only is not None and full_name not in only:
@@ -862,12 +897,13 @@ def wave(github: Api, accounts: tuple[str, ...], target: str, work_root: Path, t
             continue
         # One line per tree as it is decided: a wave that goes quiet for twenty
         # minutes is indistinguishable, in a run log, from one that has hung.
-        outcome = converge_tree(github, full_name, row, target, work_root, token, identity,
-                                key, verify, publish_allowed, run_url)
+        outcome = converge_tree(github, full_name, row, target, channel, work_root, token,
+                                identity, key, verify, publish_allowed, run_url)
         print(f"{outcome['state']:<14} {full_name}  {outcome.get('detail', '')}", flush=True)
         rows.append(outcome)
     rows.extend(roster_problems(github, found, accounts))
-    return {"target": target, "accounts": list(accounts), "reading": reading, "trees": rows}
+    return {"channel": channel, "target": target, "accounts": list(accounts),
+            "reading": reading, "trees": rows}
 
 
 def counts(trees: list[dict]) -> dict[str, int]:
@@ -913,7 +949,17 @@ def verdict_of(tree: dict) -> str:
 def report_markdown(report: dict, run_url: str) -> str:
     """One table a reader can act on: every tree, its state and the render's own words."""
     trees = report["trees"]
-    lines = ["## Toolkit pin convergence at `" + report["target"] + "`", ""]
+    channel = report.get("channel") or ""
+    heading = "## Toolkit pin convergence at `" + report["target"] + "`"
+    if channel:
+        heading += " (channel `" + channel + "`)"
+    lines = [heading, ""]
+    if channel:
+        # A reader has to be able to tell "nothing drifted" from "the channel did
+        # not move", and neither from a run that never said what it held to.
+        lines += ["Held to `" + CHANNEL_PREFIX + channel + "` = `" + report["target"] +
+                  "`, resolved at the start of this run. A wave opens when the channel"
+                  " moves; a tree already at that revision is a no-op.", ""]
     lines.append(", ".join("**" + key + "** " + str(value)
                            for key, value in sorted(counts(trees).items())) or "nothing read")
     lines.append("")
@@ -970,8 +1016,10 @@ def report_markdown(report: dict, run_url: str) -> str:
             lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
         lines.append("")
     if not failed and not rendered and not unlisted and not unresolved:
+        held = (", the revision `" + CHANNEL_PREFIX + report["channel"] + "` names"
+                if report.get("channel") else "")
         lines += ["Nothing is drifting: every tree that pins the toolkit states `" +
-                  report["target"] + "`.", ""]
+                  report["target"] + "`" + held + ".", ""]
     if run_url:
         lines += ["Run: " + run_url, ""]
     return "\n".join(lines)
@@ -1037,22 +1085,75 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
     return "closed " + ", ".join("#" + str(issue["number"]) for issue in existing)
 
 
-def resolve_target(github: Api, requested: str | None) -> str:
-    """The toolkit's `main` at run time, refusing a target this tree does not state.
+def channel_name(requested: str) -> str:
+    """The channel this pass names, chosen from the set the toolkit publishes.
+
+    A name that is not one of them is refused in its own words rather than passed
+    on to a git ref or a command line: `refs/tags/channel/` is a tag namespace, and
+    a name is not a channel because it looks like one.
+    """
+    for name in CHANNEL_NAMES:
+        if name == requested:
+            return name
+    raise Refused("--channel must name a channel this toolkit publishes (" +
+                  ", ".join(CHANNEL_NAMES) + "), not " + repr(requested))
+
+
+def resolve_channel(github: Api, channel: str) -> str:
+    """The commit a channel tag names, read at the start of the run.
+
+    The promotion writes an annotated tag, so `refs/tags/channel/<name>` names a
+    tag object and never the commit itself: the annotation is peeled here,
+    because a record written at a tag object's sha names a revision nothing can
+    check out. Three answers, and they are not two. A channel that does not exist
+    (HTTP 404) is a promotion nobody made, and a read that fails - any other
+    status, and 0 for a refused connection - is this pass not knowing what the
+    estate should hold. Neither is "nothing to do", and only the first says the
+    channel is absent rather than unread.
+    """
+    name = CHANNEL_PREFIX + channel_name(channel)
+    status, body, _headers = github.call(
+        "GET", REPOSITORIES + TOOLKIT + "/git/ref/tags/" + name)
+    if status == 404:
+        raise Refused(name + " does not exist in " + TOOLKIT + ": nothing has been promoted"
+                      " there, so this pass will not render the estate at a revision no"
+                      " promotion named")
+    if status != 200 or not isinstance(body, dict):
+        raise Refused("reading " + name + ANSWERED_HTTP + str(status) +
+                      ", so this pass cannot say which revision the channel holds")
+    target = (body.get("object") or {}).get("sha") or ""
+    kind = (body.get("object") or {}).get("type")
+    if kind == "tag":
+        status, annotation, _headers = github.call(
+            "GET", REPOSITORIES + TOOLKIT + GIT_TAGS + target)
+        if status != 200 or not isinstance(annotation, dict):
+            raise Refused("reading the annotation of " + name + ANSWERED_HTTP + str(status) +
+                          ", so this pass cannot say which commit it names")
+        target = (annotation.get("object") or {}).get("sha") or ""
+        kind = (annotation.get("object") or {}).get("type")
+    if kind != "commit" or not SHA.match(target):
+        raise Refused("The annotation of " + name + " does not name a commit (" + str(kind) +
+                      "), so no record this pass wrote could be checked out")
+    return target
+
+
+def resolve_target(github: Api, channel: str, requested: str | None = None) -> str:
+    """The revision the channel names at run time, refusing a target this tree is not.
 
     A render records the revision it was taken from, so rendering at a revision
     this checkout is not is the very defect the wave removes: the record would
-    name the target while the files came from somewhere else.
+    name the target while the files came from somewhere else. `--target` survives
+    as a cross-check and never as a second source: a run that names a revision the
+    channel does not hold is refused, because the wave would otherwise pin the
+    estate at a commit no promotion named.
     """
+    target = resolve_channel(github, channel)
     if requested:
-        target = requested
-        if not SHA.match(target):
+        if not SHA.match(requested):
             raise Refused("--target must be a full 40-character commit SHA")
-    else:
-        status, body, _headers = github.call("GET", REPOSITORIES + TOOLKIT + "/commits/main")
-        if status != 200 or not isinstance(body, dict):
-            raise Refused("resolving toolkit main answered HTTP " + str(status))
-        target = body["sha"]
+        if requested != target:
+            raise Refused("--target " + requested + " is not what " + CHANNEL_PREFIX +
+                          channel + " names (" + target + ")")
     running = source_revision.current(TOOLKIT_ROOT)
     if running != target:
         raise Refused("This checkout is " + str(running) + " but the target is " + target +
@@ -1168,10 +1269,24 @@ def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
               ", so this run cannot speak for " + ("it" if len(missing) == 1 else "them") +
               " and reports no verdict about the wave", file=sys.stderr)
         return 1
+    # Four jobs resolve the channel one after another, so a promotion between two
+    # of them describes two revisions. Joining those reports would say the estate
+    # converged on whichever one was read first, so a disagreement is named and
+    # the run publishes no verdict.
+    held = {(str(report.get("channel") or ""), str(report.get("target") or ""))
+            for report in reports}
+    if len(held) > 1:
+        print("::error title=Channel moved::a channel moved while the matrix was reading it:"
+              " this run's accounts resolved " +
+              ", ".join((CHANNEL_PREFIX + channel + " at " + (target or "nothing")
+                         if channel else (target or "nothing")) for channel, target in sorted(held)) +
+              ", so the run describes more than one revision and reports no verdict",
+              file=sys.stderr)
+        return 1
+    channel, target = held.pop()
     trees = join_trees(reports)
     reading = [row for report in reports for row in report.get("reading") or []]
-    target = reports[0].get("target", "")
-    report = {"target": target, "trees": trees, "reading": reading}
+    report = {"channel": channel, "target": target, "trees": trees, "reading": reading}
     markdown = report_markdown(report, run_url)
     published = sync_issue(github, repository, report, run_url) if repository else ""
     if published:
@@ -1190,7 +1305,15 @@ def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
 def main(argv: list[str] | None = None) -> int:
     """Converge one account or the whole estate, or join what a matrix of jobs reported."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", help="the toolkit revision to render at; default: main")
+    parser.add_argument("--channel", default=DEFAULT_CHANNEL,
+                        help="the channel this pass holds the estate to; its tag names the"
+                             " target revision (default: " + DEFAULT_CHANNEL + ")")
+    parser.add_argument("--target", default=None,
+                        help="a revision this run expects the channel to name; refused when the"
+                             " channel names another one")
+    parser.add_argument("--resolve-channel", default=None, metavar="NAME",
+                        help="print the commit channel NAME names and exit, so a caller can check"
+                             " that revision out before rendering from it")
     parser.add_argument("--accounts", default=",".join(ACCOUNTS),
                         help="comma-separated organisations and user accounts to read")
     parser.add_argument("--only", default="",
@@ -1239,22 +1362,29 @@ def main(argv: list[str] | None = None) -> int:
             # workflow hands it whatever it collected, including an empty list.
             return summarise(reports, github, arguments.repository, arguments.run_url, expected,
                              arguments.matrix_result)
-        target = resolve_target(github, arguments.target)
+        if arguments.resolve_channel:
+            # Exactly one value on stdout: this mode exists for a caller that has to
+            # know the revision before it can check it out.
+            print(resolve_channel(github, arguments.resolve_channel))
+            return 0
+        channel = channel_name(arguments.channel)
+        target = resolve_target(github, channel, arguments.target)
         key = signing_key(required=not arguments.no_push)
         identity = identity_of(github, arguments.committer_name, arguments.committer_email)
         accounts = tuple(name.strip() for name in arguments.accounts.split(",") if name.strip())
         # The scratch clones are this process's own; nothing outside it names them.
         work_root = Path(tempfile.mkdtemp(prefix="converge-"))
         only = {name.strip() for name in arguments.only.split(",") if name.strip()} or None
-        report = wave(github, accounts, target, work_root, token, identity, key,
-                      arguments.verify_clean, not arguments.no_push, arguments.run_url, only)
+        report = wave(github, accounts, target, channel, work_root, token, identity,
+                      key, arguments.verify_clean, not arguments.no_push, arguments.run_url, only)
         publish_summary(report_markdown(report, arguments.run_url))
         if arguments.report_name:
             report_path(arguments.report_name).write_text(
                 json.dumps(report, indent=2) + "\n", encoding="utf-8")
         attention = attention_of(report["trees"])
-        print("Converged at " + target + ": " + ", ".join(
-            key_name + " " + str(value) for key_name, value in sorted(counts(report["trees"]).items())))
+        print("Converged at " + target + " on " + CHANNEL_PREFIX + channel + ": " +
+              ", ".join(key_name + " " + str(value)
+                        for key_name, value in sorted(counts(report["trees"]).items())))
         if attention and not arguments.record_only:
             return 1
         return 0
