@@ -20,6 +20,41 @@ def python(code):
     return [sys.executable, "-c", code]
 
 
+class PumpExitStatusTests(unittest.TestCase):
+    """A stage that exits while the last bytes move is still a failure.
+
+    The loop's own status check runs before each drain, so an exit that lands
+    during the final one is invisible to it - and the loop then ends with the
+    selector empty and every child reaped. Measured on 2026-12-18: 3 of 200 direct
+    runs of a two-stage pipeline whose first stage exited 7 reported
+    `passed: true` with `returncodes: [7, 0]`, which is a false green on a
+    release-recovery gate.
+    """
+
+    def test_a_nonzero_exit_that_lands_after_the_last_drain_is_not_a_pass(self):
+        class Selector:
+            def __init__(self):
+                self.maps = [[object()]]
+
+            def get_map(self):
+                return self.maps.pop() if self.maps else []
+
+            def select(self, _timeout):
+                return []
+
+        process = SimpleNamespace(pid=12345, returncode=None)
+        output = SimpleNamespace(stream=SimpleNamespace(fileno=lambda: 0), reserve=0)
+        # None while the loop is running, then the code the stage really exited
+        # with once the drain has happened.
+        statuses = iter([None, 7, 7])
+        with patch.object(pipeline, "disk_gate"), \
+                patch.object(pipeline, "child_status",
+                             side_effect=lambda _process: next(statuses)):
+            with self.assertRaisesRegex(ValueError, "nonzero exit"):
+                pipeline.pump(Selector(), [process], output, SimpleNamespace(),
+                              time.monotonic() + 5)
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
