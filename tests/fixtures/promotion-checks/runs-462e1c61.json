@@ -1,0 +1,27 @@
+{
+  "note": "The workflow identity the gate reads: a check run's provenance is the run behind its details_url.",
+  "runs": {
+    "50276805270": {
+      "event": "push",
+      "id": 50276805270,
+      "name": "Release push \u00b7 462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "path": ".github/workflows/release-pipeline.yml",
+      "workflow_id": 451294779
+    },
+    "50276827563": {
+      "event": "workflow_dispatch",
+      "id": 50276827563,
+      "name": "Toolkit pin convergence",
+      "path": ".github/workflows/toolkit-pin-converge.yml",
+      "workflow_id": 458458052
+    },
+    "50279329162": {
+      "event": "workflow_dispatch",
+      "id": 50279329162,
+      "name": "Channel promote",
+      "path": ".github/workflows/channel-promote.yml",
+      "workflow_id": 451294792
+    }
+  },
+  "source": "gh api repos/victron-venus/venus-os-ci-toolkit/actions/runs/<id> for every run the recorded check runs came from"
+}

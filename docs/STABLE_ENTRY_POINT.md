@@ -145,11 +145,15 @@ must be able to bypass the tag ruleset. The environment holds no required review
 promotion needs no approval: the workflow refuses to run when that ruleset or that
 environment does not exist, so it cannot create a channel it cannot protect. It also refuses
 a commit that is not on `main`, whose check runs are not all
-successful and completed — the promotion's own check runs apart, because the run doing the
-reading is still in progress and a refusal would disqualify its own target — whose commit
-statuses are not clean, whose `SOURCE_VERSION` carries
+successful and completed, whose commit statuses are not clean, whose `SOURCE_VERSION` carries
 a preview suffix when promoting `stable`, or whose `channels/<channel>.json` does not name
-that version. Two dispatches for one channel are serialised by `concurrency`.
+that version. Two check-run exclusions are deliberate, each named with its reason in
+`scripts/check_promotion_checks.py`: this workflow's own check runs, because the run doing
+the reading is still in progress and a refusal would disqualify its own target, and
+`toolkit-pin-converge.yml`'s, because a convergence wave states the condition of the consumer
+estate at whatever revision it was dispatched from rather than verifying that commit. Every
+other workflow's check runs are conditions, and a refusal names each offending check. Two
+dispatches for one channel are serialised by `concurrency`.
 
 **The tagger check is advisory.** `trusted_taggers` compares `%(taggername)`, a field the
 pusher chooses when it creates the tag; git does not authenticate it. An empty list is

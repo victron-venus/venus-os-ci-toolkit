@@ -2,10 +2,13 @@
 #
 # Manual dispatch, behind the `channel-release` environment, with a token whose account can
 # bypass the `refs/tags/channel/*` ruleset. That environment has no required reviewer, so a
-# promotion needs no approval: the gates below are what decide it. The check-run gate ignores
-# this workflow's own check runs — the one doing the reading is still in progress, and a
-# refusal would otherwise leave a failed "Promote <channel>" run that disqualifies its own
-# target commit forever. The first step
+# promotion needs no approval: the gates below are what decide it. The check-run gate keeps
+# every check run as a condition except those from a workflow that does not verify the commit
+# it is attached to: this workflow's own runs (the one doing the reading is still in progress,
+# and a refusal would leave a failed "Promote <channel>" run that disqualifies its own target
+# commit forever) and the convergence wave, which states the condition of the consumer estate
+# at whatever revision it was dispatched from. `scripts/check_promotion_checks.py` holds that
+# decision and names each excluded workflow with its reason. The first step
 # refuses to run when the ruleset or the environment does not exist, so this workflow cannot
 # create a channel it cannot protect. Every refusal below is a refusal to move the payload
 # consumers execute.
@@ -115,41 +118,10 @@ jobs:
           REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
-          total=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?per_page=1" --jq '.total_count')
-          if [ "${total:-0}" -lt 1 ]; then
-            echo "::error::$REVISION has no check runs; an unverified commit cannot be promoted" >&2
-            exit 1
-          fi
-          # The promotion's own check runs are not evidence about the commit. This job's check
-          # run is still in progress while the gate reads the list, and a refused promotion
-          # leaves a failed "Promote <channel>" check run on the commit it targeted, which
-          # would disqualify that commit permanently and force every retry onto a new commit.
-          # Skip the check runs of this workflow's runs and its own job name; every other check
-          # run and every commit status still counts.
-          export promotion_job promotion_suites
-          promotion_job="Promote ${CHANNEL}"
-          promotion_suites=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/channel-promote.yml/runs?per_page=100" \
-            --jq '.workflow_runs[].check_suite_id | tostring' | tr '\n' ' ')
-          failing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?per_page=100" \
-            --jq '[.check_runs[]
-              | select(.name != env.promotion_job)
-              | select(((.check_suite.id // 0) | tostring) as $suite
-                  | (env.promotion_suites | split(" ") | index($suite)) == null)
-              | select(.status != "completed"
-                  or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))]
-              | length' \
-            | awk '{total += $1} END {print total + 0}')
-          if [ "$failing" != "0" ]; then
-            echo "::error::$failing check run(s) at $REVISION are not successful and completed" >&2
-            exit 1
-          fi
-          bad_statuses=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$REVISION/statuses?per_page=100" \
-            --jq '[.[] | select(.state != "success")] | length' | awk '{total += $1} END {print total + 0}')
-          if [ "$bad_statuses" != "0" ]; then
-            echo "::error::$bad_statuses commit status(es) at $REVISION are not successful" >&2
-            exit 1
-          fi
-          echo "check runs: $total at $REVISION, this workflow's own runs excluded; commit statuses: clean"
+          # The decision lives in the script so it is testable from recorded payloads. It
+          # keeps every check run as a condition except those from a workflow that does not
+          # verify this commit, each named with why, and it names every check that refuses.
+          python3 scripts/check_promotion_checks.py
 
       - name: Move the annotated channel tag
         env:
