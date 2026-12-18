@@ -243,6 +243,27 @@ class ChangeScopeMigrationTests(unittest.TestCase):
                     self.render()
                 self.assertEqual(before, {p: (self.root / p).read_bytes() for p in originals})
 
+    def test_a_gate_proof_is_replaced_only_in_a_generation_the_table_names(self):
+        stored = yaml.load(
+            (self.root / migration.QUALITY).read_text(), Loader=yaml.BaseLoader
+        )["jobs"]["gate"]["steps"][-1]["run"]
+        rendered = generator.quality(self.policy)["jobs"]["gate"]["steps"][-1]["run"]
+        # Both the render this change writes and the one the consumer already
+        # carries are ours to replace; the migration must not be stuck at one.
+        self.assertTrue(migration.known_gate_proof(rendered))
+        self.assertTrue(migration.known_gate_proof(stored))
+        foreign = stored.replace(
+            "for name, value in results.items():", "for name in results:"
+        )
+        self.assertNotIn(foreign, (stored, rendered))
+        self.assertFalse(migration.known_gate_proof(foreign))
+        self.mutate(
+            migration.QUALITY,
+            lambda x: x["jobs"]["gate"]["steps"][-1].update({"run": foreign}),
+        )
+        with self.assertRaisesRegex(ValueError, "Unknown gate proof command"):
+            self.render()
+
     def test_unknown_classifier_and_missing_policy_are_not_silently_accepted(self):
         source = (self.root / migration.CLASSIFIER).read_text()
         self.write(migration.CLASSIFIER, source + "\n# Local customization\n")

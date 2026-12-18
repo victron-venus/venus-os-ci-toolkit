@@ -652,13 +652,27 @@ def automatic_push_admission(policy, prepare):
         prepare["steps"].append(release_push_scope.receipt_step(UPLOAD))
 
 
-def quality_gate_script(expected, always):
-    """Accept only the exact intentional skips authorized by a successful scope job."""
+def quality_gate_script(jobs, always):
+    """Accept only the exact intentional skips authorized by a successful scope job.
+
+    The gate names the jobs each validator waits on because GitHub reports a
+    validator that a failed dependency skipped in the same state as one a policy
+    skipped: with only the results table, one failed prerequisite is reported as a
+    failure of every job behind it. The table lets the gate count that skip
+    against the job that stopped it and leave an unexplained skip a failure.
+    """
+    prerequisites = {
+        name: (job["needs"],)
+        if isinstance(job.get("needs"), str)
+        else tuple(job.get("needs", []))
+        for name, job in sorted(jobs.items())
+    }
     return (
         "python3 - <<'PY'\nimport json, os\n"
         "results = json.loads(os.environ['RESULTS'])\n"
-        f"expected = {sorted(expected)!r}\nalways = {sorted(always)!r}\n"
-        "if set(results) != set(expected):\n"
+        f"expected = {sorted(jobs)!r}\nalways = {sorted(always)!r}\n"
+        f"prerequisites = {prerequisites!r}\n"
+        "if set(results) != set(expected) or set(prerequisites) != set(expected):\n"
         "    raise SystemExit('Validation job inventory differs')\n"
         "scope = results['scope']\noutputs = scope.get('outputs', {})\n"
         "run = outputs.get('run')\n"
@@ -666,11 +680,22 @@ def quality_gate_script(expected, always):
         "    raise SystemExit('Change scope did not succeed')\n"
         "if run == 'false' and outputs.get('reason') != 'documentation-only':\n"
         "    raise SystemExit('Unproven documentation-only scope')\n"
-        "failed = {}\nfor name, value in results.items():\n"
+        "failed, not_started = {}, {}\n"
+        "for name, waited_on in prerequisites.items():\n"
+        "    result = results[name]['result']\n"
         "    wanted = 'success' if run == 'true' or name in always else 'skipped'\n"
-        "    if value['result'] != wanted:\n"
-        "        failed[name] = {'actual': value['result'], 'expected': wanted}\n"
-        "if failed:\n    raise SystemExit(f'Validation did not pass: {failed}')\n"
+        "    if result == wanted:\n        continue\n"
+        "    blockers = [job for job in waited_on if results[job]['result'] != 'success']\n"
+        "    if result == 'skipped' and blockers:\n"
+        "        not_started[name] = blockers[0]\n"
+        "    else:\n"
+        "        failed[name] = {'actual': result, 'expected': wanted}\n"
+        "if failed:\n"
+        "    message = f'Validation did not pass: {failed}'\n"
+        "    if not_started:\n"
+        "        message += (f'; never started behind a prerequisite that did not "
+        "succeed: {not_started}')\n"
+        "    raise SystemExit(message)\n"
         "print('Documentation-only: required checks passed; build checks skipped.' "
         "if run == 'false' else 'All validation workflows passed.')\nPY\n"
     )

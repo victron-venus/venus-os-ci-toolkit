@@ -182,7 +182,8 @@ jobs:
           results = json.loads(os.environ['RESULTS'])
           expected = ['check-0', 'check-1', 'check-2', 'check-3', 'release-contracts', 'scope', 'workflow-contracts']
           always = ['check-0', 'check-1', 'scope', 'workflow-contracts']
-          if set(results) != set(expected):
+          prerequisites = {'check-0': ('scope', 'workflow-contracts'), 'check-1': ('scope', 'workflow-contracts'), 'check-2': ('scope', 'workflow-contracts'), 'check-3': ('scope', 'workflow-contracts'), 'release-contracts': ('scope',), 'scope': (), 'workflow-contracts': ('scope',)}
+          if set(results) != set(expected) or set(prerequisites) != set(expected):
               raise SystemExit('Validation job inventory differs')
           scope = results['scope']
           outputs = scope.get('outputs', {})
@@ -191,12 +192,21 @@ jobs:
               raise SystemExit('Change scope did not succeed')
           if run == 'false' and outputs.get('reason') != 'documentation-only':
               raise SystemExit('Unproven documentation-only scope')
-          failed = {}
-          for name, value in results.items():
+          failed, not_started = {}, {}
+          for name, waited_on in prerequisites.items():
+              result = results[name]['result']
               wanted = 'success' if run == 'true' or name in always else 'skipped'
-              if value['result'] != wanted:
-                  failed[name] = {'actual': value['result'], 'expected': wanted}
+              if result == wanted:
+                  continue
+              blockers = [job for job in waited_on if results[job]['result'] != 'success']
+              if result == 'skipped' and blockers:
+                  not_started[name] = blockers[0]
+              else:
+                  failed[name] = {'actual': result, 'expected': wanted}
           if failed:
-              raise SystemExit(f'Validation did not pass: {failed}')
+              message = f'Validation did not pass: {failed}'
+              if not_started:
+                  message += (f'; never started behind a prerequisite that did not succeed: {not_started}')
+              raise SystemExit(message)
           print('Documentation-only: required checks passed; build checks skipped.' if run == 'false' else 'All validation workflows passed.')
           PY
