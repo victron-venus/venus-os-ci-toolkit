@@ -18,16 +18,31 @@ the promotion the wave is blocked by, so the gate required a precondition only t
 thing it gates could create.
 
 So a check run is a condition of the promotion unless the workflow that produced
-it does not speak about the commit it is attached to. `EXCLUDED_WORKFLOWS` names
-those workflows with a reason each, and the identity is read from the run behind
-the check run's `details_url` - never from a job name, which a workflow chooses
-and may change. Everything else still refuses: another workflow's failed,
-cancelled or queued check run, a check run from an app that is not Actions, and
-every commit status that is not `success`. A provenance the gate cannot read is
+it does not speak about the commit it is attached to. `WORKFLOW_CLASSIFICATION`
+classifies every workflow the repository carries as a **payload** check - it builds,
+tests, scans, lints or validates the tree at this commit - or as **not payload**,
+with a reason each, because it observes the estate: the runner levers, the consumer
+trees, the pull-request bookkeeping, the spending. The identity is read from the run
+behind the check run's `details_url` - never from a job name, which a workflow
+chooses and may change - and the run itself is classified, so a renamed job or a new
+matrix leg inherits its workflow's classification.
+
+A workflow the table does not name is a **payload** check: the gate refuses on it,
+and says in its own output that it is unclassified, so a workflow added since this
+table was written can block a promotion but can never be silently excluded from
+one. The table is held to the directory by the test suite, and the gate reads the
+`.github/workflows/` listing at the revision being promoted - not a remembered list -
+so the run states the workflows the commit actually carries.
+
+Everything else still refuses: another workflow's failed, cancelled or queued check
+run, a check run from an app that is not Actions, a workflow list it could not read,
+and every commit status that is not `success`. A provenance the gate cannot read is
 not an exclusion either, so an unreadable check run refuses.
 
 A count is not actionable, so a refusal names each offending check with its status
-and conclusion, and a pass names what it was told not to look at.
+and conclusion, and states how many it refused and how many it excluded from how
+many workflows; excluded runs are named with the reason they were excluded, on a
+refusal as well as on a pass.
 
 Two things keep a caller's string from deciding what this gate asks for. Every
 value interpolated into an API path is matched against the shape of that path
@@ -47,29 +62,307 @@ import json
 import os
 import re
 import sys
+import typing
 import urllib.error
 import urllib.request
 
-# The workflows whose check runs are not verification of the commit they are
-# attached to. Identity is the workflow file that produced the run, so a renamed
-# job or a new matrix leg stays covered and a same-named job in another workflow
-# does not.
-EXCLUDED_WORKFLOWS = {
-    ".github/workflows/channel-promote.yml": (
-        "the promotion's own check runs are not evidence about the commit: the run "
-        "reading this list is still in progress, and a refused promotion leaves a "
-        "failed 'Promote <channel>' check run on the commit it aimed at, which would "
-        "disqualify that commit permanently and force every retry onto a new commit"
+PAYLOAD = "payload"
+NOT_PAYLOAD = "not payload"
+
+
+class Classification(typing.NamedTuple):
+    """What a workflow's check runs are about, and why it is classified that way."""
+
+    kind: str
+    reason: str
+
+
+# Every workflow this repository carries, classified. A workflow whose check runs
+# verify the payload being promoted - it builds, tests, scans, lints or validates
+# the tree at that commit - is `PAYLOAD`. A workflow whose check runs observe the
+# estate instead - the runner levers, the consumer trees, other repositories' heads,
+# the spending, the pull-request bookkeeping - is `NOT_PAYLOAD`, and is not a
+# condition of a promotion. Identity is the workflow file that produced the run, so a
+# renamed job or a new matrix leg inherits its workflow's classification and a
+# same-named job in another workflow does not.
+#
+# A workflow this table does not name is `PAYLOAD`, and the gate says so in its own
+# output rather than excluding it. `test_channel_promote_gates` holds the table to
+# the `.github/workflows/` directory, so a new workflow arrives as a red suite rather
+# than as a check run nobody classified.
+WORKFLOW_CLASSIFICATION = {
+    ".github/workflows/auto-approve-reusable.yml": Classification(
+        PAYLOAD,
+        "the approval logic auto-approve.yml calls; its jobs report under the "
+        "caller's run, so it attaches no check run of its own",
     ),
-    ".github/workflows/toolkit-pin-converge.yml": (
+    ".github/workflows/auto-approve.yml": Classification(
+        PAYLOAD,
+        "records the approval a pull request's own green checks justify; it attaches "
+        "to a pull request's head and never to a commit on main, so it can only ever "
+        "be a statement about that head's payload",
+    ),
+    ".github/workflows/auto-merge-prs.yml": Classification(
+        NOT_PAYLOAD,
+        "the auto-merge automation arms and reports merges across dependency pull "
+        "requests - it reads the estate's merge bookkeeping and attaches to whatever "
+        "commit its trigger fired from, so its run is a merge it attempted rather "
+        "than a verification of this commit",
+    ),
+    ".github/workflows/auto-merge.yml": Classification(
+        NOT_PAYLOAD,
+        "the auto-merge job asks GitHub to merge a pull request and reports whether "
+        "the request was accepted; a run of it is a merge attempted on another head, "
+        "not an assertion about this commit",
+    ),
+    ".github/workflows/behind-head-updater.yml": Classification(
+        NOT_PAYLOAD,
+        "the behind-head updater advances pull-request heads that fell behind main - "
+        "it reads mergeable state across the estate and attaches to whatever commit "
+        "its schedule or its event fired from, so its run reports on pull requests "
+        "rather than verifying this commit",
+    ),
+    ".github/workflows/change-scope.yml": Classification(
+        PAYLOAD,
+        "the reusable classifier that tells a caller which paths a commit changed, "
+        "and so how much of the payload a caller verifies; its jobs report under the "
+        "caller's run",
+    ),
+    ".github/workflows/channel-guard.yml": Classification(
+        PAYLOAD,
+        "re-verifies every channel tag against the commit it names and fails when "
+        "they disagree - a run on main reports whether the payload a channel serves "
+        "is the one its tags claim",
+    ),
+    ".github/workflows/channel-promote.yml": Classification(
+        NOT_PAYLOAD,
+        "the promotion's own check runs are not evidence about the commit: the run "
+        "reading this table is still in progress, and a refused promotion leaves a "
+        "failed 'Promote <channel>' check run on the commit it aimed at, which would "
+        "disqualify that commit permanently and force every retry onto a new commit",
+    ),
+    ".github/workflows/ci.yml": Classification(
+        PAYLOAD,
+        "the reusable CodeQL analysis of the tree at the checked-out revision; its "
+        "jobs report under the caller's run",
+    ),
+    ".github/workflows/coderabbit-autofix-reusable.yml": Classification(
+        PAYLOAD,
+        "the request logic coderabbit-autofix.yml calls; its jobs report under the "
+        "caller's run, so it attaches no check run of its own",
+    ),
+    ".github/workflows/coderabbit-autofix.yml": Classification(
+        PAYLOAD,
+        "requests a review bot's autofix on a pull request and reports whether the "
+        "request was made; it attaches to a pull request's head and never to a "
+        "commit on main",
+    ),
+    ".github/workflows/coderabbit-review-reusable.yml": Classification(
+        PAYLOAD,
+        "the review-request logic coderabbit-review.yml calls; its jobs report under "
+        "the caller's run, so it attaches no check run of its own",
+    ),
+    ".github/workflows/coderabbit-review.yml": Classification(
+        PAYLOAD,
+        "requests a review bot's review of a pull request and reports whether the "
+        "request was made; it attaches to a pull request's head and never to a "
+        "commit on main",
+    ),
+    ".github/workflows/contract-tests.yml": Classification(
+        PAYLOAD,
+        "asserts the workflow, action, tool and consumer contracts this tree ships",
+    ),
+    ".github/workflows/coverage-upload.yml": Classification(
+        PAYLOAD,
+        "preserves the coverage the caller's suite measured of this tree; its jobs "
+        "report under the caller's run",
+    ),
+    ".github/workflows/disposition-expiry.yml": Classification(
+        PAYLOAD,
+        "closes review deadlines on pull requests; it attaches to a pull request's "
+        "head and never to a commit on main",
+    ),
+    ".github/workflows/docker-build.yml": Classification(
+        PAYLOAD,
+        "a retired entry point that fails closed, so any run of it says the tree was "
+        "not migrated to its successor",
+    ),
+    ".github/workflows/docs-check.yml": Classification(
+        PAYLOAD,
+        "validates the documentation and the links this tree carries",
+    ),
+    ".github/workflows/entry.yml": Classification(
+        PAYLOAD,
+        "resolves and verifies the payload a consumer's entry point executes",
+    ),
+    ".github/workflows/esp-web-installer.yml": Classification(
+        PAYLOAD,
+        "builds the ESP web installer from the firmware sources in this tree",
+    ),
+    ".github/workflows/fuzz.yml": Classification(
+        PAYLOAD,
+        "fuzzes the release candidate this tree produces",
+    ),
+    ".github/workflows/go-ci.yml": Classification(
+        PAYLOAD,
+        "builds and tests the Go code in this tree",
+    ),
+    ".github/workflows/gvisor-vfs-candidate.yml": Classification(
+        PAYLOAD,
+        "builds and checks a reviewed gVisor VFS candidate from this tree's sources",
+    ),
+    ".github/workflows/nightly.yml": Classification(
+        PAYLOAD,
+        "a retired entry point that fails closed, so any run of it says the tree was "
+        "not migrated to its successor",
+    ),
+    ".github/workflows/oci-builder-qualification.yml": Classification(
+        PAYLOAD,
+        "builds and qualifies the native OCI builder image this tree's sources "
+        "produce",
+    ),
+    ".github/workflows/oci-tool-qualification.yml": Classification(
+        PAYLOAD,
+        "qualifies the OCI tool sources this tree carries, natively and in a "
+        "reviewed disposable runtime",
+    ),
+    ".github/workflows/oci-tool-staging.yml": Classification(
+        PAYLOAD,
+        "stages the qualified bytes this tree's tool sources produced and verifies "
+        "they are the original ones",
+    ),
+    ".github/workflows/python-action-tests.yml": Classification(
+        PAYLOAD,
+        "runs the Python actions this repository publishes on the platforms it names",
+    ),
+    ".github/workflows/python-ci.yml": Classification(
+        PAYLOAD,
+        "the reusable Python build and test suite over this tree",
+    ),
+    ".github/workflows/quality-gate.yml": Classification(
+        PAYLOAD,
+        "runs this repository's validation suite and its CI gate over the tree at "
+        "the checked-out revision",
+    ),
+    ".github/workflows/red-audit.yml": Classification(
+        NOT_PAYLOAD,
+        "the red audit reads the open reds across every repository and default "
+        "branch and names each as the tree's or the environment's, so its run states "
+        "the condition of other heads rather than this commit's payload",
+    ),
+    ".github/workflows/release-build.yml": Classification(
+        PAYLOAD,
+        "builds the source assets a channel tag publishes - the build/package check "
+        "a promotion of this tree must wait for",
+    ),
+    ".github/workflows/release-pipeline.yml": Classification(
+        PAYLOAD,
+        "the release qualification itself: change scope, quality gate, checks, "
+        "build, release gate, candidate, stable, final and fuzz over this tree",
+    ),
+    ".github/workflows/release.yml": Classification(
+        PAYLOAD,
+        "a retired entry point that fails closed, so any run of it says the tree was "
+        "not migrated to its successor",
+    ),
+    ".github/workflows/renovate.yml": Classification(
+        PAYLOAD,
+        "opens dependency update pull requests from a schedule or a dispatch; it "
+        "edits this tree's dependencies rather than verifying the commit, so it stays "
+        "a condition - a dispatch from a main commit attaches to that commit, and "
+        "nothing it reads is an observation of the estate",
+    ),
+    ".github/workflows/review-policy-reusable.yml": Classification(
+        PAYLOAD,
+        "evaluates a pull request's reviews and labels against the review policy; "
+        "its jobs report under the caller's run",
+    ),
+    ".github/workflows/runner-budget.yml": Classification(
+        NOT_PAYLOAD,
+        "the runner-budget publisher reads this month's job records for the whole "
+        "estate and writes the tier levers - 22,708 runs on its last complete pass - "
+        "so its run states what the estate has spent, takes as long as that read "
+        "takes, and says nothing about this commit",
+    ),
+    ".github/workflows/runner-image-artifacts.yml": Classification(
+        PAYLOAD,
+        "builds the nondeployable runner image artifacts this tree's sources define",
+    ),
+    ".github/workflows/runner-ladder.yml": Classification(
+        PAYLOAD,
+        "places the caller's payload suite on a runner tier and reports which tier "
+        "ran it; its jobs report under the caller's run",
+    ),
+    ".github/workflows/runner-smoke.yml": Classification(
+        PAYLOAD,
+        "proves the pool the calling job landed on, which is a statement about that "
+        "run's infrastructure; its jobs report under the caller's run",
+    ),
+    ".github/workflows/runner-tier-proof.yml": Classification(
+        PAYLOAD,
+        "proves that a placement on the given labels runs the suite and that the "
+        "ladder hands it to a tier behind a refusal - it exercises this tree, and a "
+        "push to main attaches its run to main's head",
+    ),
+    ".github/workflows/rust-ci.yml": Classification(
+        PAYLOAD,
+        "builds and tests the Rust and frontend code in this tree",
+    ),
+    ".github/workflows/security-required.yml": Classification(
+        PAYLOAD,
+        "the full-source security scan a consumer's required check runs over this tree",
+    ),
+    ".github/workflows/security-scan.yml": Classification(
+        PAYLOAD,
+        "the reusable CodeQL analysis, Trivy scan and dependency review over this tree",
+    ),
+    ".github/workflows/stuck-queue-closer.yml": Classification(
+        PAYLOAD,
+        "closes the queue the caller's own run left behind, so it states whether that "
+        "run's verification of this tree could settle; its jobs report under the "
+        "caller's run",
+    ),
+    ".github/workflows/terraform-ci.yml": Classification(
+        PAYLOAD,
+        "plans and validates the Terraform roots in this tree",
+    ),
+    ".github/workflows/toolkit-drift.yml": Classification(
+        PAYLOAD,
+        "asserts that this tree's vendored release files match the recorded toolkit "
+        "revision",
+    ),
+    ".github/workflows/toolkit-pin-converge.yml": Classification(
+        NOT_PAYLOAD,
         "a convergence run reports which consumer trees could not be rendered and at "
         "which revision, and by design attaches to whatever commit the wave was "
         "dispatched from - pushed, cancelled, or dispatched by hand from another "
         "revision - so it states the condition of the consumer estate rather than "
-        "verifying this commit's payload"
+        "verifying this commit's payload",
+    ),
+    ".github/workflows/typescript-ci.yml": Classification(
+        PAYLOAD,
+        "builds, tests and browser-qualifies the TypeScript this tree ships",
+    ),
+    ".github/workflows/vendor-update.yml": Classification(
+        PAYLOAD,
+        "re-asserts a vendored file against the recorded toolkit revision, so it "
+        "verifies this tree's vendored bytes",
     ),
 }
 OWN_WORKFLOW = ".github/workflows/channel-promote.yml"
+WORKFLOW_DIRECTORY = ".github/workflows"
+
+
+def classification(workflow):
+    """`PAYLOAD`, `NOT_PAYLOAD`, or None for a workflow the table does not name."""
+    entry = WORKFLOW_CLASSIFICATION.get(workflow or "")
+    return entry.kind if entry else None
+
+
+def reason_for(workflow):
+    """Why a workflow is not a condition of a promotion; refused here if it is one."""
+    entry = WORKFLOW_CLASSIFICATION.get(workflow or "")
+    return entry.reason if entry else ""
 
 # The API the promotion's own token already governs. Actions spells it in the
 # environment, so a promotion on another GitHub instance reads that one.
@@ -149,7 +442,8 @@ def decide(check_runs, commit_statuses, workflow_of, own_job):
 
     `workflow_of` maps a check run to the workflow file that produced it, or None
     when that provenance is not readable; an unreadable provenance is not an
-    exclusion, so the gate still refuses on the check run itself.
+    exclusion, so the gate still refuses on the check run itself. A workflow the
+    table does not name is a payload check, so an unsettled run of it refuses.
     """
     refusals = []
     exclusions = []
@@ -169,7 +463,7 @@ def decide(check_runs, commit_statuses, workflow_of, own_job):
         if not refused(check):
             continue
         workflow = workflow_of(check)
-        if workflow in EXCLUDED_WORKFLOWS:
+        if classification(workflow) == NOT_PAYLOAD:
             exclusions.append((check, workflow))
         else:
             refusals.append(check)
@@ -278,7 +572,52 @@ def read(repository, revision):
     return check_runs, stated, statuses
 
 
-def report(check_runs, stated, refusals, exclusions, statuses, revision):
+def workflows_at(repository, revision):
+    """The workflows the promoted commit carries, read from that commit's own tree.
+
+    The list the gate classifies has to be the one the commit carries, not one
+    remembered here: a workflow added after this table was written then shows up in
+    the run's own output instead of being classified by nobody, and a listing this
+    gate could not read is a refusal rather than an empty classification.
+    """
+    repository = checked_repository(repository)
+    revision = checked_revision(revision)
+    entries = [
+        entry
+        for page in api(f"repos/{repository}/contents/{WORKFLOW_DIRECTORY}"
+                        f"?ref={revision}&per_page=100") or []
+        for entry in page or []
+    ]
+    paths = sorted(
+        (entry.get("path") or "")
+        for entry in entries
+        if (entry.get("type") or "") == "file"
+        and (entry.get("path") or "").startswith(WORKFLOW_DIRECTORY + "/")
+        and (entry.get("path") or "").endswith((".yml", ".yaml"))
+    )
+    if not paths:
+        raise RuntimeError(
+            f"read no workflow file from {WORKFLOW_DIRECTORY} at {revision}; a commit "
+            "whose workflow list cannot be read cannot be classified")
+    return paths
+
+
+def state_workflows(workflows, revision):
+    """Say what the commit carries, and name anything the table could not classify."""
+    kinds = [classification(workflow) for workflow in workflows]
+    unclassified = [workflow for workflow, kind in zip(workflows, kinds) if kind is None]
+    print(
+        f"workflows at {revision}: {len(workflows)} ({kinds.count(PAYLOAD)} payload, "
+        f"{kinds.count(NOT_PAYLOAD)} not payload, {len(unclassified)} unclassified)"
+    )
+    for workflow in unclassified:
+        print(
+            f"::warning::{workflow} at {revision} is not in WORKFLOW_CLASSIFICATION, so "
+            "it is a payload check by default and an unsettled run of it refuses"
+        )
+
+
+def report(check_runs, stated, refusals, exclusions, statuses, revision, workflows=None):
     """Print the verdict; the only lines a reader needs are the ones this writes."""
     if len(check_runs) != stated:
         print(
@@ -287,6 +626,11 @@ def report(check_runs, stated, refusals, exclusions, statuses, revision):
             file=sys.stderr,
         )
         return 1
+    if workflows is not None:
+        state_workflows(workflows, revision)
+    excluded = {}
+    for check, workflow in exclusions:
+        excluded.setdefault(workflow, []).append(check)
     failed = 0
     if refusals:
         failed = 1
@@ -297,6 +641,11 @@ def report(check_runs, stated, refusals, exclusions, statuses, revision):
         )
         for check in refusals:
             print(f"  {check.get('name')}: {status_text(check)}", file=sys.stderr)
+        print(
+            f"::error::{len(refusals)} check run(s) refused, {len(exclusions)} excluded "
+            f"from {len(excluded)} workflow(s)",
+            file=sys.stderr,
+        )
     if statuses:
         failed = 1
         print(
@@ -305,23 +654,20 @@ def report(check_runs, stated, refusals, exclusions, statuses, revision):
         )
         for status in statuses:
             print(f"  {status.get('context')}: {status.get('state')}", file=sys.stderr)
+    if exclusions:
+        print(
+            f"excluded {len(exclusions)} check run(s) from {len(excluded)} workflow(s) "
+            "that do not verify this commit:"
+        )
+        for workflow, checks in excluded.items():
+            print(f"  {workflow}: {reason_for(workflow)}")
+            for check in checks:
+                print(f"    {check.get('name')}: {status_text(check)}")
     if failed:
         return 1
     print(f"check runs: {len(check_runs)} at {revision}, commit statuses: clean")
     if not exclusions:
         print("excluded: none - every check run was a condition of this promotion")
-        return 0
-    workflows = {}
-    for check, workflow in exclusions:
-        workflows.setdefault(workflow, []).append(check)
-    print(
-        f"excluded {len(exclusions)} check run(s) from {len(workflows)} workflow(s) "
-        "that do not verify this commit:"
-    )
-    for workflow, checks in workflows.items():
-        print(f"  {workflow}: {EXCLUDED_WORKFLOWS[workflow]}")
-        for check in checks:
-            print(f"    {check.get('name')}: {status_text(check)}")
     return 0
 
 
@@ -352,9 +698,14 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 1
+    try:
+        workflows = workflows_at(repository, revision)
+    except RuntimeError as unreadable:
+        print(f"::error::{unreadable}", file=sys.stderr)
+        return 1
     refusals, exclusions, failing = decide(
         check_runs, statuses, Provenance(repository), f"Promote {arguments.channel}")
-    return report(check_runs, stated, refusals, exclusions, failing, revision)
+    return report(check_runs, stated, refusals, exclusions, failing, revision, workflows)
 
 
 if __name__ == "__main__":

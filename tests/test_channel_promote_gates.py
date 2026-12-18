@@ -7,6 +7,13 @@ payloads recorded from the commit a cancelled convergence run disqualified
 than restated here. The unit contracts below drive the same decision directly and
 pin the cases the recorded payload does not cover: a queued check, a failed check
 from another workflow, a check published by an app that is not Actions.
+
+The exclusion is a classification, not a list of workflows to ignore: every workflow
+is a payload check unless the table says it observes the estate instead, and a
+workflow the table does not name is a payload check the run names as unclassified.
+The contracts below pin both directions - what an unsettled payload check does, what
+an unsettled observation does not do, and that the commit's own workflow list is what
+the gate reads.
 """
 
 from __future__ import annotations
@@ -31,12 +38,29 @@ sys.path.insert(0, str(ROOT))
 
 from scripts import check_promotion_checks as gate  # noqa: E402
 
-WORKFLOW = ROOT / ".github" / "workflows" / "channel-promote.yml"
+WORKFLOWS = ROOT / ".github" / "workflows"
+WORKFLOW = WORKFLOWS / "channel-promote.yml"
 STEP = "Refuse a commit whose checks are not all successful"
 RECORDED = ROOT / "tests" / "fixtures" / "promotion-checks"
 INCIDENT = "462e1c61b45b612233cd15238dba9d8b6d3131aa"
 CONVERGE = ".github/workflows/toolkit-pin-converge.yml"
 RELEASE = ".github/workflows/release-pipeline.yml"
+RELEASE_BUILD = ".github/workflows/release-build.yml"
+BUDGET = ".github/workflows/runner-budget.yml"
+BEHIND = ".github/workflows/behind-head-updater.yml"
+RED_AUDIT = ".github/workflows/red-audit.yml"
+AUTO_MERGE = ".github/workflows/auto-merge.yml"
+AUTO_MERGE_PRS = ".github/workflows/auto-merge-prs.yml"
+UNCLASSIFIED = ".github/workflows/added-after-the-table-was-written.yml"
+
+
+def carried_workflows():
+    """The workflow files this repository carries, as the contents API lists them."""
+    return [
+        {"path": f".github/workflows/{path.name}", "name": path.name, "type": "file"}
+        for path in sorted(WORKFLOWS.iterdir())
+        if path.suffix in (".yml", ".yaml")
+    ]
 
 class RecordedApi(http.server.BaseHTTPRequestHandler):
     """The recorded payloads, served at the paths the gate reads.
@@ -64,6 +88,10 @@ class RecordedApi(http.server.BaseHTTPRequestHandler):
                 link = (f'<http://{self.headers["Host"]}{url.path}'
                         f'?per_page=100&page={page + 1}>; rel="next"')
             status = 200
+        elif url.path.endswith("/contents/.github/workflows"):
+            listed = bundle.get("contents")
+            payload = {"message": "not recorded: " + url.path} if listed is None else listed
+            status = 404 if listed is None else 200
         elif url.path.endswith("/statuses"):
             payload, status = bundle["statuses"], 200
         elif run and bundle["runs"].get(run.group(1)) is not None:
@@ -102,6 +130,7 @@ def incident_bundle(**overrides):
         "check_runs": recorded("checks-462e1c61.json")["check_runs"],
         "statuses": recorded("statuses-462e1c61.json")["statuses"],
         "runs": recorded("runs-462e1c61.json")["runs"],
+        "contents": carried_workflows(),
     }
     bundle.update(overrides)
     return bundle
@@ -145,13 +174,13 @@ def verdict(check_runs, statuses=(), runs=None, own_job="Promote stable"):
     return refusals, exclusions, failing
 
 
-def rendered(check_runs, statuses=(), runs=None, own_job="Promote stable"):
+def rendered(check_runs, statuses=(), runs=None, own_job="Promote stable", workflows=None):
     """The gate's own output for a decision, so the test reads what a reader reads."""
     refusals, exclusions, failing = verdict(check_runs, statuses, runs, own_job)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = gate.report(check_runs, len(check_runs), refusals, exclusions, failing,
-                           INCIDENT)
+                           INCIDENT, workflows)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -272,6 +301,120 @@ class PromotionDecisionTests(unittest.TestCase):
         script = step_script()
         self.assertIn("scripts/check_promotion_checks.py", script)
         self.assertNotIn("gh api", script)
+
+
+class PayloadClassificationTests(unittest.TestCase):
+    """A check run is a condition only when it verifies the payload being promoted.
+
+    A month-long measurement of the estate holds `Measure this month's allowance` in
+    progress for as long as the month's job records take, and on 2026-12-18 it refused
+    the promotion of the main commit it was attached to while `build / package`, which
+    does verify that commit, was still running. The contracts below separate the two.
+    """
+
+    def test_an_unsettled_payload_check_refuses_and_is_named(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("build / package", status="in_progress", conclusion=None, run=2)],
+            runs={1: RELEASE, 2: RELEASE_BUILD})
+        self.assertEqual(code, 1, out)
+        self.assertIn("build / package: in_progress", err)
+
+    def test_an_unsettled_measurement_of_the_estate_is_excluded_and_does_not_refuse(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("Measure this month's allowance", status="in_progress",
+                       conclusion=None, run=2)],
+            runs={1: RELEASE, 2: BUDGET})
+        self.assertEqual(code, 0, err)
+        self.assertIn("Measure this month's allowance: in_progress", out)
+        self.assertIn(BUDGET, out)
+        self.assertIn("excluded 1 check run(s) from 1 workflow(s)", out)
+
+    def test_a_workflow_the_table_does_not_name_is_a_payload_check(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("Something new", status="in_progress", conclusion=None, run=2)],
+            runs={1: RELEASE, 2: UNCLASSIFIED})
+        self.assertEqual(code, 1, out)
+        self.assertIn("Something new: in_progress", err)
+
+    def test_a_failure_in_an_observing_workflow_does_not_refuse(self):
+        for workflow, name in ((BUDGET, "Measure this month's allowance"),
+                               (BEHIND, "Advance stranded heads"),
+                               (RED_AUDIT, "Read the open reds"),
+                               (AUTO_MERGE, "Auto Merge"),
+                               (AUTO_MERGE_PRS, "Auto Merge PRs"),
+                               (CONVERGE, "Converge summary")):
+            with self.subTest(workflow=workflow):
+                code, out, err = rendered(
+                    [check_run("Quality gate", run=1),
+                     check_run(name, conclusion="failure", run=2)],
+                    runs={1: RELEASE, 2: workflow})
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"{name}: completed/failure", out)
+
+    def test_a_failure_in_a_payload_workflow_refuses_with_its_name(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("build / package", conclusion="failure", run=2)],
+            runs={1: RELEASE, 2: RELEASE_BUILD})
+        self.assertEqual(code, 1, out)
+        self.assertIn("build / package: completed/failure", err)
+
+    def test_a_refusal_counts_what_it_read_and_what_it_ignored(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("build / package", status="in_progress", conclusion=None, run=2),
+             check_run("Measure this month's allowance", status="in_progress",
+                       conclusion=None, run=3),
+             check_run("Advance stranded heads", conclusion="failure", run=4)],
+            runs={1: RELEASE, 2: RELEASE_BUILD, 3: BUDGET, 4: BEHIND})
+        self.assertEqual(code, 1, out)
+        self.assertIn("1 check run(s) refused, 2 excluded from 2 workflow(s)", err)
+        self.assertIn("excluded 2 check run(s) from 2 workflow(s)", out)
+        self.assertIn("Measure this month's allowance: in_progress", out)
+        self.assertIn(BUDGET, out)
+        self.assertIn(BEHIND, out)
+
+    def test_a_pass_states_the_classification_it_read(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("Advance stranded heads", conclusion="failure", run=2)],
+            runs={1: RELEASE, 2: BEHIND},
+            workflows=[RELEASE, BEHIND])
+        self.assertEqual(code, 0, err)
+        self.assertIn(
+            f"workflows at {INCIDENT}: 2 (1 payload, 1 not payload, 0 unclassified)", out)
+
+    def test_a_workflow_the_commit_carries_but_the_table_does_not_name_is_named(self):
+        """An unknown workflow is never silently excluded, and the run says which."""
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1)], runs={1: RELEASE},
+            workflows=[RELEASE, UNCLASSIFIED])
+        self.assertEqual(code, 0, err)
+        self.assertIn("::warning::" + UNCLASSIFIED, out)
+        self.assertIn("payload check by default", out)
+        self.assertIn("1 payload, 0 not payload, 1 unclassified", out)
+
+    def test_the_table_classifies_every_workflow_this_repository_carries(self):
+        """The table is the remembered list, so the suite holds it to the directory."""
+        carried = {entry["path"] for entry in carried_workflows()}
+        self.assertEqual(set(gate.WORKFLOW_CLASSIFICATION), carried)
+        for workflow, entry in gate.WORKFLOW_CLASSIFICATION.items():
+            with self.subTest(workflow=workflow):
+                self.assertIn(entry.kind, (gate.PAYLOAD, gate.NOT_PAYLOAD))
+                self.assertGreater(len(entry.reason.split()), 4)
+
+    def test_the_observing_workflows_are_the_ones_that_read_the_estate(self):
+        observing = {workflow for workflow, entry in gate.WORKFLOW_CLASSIFICATION.items()
+                     if entry.kind == gate.NOT_PAYLOAD}
+        self.assertEqual(observing, {
+            ".github/workflows/channel-promote.yml",
+            CONVERGE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS,
+        })
+        for workflow in (RELEASE, RELEASE_BUILD, ".github/workflows/quality-gate.yml"):
+            self.assertEqual(gate.WORKFLOW_CLASSIFICATION[workflow].kind, gate.PAYLOAD)
 
 
 class RecordedIncidentTests(unittest.TestCase):
@@ -428,6 +571,33 @@ class ShippedGateTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("1 commit status(es) at", completed.stderr)
         self.assertIn("some/check: failure", completed.stderr)
+
+    def test_the_gate_states_the_workflows_the_commit_carries(self):
+        completed = self.run_gate(incident_bundle())
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        carried = len(carried_workflows())
+        self.assertIn(f"workflows at {INCIDENT}: {carried} (", completed.stdout)
+        self.assertIn("0 unclassified", completed.stdout)
+        self.assertNotIn("::warning::", completed.stdout)
+
+    def test_a_workflow_the_commit_added_is_named_as_an_unclassified_payload_check(self):
+        bundle = incident_bundle()
+        bundle["contents"] = bundle["contents"] + [
+            {"path": UNCLASSIFIED, "name": "added-after-the-table-was-written.yml",
+             "type": "file"}]
+        completed = self.run_gate(bundle)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("::warning::" + UNCLASSIFIED, completed.stdout)
+        self.assertIn("1 unclassified", completed.stdout)
+
+    def test_a_workflow_list_it_could_not_read_refuses(self):
+        """A list this gate could not read is not a verdict, and not a silent skip."""
+        bundle = incident_bundle()
+        bundle["contents"] = None
+        completed = self.run_gate(bundle)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn(".github/workflows", completed.stderr)
+        self.assertIn("404", completed.stderr)
 
     def test_a_malformed_repository_is_refused_by_name_before_any_call(self):
         completed = self.run_gate(incident_bundle(),
