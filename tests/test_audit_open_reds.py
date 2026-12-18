@@ -14,6 +14,8 @@ itself.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -362,24 +364,44 @@ class ReportPathTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     """The pass states its own refusals instead of returning a green exit code."""
 
+    def refusal(self, arguments):
+        """Run the pass with its refusal contained, and return the annotation it wrote.
+
+        A refusal is stated as a workflow command on stderr, and the runner parses
+        those out of whatever the step wrote: a test that asserts a refusal must not
+        hand the run a `::error::` annotation of its own fabrication.
+        """
+        printed = io.StringIO()
+        with contextlib.redirect_stderr(printed), contextlib.redirect_stdout(printed):
+            code = audit.main(arguments)
+        return code, printed.getvalue()
+
     def test_no_token_is_a_named_refusal_not_a_pass(self):
         saved = {name: os.environ.pop(name, None) for name in audit.TOKEN_NAMES}
         try:
-            self.assertEqual(audit.main(["--accounts", ORG]), 2)
+            code, printed = self.refusal(["--accounts", ORG])
         finally:
             for name, value in saved.items():
                 if value is not None:
                     os.environ[name] = value
+        self.assertEqual(code, 2)
+        self.assertIn("::error title=No token::", printed)
 
     def test_no_account_is_a_named_refusal(self):
-        self.assertEqual(audit.main(["--accounts", ","]), 2)
+        code, printed = self.refusal(["--accounts", ","])
+        self.assertEqual(code, 2)
+        self.assertIn("::error title=No account::", printed)
 
     def test_a_malformed_only_value_is_a_named_refusal(self):
-        self.assertEqual(audit.main(["--accounts", ORG, "--only", "not-a-repository"]), 2)
+        code, printed = self.refusal(["--accounts", ORG, "--only", "not-a-repository"])
+        self.assertEqual(code, 2)
+        self.assertIn("::error title=Bad repository::", printed)
 
     def test_a_negative_limit_is_refused(self):
-        with self.assertRaises(SystemExit):
+        printed = io.StringIO()
+        with contextlib.redirect_stderr(printed), self.assertRaises(SystemExit):
             audit.main(["--accounts", ORG, "--limit", "-1"])
+        self.assertIn("--limit cannot be negative", printed.getvalue())
 
 
 class ReportTests(unittest.TestCase):

@@ -1,5 +1,6 @@
 """Hold the allowance arithmetic and the lever writes to their published rates."""
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -1134,7 +1135,9 @@ class CacheTests(unittest.TestCase):
         out = Path(self.temporary.name) / "cli.json"
         environment = {name: value for name, value in budget.os.environ.items()
                        if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
-        with unittest.mock.patch.dict(budget.os.environ, environment, clear=True):
+        printed = io.StringIO()
+        with unittest.mock.patch.dict(budget.os.environ, environment, clear=True), \
+                contextlib.redirect_stdout(printed):
             self.assertEqual(budget.main(["cache-resume", "--out", str(out),
                                           "--candidate", "ledger branch=%s" % copy]), 0)
         self.assertTrue(out.exists())
