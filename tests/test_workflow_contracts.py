@@ -93,6 +93,38 @@ class WorkflowContractsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the required gate"):
             self.validate()
 
+    def test_a_closing_only_pull_request_workflow_is_not_a_pr_validator(self):
+        """A closing event judges nothing, so it cannot be required of a head.
+
+        `cache-prune.yml` runs on `pull_request: closed` to delete the caches the closed
+        pull request owned. The gate on the merged head is already decided by then, so a
+        workflow on that trigger is an observation of the closing, not a validator — and
+        a list of exceptions would have to be edited by every workflow that ever cleans
+        up after a pull request.
+        """
+        (self.root / ".github/workflows/cache-prune.yml").write_text(
+            yaml.safe_dump({"on": {"pull_request": {"types": ["closed"]}}, "jobs": {}})
+        )
+        self.validate()
+
+    def test_a_pull_request_workflow_that_also_names_closing_is_still_rejected(self):
+        # One opened/synchronize type is enough: the workflow then judges a head.
+        for types in (["closed", "opened"], ["opened", "synchronize"], ["closed", "synchronize"]):
+            with self.subTest(types=types):
+                (self.root / ".github/workflows/mixed.yml").write_text(
+                    yaml.safe_dump({"on": {"pull_request": {"types": types}}, "jobs": {}})
+                )
+                with self.assertRaisesRegex(ValueError, "outside the required gate"):
+                    self.validate()
+
+    def test_a_bare_pull_request_trigger_is_still_a_pr_validator(self):
+        # No types means the default set, which includes opened and synchronize.
+        (self.root / ".github/workflows/bare.yml").write_text(
+            yaml.safe_dump({"on": {"pull_request": {}}, "jobs": {}})
+        )
+        with self.assertRaisesRegex(ValueError, "outside the required gate"):
+            self.validate()
+
     def test_push_admission_marker_outside_prepare_is_rejected(self):
         workflow = {
             "jobs": {
