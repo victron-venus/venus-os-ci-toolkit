@@ -17,6 +17,7 @@ control plane and release process that make up the CI toolkit.
 | --- | --- |
 | [Checks selected by changed files](CHANGE_SCOPE.md) | The single change classifier and the jobs it selects. |
 | [Native auto-merge for protected CI gates](AUTO_MERGE.md) | Reusable `auto-merge.yml` behaviour and its stability requirements. |
+| [The red audit: whose red is this?](RED_AUDIT.md) | Re-reading every open red and naming it as the tree's or the environment's, from the rules, the jobs and the base commit. |
 | [CodeRabbit review requests](CODERABBIT.md) | Advisory CodeRabbit review integration and its pinned caller. |
 | [Review policy with a CodeRabbit quota exception](REVIEW_POLICY.md) | Optional policy that keeps a quota outage from blocking merges. |
 | [The stable entry point: pin the pointer, not the payload](STABLE_ENTRY_POINT.md) | One pinned entry point, a verified channel tag and an allow-list, so a toolkit release needs no consumer commit. |
