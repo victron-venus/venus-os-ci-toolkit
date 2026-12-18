@@ -4,7 +4,7 @@ from contextlib import chdir, redirect_stderr
 import io
 from pathlib import Path
 import shutil
-import subprocess
+import subprocess  # nosec B404: fixed local argv for the reviewed wrapper, shell is never enabled
 import sys
 import tempfile
 import unittest
@@ -36,20 +36,20 @@ class QueueCompatibilityTests(unittest.TestCase):
             self.assertEqual(len(result), len(source))
             self.assertEqual([i for i, c in enumerate(result) if c == "\n"],
                              [i for i, c in enumerate(source) if c == "\n"])
-            expected = yaml.load(source, Loader=yaml.BaseLoader)
+            expected = yaml.load(source, Loader=yaml.BaseLoader)  # nosec B506 - BaseLoader builds strings only, fixture text
             del expected["concurrency"]["queue"]
             if "concurrency" in expected["jobs"]["check"]:
                 del expected["jobs"]["check"]["concurrency"]["queue"]
-            self.assertEqual(yaml.load(result, Loader=yaml.BaseLoader), expected)
+            self.assertEqual(yaml.load(result, Loader=yaml.BaseLoader), expected)  # nosec B506 - BaseLoader strings only
             self.assertEqual(compat.lint_copy(result), result)
 
     def test_flow_mapping_first_middle_last_and_only_queue(self):
         for value in ("{queue: max, group: release}", "{group: release, queue: max, cancel-in-progress: false}",
                       "{group: release, queue: max}", "{queue: single}"):
             source = "concurrency: " + value + "\n"
-            expected = yaml.load(source, Loader=yaml.BaseLoader)
+            expected = yaml.load(source, Loader=yaml.BaseLoader)  # nosec B506 - BaseLoader builds strings only, fixture text
             del expected["concurrency"]["queue"]
-            self.assertEqual(yaml.load(compat.lint_copy(source), Loader=yaml.BaseLoader), expected)
+            self.assertEqual(yaml.load(compat.lint_copy(source), Loader=yaml.BaseLoader), expected)  # nosec B506 - BaseLoader
 
     def test_invalid_or_unverifiable_queue_fails_before_lint(self):
         for source in (WORKFLOW.replace("queue: max", "queue: unknown"),
@@ -98,7 +98,8 @@ class QueueCompatibilityTests(unittest.TestCase):
         path = directory / "workflow.yml"
         source = WORKFLOW.replace("github.ref", "github.not_a_real_property")
         path.write_text(source)
-        result = subprocess.run([sys.executable, str(Path(compat.__file__)), str(path)],
+        result = subprocess.run(  # nosec B603 - this interpreter, this wrapper, no shell
+            [sys.executable, str(Path(compat.__file__)), str(path)],
                                 cwd=root, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"{path}:11:", result.stdout)
