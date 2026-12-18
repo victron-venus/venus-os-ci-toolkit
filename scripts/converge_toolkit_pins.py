@@ -90,6 +90,12 @@ MARKED_SURFACE = ("scripts/*.py", "scripts/*.mjs", "scripts/*.cjs", "scripts/*.j
 # names it and the lock that records it, never the bundle itself.
 BUNDLE_NAME = re.compile(r"toolkit-[\w.-]+?-[0-9a-f]{40}\.ya?ml\Z")
 BRANCH_PREFIX = "ci/render-"
+# The label that asks the estate's own auto-merge path to carry this render. It is the
+# only thing this pass writes that can end in a merge, so it is deliberately the weakest
+# thing it could write: a label. Everything after it belongs to `auto-merge.yml`, which
+# merges nothing until every required context on the head is green, binds the merge to the
+# head it read, and holds no admin bypass.
+MERGE_LABEL = "automerge"
 # The toolkit cuts a release on every push to `main`, so a commit is not a
 # decision: the pin follows the channel that `channel-promote.yml` moved onto a
 # verified commit, and the channel is read at the start of every run and named in
@@ -561,8 +567,11 @@ def pull_body(target: str, channel: str, branch: str, receipts: dict[str, str],
         "No check was weakened: no ignore entry, no `assessed_not_affected`, no",
         "`continue-on-error`, and nothing under `operations/**/revisions/`.",
         "",
-        "This pull request carries no `automerge` label: the toolkit pin is a render,",
-        "and a render is merged by a person who read it.",
+        "This pull request carries the `automerge` label. The render is still the thing a",
+        "reviewer reads, and the label does not merge it: `auto-merge.yml` merges only when",
+        "every required context on this head is green, binds the merge to the head it read,",
+        "and holds no admin bypass. A required context that never starts, a `BEHIND` head or",
+        "a failing check leaves it open and names what it waited for.",
     ]
     if run_url:
         lines += ["", "Opened by the pin converger: " + run_url]
@@ -603,6 +612,24 @@ def commit_verification(github: Api, full_name: str, revision: str) -> tuple[boo
     return None, "the commit read carried commit.verification without a verified verdict"
 
 
+def merge_label(github: Api, full_name: str, number: int) -> tuple[bool | None, str]:
+    """Ask the auto-merge path to carry this render, and say what the API answered.
+
+    The label is the only merge-adjacent thing this pass writes, and a refusal to write it
+    must not fail the wave: the pull request exists either way, a person can merge it, and
+    a render that published is a fact about the tree. So this returns `None` with the
+    platform's own words instead of raising, and the run's report carries it.
+    """
+    status, body, _headers = github.call(
+        "POST", REPOSITORIES + full_name + ISSUES + "/" + str(number) + "/labels",
+        {"labels": [MERGE_LABEL]})
+    if status in (200, 201):
+        return True, ""
+    message = body.get("message") if isinstance(body, dict) else None
+    return None, ("labelling the pull request" + ANSWERED_HTTP + str(status) + ": " +
+                  str(message or "no message"))
+
+
 def publish(github: Api, full_name: str, branch: str, target: str, base: str,
             channel: str, receipts: dict[str, str], changed: list[str], revision: str,
             run_url: str) -> dict:
@@ -626,6 +653,7 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
             raise Refused("opening the pull request" + ANSWERED_HTTP + str(status) + ": " +
                           str((created or {}).get("message") or ""))
         number = created["number"]
+    labelled, label_reason = merge_label(github, full_name, number)
     verified, reason = commit_verification(github, full_name, revision)
     return {
         "pr": number,
@@ -633,6 +661,8 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
         "verified": verified,
         "verification_reason": reason,
         "superseded": superseded,
+        "merge_label": labelled,
+        "merge_label_reason": label_reason,
     }
 
 
