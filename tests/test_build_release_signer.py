@@ -21,8 +21,10 @@ class BuildSignerTests(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load((root / '.github/workflows/contract-tests.yml').read_text())
+        # Either the action itself or the shared wrapper, which is that same action
+        # with one cache policy: the invariant is the compiler, not the path.
         setup = [step for step in workflow['jobs']['release-signer-contract']['steps']
-                 if step.get('uses', '').startswith('actions/setup-go@')]
+                 if step.get('uses', '').startswith(('actions/setup-go@', './actions/setup-go'))]
         self.assertEqual(len(setup), 1)
         self.assertEqual(setup[0]['with']['go-version'], builder.GO_VERSION.removeprefix('go'))
         generated = release_signing_workflow.installer({
