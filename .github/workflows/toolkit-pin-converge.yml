@@ -116,9 +116,17 @@ jobs:
         with:
           egress-policy: audit
 
+      # Full history, because the render proves the pin with it: `--record-revision`
+      # asks `git merge-base --is-ancestor` whether the channel's revision is on
+      # main, and a depth-1 clone answers "no" for a commit whose parents it never
+      # fetched - which on 2026-12-18 refused 76 trees whose pin is a direct
+      # ancestor of main. The pin checkout below stays shallow because this history
+      # is the one the question is asked against; the renderer deepens any checkout
+      # it is given that cannot answer, and reports `unknown` when it cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

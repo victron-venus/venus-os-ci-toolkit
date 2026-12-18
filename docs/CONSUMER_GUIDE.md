@@ -583,6 +583,17 @@ because a single record cannot describe two renders. The read-only check reads
 the same pins and fails with both revisions when the record has fallen behind,
 which is the state 42 repositories were in after their Renovate waves.
 
+The check has three answers, and they are different facts. A revision the default
+branch contains is recorded. A revision it provably does not contain is refused,
+naming the revision and the branch head. A checkout that cannot tell — a clone
+fetched at a depth has no parents to walk, so `git merge-base --is-ancestor`
+answers "no" for a commit whose history it never fetched — is `unknown`: it
+completes its own history with `git fetch --unshallow` and asks GitHub's compare
+API when that is refused, and when neither answers it exits **3** and says the
+commit could not be placed, never that it is not on main. Exit 1 is a refusal; a
+caller that treats both the same will refuse pins that are on the default branch,
+which is how a wave of 76 trees was stopped on 2026-12-18.
+
 The pinned revision must contain `install_release.py --vendored-check`. An older
 pin fails the job with an unknown option, so adopt the workflow together with a
 pin update. The mode is read-only: it compares every consumer with its own full

@@ -1030,6 +1030,22 @@ class RosterAndJoinTests(unittest.TestCase):
         self.assertIn("| unknown: reading the commit answered HTTP 404 |", markdown)
         self.assertIn("| unverified: unverified_email |", markdown)
 
+    def test_a_tree_the_render_could_not_place_is_a_red_of_its_own_kind(self):
+        # It may not be reported as a tree the render could not move - nothing here
+        # says the pin is wrong - and it may not be reported as converged either.
+        verdict, summary, issue, error = self.summary_of([{
+            "repository": "4alvit/example", "state": "unproven",
+            "detail": "install_release.py --record-revision: the recorded revision " + OLD +
+                      " is neither proven on nor proven absent from refs/remotes/origin/main"
+                      " (" + TARGET + "): this is unknown rather than a refusal"}])
+        self.assertEqual(verdict, 1)
+        self.assertIn("Trees whose revision the render could not place on the default branch",
+                      summary)
+        self.assertNotIn("Trees the render could not move", summary)
+        self.assertNotIn("Nothing is drifting", summary)
+        self.assertIn("4alvit/example (unproven)", error)
+        self.assertIn("4alvit/example", issue)
+
     def test_a_clean_wave_with_no_attention_is_still_green(self):
         verdict, summary, _issue, _error = self.summary_of([
             {"repository": "4alvit/example", "state": "at-target", "detail": "clean"}])
@@ -1157,6 +1173,68 @@ class RenderChannelTests(unittest.TestCase):
             with patch.object(converge, "run", side_effect=recorded):
                 converge.verify_only(tree.root, "stable")
         self.assertEqual([call[-2:] for call in calls], [["--render-channel", "stable"]])
+
+
+class UnprovenRecordTests(unittest.TestCase):
+    """The renderer's third answer keeps its own state all the way into the verdict."""
+
+    def recorded(self, code, stderr):
+        def answer(arguments, cwd=None):
+            if "--record-revision" in arguments:
+                return subprocess.CompletedProcess(arguments, code, "", stderr)
+            return subprocess.CompletedProcess(arguments, 0, "Rendered 4 files in .\n", "")
+
+        return answer
+
+    def test_a_renderer_that_could_not_answer_is_not_reported_as_a_refusal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".release-policy.json", POLICY)
+            tree.write(".github/workflows/ci.yml", CALLER)
+            with patch.object(converge, "run", side_effect=self.recorded(
+                    3, "The recorded revision " + OLD + " is neither proven on nor proven"
+                       " absent from refs/remotes/origin/main; this is unknown rather than"
+                       " a refusal\n")):
+                with self.assertRaises(converge.Unproven) as caught:
+                    converge.render_tree(tree.root, "stable")
+        self.assertIn("install_release.py --record-revision", str(caught.exception))
+        self.assertIn("unknown rather than a refusal", str(caught.exception))
+
+    def test_a_refusal_keeps_being_a_refusal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".release-policy.json", POLICY)
+            tree.write(".github/workflows/ci.yml", CALLER)
+            with patch.object(converge, "run", side_effect=self.recorded(
+                    1, "The recorded revision " + OLD + " is not an ancestor of"
+                       " refs/remotes/origin/main; this commit is not on main\n")):
+                with self.assertRaises(converge.Refused) as caught:
+                    converge.render_tree(tree.root, "stable")
+        self.assertNotIsInstance(caught.exception, converge.Unproven)
+        self.assertIn("is not an ancestor", str(caught.exception))
+
+    def test_a_tree_the_render_cannot_place_is_its_own_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            github = FakeApi()
+            with (
+                patch.object(converge, "render_tree",
+                             side_effect=converge.Unproven(
+                                 "install_release.py --record-revision: unknown rather than"
+                                 " a refusal")),
+                patch.object(converge, "commit") as commit,
+                patch.object(converge, "push") as push,
+            ):
+                result = converge.converge_checkout(
+                    github, tree.root, "owner/other", "main", TARGET, "stable", "token",
+                    ("Toolkit pin render", "bot@example.com"), Path("/dev/null"), False,
+                    True, "")
+        self.assertEqual(result["state"], "unproven")
+        self.assertIn("unknown rather than a refusal", result["detail"])
+        commit.assert_not_called()
+        push.assert_not_called()
+        self.assertEqual(github.calls, [])
 
 
 class DeclaredRevisionTests(unittest.TestCase):
