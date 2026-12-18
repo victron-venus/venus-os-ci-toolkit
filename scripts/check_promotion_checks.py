@@ -115,6 +115,13 @@ WORKFLOW_CLASSIFICATION = {
         "the request was accepted; a run of it is a merge attempted on another head, "
         "not an assertion about this commit",
     ),
+    ".github/workflows/cache-prune.yml": Classification(
+        NOT_PAYLOAD,
+        "the cache prune deletes the caches a closed pull request owned — it reads a "
+        "ref scope and the cache service, never the tree, and it attaches to the "
+        "closing event rather than to a commit, so its run says nothing about this "
+        "commit's payload",
+    ),
     ".github/workflows/behind-head-updater.yml": Classification(
         NOT_PAYLOAD,
         "the behind-head updater advances pull-request heads that fell behind main - "
