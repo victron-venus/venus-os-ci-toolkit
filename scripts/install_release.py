@@ -22,6 +22,8 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import yaml
@@ -29,6 +31,7 @@ import yaml
 # Absolute sibling source is shared by the generators and their import-based tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runner_selection import metadata_labels, render_consumer, runner_labels  # pylint: disable=wrong-import-position
+from tls_profile import open_url  # pylint: disable=wrong-import-position
 import release_validation  # pylint: disable=wrong-import-position
 import source_revision  # pylint: disable=wrong-import-position
 import release_fuzz  # pylint: disable=wrong-import-position
@@ -3304,6 +3307,111 @@ def _git(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+class UnprovenRevision(ValueError):
+    """A revision this checkout cannot place on the default branch, either way.
+
+    `git merge-base --is-ancestor` exits 0 for "it is an ancestor" and 1 for "the
+    history does not contain it", but a checkout that was fetched at a depth has no
+    history to walk: it answers 1 for a commit whose parents were never fetched, and
+    128 for an object it does not hold at all. Reporting either as "not an ancestor"
+    states a fact about the clone's depth as a fact about the branch, and on
+    2026-12-18 that refused 76 trees whose pin is a direct ancestor of main. So the
+    answer git could not give is asked again on complete history, then of GitHub's
+    compare API, which has no depth - and nothing either of them proves is this:
+    unknown, never "no".
+    """
+
+
+# The exit status of `--is-ancestor` is the answer, not a yes/no: 1 is "I walked
+# the history and it is not there", and anything else non-zero is "I could not
+# answer" (128 when the object is not in this repository at all).
+NOT_AN_ANCESTOR = 1
+# 3 is this mode's third answer, and a caller that reads only "failed" is the defect
+# it exists for: the revision was neither proven on the default branch nor proven
+# absent from it.
+UNPROVEN_EXIT = 3
+ANSWER_TIMEOUT = 300
+GITHUB_API = "https://api.github.com"
+
+
+def is_shallow(directory: Path) -> bool:
+    """Whether this checkout was fetched at a depth, so its history is truncated."""
+    probe = _git(directory, "rev-parse", "--is-shallow-repository")
+    return probe.returncode == 0 and probe.stdout.strip() == "true"
+
+
+def ancestry_answer(directory: Path, revision: str, ref: str) -> bool | None:
+    """Whether `ref` contains `revision`: True, False, or None when git cannot say."""
+    completed = _git(directory, "merge-base", "--is-ancestor", revision, ref)
+    if completed.returncode == 0:
+        return True
+    if completed.returncode == NOT_AN_ANCESTOR:
+        return False
+    return None
+
+
+def complete_history(directory: Path) -> bool:
+    """Ask the checkout's own remote for the history it is missing, and say whether it came.
+
+    Deepening is how an answer git could not give becomes answerable: a shallow
+    clone has no parents to walk, so `--unshallow` is the repair that makes the
+    question about the branch rather than about the fetch. A public repository
+    needs no credential to be read, and a checkout that refuses to deepen reports
+    the question as unknown rather than answering it.
+    """
+    if not is_shallow(directory):
+        return True
+    try:
+        completed = subprocess.run(  # noqa: S603 - the arguments are literals, never shell text
+            ["git", "-C", str(directory), "fetch", "--quiet", "--no-tags",
+             "--unshallow", "origin"],
+            capture_output=True, text=True, check=False, timeout=ANSWER_TIMEOUT,
+            # A credential prompt has no answer in a wave, and waiting for one is
+            # the refusal this repair exists to avoid: fail in seconds and be unknown.
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0 and not is_shallow(directory)
+
+
+def origin_repository(directory: Path) -> str:
+    """The `owner/name` this checkout's origin names, for a question git cannot answer."""
+    url = _git(directory, "remote", "get-url", "origin").stdout.strip()
+    match = re.search(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$", url)
+    return match.group(1) + "/" + match.group(2) if match else ""
+
+
+def compare_on_default(directory: Path, revision: str, head: str) -> bool | None:
+    """Ask GitHub whether the branch at `head` contains `revision`, when git cannot walk.
+
+    The compare API answers from the object store on the other side, so it has no
+    depth: `ahead` and `identical` mean the branch contains the revision, `behind`
+    and `diverged` mean it does not. Anything else - no network, no repository, an
+    unexpected status - is unknown, and unknown is never read as "no".
+    """
+    repository = origin_repository(directory) or TOOLKIT_REPOSITORY
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    request = urllib.request.Request(
+        GITHUB_API + "/repos/" + repository + "/compare/" +
+        urllib.parse.quote(revision + "..." + head, safe=""),
+        headers={"Accept": "application/vnd.github+json"},
+    )
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    try:
+        with open_url(request, timeout=ANSWER_TIMEOUT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if status in ("ahead", "identical"):
+        return True
+    if status in ("behind", "diverged"):
+        return False
+    return None
+
+
 def default_branch_revision(directory: Path) -> tuple[str, str]:
     """Return the remote-tracking ref of the default branch and the commit it names."""
     for candidate in (
@@ -3331,6 +3439,11 @@ def require_revision_on_default(revision: str, directory: Path) -> None:
     A pin to a commit that only exists on a branch dies at workflow validation
     once the branch is squash-merged: the object is gone, so every rendered
     `uses:` ref points at nothing and the run fails before a job starts.
+
+    Three answers, because two is what stopped the whole estate: an ancestor
+    passes, a revision the branch provably lacks is refused in those words, and a
+    checkout that cannot see - a shallow clone with no history to walk - is
+    unknown, which proves nothing and says exactly that.
     """
     if _git(directory, "rev-parse", "--is-inside-work-tree").returncode != 0:
         raise ValueError(
@@ -3343,18 +3456,50 @@ def require_revision_on_default(revision: str, directory: Path) -> None:
             "Refusing to record " + revision + ": no default branch ref (origin/HEAD, "
             "origin/main or origin/master) is available in this checkout"
         )
+    truncated = is_shallow(directory)
     if _git(directory, "cat-file", "-e", revision + "^{commit}").returncode != 0:
-        raise ValueError(
-            "The recorded revision " + revision + " does not exist in this checkout, "
-            "and " + ref + " is " + head + "; this commit is not on main; record the "
-            "merge commit after it lands"
-        )
-    if _git(directory, "merge-base", "--is-ancestor", revision, ref).returncode != 0:
+        if truncated:
+            truncated = not complete_history(directory)
+        if _git(directory, "cat-file", "-e", revision + "^{commit}").returncode != 0:
+            if truncated:
+                raise UnprovenRevision(
+                    "The recorded revision " + revision + " is not in this checkout, and "
+                    "this checkout's history is shallow, so the commit cannot be placed "
+                    "on " + ref + " (" + head + "); that is unknown, not a refusal: "
+                    "record it again from a full checkout"
+                )
+            raise ValueError(
+                "The recorded revision " + revision + " does not exist in this checkout, "
+                "and " + ref + " is " + head + "; this commit is not on main; record the "
+                "merge commit after it lands"
+            )
+    answer = ancestry_answer(directory, revision, ref)
+    if answer is not True and (answer is None or truncated):
+        # A truncated history answers "no" for every commit it cannot walk to, so
+        # neither its "no" nor its silence is an answer about the branch. Complete
+        # the history and ask again; when that is refused, the answer a history that
+        # stops early gave is discarded rather than reported.
+        if complete_history(directory):
+            answer = ancestry_answer(directory, revision, ref)
+        else:
+            answer = None
+        if answer is None:
+            answer = compare_on_default(directory, revision, head)
+    if answer is True:
+        return
+    if answer is False:
         raise ValueError(
             "The recorded revision " + revision + " is not an ancestor of " + ref +
             " (" + head + "); this commit is not on main; record the merge commit "
             "after it lands"
         )
+    raise UnprovenRevision(
+        "The recorded revision " + revision + " is neither proven on nor proven absent "
+        "from " + ref + " (" + head + "): this checkout cannot answer whether it is an "
+        "ancestor - its history is shallow and could not be completed, and GitHub's "
+        "compare API did not answer - so this is unknown rather than a refusal; record "
+        "it again from a full checkout"
+    )
 
 
 def revision_owner(directory: Path) -> Path:
@@ -4577,7 +4722,12 @@ def compare_or_write(directory: Path, files: dict[str, str], check: bool) -> lis
 
 
 def main():
-    """Render files or fail a read-only check when any generated file has drifted."""
+    """Render files or fail a read-only check when any generated file has drifted.
+
+    Exit 1 is a refusal and exit 3 is the third answer: the check could not tell
+    whether the recorded revision is on the default branch, which is a different
+    fact from the branch not containing it.
+    """
     args = argument_parser().parse_args()
     try:
         if args.renderer is check_vendored and not args.check:
@@ -4605,6 +4755,9 @@ def main():
         print(
             f"{'Verified' if args.check else 'Rendered'} {len(files)} files in {args.directory}"
         )
+    except UnprovenRevision as error:
+        print(error, file=sys.stderr)
+        return UNPROVEN_EXIT
     except (OSError, KeyError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
