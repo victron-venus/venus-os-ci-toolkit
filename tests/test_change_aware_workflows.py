@@ -511,6 +511,50 @@ class GeneratedGateExecution(unittest.TestCase):
                     values[name]["result"] = conclusion
                     self.assert_rejected(values)
 
+    def test_a_skip_behind_a_failed_prerequisite_is_counted_against_it(self):
+        """One failed prerequisite is one failure, not a failure of every job behind it."""
+        values = self.results(full=True)
+        values["workflow-contracts"]["result"] = "failure"
+        for name in ("check-0", "check-2"):
+            values[name]["result"] = "skipped"
+        result = self.run_gate(values)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "'workflow-contracts': {'actual': 'failure', 'expected': 'success'}",
+            result.stderr,
+        )
+        self.assertIn("never started behind a prerequisite that did not succeed", result.stderr)
+        for name in ("check-0", "check-2"):
+            self.assertIn(f"'{name}': 'workflow-contracts'", result.stderr)
+            self.assertNotIn(f"'{name}': {{'actual'", result.stderr)
+
+    def test_a_skip_no_failed_prerequisite_explains_is_a_failure_of_the_job(self):
+        """A skip the results cannot justify stays a failure of the job that skipped."""
+        values = self.results(full=True)
+        values["release-contracts"]["result"] = "skipped"
+        result = self.run_gate(values)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "'release-contracts': {'actual': 'skipped', 'expected': 'success'}",
+            result.stderr,
+        )
+        self.assertNotIn("never started", result.stderr)
+
+    def test_the_gate_names_the_prerequisites_the_rendered_jobs_declare(self):
+        """The gate's skip attribution cannot drift from the workflow's own needs."""
+        start = self.command.index("prerequisites = {")
+        stated = ast.literal_eval(
+            self.command[start + len("prerequisites = ") : self.command.index("\n", start)]
+        )
+        declared = {
+            name: (job["needs"],)
+            if isinstance(job.get("needs"), str)
+            else tuple(job.get("needs", []))
+            for name, job in self.jobs.items()
+            if name != "gate"
+        }
+        self.assertEqual(stated, declared)
+
     def test_required_aggregate_evaluates_every_dependency_after_cancellation(self):
         """A skipped required check must not replace rejection of unfinished CI."""
         for workflow_cancelled in (False, True):

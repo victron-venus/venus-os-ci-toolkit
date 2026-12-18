@@ -32,6 +32,38 @@ PLATFORM_FIELD = "PLATFORM_PATHS"
 CLASSIFIER_FLAG = ' --platform-paths-json "$PLATFORM_PATHS"'
 LEGACY_SCOPE_OUTPUTS = {"run": "${{ steps.scope.outputs.run }}",
                         "reason": "${{ steps.scope.outputs.reason }}"}
+# The proof the gate step is replaced with: the inventory refusal and both scope
+# verdicts a rendered gate carries, which no generation of that render has moved.
+GATE_PROOF_ASSERTIONS = (
+    "raise SystemExit('Validation job inventory differs')",
+    "raise SystemExit('Change scope did not succeed')",
+    "raise SystemExit('Unproven documentation-only scope')",
+)
+# How each generation of the render read the results table, exactly. Replacing a
+# gate proof this migration does not recognize would overwrite a step someone
+# else wrote, so the table stays closed: a generation is added with the render
+# that writes it, never by loosening what counts as proof.
+GATE_PROOF_GENERATIONS = (
+    (
+        "for name, value in results.items():",
+        "failed[name] = {'actual': value['result'], 'expected': wanted}",
+        "raise SystemExit(f'Validation did not pass: {failed}')",
+    ),
+    (
+        "for name, waited_on in prerequisites.items():",
+        "not_started[name] = blockers[0]",
+        "never started behind a prerequisite that did not succeed",
+    ),
+)
+
+
+def known_gate_proof(run):
+    """Whether a gate step states the toolkit's proof, in a generation we replace."""
+    if not isinstance(run, str):
+        return False
+    return all(item in run for item in GATE_PROOF_ASSERTIONS) and any(
+        all(item in run for item in generation) for generation in GATE_PROOF_GENERATIONS
+    )
 
 
 def normalized(value):
@@ -302,7 +334,12 @@ def migrate_quality(editor, policy, generator):
         raise ValueError("Unknown gate-job execution configuration")
     old_steps, new_steps = gate.get("steps", []), expected["jobs"]["gate"]["steps"]
     gate_index = len(old_steps) - 1
-    if gate_index not in {0, 1} or old_steps[gate_index] != new_steps[-1]:
+    if (
+        gate_index not in {0, 1}
+        or old_steps[gate_index].get("name") != new_steps[-1].get("name")
+        or old_steps[gate_index].get("env") != new_steps[-1].get("env")
+        or not known_gate_proof(old_steps[gate_index].get("run"))
+    ):
         raise ValueError("Unknown gate proof command")
     if gate_index == 1 and not old_steps[0].get("uses", "").startswith("step-security/harden-runner@"):
         raise ValueError("Unknown gate preflight")
