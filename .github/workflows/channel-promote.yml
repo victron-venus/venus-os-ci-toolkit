@@ -3,12 +3,15 @@
 # Manual dispatch, behind the `channel-release` environment, with a token whose account can
 # bypass the `refs/tags/channel/*` ruleset. That environment has no required reviewer, so a
 # promotion needs no approval: the gates below are what decide it. The check-run gate keeps
-# every check run as a condition except those from a workflow that does not verify the commit
-# it is attached to: this workflow's own runs (the one doing the reading is still in progress,
-# and a refusal would leave a failed "Promote <channel>" run that disqualifies its own target
-# commit forever) and the convergence wave, which states the condition of the consumer estate
-# at whatever revision it was dispatched from. `scripts/check_promotion_checks.py` holds that
-# decision and names each excluded workflow with its reason. The first step
+# every check run as a condition except those from a workflow that observes the estate instead
+# of verifying the commit it is attached to: this workflow's own runs (the one doing the
+# reading is still in progress, and a refusal would leave a failed "Promote <channel>" run that
+# disqualifies its own target commit forever), the convergence wave, the runner-budget
+# publisher, the behind-head updater, the red audit and the two auto-merge automations.
+# `scripts/check_promotion_checks.py` classifies every workflow the repository carries, with a
+# reason each, treats a workflow it does not name as a payload check, and reads the
+# `.github/workflows/` listing at the revision being promoted rather than a remembered list.
+# The first step
 # refuses to run when the ruleset or the environment does not exist, so this workflow cannot
 # create a channel it cannot protect. Every refusal below is a refusal to move the payload
 # consumers execute.
@@ -119,8 +122,9 @@ jobs:
         run: |
           set -euo pipefail
           # The decision lives in the script so it is testable from recorded payloads. It
-          # keeps every check run as a condition except those from a workflow that does not
-          # verify this commit, each named with why, and it names every check that refuses.
+          # keeps every check run as a condition except those from a workflow classified as
+          # observing the estate, each named with why, it treats a workflow it cannot classify
+          # as a payload check, and it names every check that refuses and every run it excluded.
           python3 scripts/check_promotion_checks.py
 
       - name: Move the annotated channel tag

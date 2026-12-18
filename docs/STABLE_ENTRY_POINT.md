@@ -147,13 +147,19 @@ environment does not exist, so it cannot create a channel it cannot protect. It 
 a commit that is not on `main`, whose check runs are not all
 successful and completed, whose commit statuses are not clean, whose `SOURCE_VERSION` carries
 a preview suffix when promoting `stable`, or whose `channels/<channel>.json` does not name
-that version. Two check-run exclusions are deliberate, each named with its reason in
-`scripts/check_promotion_checks.py`: this workflow's own check runs, because the run doing
-the reading is still in progress and a refusal would disqualify its own target, and
-`toolkit-pin-converge.yml`'s, because a convergence wave states the condition of the consumer
-estate at whatever revision it was dispatched from rather than verifying that commit. Every
-other workflow's check runs are conditions, and a refusal names each offending check. Two
-dispatches for one channel are serialised by `concurrency`.
+that version. A check run is a condition of the promotion only if the workflow that produced
+it verifies the payload being promoted, and `scripts/check_promotion_checks.py` classifies
+every workflow the repository carries, each with its reason: the workflows that build, test,
+scan, lint or validate the tree are payload checks, and the ones that observe the estate
+instead - this workflow's own runs (the one doing the reading is still in progress and a
+refusal would disqualify its own target), the convergence wave, the runner-budget publisher,
+the behind-head updater, the red audit and the two auto-merge automations - are not. A
+workflow the table does not name is a payload check, and the run names it as unclassified, so
+an unknown workflow can block a promotion but never be silently excluded from one. The gate
+reads the `.github/workflows/` listing at the revision being promoted, not a remembered list.
+Every other check run is a condition: a refusal names each offending check and states how many
+it refused and how many it excluded from how many workflows. Two dispatches for one channel
+are serialised by `concurrency`.
 
 **The tagger check is advisory.** `trusted_taggers` compares `%(taggername)`, a field the
 pusher chooses when it creates the tag; git does not authenticate it. An empty list is
