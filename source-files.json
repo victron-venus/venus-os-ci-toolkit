@@ -440,6 +440,7 @@
   "scripts/renovate-uv-preflight.mjs",
   "scripts/renovate_schedule_gate.py",
   "scripts/renovate_toolkit_pin.py",
+  "scripts/restore_runner_budget_cache.sh",
   "scripts/run_nightly.py",
   "scripts/runner_budget.py",
   "scripts/runner_capabilities.py",

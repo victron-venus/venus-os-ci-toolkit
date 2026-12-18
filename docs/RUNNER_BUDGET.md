@@ -214,6 +214,19 @@ GitHub's hourly quota, so the pass is built to make bounded progress and resume.
   sweep after a complete one starts again from the oldest run and picks up
   whatever landed since. The cache is saved after every account, so one account's
   failure no longer discards another's progress.
+- **Two copies of that cache, and the newer one wins.** `actions/cache` is the
+  convenient copy and the fragile one: a repository's cache pool is capped (10 GB
+  by default), eviction deletes by last access date, and this entry — 0.2 MB, read
+  a handful of times a day, in a pool that is 93.6 % Go toolchain — is the first
+  thing a full pool removes. Measured on 2026-12-17: one pass logged
+  `Cache not found for input keys: runner-budget-cache-…` and restarted the month's
+  walk, which costs about a week of coverage at the pass's own ceiling rather than
+  one pass's minutes. The measurement is therefore published to the ledger branch
+  as well (`runner-budget-cache.json`, beside `runner-budget.json`), it is read
+  back with a `git fetch` rather than a REST call — so a refused API window cannot
+  take it away either — and `runner_budget.py cache-resume` keeps whichever copy
+  says it was written later (`written_at`, which is a stamp and never part of the
+  arithmetic). Nothing usable is a cold start, exactly as before.
 - **A count of what is left.** `unread_runs` is the number of this month's runs
   nobody has looked at. `in_flight_runs` counts the ones still running: they are
   re-read every pass and are *not* unread, because treating them as unread is what
