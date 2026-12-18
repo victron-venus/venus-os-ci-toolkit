@@ -5,21 +5,68 @@ inputs:
     description: 'Go version to install'
     required: false
     default: '1.26.12'
+  go-version-file:
+    description: 'A go.mod to read the version from, instead of go-version'
+    required: false
+    default: ''
   golangci-lint-major:
     description: 'golangci-lint config generation (1 or 2)'
     required: false
     default: '1'
+  tools:
+    description: 'Install govulncheck and golangci-lint; false for a job that only needs Go'
+    required: false
+    default: 'true'
 runs:
   using: 'composite'
   steps:
-    - name: Setup Go
+    # The module and build caches are restored on every run and saved only where a
+    # save cannot duplicate. `cache: true` on the setup action cannot express that:
+    # a cache is scoped to the ref that saved it, so a key `main` already holds is
+    # still a miss inside `refs/pull/<n>/merge` and every go job on a pull request
+    # saved a second copy of the same tree. Measured on 2026-12-18: two merged pull
+    # requests held 1 386 MB + 830 MB each, verbatim copies of what `main` carried,
+    # and five closed pull requests held 5 683 MB of a pool capped at 10 GB — where
+    # eviction deletes by last access, so the smallest entry in the repository (the
+    # runner-budget measurement, 0.7 MB) was the first thing a full pool took.
+    - name: Read the module fingerprint
+      id: key
+      shell: bash
+      env:
+        GO_VERSION_INPUT: ${{ inputs.go-version }}
+      # The key names the module files, not the commit: a cache is a superset that
+      # Go fills in, so a key that moves only when `go.sum` moves is restored by
+      # every run in between. Computed here rather than with `hashFiles` so the
+      # shape is one the repository owns and a test can hold it still.
+      run: bash "$GITHUB_ACTION_PATH/cache-key.sh"
+
+    - name: Restore the Go module and build caches
+      id: go-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: go-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.hash }}
+        restore-keys: |
+          go-cache-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Setup Go from a go.mod
+      if: ${{ inputs.go-version-file != '' }}
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version-file: ${{ inputs.go-version-file }}
+        cache: false
+
+    - name: Setup Go from a version
+      if: ${{ inputs.go-version-file == '' }}
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
         go-version: ${{ inputs.go-version }}
-        cache: true
-        cache-dependency-path: '**/go.sum'
+        cache: false
 
     - name: Install common tools
+      if: ${{ inputs.tools == 'true' }}
       shell: bash
       env:
         GOLANGCI_LINT_MAJOR: ${{ inputs.golangci-lint-major }}
@@ -33,3 +80,15 @@ runs:
         esac
         go -C "$GITHUB_ACTION_PATH/tools/govulncheck" install -mod=readonly golang.org/x/vuln/cmd/govulncheck
         go -C "$GITHUB_ACTION_PATH/tools/$lint_module" install -mod=readonly "$lint_package"
+
+    - name: Save the Go module and build caches
+      # Only off a pull request, and only when the restore missed: this is the scope
+      # that duplicated, and an exact hit needs no second copy of itself. A pull
+      # request still restores everything `main` has, so it pays nothing for this.
+      if: ${{ github.event_name != 'pull_request' && steps.go-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: go-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.hash }}

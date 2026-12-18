@@ -227,6 +227,18 @@ GitHub's hourly quota, so the pass is built to make bounded progress and resume.
   take it away either — and `runner_budget.py cache-resume` keeps whichever copy
   says it was written later (`written_at`, which is a stamp and never part of the
   arithmetic). Nothing usable is a cold start, exactly as before.
+- **And the pool stops being filled by pull requests.** A cache is scoped to the
+  ref that saved it, so a key `main` already holds is still a miss inside
+  `refs/pull/<n>/merge`, and `actions/setup-go`'s own cache saved a full duplicate
+  of the module tree on every pull-request run: measured on 2026-12-18, two merged
+  pull requests held 1 386 MB + 830 MB each beside `main`'s identical copies, and
+  five closed pull requests held 5 683 MB of the 10 425 MB pool. The shared wrapper
+  (`actions/setup-go`) now restores on every run and saves only off a pull request
+  and only when the restore missed, keyed by a fingerprint of every `go.sum` in the
+  checkout; `.github/workflows/cache-prune.yml` deletes a closed pull request's
+  copies through `scripts/prune_pull_request_caches.sh` — one ref, by id, only for a
+  closed pull request, bounded, every refusal named. The 10 GB cap is not raised:
+  the pool was duplication, not need.
 - **A count of what is left.** `unread_runs` is the number of this month's runs
   nobody has looked at. `in_flight_runs` counts the ones still running: they are
   re-read every pass and are *not* unread, because treating them as unread is what

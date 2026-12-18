@@ -49,6 +49,7 @@ RELEASE_BUILD = ".github/workflows/release-build.yml"
 BUDGET = ".github/workflows/runner-budget.yml"
 BEHIND = ".github/workflows/behind-head-updater.yml"
 RED_AUDIT = ".github/workflows/red-audit.yml"
+CACHE_PRUNE = ".github/workflows/cache-prune.yml"
 AUTO_MERGE = ".github/workflows/auto-merge.yml"
 AUTO_MERGE_PRS = ".github/workflows/auto-merge-prs.yml"
 UNCLASSIFIED = ".github/workflows/added-after-the-table-was-written.yml"
@@ -411,7 +412,7 @@ class PayloadClassificationTests(unittest.TestCase):
                      if entry.kind == gate.NOT_PAYLOAD}
         self.assertEqual(observing, {
             ".github/workflows/channel-promote.yml",
-            CONVERGE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS,
+            CONVERGE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS, CACHE_PRUNE,
         })
         for workflow in (RELEASE, RELEASE_BUILD, ".github/workflows/quality-gate.yml"):
             self.assertEqual(gate.WORKFLOW_CLASSIFICATION[workflow].kind, gate.PAYLOAD)

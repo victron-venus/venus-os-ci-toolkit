@@ -509,7 +509,7 @@ class InstallReleaseGhTests(unittest.TestCase):
         contracts = yaml.load((ROOT / ".github/workflows/contract-tests.yml").read_text(), Loader=yaml.BaseLoader)
         for job in ("release-gh-contract", "scorecard-contracts"):
             setup = [step for step in contracts["jobs"][job]["steps"]
-                     if step.get("uses", "").startswith("actions/setup-go@")]
+                     if step.get("uses", "").startswith(("actions/setup-go@", "./actions/setup-go"))]
             self.assertEqual(len(setup), 1)
             self.assertEqual(setup[0]["with"]["go-version"], "1.27.5")
         self.assertRegex((ROOT / "tools/scorecard-scan/go.mod").read_text(), r"(?m)^go 1\.27\.5$")
