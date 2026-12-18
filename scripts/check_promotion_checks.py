@@ -88,7 +88,7 @@ RUN_IN_DETAILS_URL = re.compile(r"/actions/runs/(\d+)(?:/|$)")
 # the newline.
 REPOSITORY_SHAPE = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 REVISION_SHAPE = re.compile(r"[0-9a-f]{40}")
-RUN_ID_SHAPE = re.compile(r"[1-9][0-9]*")
+RUN_ID_SHAPE = re.compile(r"[1-9]\d*")
 
 
 class Refusal(ValueError):
