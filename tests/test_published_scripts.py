@@ -97,5 +97,47 @@ class PublishedScriptTests(unittest.TestCase):
         self.assertIn(PROVEN, str(raised.exception))
 
 
+class RetiredFixtureTests(unittest.TestCase):
+    """A file a render stopped publishing is removed from a tree that carried it."""
+
+    KEPT = f"{install_release.FIXTURE_ROOT}/legacy-cli/VERSION"
+    RETIRED = f"{install_release.FIXTURE_ROOT}/legacy-cli/scripts/ci.sh"
+
+    def tree(self, *carried):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for relative in carried:
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(relative + "\n")
+        return directory
+
+    def published(self):
+        return {self.KEPT: self.KEPT + "\n"}
+
+    def test_the_render_removes_a_fixture_file_it_no_longer_publishes(self):
+        directory = self.tree(self.KEPT, self.RETIRED)
+        drift = install_release.compare_or_write(directory, self.published(), check=False)
+        self.assertEqual(drift, [])
+        self.assertFalse((directory / self.RETIRED).exists())
+        self.assertTrue((directory / self.KEPT).is_file())
+
+    def test_the_check_names_it_instead_of_writing(self):
+        directory = self.tree(self.KEPT, self.RETIRED)
+        self.assertEqual(
+            install_release.compare_or_write(directory, self.published(), check=True),
+            [self.RETIRED],
+        )
+        self.assertTrue((directory / self.RETIRED).is_file())
+
+    def test_a_mode_that_publishes_no_fixture_leaves_the_directory_alone(self):
+        """The coverage, runner and scope modes render no fixture, and own none."""
+        directory = self.tree(self.RETIRED)
+        self.assertEqual(
+            install_release.compare_or_write(directory, {PIPELINE: "jobs: {}\n"}, check=False),
+            [],
+        )
+        self.assertTrue((directory / self.RETIRED).is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

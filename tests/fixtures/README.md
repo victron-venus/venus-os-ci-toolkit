@@ -41,16 +41,26 @@ checks, tests and coverage artifacts.
 
 ### `base_reads/legacy-cli/`
 
-A single-source consumer that reads its release base from the planner's command
-line instead of the state layer, which is the shape that passed review on
-2026-12-15 and failed the default branch. `scripts/ci.sh` runs
-`version_plan.py check-base` through a wrapper path and `.github/workflows/ci.yml`
-runs it as `-m version_plan`, and the tree itself is a genuine single-source tree:
+A genuine single-source consumer tree, carried for the base-read contract:
 `python3 scripts/version_plan.py check-base` in it dies on `Committed base source
 must contain strict X.Y.Z` while `python3 scripts/version_state.py check`
-succeeds. `tests/test_check_base_reads.py` copies the fixture, requires
-`scripts/check_base_reads.py` to name both call sites, corrects them, and requires
-the same tree to pass.
+succeeds.
+
+It holds no workflow and no script. This fixture is rendered into every consumer
+under `.github/release-tests/fixtures/`, and a single-source consumer's release
+contracts run `scripts/check_base_reads.py .` over the whole tree the render
+wrote — so a negative example stored here is a finding on every tree that ships
+it, reported at the fixture's own path and line before the suite that proves the
+contract has run.
+
+The two negative examples the contract must catch are therefore written into the
+temporary copy by `tests/test_check_base_reads.py`: `scripts/ci.sh` runs
+`version_plan.py check-base` through a wrapper path and `.github/workflows/ci.yml`
+runs it as `-m version_plan`, the shape that passed review on 2026-12-15 and
+failed the default branch. The test requires `scripts/check_base_reads.py` to name
+both call sites, corrects them, and requires the same tree to pass. A test beside
+it holds this directory to the rule: no file here carries a suffix
+`check_base_reads.py` reads.
 
 ## Updating a standalone consumer
 
