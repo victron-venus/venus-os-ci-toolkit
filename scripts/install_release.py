@@ -133,6 +133,10 @@ RELEASE_PIPELINE_NAME = 'release-pipeline.yml'
 FUZZ_RUNNER_PATH = 'scripts/release_fuzz.py'
 FUZZ_PREFLIGHT_PATH = 'scripts/fuzz_python_preflight.py'
 FUZZ_DOC_PATH = 'docs/rc-fuzzing.md'
+FUZZ_CONTRACT_PATH = 'tests/test_fuzz_preflight_contracts.py'
+FUZZ_CONTRACT_SOURCE = 'templates/fuzz-contracts/test_fuzz_preflight_contracts.py'
+FUZZ_CONTRACT_TEMPLATE_ROOT = 'ROOT = Path(__file__).resolve().parents[2]'
+FUZZ_CONTRACT_CONSUMER_ROOT = 'ROOT = Path(__file__).resolve().parents[1]'
 CONSUMER_WORKFLOW_TEST_PATH = '.github/workflow-tests/test_workflow_yaml_contracts.py'
 WORKFLOW_TEST_PATH = 'tests/test_workflow_yaml_contracts.py'
 TEST_RESOLVED_ROOT = 'ROOT = Path(__file__).resolve().parents[1]'
@@ -2277,7 +2281,23 @@ def automatic_release_files() -> dict[str, str]:
     return files
 
 
-def runtime_release_files(policy: dict) -> dict[str, str]:
+def fuzz_contract_source() -> str:
+    """The consumer fuzz contract at the root depth a consumer's tests/ directory has."""
+    return (ROOT / FUZZ_CONTRACT_SOURCE).read_text().replace(
+        FUZZ_CONTRACT_TEMPLATE_ROOT, FUZZ_CONTRACT_CONSUMER_ROOT
+    )
+
+
+def fuzz_contract_adopted(directory: Path) -> bool:
+    """Only a tree that already carries this contract gets it refreshed.
+
+    The contract is a consumer suite file rather than a runtime script, so a tree
+    that never adopted it keeps its own test inventory untouched.
+    """
+    return (directory / FUZZ_CONTRACT_PATH).is_file()
+
+
+def runtime_release_files(directory: Path, policy: dict) -> dict[str, str]:
     """Copy the fixed release runtime, plus closed-build and fuzz support."""
     files = {
         path: (ROOT / path).read_text()
@@ -2298,6 +2318,8 @@ def runtime_release_files(policy: dict) -> dict[str, str]:
         files[FUZZ_RUNNER_PATH] = (ROOT / FUZZ_RUNNER_PATH).read_text()
         files[FUZZ_PREFLIGHT_PATH] = (ROOT / FUZZ_PREFLIGHT_PATH).read_text()
         files[FUZZ_DOC_PATH] = (ROOT / FUZZ_DOC_PATH).read_text()
+        if fuzz_contract_adopted(directory):
+            files[FUZZ_CONTRACT_PATH] = fuzz_contract_source()
     return files
 
 
@@ -2551,7 +2573,7 @@ def release_files(directory: Path, policy: dict) -> dict[str, str]:
         files.update(automatic_release_files())
     if policy.get("versioning"):
         files.update(attempt_scoped_build_adapters(directory, policy))
-    files.update(runtime_release_files(policy))
+    files.update(runtime_release_files(directory, policy))
     if release_validation.channel_workflows(policy) is not None:
         files[WORKFLOWS + "/" + release_validation.WORKFLOW] = dump_gate(
             release_quality(policy, directory))
@@ -2840,6 +2862,8 @@ def render_fuzz(directory: Path) -> dict[str, str]:
     files = {name: (ROOT / name).read_text() for name in (
         FUZZ_RUNNER_PATH, FUZZ_PREFLIGHT_PATH,
         WORKFLOW_CONTRACTS_PATH, CONTRACT_REQUIREMENTS, FUZZ_DOC_PATH)}
+    if fuzz_contract_adopted(directory):
+        files[FUZZ_CONTRACT_PATH] = fuzz_contract_source()
     names = [RELEASE_PIPELINE_NAME]
     if data["language"] == "python":
         names += [QUALITY_GATE_NAME]
