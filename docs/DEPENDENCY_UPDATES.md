@@ -151,7 +151,9 @@ The pin is owned by `toolkit-pin-converge.yml`, which runs
    checkout is not, because a render records the revision it was taken from;
 2. enumerates the accounts **by reading them** - never from a list - with two
    independent readings (each owner's own listing and the token's affiliations),
-   and reports a repository the roster names that no reading returned;
+   and reports a repository the roster names, **in the accounts this pass reads**,
+   that no reading returned; a repository one reading answered HTTP 200 for is
+   reported as unlisted by the listing rather than as one nothing could see;
 3. reads each tree's pins through the renderer's own readers, and leaves a tree
    that already names the target alone (re-rendering it to prove it is its own
    render when verification is on);
@@ -184,7 +186,9 @@ token cannot read is a failure with its HTTP status, never a skip. Commits are
 signed with the same dedicated SSH key described below (`RENOVATE_SIGNING_KEY`,
 registered on `4alvit`), because these repositories require signed commits and an
 unsigned branch would look like a successful wave while being unmergeable: a
-branch whose commit GitHub reports as unverified is a failure with its reason.
+branch whose commit GitHub reports as unverified, in `commit.verification` of the
+commit read, is a failure with its reason - and a verdict this pass could not read
+is reported as unknown, with the push it made, never as unverified.
 
 `scripts/renovate_toolkit_pin.py` remains in the tree as the refusal it always
 was - it names the two revisions a half-moved branch carries - but nothing runs
