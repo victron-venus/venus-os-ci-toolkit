@@ -812,6 +812,54 @@ class RosterAndJoinTests(unittest.TestCase):
         self.assertIn("Nothing is drifting", summary)
 
 
+class PushRefusalTests(unittest.TestCase):
+    """A tree this credential cannot push to is a consumer only if it says so itself."""
+
+    def wave(self, revisions):
+        github = FakeApi({
+            ("GET", "/orgs/4alvit/repos"): (200, [
+                {"full_name": "4alvit/pull-only", "default_branch": "main",
+                 "permissions": {"push": False}}]),
+            ("GET", "/orgs/4alvit"): (200, {"login": "4alvit"}),
+            ("GET", "/user/repos"): (200, []),
+        })
+        with (
+            patch.object(converge, "ROSTER", "no-such-roster.json"),
+            patch.object(converge, "remote_stated_revisions", return_value=revisions),
+            patch.object(converge, "converge_tree") as converge_tree,
+        ):
+            report = converge.wave(github, ("4alvit",), TARGET,
+                                   Path(tempfile.gettempdir()), "token", ("n", "e@x"), None,
+                                   False, False, "")
+        tree = next(row for row in report["trees"] if row["repository"] == "4alvit/pull-only")
+        return tree, converge_tree, report
+
+    def test_a_tree_that_names_no_revision_is_not_a_consumer_and_not_a_red(self):
+        tree, converge_tree, report = self.wave(set())
+        self.assertEqual(tree["state"], "no-toolkit-pin")
+        self.assertIn("not a consumer", tree["detail"])
+        self.assertIn("cannot push here", tree["detail"])
+        converge_tree.assert_not_called()
+        self.assertEqual(converge.failures_of(report["trees"]), [])
+        self.assertEqual(converge.counts(report["trees"])["no-toolkit-pin"], 1)
+
+    def test_a_tree_that_names_a_revision_is_a_consumer_this_wave_cannot_move(self):
+        tree, _converge_tree, report = self.wave({OLD})
+        self.assertEqual(tree["state"], "failed")
+        self.assertIn(OLD, tree["detail"])
+        self.assertIn("cannot push here", tree["detail"])
+        self.assertEqual([row["repository"] for row in converge.failures_of(report["trees"])],
+                         ["4alvit/pull-only"])
+
+    def test_a_tree_that_could_not_be_read_stays_red(self):
+        # Unreadable is not the same as needing nothing: a clone this pass could not
+        # make says nothing about whether the tree is a consumer.
+        tree, _converge_tree, report = self.wave(None)
+        self.assertEqual(tree["state"], "failed")
+        self.assertIn("could not be read", tree["detail"])
+        self.assertEqual(len(converge.failures_of(report["trees"])), 1)
+
+
 class CensusTests(unittest.TestCase):
     def test_a_user_account_is_read_through_both_readings(self):
         github = FakeApi({
