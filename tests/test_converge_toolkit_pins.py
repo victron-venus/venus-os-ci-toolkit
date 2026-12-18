@@ -762,6 +762,14 @@ class ChannelTargetTests(unittest.TestCase):
                                                                "must name a channel"):
                 converge.resolve_target(FakeApi(), bad)
 
+    def test_the_channel_that_reaches_a_command_line_is_the_published_one(self):
+        # The name is selected from the channels this toolkit publishes, so a
+        # caller's string never reaches a git ref or a renderer's argv itself.
+        self.assertEqual(converge.channel_name("stable"), "stable")
+        for bad in ("Stable", "stable ", "channel/stable", "", "../stable", "beta\n"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(converge.Refused, "publishes"):
+                converge.channel_name(bad)
+
 
 class TargetTests(unittest.TestCase):
 

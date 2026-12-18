@@ -97,8 +97,13 @@ BRANCH_PREFIX = "ci/render-"
 # consumer's `uses:` reference cannot follow a moving ref.
 CHANNEL_PREFIX = "channel/"
 DEFAULT_CHANNEL = "stable"
-CHANNEL_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
+# The channels this toolkit publishes (`channels/<name>.json`), which is also the
+# set `channel-promote.yml` offers. A channel name reaches a git ref, a pull
+# request body and a renderer's command line, so it is chosen from this set and
+# never passed through.
+CHANNEL_NAMES = ("stable", "beta", "prototype")
 GIT_TAGS = "/git/tags/"
+ANSWERED_HTTP = " answered HTTP "
 ISSUE_MARKER = "<!-- toolkit-pin-converge -->"
 ISSUE_TITLE = "Toolkit pin convergence: trees the render could not move"
 SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
@@ -585,7 +590,7 @@ def commit_verification(github: Api, full_name: str, revision: str) -> tuple[boo
     """
     status, body, _headers = github.call("GET", REPOSITORIES + full_name + "/commits/" + revision)
     if status != 200 or not isinstance(body, dict):
-        return None, "reading the commit answered HTTP " + str(status)
+        return None, "reading the commit" + ANSWERED_HTTP + str(status)
     commit = body.get("commit")
     verification = commit.get("verification") if isinstance(commit, dict) else None
     if not isinstance(verification, dict):
@@ -606,7 +611,7 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
     head = urllib.parse.quote(full_name.split("/")[0] + ":" + branch, safe="")
     status, existing = github.paged(REPOSITORIES + full_name + "/pulls?state=open&head=" + head)
     if status != 200:
-        raise Refused("reading the open pull requests answered HTTP " + str(status))
+        raise Refused("reading the open pull requests" + ANSWERED_HTTP + str(status))
     body = pull_body(target, channel, branch, receipts, changed, run_url)
     title = "ci: render the toolkit pin at " + target[:8]
     if existing:
@@ -618,7 +623,7 @@ def publish(github: Api, full_name: str, branch: str, target: str, base: str,
             "POST", REPOSITORIES + full_name + "/pulls",
             {"title": title, "head": branch, "base": base, "body": body})
         if status not in (200, 201):
-            raise Refused("opening the pull request answered HTTP " + str(status) + ": " +
+            raise Refused("opening the pull request" + ANSWERED_HTTP + str(status) + ": " +
                           str((created or {}).get("message") or ""))
         number = created["number"]
     verified, reason = commit_verification(github, full_name, revision)
@@ -718,7 +723,7 @@ def roster_problems(github: Api, found: dict[str, dict],
             "repository": full_name,
             "state": "failed",
             "detail": "Named by " + ROSTER + " but returned by no reading: GET /repos/" +
-                      full_name + " answered HTTP " + str(status),
+                      full_name + ANSWERED_HTTP + str(status),
         })
     return rows
 
@@ -856,7 +861,7 @@ def wave(github: Api, accounts: tuple[str, ...], target: str, channel: str, work
             continue
         rows.append({"repository": decision["account"], "state": "failed",
                      "detail": "This credential cannot read " + decision["account"] +
-                               ": the listing answered HTTP " + str(decision["status"])})
+                               ": the listing" + ANSWERED_HTTP + str(decision["status"])})
     for full_name in sorted(found):
         row = found[full_name]
         if only is not None and full_name not in only:
@@ -1080,6 +1085,20 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
     return "closed " + ", ".join("#" + str(issue["number"]) for issue in existing)
 
 
+def channel_name(requested: str) -> str:
+    """The channel this pass names, chosen from the set the toolkit publishes.
+
+    A name that is not one of them is refused in its own words rather than passed
+    on to a git ref or a command line: `refs/tags/channel/` is a tag namespace, and
+    a name is not a channel because it looks like one.
+    """
+    for name in CHANNEL_NAMES:
+        if name == requested:
+            return name
+    raise Refused("--channel must name a channel this toolkit publishes (" +
+                  ", ".join(CHANNEL_NAMES) + "), not " + repr(requested))
+
+
 def resolve_channel(github: Api, channel: str) -> str:
     """The commit a channel tag names, read at the start of the run.
 
@@ -1092,9 +1111,7 @@ def resolve_channel(github: Api, channel: str) -> str:
     estate should hold. Neither is "nothing to do", and only the first says the
     channel is absent rather than unread.
     """
-    if not CHANNEL_NAME.match(channel):
-        raise Refused("--channel must name a channel such as `stable`, not " + repr(channel))
-    name = CHANNEL_PREFIX + channel
+    name = CHANNEL_PREFIX + channel_name(channel)
     status, body, _headers = github.call(
         "GET", REPOSITORIES + TOOLKIT + "/git/ref/tags/" + name)
     if status == 404:
@@ -1102,7 +1119,7 @@ def resolve_channel(github: Api, channel: str) -> str:
                       " there, so this pass will not render the estate at a revision no"
                       " promotion named")
     if status != 200 or not isinstance(body, dict):
-        raise Refused("reading " + name + " answered HTTP " + str(status) +
+        raise Refused("reading " + name + ANSWERED_HTTP + str(status) +
                       ", so this pass cannot say which revision the channel holds")
     target = (body.get("object") or {}).get("sha") or ""
     kind = (body.get("object") or {}).get("type")
@@ -1110,8 +1127,8 @@ def resolve_channel(github: Api, channel: str) -> str:
         status, annotation, _headers = github.call(
             "GET", REPOSITORIES + TOOLKIT + GIT_TAGS + target)
         if status != 200 or not isinstance(annotation, dict):
-            raise Refused("reading the annotation of " + name + " answered HTTP " +
-                          str(status) + ", so this pass cannot say which commit it names")
+            raise Refused("reading the annotation of " + name + ANSWERED_HTTP + str(status) +
+                          ", so this pass cannot say which commit it names")
         target = (annotation.get("object") or {}).get("sha") or ""
         kind = (annotation.get("object") or {}).get("type")
     if kind != "commit" or not SHA.match(target):
@@ -1350,21 +1367,22 @@ def main(argv: list[str] | None = None) -> int:
             # know the revision before it can check it out.
             print(resolve_channel(github, arguments.resolve_channel))
             return 0
-        target = resolve_target(github, arguments.channel, arguments.target)
+        channel = channel_name(arguments.channel)
+        target = resolve_target(github, channel, arguments.target)
         key = signing_key(required=not arguments.no_push)
         identity = identity_of(github, arguments.committer_name, arguments.committer_email)
         accounts = tuple(name.strip() for name in arguments.accounts.split(",") if name.strip())
         # The scratch clones are this process's own; nothing outside it names them.
         work_root = Path(tempfile.mkdtemp(prefix="converge-"))
         only = {name.strip() for name in arguments.only.split(",") if name.strip()} or None
-        report = wave(github, accounts, target, arguments.channel, work_root, token, identity,
+        report = wave(github, accounts, target, channel, work_root, token, identity,
                       key, arguments.verify_clean, not arguments.no_push, arguments.run_url, only)
         publish_summary(report_markdown(report, arguments.run_url))
         if arguments.report_name:
             report_path(arguments.report_name).write_text(
                 json.dumps(report, indent=2) + "\n", encoding="utf-8")
         attention = attention_of(report["trees"])
-        print("Converged at " + target + " on " + CHANNEL_PREFIX + arguments.channel + ": " +
+        print("Converged at " + target + " on " + CHANNEL_PREFIX + channel + ": " +
               ", ".join(key_name + " " + str(value)
                         for key_name, value in sorted(counts(report["trees"]).items())))
         if attention and not arguments.record_only:

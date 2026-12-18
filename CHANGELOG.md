@@ -32,6 +32,8 @@
 
 ### Fixed
 
+- recovery pipeline: a stage that exits while the last bytes move is a failure, not a pass. `pump()` checked every child's status at the top of each iteration, before the drain that iteration performs, and the loop then ended as soon as the selector was empty and every child had been reaped - so an exit code that landed during the final drain was never examined. Measured on 2026-12-18: **3 of 200 direct runs** of a two-stage pipeline whose first stage exited 7 returned `passed: true` with `returncodes: [7, 0]`, which is a false green on the gate a recovery payload is promoted through, and it is what made the whole suite red on one intermittent test in two of three full runs. The status is now read once more after the loop, where the exit code that landed during the last drain is the one thing left to decide; the same 200 runs report `0` accepted. `#861`
+
 - renderer: the vendored GitHub CLI release lock is formatted the way a JavaScript
 consumer's formatter prints it, so re-rendering no longer reddens their lint. `#827`
 rewrote `.github/gh/release.json` with one-space indentation; the renderer copies that
