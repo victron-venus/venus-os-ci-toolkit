@@ -113,8 +113,39 @@ class ReleaseBanditTests(unittest.TestCase):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(source)
+            self.assertGreater(len(self.assert_clean_scan(root)["metrics"]), 20)
+
+    def test_rendered_fuzz_contract_passes_a_consumer_bandit_gate(self):
+        """The contract is a consumer file too, and only an adopting tree receives it.
+
+        The bundle above renders a tree that never adopted the contract, so the
+        template was the one rendered file no gate in this repository scanned -
+        and it arrived without the two exemptions a hand-forked copy carried until
+        `victron-venus/dbus-virtual-battery`'s Bandit gate read it.
+        """
+        installer = module("install_release")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / installer.FUZZ_CONTRACT_PATH
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                installer.consumer_python(installer.fuzz_contract_source())
+            )
+            scanned = self.assert_clean_scan(root)
+            self.assertTrue(
+                [
+                    name for name in scanned["metrics"]
+                    if name.endswith(installer.FUZZ_CONTRACT_PATH)
+                ],
+                scanned["metrics"],
+            )
+
+    def assert_clean_scan(self, root):
+        """Run a consumer's zero-findings Bandit gate over the rendered tree."""
+        with tempfile.TemporaryDirectory() as temporary:
+            (root / ".github").mkdir(exist_ok=True)
             (root / ".github/bandit.yml").write_text(BANDIT_CONFIG)
-            report = root / "bandit-results.json"
+            report = Path(temporary) / "bandit-results.json"
             # Fixed local interpreter; the bundle is the test's own temp tree.
             result = subprocess.run(  # nosec B603
                 [
@@ -149,7 +180,7 @@ class ReleaseBanditTests(unittest.TestCase):
                  for item in scanned["results"]],
                 [],
             )
-            self.assertGreater(len(scanned["metrics"]), 20)
+            return scanned
 
     def test_every_exemption_names_the_rule_it_suppresses(self):
         """A bare `# nosec` would silence every rule at that line, not one."""
