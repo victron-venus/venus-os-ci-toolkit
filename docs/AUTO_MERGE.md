@@ -36,6 +36,41 @@ caller: the reusable workflow disables an existing auto-merge request when eligi
 is withdrawn. Approval remains a separate workflow: Dependabot uses `GITHUB_TOKEN`;
 human PRs use the independent bot's `BOT_PAT`.
 
+## Strict freshness and the head nobody advances
+
+`strict_required_status_checks_policy: true` requires a head that contains the default
+branch head. One merge therefore strands every other open head at once, and a bot head
+has nobody to advance it: the auto-merge request GitHub is holding cannot fire, so the
+pull request waits on a gate that already passed. On 2026-12-18,
+`victron-venus/inverter-monitoring#292` was approved, green, `MERGEABLE` and holding a
+native request, and did not merge because `main` advanced at 16:32:23Z; it landed at
+16:52:37Z only after a branch update a human made by hand at 16:46:44Z. This was
+invisible for months because the owner's own merge pass uses `--admin` and never
+needed the bot path.
+
+`.github/workflows/behind-head-updater.yml` runs `scripts/update_behind_heads.py` on a
+ten-minute schedule and by dispatch. It reads every repository in an organisation,
+takes only heads that are bot-authored, carry the `automerge` label, and read as
+`MERGEABLE` + `BEHIND` with a suite that has settled, re-reads each of those, and
+updates its branch with `expected_head_sha`. It never merges, approves, force-pushes
+or asks for an admin merge, so the merge still arrives under the same protection:
+the update re-requests the suite, and the standing request fires when it is green.
+
+It refuses, by name and without writing: a `CONFLICTING` or `DIRTY` head, an `UNKNOWN`
+mergeability, a head that is already current, a draft, a head whose checks are still
+running (advancing it would discard the run it is waiting for) or have settled red, a
+pull request authored by anything but the bot accounts, a repository the token cannot
+push to, and the owner's held working tree. One pass advances at most `limit` heads
+and advances each head at most once, so a second pass over the same state is a no-op.
+
+A merge queue would batch the re-runs instead of repeating them, and GitHub offers one
+for public organisation repositories on any plan. It is not the choice here because it
+is a change per repository: every consumer's required checks - `CI gate`, `CodeQL` and
+the SonarCloud status among them - must also run and report on `merge_group`, so a
+single consumer that does not would stall the queue for that branch entirely. The
+updater needs no consumer change and holds no authority beyond the branch update the
+strict rule already demands.
+
 The example caller sends label removal, draft conversion and retargeting away
 from the default branch to a separate `withdrawal-only: true` job. It listens to
 `pull_request_target`, which also runs for conflicted PRs, and verifies the default
