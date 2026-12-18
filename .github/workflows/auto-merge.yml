@@ -598,6 +598,14 @@ jobs:
                     # The usual block on this estate: the required gate is a job
                     # that never starts because it needs the run this one waits on.
                     blocking.append((name, 'no check run on this head'))
+                if pr.get('mergeStateStatus') == 'BEHIND':
+                    # Strict required checks demand an up-to-date branch, and no
+                    # merge advances it. Every merge into the default branch makes
+                    # every other open bot head BEHIND, so this is a reason to
+                    # name, never to merge: updating the branch re-runs the suite.
+                    blocking.append(('the head itself',
+                                     'behind the default branch; strict required '
+                                     'checks need it up to date'))
                 return blocking
 
 
