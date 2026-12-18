@@ -26,6 +26,26 @@ import install_release  # noqa: E402
 
 TARGET = "b" * 40
 OLD = "a" * 40
+
+PRINTED = io.StringIO()
+
+
+def summarise(*arguments, _sink=None, **keywords):
+    """Join a matrix of reports with the join's own output contained.
+
+    `converge.summarise` prints GitHub workflow commands when the wave did not
+    converge, and the runner parses those from whatever writes to the step's stdout:
+    a test that asserts the refusal must not hand the run a `::error::` annotation of
+    its own fabrication. The text stays readable in `PRINTED`, or in the `_sink` a
+    test supplies so it can assert the refusal is still emitted.
+    """
+    sink = PRINTED if _sink is None else _sink
+    sink.seek(0)
+    sink.truncate()
+    with contextlib.redirect_stdout(sink):
+        return converge.summarise(*arguments, **keywords)
+
+
 CALLER = (
     "jobs:\n"
     "  approve:\n"
@@ -577,8 +597,12 @@ class ReportTests(unittest.TestCase):
                 (201, {"number": 5}),
         })
         with patch.object(converge, "publish_summary"):
-            self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                "", ("4alvit",)), 1)
+            self.assertEqual(summarise(report, github, "victron-venus/venus-os-ci-toolkit",
+                                       "", ("4alvit",)), 1)
+        # The refusal still states itself as a workflow command: it is contained here,
+        # not silenced, so nothing the runner reads can take it for this run's verdict.
+        self.assertIn("::error title=Toolkit pin convergence::1 tree(s) did not converge",
+                      PRINTED.getvalue())
         created = [call for call in github.calls if call[0] == "POST"]
         self.assertEqual(len(created), 1)
         self.assertIn("owner/broken", created[0][2]["body"])
@@ -589,8 +613,8 @@ class ReportTests(unittest.TestCase):
         report = [{"target": TARGET, "accounts": ["4alvit"], "trees": [
             {"repository": "owner/other", "state": "at-target", "detail": "clean"}], "reading": []}]
         with patch.object(converge, "publish_summary"):
-            self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                "", ("4alvit",)), 0)
+            self.assertEqual(summarise(report, github, "victron-venus/venus-os-ci-toolkit",
+                                       "", ("4alvit",)), 0)
         patches = [call for call in github.calls if call[0] == "PATCH"]
         self.assertTrue(patches and patches[0][2]["state"] == "closed")
 
@@ -598,8 +622,8 @@ class ReportTests(unittest.TestCase):
         github = FakeApi()
         report = [{"target": TARGET, "accounts": ["4alvit"], "trees": [], "reading": []}]
         with patch.object(converge, "publish_summary"):
-            self.assertEqual(converge.summarise(report, github, "victron-venus/venus-os-ci-toolkit",
-                                                "", ("4alvit",)), 0)
+            self.assertEqual(summarise(report, github, "victron-venus/venus-os-ci-toolkit",
+                                       "", ("4alvit",)), 0)
         self.assertEqual([call for call in github.calls if call[0] != "GET"], [])
 
 
@@ -613,7 +637,7 @@ class SummaryReportPlumbingTests(unittest.TestCase):
     def test_a_wave_where_every_account_reported_and_nothing_drifts_is_green(self):
         published = []
         with patch.object(converge, "publish_summary", published.append):
-            self.assertEqual(converge.summarise(
+            self.assertEqual(summarise(
                 self.reports(converge.ACCOUNTS), FakeApi(), "victron-venus/venus-os-ci-toolkit",
                 "", converge.ACCOUNTS), 0)
         self.assertTrue(published and "Nothing is drifting" in published[0])
@@ -632,7 +656,7 @@ class SummaryReportPlumbingTests(unittest.TestCase):
             patch.object(converge, "publish_summary", published.append),
             patch.object(sys, "stderr", errors),
         ):
-            self.assertEqual(converge.summarise(
+            self.assertEqual(summarise(
                 reports, FakeApi(), "victron-venus/venus-os-ci-toolkit",
                 "", converge.ACCOUNTS), 1)
         self.assertEqual(published, [])
@@ -647,8 +671,8 @@ class SummaryReportPlumbingTests(unittest.TestCase):
         error = io.StringIO()
         with patch.object(converge, "publish_summary", published.append), \
                 contextlib.redirect_stderr(error):
-            verdict = converge.summarise(self.reports(converge.ACCOUNTS[:3]), FakeApi(),
-                                         "victron-venus/venus-os-ci-toolkit", "", converge.ACCOUNTS)
+            verdict = summarise(self.reports(converge.ACCOUNTS[:3]), FakeApi(),
+                                "victron-venus/venus-os-ci-toolkit", "", converge.ACCOUNTS)
         self.assertEqual(verdict, 1)
         self.assertIn(converge.ACCOUNTS[3], error.getvalue())
         self.assertIn("::error title=No report from " + converge.ACCOUNTS[3], error.getvalue())
@@ -661,16 +685,16 @@ class SummaryReportPlumbingTests(unittest.TestCase):
         # guessing between a suite and a plumbing fault.
         error = io.StringIO()
         with patch.object(converge, "publish_summary"), contextlib.redirect_stderr(error):
-            verdict = converge.summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
-                                        "", converge.ACCOUNTS, "failure")
+            verdict = summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                                "", converge.ACCOUNTS, "failure")
         self.assertEqual(verdict, 1)
         self.assertIn("the render matrix concluded failure", error.getvalue())
 
     def test_a_summary_that_received_nothing_names_lost_reports_not_a_failed_job(self):
         error = io.StringIO()
         with patch.object(converge, "publish_summary"), contextlib.redirect_stderr(error):
-            verdict = converge.summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
-                                        "", converge.ACCOUNTS, "success")
+            verdict = summarise([], FakeApi(), "victron-venus/venus-os-ci-toolkit",
+                                "", converge.ACCOUNTS, "success")
         self.assertEqual(verdict, 1)
         self.assertIn("no report reached this job", error.getvalue())
         self.assertNotIn("concluded failure", error.getvalue())
@@ -685,7 +709,7 @@ class SummaryReportPlumbingTests(unittest.TestCase):
         reports = [{"target": TARGET, "accounts": list(converge.ACCOUNTS), "trees": trees,
                     "reading": []}]
         with patch.object(converge, "publish_summary"):
-            converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit", "",
+            summarise(reports, github, "victron-venus/venus-os-ci-toolkit", "",
                                converge.ACCOUNTS)
         mutating = [(method, path) for method, path, _payload in github.calls
                     if method != "GET" and "/pulls" in path]
@@ -954,7 +978,7 @@ class RosterAndJoinTests(unittest.TestCase):
                           (201, {"number": 5})})
         with patch.object(converge, "publish_summary", published.append), \
                 contextlib.redirect_stderr(error):
-            verdict = converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
+            verdict = summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
                                          "", ("ha-homelab", "victron-venus"))
         self.assertEqual(verdict, 1)
         summary = published[0]
@@ -972,8 +996,8 @@ class RosterAndJoinTests(unittest.TestCase):
         reports = [{"target": TARGET, "accounts": list(accounts), "reading": [], "trees": trees}]
         with patch.object(converge, "publish_summary", published.append), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            verdict = converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
-                                         "", accounts)
+            verdict = summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
+                                "", accounts, _sink=out)
         body = next((call[2]["body"] for call in github.calls if call[0] == "POST"), "")
         return verdict, published[0] if published else "", body, out.getvalue()
 

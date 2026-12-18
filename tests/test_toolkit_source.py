@@ -16,6 +16,31 @@ from unittest.mock import Mock, patch
 from scripts import release_control, source_revision, toolkit_source, version_plan
 
 
+EXECUTABLE_PAYLOAD = (".sh", ".py", ".cjs", ".mjs", ".js")
+
+
+def packaged_checkout(root, work):
+    """A checkout of exactly the declared set, with the commit a build must state."""
+    checkout = work / "checkout"
+    for name in toolkit_source.inventory(root):
+        target = checkout / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / name, target)
+    # Model a source checkout even when this test runs inside a versioned candidate.
+    base = (checkout / "SOURCE_VERSION").read_text().strip().split("-", 1)[0]
+    (checkout / "SOURCE_VERSION").write_text(base + "\n")
+    subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
+    subprocess.run(["git", "add", "-f", "--", "."], cwd=checkout, check=True)
+    # A checkout states the commit it is, and the archive ships that: an index with no
+    # commit has no revision to give a render.
+    subprocess.run(
+        ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+        cwd=checkout, check=True,
+    )
+    return checkout, base
+
+
 class ToolkitReleaseNotesTests(unittest.TestCase):
     def test_checkout_inventory_includes_runtime_harnesses_and_acceptance_tests(self):
         root = Path(__file__).resolve().parents[1]
@@ -70,23 +95,7 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
         self.assertFalse(required - set(declared), "Acceptance inputs missing from source archive")
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
-            checkout = work / "checkout"
-            for name in declared:
-                target = checkout / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(root / name, target)
-            # Model a source checkout even when this test runs inside a versioned candidate.
-            base = (checkout / "SOURCE_VERSION").read_text().strip().split("-", 1)[0]
-            (checkout / "SOURCE_VERSION").write_text(base + "\n")
-            subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
-            subprocess.run(["git", "add", "-f", "--", "."], cwd=checkout, check=True)
-            # A checkout states the commit it is, and the archive ships that: an
-            # index with no commit has no revision to give a render.
-            subprocess.run(
-                ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                 "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
-                cwd=checkout, check=True,
-            )
+            checkout, base = packaged_checkout(root, work)
             archive = toolkit_source.build(checkout, work / "package", base, "beta")
             extracted = toolkit_source.extract_verified(checkout, archive, work / "extracted")
             for name in required:
@@ -116,6 +125,59 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_archive_runs_the_tests_that_invoke_the_scripts_it_ships(self):
+        """The package is the tree under test, so its own invocations run from inside it.
+
+        A suite that passes in the checkout says nothing about the archive: `#881`'s
+        `cache-key.sh` was green in every checkout and fatal in the package, where five
+        tests reported `bash` exit 127 and no test named the file. So this walks what
+        each packaged file invokes, names anything the archive is missing, and then runs
+        the shipped tests that invoke the action payloads from the unpacked tree.
+        """
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            checkout, base = packaged_checkout(root, work)
+            archive = toolkit_source.build(checkout, work / "package", base, "beta")
+            extracted = toolkit_source.extract_verified(checkout, archive, work / "extracted")
+            # Resolved from the real checkout, not from the fixture: a file the
+            # inventory dropped is missing from the fixture too, so a walk of the
+            # fixture would take the omission for the absence of an invocation.
+            invocations = {
+                name: toolkit_source.invoked_paths(root, name)
+                for name in toolkit_source.inventory(checkout)
+            }
+            absent = sorted({
+                named for names in invocations.values() for named in names
+                if not (extracted / named).is_file()
+            })
+            self.assertEqual(
+                absent, [],
+                "The archive is missing files its own members invoke: " + ", ".join(absent))
+            payloads = {
+                named.rsplit("/", 1)[-1]
+                for named in {named for names in invocations.values() for named in names}
+                if named.startswith("actions/") and named.endswith(EXECUTABLE_PAYLOAD)
+            }
+            self.assertTrue(payloads, "No action payload is invoked, so this gate proves nothing")
+            modules = sorted(
+                path.stem for path in (extracted / "tests").glob("test_*.py")
+                # This package test is the one module that would build a package of the
+                # package, so it is the one module that cannot run inside one.
+                if path.stem != Path(__file__).stem
+                and any(payload in path.read_text(encoding="utf-8") for payload in payloads)
+            )
+            self.assertTrue(modules, "No shipped test invokes an action payload: " + ", ".join(sorted(payloads)))
+            for module in modules:
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests",
+                     "-p", module + ".py", "-v"],
+                    cwd=extracted, capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(
+                    result.returncode, 0,
+                    module + " fails inside the package:\n" + result.stdout + result.stderr)
 
     def test_checkout_changelog_supports_beta_and_rc(self):
         root = Path(__file__).resolve().parents[1]
