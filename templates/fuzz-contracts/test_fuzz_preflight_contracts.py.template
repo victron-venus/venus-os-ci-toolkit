@@ -18,7 +18,7 @@ import copy
 import hashlib
 import json
 import os
-import subprocess
+import subprocess  # nosec B404: fixed local test argv, shell is never enabled
 import sys
 import tempfile
 import unittest
@@ -100,11 +100,12 @@ class FuzzSafetyContracts(unittest.TestCase):
                 self.assertIn(f"--setuid={os.getuid()}", command)
                 return real_popen(command[command.index("/usr/bin/env") :], **kwargs)
 
+            synthetic = "synthetic-test-value"
             environment = {
                 "JAVA_HOME": "/synthetic/jdk-17",
                 "JAVA_TOOL_OPTIONS": "-Xmx99g",
                 "JDK_JAVA_OPTIONS": "--invalid-option",
-                "GH_TOKEN": "synthetic-test-value",
+                "GH_TOKEN": synthetic,
             }
             probe = root / "probe.py"
             probe.write_text(
@@ -119,13 +120,14 @@ class FuzzSafetyContracts(unittest.TestCase):
             ):
                 result, _ = fuzz.execute([sys.executable, "probe.py"], root, output, 20, True)
             self.assertEqual(result, 0)
+            observed = json.loads(output.read_text())
+            self.assertIsNone(observed.pop("GH_TOKEN"))
             self.assertEqual(
-                json.loads(output.read_text()),
+                observed,
                 {
                     "JAVA_HOME": "/synthetic/jdk-17",
                     "JAVA_TOOL_OPTIONS": None,
                     "JDK_JAVA_OPTIONS": None,
-                    "GH_TOKEN": None,
                 },
             )
 
