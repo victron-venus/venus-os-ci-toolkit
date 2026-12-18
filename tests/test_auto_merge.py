@@ -84,9 +84,11 @@ class AutoMergeTests(unittest.TestCase):
         # Existing decision tests isolate the new mutation/acknowledgement boundary.
         # NativeRequestReconciliationTests exercises the actual helper and transport.
         def native_transport_stub(repo, number, observed, _default, _authors, method, checked_state=None):
-            return self.code["gh"]("pr", "merge", number, "--repo", repo, "--auto", f"--{method}",
-                                   *self.code["merge_author_options"](native=True),
-                                   "--match-head-commit", observed["headRefOid"])
+            self.code["gh"]("pr", "merge", number, "--repo", repo, "--auto", f"--{method}",
+                            *self.code["merge_author_options"](native=True),
+                            "--match-head-commit", observed["headRefOid"])
+            # A request that was accepted, not a merge that happened.
+            return "deferred"
         self.code["request_native_with_cleanup"] = native_transport_stub
         self.environment = {
             "GH_TOKEN": "test-token",
@@ -1041,9 +1043,11 @@ class NativeRequestReconciliationTests(unittest.TestCase):
                 if between_states:
                     between_states(self.current)
 
+        self.settle = unittest.mock.Mock()
         with patch.dict(os.environ, self.environment | {"NATIVE_AUTO_MERGE": str(explicit).lower()}, clear=True), patch.dict(
             self.code, {"snapshot": snapshot, "request_native_with_cleanup": self.real_request_native,
-                        "merge_author_email": self.real_merge_author_email}
+                        "merge_author_email": self.real_merge_author_email,
+                        "await_native_merge": self.settle}
         ), patch("subprocess.check_output", side_effect=transport), patch("time.sleep", side_effect=sleep), patch(
             "time.monotonic", side_effect=lambda: 7201 if self.deadline_expired else 0
         ):
@@ -1355,6 +1359,9 @@ class NativeAutoMergeTests(AutoMergeTests):
                 json.dumps(rules) if "/rules/branches/" in args[1] else "true" if args[-1] == ".allow_auto_merge" else "main"
             )
         )
+        # A request that stands is not a merge: it is handed to the bounded wait,
+        # which owns the merge and the verdict. NativeSettlementTests executes it.
+        self.settle = unittest.mock.Mock()
         with (
             patch.dict(
                 os.environ,
@@ -1365,21 +1372,29 @@ class NativeAutoMergeTests(AutoMergeTests):
                 {
                     "snapshot": unittest.mock.Mock(side_effect=snapshots),
                     "gh": transport,
+                    "await_native_merge": self.settle,
                 },
             ),
-            patch(
-                "time.sleep", side_effect=AssertionError("Native mode must not wait")
-            ),
+            patch("time.sleep"),
+            patch("time.monotonic", return_value=0),
         ):
             self.code["main"]()
         return transport.call_args_list
 
-    def test_pending_gate_is_left_to_github(self):
-        """Verified branch protections may safely own pending validation."""
+    def test_a_pending_gate_is_named_and_never_reported_as_done(self):
+        """A standing request is handed to the wait, not reported as a merge.
+
+        Native mode delegates the merge to GitHub, and a green `Auto Merge` is
+        read everywhere as "merged". So the request is the end of this function,
+        never the end of the run: `await_native_merge` owns the outcome and
+        names whatever still blocks the head.
+        """
         calls = self.run_native([pr(state="PENDING"), pr(state="PENDING")])
         self.assertIn("--auto", calls[-1].args)
         self.assertEqual(calls[-1].args[-2:], ("--match-head-commit", "abc"))
         self.assertNotIn("--admin", calls[-1].args)
+        self.settle.assert_called_once()
+        self.assertIn("CI gate", self.settle.call_args.args[-1])
 
     def test_missing_or_relaxed_protection_fails_closed(self):
         """A native request requires strict protected status checks."""
@@ -1446,6 +1461,101 @@ class NativeAutoMergeTests(AutoMergeTests):
         """Native mode retains the shared trusted-author boundary."""
         calls = self.run_native([pr("stranger")])
         self.assertFalse(any("merge" in call.args for call in calls))
+
+
+class NativeSettlementTests(unittest.TestCase):
+    """A native request is the merge's beginning, never a merge that happened.
+
+    The reusable workflow's native mode asks GitHub to merge a head and then
+    returns. Its conclusion used to be success at that point, so a green
+    `Auto Merge` stood for "a request was accepted" - the reading every later
+    operator takes as "this merged". On 2026-12-18 that reading hid nine pull
+    requests whose required gate could never start: their control lane's tiers
+    queued forever behind a spent provider, and each one carried a green
+    `Auto Merge` beside a blocked head.
+    """
+
+    setUp = AutoMergeTests.setUp
+
+    def settle(self, snapshots, environment=None, jobs=None):
+        """Run the wait with a transport that answers job reads and mutations."""
+        jobs = jobs or {}
+        def answer(*args):
+            if args[:2] == ("api", "user"):
+                return json.dumps({"id": 123456, "login": "merge-account", "type": "User"})
+            if args[:1] == ("api",) and args[1] in jobs:
+                return jobs[args[1]]
+            return ""
+
+        transport = unittest.mock.Mock(side_effect=answer)
+        self.snapshots = unittest.mock.Mock(side_effect=list(snapshots))
+        sleeps = []
+        with (
+            patch.dict(os.environ, self.environment | (environment or {})),
+            patch.dict(self.code, {"gh": transport, "snapshot": self.snapshots,
+                                   "merge_author_email": self.real_merge_author_email}),
+            patch("time.sleep", side_effect=lambda seconds: sleeps.append(seconds)),
+            patch("time.monotonic", return_value=0),
+        ):
+            return self.code["await_native_merge"]("example/repo", 7, "main",
+                                                   {"californiantiramisu"}, "squash",
+                                                   {"CI gate"}), transport, sleeps
+
+    @staticmethod
+    def blocked(check_name="CI", conclusion="PENDING", job=None):
+        """A head whose merge state is held by one check."""
+        value = pr() | {"mergeStateStatus": "BLOCKED"}
+        check = value["statusCheckRollup"][0]
+        check.update(name=check_name)
+        if conclusion == "PENDING":
+            check.pop("conclusion", None)
+            check["status"] = "IN_PROGRESS"
+        else:
+            check.update(status="COMPLETED", conclusion=conclusion)
+        if job:
+            check["detailsUrl"] = "https://github.com/example/repo/actions/runs/123/job/9"
+        return value
+
+    def test_a_merge_github_performed_ends_the_run_green(self):
+        """Success is the observation of the merge, not of the request."""
+        _, transport, sleeps = self.settle([pr() | {"state": "MERGED"}])
+        self.assertEqual([call.args[:2] for call in transport.call_args_list
+                          if call.args[:2] == ("pr", "merge")], [])
+        self.assertEqual(sleeps, [])
+
+    def test_a_queued_check_with_no_runner_fails_at_once_and_is_named(self):
+        """A check that cannot start will never turn green; waiting is the lie."""
+        starved = {"status": "queued", "runner_name": "",
+                   "started_at": "2026-12-18T00:00:00Z"}
+        jobs = {"repos/example/repo/actions/jobs/9": json.dumps(starved)}
+        with self.assertRaisesRegex(RuntimeError, "no runner"):
+            self.settle([self.blocked(job=True)], jobs=jobs)
+        self.assertEqual(self.snapshots.call_count, 1)
+
+    def test_the_deadline_names_every_check_that_still_holds_the_head(self):
+        """A bounded wait ends with the checks it was waiting for, not a hang."""
+        running = {"status": "in_progress", "runner_name": "GitHub Actions 42",
+                   "started_at": "2026-12-18T00:00:00Z"}
+        jobs = {"repos/example/repo/actions/jobs/9": json.dumps(running)}
+        with self.assertRaisesRegex(RuntimeError, "CI gate"):
+            self.settle([self.blocked(job=True)], environment={"NATIVE_SETTLE_MINUTES": "0"},
+                        jobs=jobs)
+
+    def test_a_missing_required_check_is_named_even_when_every_observed_check_ran(self):
+        """A gate that never appeared is the estate's usual block, so say so."""
+        value = self.blocked(conclusion="SUCCESS")
+        with self.assertRaisesRegex(RuntimeError, "CI gate"):
+            self.settle([value], environment={"NATIVE_SETTLE_MINUTES": "0"})
+
+    def test_the_head_is_merged_directly_once_the_merge_state_allows_it(self):
+        """Waiting ends the moment the protections stop holding the head."""
+        values = [self.blocked(), pr() | {"mergeStateStatus": "CLEAN"}]
+        _, transport, _ = self.settle(values, environment={"NATIVE_SETTLE_MINUTES": "15"})
+        merges = [call.args for call in transport.call_args_list
+                  if call.args[:2] == ("pr", "merge")]
+        self.assertEqual(len(merges), 1)
+        self.assertEqual(merges[0][-2:], ("--match-head-commit", "abc"))
+        self.assertNotIn("--admin", merges[0])
 
 
 class ReviewedMergeTests(unittest.TestCase):
@@ -2591,7 +2701,7 @@ class MergeAuthorIdentityTests(unittest.TestCase):
                         and node.value.func.id == "merge_author_email"
                         for node in ast.walk(ast.parse(SOURCE))
                     ))
-        self.assertEqual(len(positive), 3)
+        self.assertEqual(len(positive), 4)
 
     def test_real_modes_use_native_default_or_direct_explicit_author(self):
         ordinary = AutoMergeTests()

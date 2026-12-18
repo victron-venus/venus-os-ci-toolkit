@@ -754,6 +754,25 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(result.posts, [])
         self.assertIn("Run left open", result.stdout)
 
+    def test_closer_ends_a_run_whose_other_ladder_is_starved_too(self):
+        # A run holds one ladder per matrix leg and per validation entry, and
+        # each ladder has its own closer. A tier queued on labels no runner
+        # serves queues in every leg, so each closer used to see the sibling's
+        # queued tier as work it did not observe and refuse - and neither closed,
+        # which is the hang the closer exists for, reached from the other side.
+        # Measured on `victron-venus/inverter-monitoring` run 50307627006: both
+        # closers green, both sengi tiers queued, run `queued` for 2h20m.
+        result = self._run_embedded_script(
+            "ladder-run-closer", "PY_CLOSER",
+            self._starved_payload([
+                {"name": "security / Runner ladder (sengi)", "status": "queued",
+                 "conclusion": None, "steps": []},
+            ]),
+            extra_env={"GATE": "failure"})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.posts, ["https://api.github.com/repos/o/r/actions/runs/1/force-cancel"])
+        self.assertIn("Closing the run", result.stdout)
+
     def test_self_hosted_tier_needs_its_own_label_variable(self):
         """A tier is enabled by the labels that select it, never by a mode.
 
