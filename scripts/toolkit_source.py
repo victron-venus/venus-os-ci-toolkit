@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -21,6 +22,19 @@ else:
 PREFIX = "venus-os-ci-toolkit"
 MAX_FILE = 16 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
+
+# The trees a packaged file invokes by path: an executable, a template, a harness.
+# Channel records and documentation are named in prose as well, so a mention under
+# another tree is not an invocation and this walk does not pretend to read intent.
+INVOKED_TREES = ("actions", "fuzz", "scripts", "templates", "tools")
+
+# A composite action names the files beside it through the runner's own variable, so
+# the marker and what follows it resolve against the declaring file rather than the
+# root: that is how the setup-go wrapper's cache key script is reached at all.
+ACTION_PATH_MARKER = re.compile(r"\$\{\{\s*github\.action_path\s*\}\}|\$\{?GITHUB_ACTION_PATH\}?")
+ACTION_PATH_TOKEN = re.compile(r"\$\{\{\s*github\.action_path\s*\}\}/([\w.-]+(?:/[\w.-]+)*)"
+                               r"|\$\{?GITHUB_ACTION_PATH\}?/([\w.-]+(?:/[\w.-]+)*)")
+PATH_TOKEN = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*[\w.-]+)(?![\w/-])")
 
 
 def source_path(root, name):
@@ -51,6 +65,43 @@ def inventory(root):
     if total > MAX_TOTAL:
         raise ValueError("Source inventory exceeds size limit")
     return names
+
+
+def invoked_paths(root, name):
+    """The packaged-tree paths one declared file names, resolved from that file.
+
+    A path token resolves against the declaring file's own directory first, because a
+    composite action and a test both name their payload relative to themselves, and
+    then against the root, because a workflow names the repository's own scripts.
+    """
+    declaring = root / name
+    try:
+        text = declaring.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        # A binary payload names nothing it invokes.
+        return []
+    references = [
+        (next(group for group in match.groups() if group), (declaring.parent,))
+        for match in ACTION_PATH_TOKEN.finditer(text)
+    ]
+    references.extend(
+        (match.group(1), (declaring.parent, root))
+        for match in PATH_TOKEN.finditer(ACTION_PATH_MARKER.sub("", text))
+        if "/" in match.group(1)
+    )
+    named = []
+    for token, bases in references:
+        for base in bases:
+            target = base / token
+            try:
+                if not target.is_file():
+                    continue
+                relative = target.resolve().relative_to(root.resolve()).as_posix()
+            except (OSError, ValueError):
+                continue
+            if relative.split("/", 1)[0] in INVOKED_TREES and relative not in named:
+                named.append(relative)
+    return named
 
 
 def build(root, output, base, channel):

@@ -1,6 +1,8 @@
 """Smoke must prove the pool the repository is pointed at, not one node fact."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import tempfile
@@ -300,10 +302,16 @@ class EvidenceTests(unittest.TestCase):
                 "GITHUB_RUN_ID": "1234",
                 "GITHUB_RUN_ATTEMPT": "1",
             }
+            printed = io.StringIO()
             with (
                 patch.dict(os.environ, environment, clear=False),
                 patch.object(smoke, "observe", return_value=facts("broker")),
                 patch.object(smoke, "EVIDENCE", str(output)),
+                # The detector states its failure as a workflow command on stdout, and
+                # the runner parses those out of whatever the step wrote: a test that
+                # asserts the failure must not hand the run a `::error::` annotation of
+                # its own fabrication, so the detector's output is read here instead.
+                contextlib.redirect_stdout(printed),
             ):
                 code = smoke.main([])
             evidence = json.loads(output.read_text())
@@ -313,19 +321,24 @@ class EvidenceTests(unittest.TestCase):
             self.assertIn("observed pool is the pool the dispatch asked for",
                           evidence["error"])
             self.assertIn("Verdict | failed", summary.read_text())
+            self.assertIn("::error::observed pool is the pool the dispatch asked for",
+                          printed.getvalue())
 
     def test_a_configuration_error_still_publishes_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / smoke.EVIDENCE
+            printed = io.StringIO()
             with (
                 patch.dict(os.environ, {"SMOKE_PROFILE": "s390x"}, clear=False),
                 patch.object(smoke, "EVIDENCE", str(output)),
+                contextlib.redirect_stdout(printed),
             ):
                 code = smoke.main([])
             evidence = json.loads(output.read_text())
             self.assertEqual(code, 1)
             self.assertFalse(evidence["passed"])
             self.assertIn("Unsupported smoke profile", evidence["error"])
+            self.assertIn("::error::Unsupported smoke profile: s390x", printed.getvalue())
 
 
 class RenderedWorkflowTests(unittest.TestCase):
