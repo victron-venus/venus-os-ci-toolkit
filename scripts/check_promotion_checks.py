@@ -28,6 +28,13 @@ not an exclusion either, so an unreadable check run refuses.
 
 A count is not actionable, so a refusal names each offending check with its status
 and conclusion, and a pass names what it was told not to look at.
+
+Every value interpolated into an API path is matched against the shape of that path
+component before it is used - a repository is `owner/name`, a revision is 40 hex
+characters, a run id is a positive integer - and a value that is anything else is
+refused by name. `gh api` reads its argument verbatim, so a value carrying a space,
+a newline or another slash would silently become a different call than the one this
+gate decided to make.
 """
 
 from __future__ import annotations
@@ -36,7 +43,7 @@ import argparse
 import json
 import os
 import re
-import subprocess  # nosec B404: fixed `gh api` argv, shell is never enabled
+import subprocess
 import sys
 
 # The workflows whose check runs are not verification of the commit they are
@@ -64,7 +71,37 @@ OWN_WORKFLOW = ".github/workflows/channel-promote.yml"
 # and `neutral` is a passing check that had nothing to say.
 ACCEPTED_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 RUN_IN_DETAILS_URL = re.compile(r"/actions/runs/(\d+)(?:/|$)")
-FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+# The shapes of the values this script puts in an API path. `fullmatch` and not
+# `match`, so a value with a trailing newline is refused rather than accepted up to
+# the newline.
+REPOSITORY_SHAPE = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+REVISION_SHAPE = re.compile(r"[0-9a-f]{40}")
+RUN_ID_SHAPE = re.compile(r"[1-9][0-9]*")
+
+
+class Refusal(ValueError):
+    """A value this gate will not interpolate into an API path, named for a reader."""
+
+
+def checked(shape, name, value, description):
+    """The value when it is exactly `shape`, otherwise a refusal that names it."""
+    if not isinstance(value, str) or shape.fullmatch(value) is None:
+        raise Refusal(f"{name} must be {description} ({shape.pattern}), not {value!r}")
+    return value
+
+
+def checked_repository(value):
+    return checked(REPOSITORY_SHAPE, "repository", value,
+                   "the owner/name of a GitHub repository")
+
+
+def checked_revision(value):
+    return checked(REVISION_SHAPE, "revision", value, "a full lowercase commit SHA")
+
+
+def checked_run_id(value):
+    return int(checked(RUN_ID_SHAPE, "run id", value, "a positive integer"))
 
 
 def status_text(check):
@@ -86,7 +123,14 @@ def actions_run_id(check):
     if ((check.get("app") or {}).get("slug") or "") != "github-actions":
         return None
     match = RUN_IN_DETAILS_URL.search(check.get("details_url") or "")
-    return int(match.group(1)) if match else None
+    if match is None:
+        return None
+    try:
+        return checked_run_id(match.group(1))
+    except Refusal:
+        # A URL that names no run leaves the provenance unread, and an unread
+        # provenance is not an exclusion.
+        return None
 
 
 def decide(check_runs, commit_statuses, workflow_of, own_job):
@@ -129,7 +173,7 @@ class Provenance:
     """The workflow that produced a check run, read once per run."""
 
     def __init__(self, repository):
-        self._repository = repository
+        self._repository = checked_repository(repository)
         self._paths = {}
 
     def __call__(self, check):
@@ -157,9 +201,7 @@ def api(path, paginate=True):
         # of pages instead of concatenated documents.
         arguments += ["--paginate", "--slurp"]
     arguments.append(path)
-    completed = subprocess.run(  # nosec B603, B607: fixed argv, no shell, no input
-        arguments, capture_output=True, text=True
-    )
+    completed = subprocess.run(arguments, capture_output=True, text=True)
     if completed.returncode != 0:
         raise RuntimeError(completed.stderr.strip() or f"gh api {path} exited {completed.returncode}")
     try:
@@ -170,6 +212,8 @@ def api(path, paginate=True):
 
 def read(repository, revision):
     """Every check run and commit status on a revision, and the count the API states."""
+    repository = checked_repository(repository)
+    revision = checked_revision(revision)
     pages = api(f"repos/{repository}/commits/{revision}/check-runs?per_page=100")
     check_runs = [run for page in pages or [] for run in (page or {}).get("check_runs") or []]
     stated = max([(page or {}).get("total_count") or 0 for page in pages or []] or [0])
@@ -235,18 +279,15 @@ def main(argv=None):
     parser.add_argument("--revision", default=os.environ.get("REVISION", ""))
     parser.add_argument("--channel", default=os.environ.get("CHANNEL", ""))
     arguments = parser.parse_args(argv)
-    if not arguments.repository:
-        parser.error("--repository or GITHUB_REPOSITORY is required")
     if not arguments.channel:
         parser.error("--channel or CHANNEL is required")
-    if not FULL_SHA.fullmatch(arguments.revision or ""):
-        print(
-            f"::error::revision must be a full lowercase commit SHA, not {arguments.revision!r}",
-            file=sys.stderr,
-        )
+    try:
+        repository = checked_repository(arguments.repository)
+        revision = checked_revision(arguments.revision)
+    except Refusal as refusal:
+        print(f"::error::{refusal}", file=sys.stderr)
         return 1
-    revision = arguments.revision
-    check_runs, stated, statuses = read(arguments.repository, revision)
+    check_runs, stated, statuses = read(repository, revision)
     if not check_runs:
         print(
             f"::error::{revision} has no check runs; an unverified commit cannot be promoted",
@@ -254,7 +295,7 @@ def main(argv=None):
         )
         return 1
     refusals, exclusions, failing = decide(
-        check_runs, statuses, Provenance(arguments.repository), f"Promote {arguments.channel}")
+        check_runs, statuses, Provenance(repository), f"Promote {arguments.channel}")
     return report(check_runs, stated, refusals, exclusions, failing, revision)
 
 

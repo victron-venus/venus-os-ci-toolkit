@@ -299,6 +299,66 @@ class RecordedIncidentTests(unittest.TestCase):
                          ["checks / check-2 / Workflow contracts"])
 
 
+class ApiPathValueTests(unittest.TestCase):
+    """A value the gate interpolates into an API path is that component's shape, or refused.
+
+    `gh api` takes its argument verbatim: a value carrying a space, a newline, a
+    semicolon or another slash would change what the call means, and one that is not
+    a path component at all is not a repository, revision or run id this gate can
+    read. Each is refused by name before any call is made.
+    """
+
+    def test_a_repository_that_is_not_owner_slash_name_is_refused_by_name(self):
+        for value in ("victron-venus", "victron-venus/", "/venus-os-ci-toolkit",
+                      "victron-venus/venus/os", "victron-venus/venus os",
+                      "victron-venus/venus;id", "victron-venus/venus-os-ci-toolkit\n",
+                      "victron-venus/venus-os-ci-toolkit\nrepos/x/y", " victim", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_repository(value)
+                self.assertIn("repository", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+
+    def test_a_well_formed_repository_is_returned_unchanged(self):
+        for value in ("victron-venus/venus-os-ci-toolkit", "4alvit/a.b_c-d", "o/r"):
+            with self.subTest(value=value):
+                self.assertEqual(gate.checked_repository(value), value)
+
+    def test_a_revision_that_is_not_a_full_commit_sha_is_refused_by_name(self):
+        good = INCIDENT
+        for value in ("58267b5b", good.upper(), good + "\n", " " + good, "HEAD", "main",
+                      good[:-1], good + "0", "z" * 40, ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_revision(value)
+                self.assertIn("revision", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+        self.assertEqual(gate.checked_revision(good), good)
+
+    def test_a_run_id_that_is_not_a_positive_integer_is_refused_by_name(self):
+        for value in ("0", "-1", " 12", "12 ", "12a", "1.5", "0x10", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_run_id(value)
+                self.assertIn("run id", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+        self.assertEqual(gate.checked_run_id("50287016628"), 50287016628)
+
+    def test_a_check_run_whose_url_carries_no_run_id_has_no_provenance(self):
+        for url in ("https://github.com/o/r/actions/runs/0/job/1",
+                    "https://github.com/o/r/actions/runs//job/1",
+                    "https://sonarcloud.io/dashboard?id=x", "", None):
+            with self.subTest(url=url):
+                check = check_run("Quality gate")
+                check["details_url"] = url
+                self.assertIsNone(gate.actions_run_id(check))
+
+    def test_a_refused_revision_never_builds_a_path(self):
+        """The refusal happens before `gh` is asked, so no argv carries the value."""
+        with self.assertRaises(gate.Refusal):
+            gate.read("victron-venus/venus-os-ci-toolkit", "58267b5b")
+
+
 @unittest.skipIf(sys.platform == "win32", "the gh shim is a POSIX executable")
 @unittest.skipUnless(shutil.which("jq"), "the shim applies the old step's filter with jq")
 class ShippedGateTests(unittest.TestCase):
@@ -315,12 +375,12 @@ class ShippedGateTests(unittest.TestCase):
         shim.chmod(0o755)
         self.script = step_script()
 
-    def run_gate(self, bundle, revision=INCIDENT):
+    def run_gate(self, bundle, revision=INCIDENT, repository="victron-venus/venus-os-ci-toolkit"):
         environment = dict(os.environ)
         environment.update(
             PATH=f"{self.bin}{os.pathsep}{environment.get('PATH', '')}",
             GH_TOKEN="fixture-token",
-            GITHUB_REPOSITORY="victron-venus/venus-os-ci-toolkit",
+            GITHUB_REPOSITORY=repository,
             CHANNEL="stable",
             REVISION=revision,
             FAKE_API=json.dumps(bundle),
@@ -368,6 +428,36 @@ class ShippedGateTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("1 commit status(es) at", completed.stderr)
         self.assertIn("some/check: failure", completed.stderr)
+
+    def test_a_malformed_repository_is_refused_by_name_before_any_call(self):
+        completed = self.run_gate(incident_bundle(),
+                                  repository="victron-venus/venus os")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("repository", completed.stderr)
+        self.assertIn("victron-venus/venus os", completed.stderr)
+        self.assertNotIn("unexpected gh call", completed.stderr)
+
+    def test_a_malformed_revision_is_refused_by_name_before_any_call(self):
+        completed = self.run_gate(incident_bundle(), revision="58267b5b")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("revision", completed.stderr)
+        self.assertNotIn("unexpected gh call", completed.stderr)
+
+    def test_a_repository_the_shipped_gate_could_not_read_is_refused_by_name(self):
+        """An empty GITHUB_REPOSITORY is a refusal, not a call to `repos//commits/...`."""
+        completed = self.run_gate(incident_bundle(), repository="")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("repository", completed.stderr)
+        self.assertNotIn("unexpected gh call", completed.stderr)
+
+    def test_a_well_formed_set_decides_exactly_as_before(self):
+        """The same recorded payload, through the same step, keeps its verdict and names."""
+        completed = self.run_gate(incident_bundle())
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(f"check runs: 66 at {INCIDENT}, commit statuses: clean\n",
+                      completed.stdout)
+        self.assertIn("excluded 6 check run(s) from 2 workflow(s)", completed.stdout)
+        self.assertEqual(completed.stderr, "")
 
     def test_a_commit_without_check_runs_is_refused(self):
         completed = self.run_gate({"check_runs": [], "statuses": [], "runs": {}})
