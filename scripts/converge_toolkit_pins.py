@@ -125,6 +125,15 @@ class Refused(Exception):
     """This tree cannot be made whole; it is named and left exactly as it was."""
 
 
+class Unproven(Refused):
+    """The render could not answer a question it refuses to guess at.
+
+    A different fact from a refusal, and a different state in the report: the tree
+    was not rendered because the renderer could not tell whether its pinned
+    revision is on the default branch, so nothing here says the pin is wrong.
+    """
+
+
 class Api:
     """The smallest GitHub client this pass needs, and its status on every call."""
 
@@ -211,11 +220,23 @@ def verdict(completed: subprocess.CompletedProcess[str]) -> str:
     return last_line(completed)
 
 
-def refusal(completed: subprocess.CompletedProcess[str], command: str) -> Refused:
-    """Name what refused in its own words: the last line it wrote."""
+def refusal_words(completed: subprocess.CompletedProcess[str]) -> str:
+    """The one line a refused command wrote, in its own words."""
     lines = [line.strip() for line in (completed.stderr or completed.stdout).splitlines()
              if line.strip() and not line.startswith("::")]
-    return Refused(command + ": " + (lines[-1] if lines else "exit " + str(completed.returncode)))
+    return lines[-1] if lines else "exit " + str(completed.returncode)
+
+
+def refusal(completed: subprocess.CompletedProcess[str], command: str) -> Refused:
+    """Name what refused in its own words: the last line it wrote."""
+    return Refused(command + ": " + refusal_words(completed))
+
+
+def record_refusal(completed: subprocess.CompletedProcess[str], command: str) -> Refused:
+    """The state the renderer chose: 3 is "I could not tell", and it is not a refusal."""
+    if completed.returncode == install_release.UNPROVEN_EXIT:
+        return Unproven(command + ": " + refusal_words(completed))
+    return refusal(completed, command)
 
 
 def policy_pin_values(directory: Path) -> set[str]:
@@ -408,7 +429,7 @@ def render_tree(directory: Path, channel: str) -> dict[str, str]:
     if has_policy and install_release.workflow_pins(directory):
         completed = run([sys.executable, str(renderer), str(directory), "--record-revision"])
         if completed.returncode != 0:
-            raise refusal(completed, "install_release.py --record-revision")
+            raise record_refusal(completed, "install_release.py --record-revision")
         receipts["record"] = last_line(completed)
     completed = run([sys.executable, str(renderer), str(directory), "--vendored-check", "--check",
                      "--render-channel", channel])
@@ -874,6 +895,11 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
                                 (published.get("verification_reason") or "no reading") +
                                 "), so this pass cannot say the branch is mergeable")
         return result
+    except Unproven as error:
+        # Not a failure and not a pass: the renderer could not tell whether the
+        # revision is on the default branch, so this pass may not report the tree
+        # converged and may not say its pin is wrong either.
+        return {"repository": full_name, "state": "unproven", "detail": str(error)}
     except Refused as error:
         return {"repository": full_name, "state": "failed", "detail": str(error)}
     except (ValueError, OSError) as error:
@@ -950,17 +976,21 @@ def failures_of(trees: list[dict]) -> list[dict]:
 
 
 def attention_of(trees: list[dict]) -> list[dict]:
-    """Every tree this pass cannot stand behind, in the three ways that are not a pass.
+    """Every tree this pass cannot stand behind, in the four ways that are not a pass.
 
-    A tree the render could not move is `failed`; a tree it pushed whose commit
-    GitHub would not give a verdict for is `unresolved`; a tree no listing returned
-    although a direct read saw it is `unlisted` and was never examined. Only the
-    first is a red in the render's words, and the other two are still reasons this
-    run may not report the estate converged: a summary that closed the tracking
-    issue while a branch may be unmergeable, or while a repository went unexamined,
-    would be the same defect as the one this report exists to state.
+    A tree the render could not move is `failed`; a tree whose revision the renderer
+    could not place on the default branch is `unproven`, which names no defect in
+    the tree; a tree it pushed whose commit GitHub would not give a verdict for is
+    `unresolved`; a tree no listing returned although a direct read saw it is
+    `unlisted` and was never examined. Only the first is a red in the render's own
+    words, and the rest are still reasons this run may not report the estate
+    converged: a summary that closed the tracking issue while the render could not
+    answer a question about a pin, while a branch may be unmergeable, or while a
+    repository went unexamined, would be the same defect as the one this report
+    exists to state.
     """
-    return [tree for tree in trees if tree["state"] in ("failed", "unresolved", "unlisted")]
+    return [tree for tree in trees
+            if tree["state"] in ("failed", "unproven", "unresolved", "unlisted")]
 
 
 def verdict_of(tree: dict) -> str:
@@ -1021,6 +1051,14 @@ def report_markdown(report: dict, run_url: str) -> str:
                          verdict_of(tree) + " | " +
                          receipts.replace("|", "/") + " |")
         lines.append("")
+    unproven = [tree for tree in trees if tree["state"] == "unproven"]
+    if unproven:
+        lines += ["### Trees whose revision the render could not place on the default branch", "",
+                  "The renderer refused to report its own blindness as a refusal, so it"
+                  " recorded nothing here and neither that pin nor this tree is blamed:", ""]
+        for tree in unproven:
+            lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
+        lines.append("")
     unresolved = [tree for tree in trees if tree["state"] == "unresolved"]
     if unresolved:
         lines += ["### Pushed, and GitHub's verification of the commit could not be read", ""]
@@ -1045,7 +1083,7 @@ def report_markdown(report: dict, run_url: str) -> str:
         for tree in unlisted:
             lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
         lines.append("")
-    if not failed and not rendered and not unlisted and not unresolved:
+    if not failed and not unproven and not rendered and not unlisted and not unresolved:
         held = (", the revision `" + CHANNEL_PREFIX + report["channel"] + "` names"
                 if report.get("channel") else "")
         lines += ["Nothing is drifting: every tree that pins the toolkit states `" +
@@ -1085,9 +1123,11 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
         title = ISSUE_TITLE + " (" + str(len(attention)) + ")"
         body = (ISSUE_MARKER + "\n\nThe toolkit pin converger renders every consumer at `" +
                 report["target"] + "`. These trees did not reach a state the render can stand"
-                " behind - a tree it could not move was left exactly as it was, a tree it pushed"
-                " with an unreadable verification is named with its pull request, and a tree no"
-                " listing returned was not examined:\n\n" +
+                " behind - a tree it could not move was left exactly as it was, a tree whose"
+                " revision it could not place on the default branch is named with the question"
+                " it could not answer, a tree it pushed with an unreadable verification is"
+                " named with its pull request, and a tree no listing returned was not"
+                " examined:\n\n" +
                 "\n".join("* `" + tree["repository"] + "` — " + tree["detail"]
                           for tree in attention) +
                 "\n\n" + (run_url + "\n\n" if run_url else "") +

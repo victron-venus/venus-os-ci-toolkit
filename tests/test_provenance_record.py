@@ -1,12 +1,15 @@
 """A repository that versions nothing still records the revision it runs."""
 
 import importlib.util
+import io
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -205,6 +208,18 @@ class ProvenanceRecordTests(unittest.TestCase):
             "the consumer's own history must not be asked about the toolkit's commits",
         )
 
+    def test_an_unanswerable_ancestry_check_exits_three_rather_than_one(self):
+        # The run's verdict has to carry the third answer: a caller that reads only
+        # "failed" cannot tell a pin that is wrong from a checkout that cannot see.
+        self.policy()
+        with (
+            patch.object(installer, "record_revision",
+                         side_effect=installer.UnprovenRevision("cannot tell")),
+            patch.object(sys, "argv", ["install_release.py", str(self.root), "--record-revision"]),
+            patch.object(sys, "stderr", new_callable=io.StringIO),
+        ):
+            self.assertEqual(installer.main(), installer.UNPROVEN_EXIT)
+
     def test_a_versioning_policy_keeps_the_canonical_gate(self):
         canonical = (ROOT / "docs/examples/toolkit-drift.yml").read_text()
         policy = {"repository": "owner/repo", "versioning": {"schema": 1}}
@@ -218,6 +233,167 @@ class ProvenanceRecordTests(unittest.TestCase):
         self.assertEqual(
             gate.count("toolkit-drift"), (ROOT / "docs/examples/toolkit-drift.yml").read_text().count("toolkit-drift")
         )
+
+
+class Repository:
+    """A real upstream repository, and the clones a workflow makes of it.
+
+    The states the ancestry check has to tell apart are states of a checkout, so
+    they are built with git rather than described: a complete clone, a clone whose
+    history stops at depth 1 with the pinned commit fetched alone - which is the
+    state the convergence wave renders from - and a commit on a branch main does
+    not contain.
+    """
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.upstream = root / "upstream"
+        self.upstream.mkdir()
+        self.git(self.upstream, "init", "--quiet", "--initial-branch=main", ".")
+        self.git(self.upstream, "config", "user.name", "Ancestry fixture")
+        self.git(self.upstream, "config", "user.email", "ancestry@example.invalid")
+        self.git(self.upstream, "config", "commit.gpgsign", "false")
+        self.base = self.commit(self.upstream, "base")
+        self.middle = self.commit(self.upstream, "middle")
+        self.tip = self.commit(self.upstream, "tip")
+
+    def git(self, directory, *arguments):
+        completed = subprocess.run(["git", "-C", str(directory), *arguments],
+                                   capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise AssertionError("git " + " ".join(arguments) + " refused: " + completed.stderr)
+        return completed
+
+    def commit(self, directory, message):
+        (directory / (message + ".txt")).write_text(message + "\n")
+        self.git(directory, "add", "--all")
+        self.git(directory, "commit", "--quiet", "-m", message)
+        return self.git(directory, "rev-parse", "HEAD").stdout.strip()
+
+    def clone(self, name, depth=0):
+        destination = self.root / name
+        arguments = ["clone", "--quiet", "--no-tags"]
+        if depth:
+            arguments += ["--depth", str(depth)]
+        arguments += [self.upstream.as_uri(), str(destination)]
+        completed = subprocess.run(["git", *arguments], capture_output=True, text=True,
+                                   check=False)
+        if completed.returncode != 0:
+            raise AssertionError("git clone refused: " + completed.stderr)
+        return destination
+
+    def side_commit(self, name="side"):
+        self.git(self.upstream, "checkout", "--quiet", "-b", name)
+        revision = self.commit(self.upstream, name)
+        self.git(self.upstream, "checkout", "--quiet", "main")
+        return revision
+
+
+class ShallowAncestryTests(unittest.TestCase):
+    """What the ancestry check may say, on checkouts that really are in those states."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repository = Repository(Path(temporary.name))
+
+    def wave_checkout(self):
+        """A clone as the convergence wave renders from it: main at depth 1, pin fetched alone."""
+        clone = self.repository.clone("shallow", depth=1)
+        self.repository.git(clone, "fetch", "--quiet", "--depth=1", "origin",
+                            self.repository.base)
+        self.assertTrue(installer.is_shallow(clone))  # type: ignore[attr-defined]
+        return clone
+
+    def test_an_ancestor_in_a_complete_clone_passes(self):
+        clone = self.repository.clone("complete")
+        self.assertFalse(installer.is_shallow(clone))  # type: ignore[attr-defined]
+        installer.require_revision_on_default(self.repository.base, clone)  # type: ignore[attr-defined]
+
+    def test_an_ancestor_at_depth_one_passes_once_the_history_is_completed(self):
+        clone = self.wave_checkout()
+        # The check that refused 76 trees: the history cannot walk to the parent,
+        # so git answers "no" about a commit that is a direct ancestor of main.
+        self.assertIs(  # type: ignore[attr-defined]
+            installer.ancestry_answer(clone, self.repository.base, "refs/remotes/origin/main"),
+            False)
+        installer.require_revision_on_default(self.repository.base, clone)  # type: ignore[attr-defined]
+        self.assertFalse(installer.is_shallow(clone))  # type: ignore[attr-defined]
+        self.assertIs(  # type: ignore[attr-defined]
+            installer.ancestry_answer(clone, self.repository.base, "refs/remotes/origin/main"),
+            True)
+
+    def test_an_ancestor_is_answered_by_the_compare_api_when_git_cannot_walk(self):
+        clone = self.wave_checkout()
+        with (
+            patch.object(installer, "complete_history", return_value=False),
+            patch.object(installer, "compare_on_default", return_value=True) as compare,
+        ):
+            installer.require_revision_on_default(self.repository.base, clone)  # type: ignore[attr-defined]
+        compare.assert_called_once_with(clone, self.repository.base, self.repository.tip)
+
+    def test_a_revision_main_does_not_contain_is_refused_in_those_words(self):
+        side = self.repository.side_commit()
+        clone = self.repository.clone("complete")
+        self.repository.git(clone, "fetch", "--quiet", "origin",
+                            "side:refs/remotes/origin/side")
+        with self.assertRaises(ValueError) as caught:
+            installer.require_revision_on_default(side, clone)  # type: ignore[attr-defined]
+        self.assertNotIsInstance(caught.exception, installer.UnprovenRevision)  # type: ignore[attr-defined]
+        message = str(caught.exception)
+        self.assertIn(side, message)
+        self.assertIn("is not an ancestor of refs/remotes/origin/main", message)
+        self.assertIn("this commit is not on main", message)
+
+    def test_a_shallow_checkout_still_refuses_a_revision_main_does_not_contain(self):
+        side = self.repository.side_commit()
+        clone = self.wave_checkout()
+        self.repository.git(clone, "fetch", "--quiet", "--depth=1", "origin", side)
+        with self.assertRaises(ValueError) as caught:
+            installer.require_revision_on_default(side, clone)  # type: ignore[attr-defined]
+        self.assertNotIsInstance(caught.exception, installer.UnprovenRevision)  # type: ignore[attr-defined]
+        self.assertIn("is not an ancestor", str(caught.exception))
+
+    def test_an_unreadable_compare_is_unknown_and_never_a_refusal(self):
+        clone = self.wave_checkout()
+        with (
+            patch.object(installer, "complete_history", return_value=False),
+            patch.object(installer, "compare_on_default", return_value=None),
+        ):
+            with self.assertRaises(installer.UnprovenRevision) as caught:  # type: ignore[attr-defined]
+                installer.require_revision_on_default(self.repository.base, clone)  # type: ignore[attr-defined]
+        message = str(caught.exception)
+        self.assertIn(self.repository.base, message)
+        self.assertIn("unknown rather than a refusal", message)
+        self.assertNotIn("is not an ancestor", message)
+        self.assertNotIn("this commit is not on main", message)
+
+    def test_a_compare_that_says_the_branch_lacks_the_revision_is_still_a_refusal(self):
+        clone = self.wave_checkout()
+        with (
+            patch.object(installer, "complete_history", return_value=False),
+            patch.object(installer, "compare_on_default", return_value=False),
+        ):
+            with self.assertRaises(ValueError) as caught:
+                installer.require_revision_on_default(self.repository.base, clone)  # type: ignore[attr-defined]
+        self.assertNotIsInstance(caught.exception, installer.UnprovenRevision)  # type: ignore[attr-defined]
+        self.assertIn("is not an ancestor", str(caught.exception))
+
+    def test_a_commit_no_checkout_holds_is_unknown_when_shallow_and_a_refusal_when_not(self):
+        # 128 is "that object is not in this repository": a fact about a complete
+        # checkout, and a fact about the fetch in a truncated one.
+        absent = "f" * 40
+        clone = self.wave_checkout()
+        with patch.object(installer, "complete_history", return_value=False):
+            with self.assertRaises(installer.UnprovenRevision) as caught:  # type: ignore[attr-defined]
+                installer.require_revision_on_default(absent, clone)  # type: ignore[attr-defined]
+        self.assertIn("is not in this checkout", str(caught.exception))
+        self.assertIn("unknown, not a refusal", str(caught.exception))
+        complete = self.repository.clone("complete")
+        with self.assertRaises(ValueError) as caught:
+            installer.require_revision_on_default(absent, complete)  # type: ignore[attr-defined]
+        self.assertNotIsInstance(caught.exception, installer.UnprovenRevision)  # type: ignore[attr-defined]
+        self.assertIn("does not exist in this checkout", str(caught.exception))
 
 
 if __name__ == "__main__":
