@@ -341,6 +341,25 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("inverter-monitoring#7", text)
 
 
+class ReportPathTests(unittest.TestCase):
+    """A dispatch can name a report, and can never name where it goes."""
+
+    def test_a_plain_name_is_written_into_the_temporary_area(self):
+        import os
+        import tempfile as temporary
+
+        os.environ["RUNNER_TEMP"] = temporary.mkdtemp()
+        path = updater.report_path("behind-report.json")
+        self.assertEqual(path.parent.name, os.path.basename(os.environ["RUNNER_TEMP"]))
+        self.assertEqual(path.name, "behind-report.json")
+
+    def test_a_name_that_traverses_is_refused(self):
+        for name in ("../behind.json", "sub/behind.json", "/etc/behind.json",
+                     "behind.txt", "", ".json"):
+            with self.subTest(name=name), self.assertRaises(updater.Refused):
+                updater.report_path(name)
+
+
 class WorkflowTests(unittest.TestCase):
     """The scheduled pass exists, and carries no merge authority of its own."""
 

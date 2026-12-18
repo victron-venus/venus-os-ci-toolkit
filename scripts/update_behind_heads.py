@@ -39,6 +39,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -364,6 +365,20 @@ def sweep(api: Api, orgs: tuple[str, ...], limit: int, dry_run: bool, pause: flo
     return report
 
 
+def report_path(name: str) -> Path:
+    """The one place this pass writes its report: a bare name in the temporary area.
+
+    The name is checked against the shape a file name may have and then joined to a
+    directory this process did not take from the caller, so a dispatch cannot ask the
+    pass to write a report into a checkout or over a path of its own choosing.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", name):
+        raise Refused("A report must be named as a plain file name ending in .json: " +
+                      str(name))
+    area = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
+    return area / name
+
+
 def summary(report: dict) -> str:
     """What this pass did, in the words the run's log is read in."""
     verb = "Would advance" if report["dryRun"] else "Advanced"
@@ -412,8 +427,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(summary(report))
     if arguments.report_name:
-        path = Path(os.environ.get("RUNNER_TEMP", ".")) / arguments.report_name
-        path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        report_path(arguments.report_name).write_text(json.dumps(report, indent=2) + "\n",
+                                                      encoding="utf-8")
     return 1 if report["errors"] else 0
 
 
