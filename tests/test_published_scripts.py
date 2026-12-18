@@ -129,6 +129,19 @@ class RetiredFixtureTests(unittest.TestCase):
         )
         self.assertTrue((directory / self.RETIRED).is_file())
 
+    def test_a_symlinked_fixture_directory_is_refused(self):
+        """The retirement reads only what this render wrote, never a link target."""
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (outside / "separate.txt").write_text("kept\n")
+        link = directory / install_release.FIXTURE_ROOT
+        link.parent.mkdir(parents=True)
+        link.symlink_to(outside)
+        with self.assertRaises(ValueError) as raised:
+            install_release.compare_or_write(directory, self.published(), check=False)
+        self.assertIn("is a symlink", str(raised.exception))
+        self.assertTrue((outside / "separate.txt").is_file())
+
     def test_a_mode_that_publishes_no_fixture_leaves_the_directory_alone(self):
         """The coverage, runner and scope modes render no fixture, and own none."""
         directory = self.tree(self.RETIRED)

@@ -2482,11 +2482,35 @@ def retired_fixtures(directory: Path, files: dict[str, str]) -> list[str]:
     root = directory / FIXTURE_ROOT
     if not published or not root.is_dir():
         return []
-    return [
-        path.relative_to(directory).as_posix()
-        for path in sorted(root.rglob("*"))
-        if path.is_file() and path.relative_to(directory).as_posix() not in published
-    ]
+    require_real_directory(directory, FIXTURE_ROOT)
+    inside = directory.resolve()
+    retired = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        # A directory below the fixture may still be a link, and a lexical
+        # `relative_to` would then name a file this render never wrote: refuse
+        # rather than delete through it.
+        if not path.resolve().is_relative_to(inside):
+            raise ValueError(
+                f"{path} resolves outside the render root; refusing to retire it"
+            )
+        relative = path.relative_to(directory).as_posix()
+        if relative not in published:
+            retired.append(relative)
+    return retired
+
+
+def require_real_directory(directory: Path, relative: str) -> None:
+    """Refuse a published tree whose components a symlink could redirect."""
+    component = directory
+    for part in Path(relative).parts:
+        component = component / part
+        if component.is_symlink():
+            raise ValueError(
+                f"{component.relative_to(directory).as_posix()} is a symlink; "
+                "refusing to retire files through it"
+            )
 
 
 def mark_detached_provenance(files: dict[str, str], policy: dict) -> None:
