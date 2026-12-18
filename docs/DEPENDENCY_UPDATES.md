@@ -186,7 +186,14 @@ is the trigger that is certain and the schedule is the drift detector.
 Credentials and identity. `BOT_PAT` is the organisation secret every dependency
 pull request in all four accounts has been opened with, and the auto-approve and
 auto-merge workflows have been approving and merging with it; an account the
-token cannot read is a failure with its HTTP status, never a skip. Commits are
+token cannot read is a failure with its HTTP status, never a skip, and a
+repository the listing says it cannot push to is classified **by reading the
+tree**: one that names no toolkit revision at any pin site is not a consumer and
+is counted as such, one that names a revision is a failure naming that revision,
+and one whose default branch could not be read stays a failure - unreadable is
+not the same as needing nothing. There is no list of repositories the wave may
+skip, because a second list of who consumes the toolkit is the drift this wave
+exists to remove. Commits are
 signed with the same dedicated SSH key described below (`RENOVATE_SIGNING_KEY`,
 registered on `4alvit`), because these repositories require signed commits and an
 unsigned branch would look like a successful wave while being unmergeable: a
