@@ -2442,8 +2442,22 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
         "cli_version_paths",
         "release_import_modes",
         "release_distribution",
+        # Published by this function, proved by the suite the consumer runs.
+        "check_base_reads",
+        "release_proven_head",
     ):
         files[f".github/release-tests/test_{name}.py"] = vendored_test_source(name)
+    files.update(base_reads_fixtures())
+
+
+def base_reads_fixtures() -> dict[str, str]:
+    """Copy the consumer tree the rendered base-read contract runs against."""
+    root = ROOT / "tests/fixtures/base_reads"
+    return {
+        f".github/release-tests/fixtures/base_reads/{path.relative_to(root).as_posix()}":
+            path.read_text()
+        for path in sorted(root.rglob("*")) if path.is_file()
+    }
 
 
 def mark_detached_provenance(files: dict[str, str], policy: dict) -> None:
@@ -2490,6 +2504,9 @@ def release_test_files(files: dict[str, str], policy: dict) -> None:
     ).read_text()
     for name in ("change_scope", "release_client_consumer", "release_download"):
         files[f".github/release-tests/test_{name}.py"] = vendored_test_source(name)
+    # Every non-local consumer runs this wrapper, so every consumer gets its suite.
+    files[".github/release-tests/test_actionlint_compat.py"] = resolved_test_source(
+        "actionlint_compat")
     if policy.get("container_assets"):
         files[".github/release-tests/test_verified_publication.py"] = resolved_test_source(
             "verified_publication")
