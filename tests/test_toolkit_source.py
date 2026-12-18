@@ -48,6 +48,15 @@ class ToolkitReleaseNotesTests(unittest.TestCase):
         )
         self.assertFalse(required - declared, f"Unshipped source or acceptance input: {sorted(required - declared)}")
 
+    def test_every_rendered_template_on_disk_is_declared(self):
+        """A renderer reads its template by path, so an unshipped template is a dead archive."""
+        root = Path(__file__).resolve().parents[1]
+        declared = set(toolkit_source.inventory(root))
+        templates = {path.relative_to(root).as_posix() for path in (root / "templates").rglob("*") if path.is_file()}
+        self.assertTrue(templates, "The template walk found no templates to check")
+        undeclared = sorted(templates - declared)
+        self.assertEqual(undeclared, [], "Templates missing from source-files.json: " + ", ".join(undeclared))
+
     def test_source_archive_ships_admission_and_migration_inputs(self):
         root = Path(__file__).resolve().parents[1]
         declared = toolkit_source.inventory(root)
