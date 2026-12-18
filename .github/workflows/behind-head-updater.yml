@@ -1,0 +1,112 @@
+# Advance a bot head that strict required checks have stranded behind main.
+#
+# Every required-status-check ruleset in this estate carries
+# `strict_required_status_checks_policy: true`, so a head must contain the default
+# branch head to merge. One merge therefore strands every other open head at once,
+# and a bot head has nobody to advance it: on 2026-12-18 `victron-venus/inverter-
+# monitoring#292` was approved, green, `MERGEABLE` and holding a native auto-merge
+# request, and it did not merge because main advanced to `b9f0ac92` at 16:32:23Z and
+# left the head `BEHIND`. It merged only after a human updated the branch by hand at
+# 16:46:44Z. Nothing in the estate did that, and no report said it was missing,
+# because the Captain's own merge pass uses `--admin` and never needed the bot path.
+#
+# So this run does the one operation a stranded head needs, on every repository in an
+# organisation, on a schedule: read the open pull requests, take the ones that are
+# bot-authored, carry the `automerge` label, and read as `MERGEABLE` + `BEHIND` with a
+# suite that has settled, re-read each of those, and update its branch. Nothing else.
+# It never merges, approves, force-pushes or asks for an admin merge, and it does not
+# weaken `strict_required_status_checks_policy` anywhere: it re-requests the suite
+# GitHub is already holding a merge for, so the merge fires under the same protection
+# it would have used.
+#
+# Bounded on purpose. `limit` caps one pass, each head is advanced at most once, and a
+# head whose checks are still running is left for the next pass rather than bumped
+# mid-suite. A head that is `CONFLICTING`, `DIRTY`, `UNKNOWN`, current, a draft, a
+# human's, in a repository this token cannot write to, or in the owner's held working
+# tree is named in the report and left alone.
+#
+# A cron is not a promise in this estate: a scheduled entry has produced no events for
+# a day. The dispatch is the trigger that is certain, and the dispatch is read-only
+# with `dry-run` so a person can see what a pass would do before it does it.
+name: Behind head updater
+
+on:
+  schedule:
+    # Minutes, not hours: the cost of a head stranded here is a finished gate that
+    # cannot merge, and the whole estate strands at once when a wave lands. Ten
+    # minutes bounds that at ten minutes without reading 30 repository listings
+    # every five.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      orgs:
+        description: Comma-separated organisations and accounts to sweep
+        type: string
+        default: victron-venus
+      only:
+        description: Comma-separated owner/repository names, for one named branch
+        type: string
+        default: ''
+      limit:
+        description: How many heads this pass may advance at most
+        type: string
+        default: '10'
+      dry-run:
+        description: Report what this pass would advance, and write nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Writes to the same branches, so one pass at a time. A second pass would read a
+  # head this one is updating and refuse it on a stale `BEHIND`.
+  group: behind-head-updater
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Advance stranded heads
+    # Never from a pull request: this job writes to other repositories.
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The same token the auto-merge path already uses: it is the account those
+      # pull requests are authored by, and a branch update is attributed to it.
+      - name: Advance every verified stranded head
+        env:
+          GH_TOKEN: ${{ secrets.BOT_PAT }}
+          ORGS: ${{ inputs.orgs || 'victron-venus' }}
+          ONLY: ${{ inputs.only || '' }}
+          LIMIT: ${{ inputs.limit || '10' }}
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          arguments=(--orgs "$ORGS" --limit "$LIMIT" --report-name behind-report.json)
+          if [ -n "$ONLY" ]; then arguments+=(--only "$ONLY"); fi
+          if [ "$DRY_RUN" = 'true' ]; then arguments+=(--dry-run); fi
+          python3 scripts/update_behind_heads.py "${arguments[@]}"
+
+      - name: Keep the pass's report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behind-report
+          path: ${{ runner.temp }}/behind-report.json
+          if-no-files-found: ignore
