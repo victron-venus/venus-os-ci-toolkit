@@ -4,10 +4,13 @@ These consumer integration cases exercise the public toolkit contracts. Native
 Atheris replay remains in the deterministic preflight CI job; these tests verify
 that invalid evidence and unsafe inputs fail before any campaign can run.
 
-Rendered by the toolkit: change this contract in
-venus-os-ci-toolkit `templates/fuzz-contracts/test_fuzz_preflight_contracts.py`
-and render the tree again. A namespace wrapper is a property of the runner, not
-of this checkout, so every isolation case below drives the mode the runner
+Rendered by the toolkit into `tests/test_fuzz_preflight_contracts.py`: change
+this contract in
+venus-os-ci-toolkit `templates/fuzz-contracts/test_fuzz_preflight_contracts.py.template`
+and render the tree again. The `.template` suffix keeps a copy of another
+repository's suite out of this project's own Python analysis, where it would be
+duplicate code by construction. A namespace wrapper is a property of the runner,
+not of this checkout, so every isolation case below drives the mode the runner
 reports instead of asking the host whether it has one.
 """
 
