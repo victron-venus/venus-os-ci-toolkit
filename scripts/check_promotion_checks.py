@@ -29,12 +29,15 @@ not an exclusion either, so an unreadable check run refuses.
 A count is not actionable, so a refusal names each offending check with its status
 and conclusion, and a pass names what it was told not to look at.
 
-Every value interpolated into an API path is matched against the shape of that path
+Two things keep a caller's string from deciding what this gate asks for. Every
+value interpolated into an API path is matched against the shape of that path
 component before it is used - a repository is `owner/name`, a revision is 40 hex
 characters, a run id is a positive integer - and a value that is anything else is
-refused by name. `gh api` reads its argument verbatim, so a value carrying a space,
-a newline or another slash would silently become a different call than the one this
-gate decided to make.
+refused by name. And the reads are HTTP requests with the token the workflow
+already exports, not a `gh` command line: an argument vector has no way to say
+"this word is a value", so a repository carrying a space, a newline or a leading
+dash would silently become a different call than the one this gate decided to
+make.
 """
 
 from __future__ import annotations
@@ -43,8 +46,9 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 # The workflows whose check runs are not verification of the commit they are
 # attached to. Identity is the workflow file that produced the run, so a renamed
@@ -66,6 +70,13 @@ EXCLUDED_WORKFLOWS = {
     ),
 }
 OWN_WORKFLOW = ".github/workflows/channel-promote.yml"
+
+# The API the promotion's own token already governs. Actions spells it in the
+# environment, so a promotion on another GitHub instance reads that one.
+API = (os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+TOKEN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
+HTTP_OK = 200
+TIMEOUT = 60
 
 # `skipped` is what a change-scope guard reports for work the commit did not need,
 # and `neutral` is a passing check that had nothing to say.
@@ -193,21 +204,63 @@ class Provenance:
         return self._paths[run_id]
 
 
-def api(path, paginate=True):
-    """Read one API path through `gh`, which owns the token, and parse the JSON."""
-    arguments = ["gh", "api"]
-    if paginate:
-        # `--slurp` makes every page one array, so a paginated list parses as a list
-        # of pages instead of concatenated documents.
-        arguments += ["--paginate", "--slurp"]
-    arguments.append(path)
-    completed = subprocess.run(arguments, capture_output=True, text=True)
-    if completed.returncode != 0:
-        raise RuntimeError(completed.stderr.strip() or f"gh api {path} exited {completed.returncode}")
+def token():
+    """The token the promotion already exports, read from the environment `gh` reads."""
+    for name in TOKEN_NAMES:
+        if os.environ.get(name):
+            return os.environ[name]
+    raise RuntimeError("GH_TOKEN or GITHUB_TOKEN is required to read a commit's checks")
+
+
+def call(path):
+    """One GET, and its status, body and headers; a status is never an exception."""
+    request = urllib.request.Request(
+        API + "/" + path.lstrip("/"),
+        headers={
+            "Authorization": "Bearer " + token(),
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "venus-os-ci-toolkit-promotion-gate",
+        },
+        method="GET",
+    )
     try:
-        return json.loads(completed.stdout or "null")
-    except json.JSONDecodeError as error:
-        raise RuntimeError(f"gh api {path} returned no JSON: {error}") from error
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None, response.headers
+    except urllib.error.HTTPError as error:
+        return error.code, {"message": str(error.reason)}, error.headers or {}
+    except (OSError, ValueError) as error:  # a refused connection reads as a status too
+        return 0, {"message": str(error)}, {}
+
+
+def next_page(header):
+    """The path of the `rel="next"` page, when this API is the one it pages."""
+    for part in header.split(","):
+        if 'rel="next"' in part:
+            match = re.search(r"<([^>]+)>", part)
+            if match and match.group(1).startswith(API):
+                return match.group(1)[len(API):]
+    return ""
+
+
+def api(path, paginate=True):
+    """Read one API path, and every page of a listing when `paginate`.
+
+    The paths are the ones `gh api` reads, requested over HTTP: a value a caller
+    supplies becomes a path component, which is checked before it is used, and
+    never a word in an argument vector, where nothing marks it as a value.
+    """
+    documents, reading = [], path
+    while reading:
+        status, document, headers = call(reading)
+        if status != HTTP_OK:
+            said = (document or {}).get("message") if isinstance(document, dict) else None
+            raise RuntimeError(
+                f"GET {reading} answered HTTP {status}" + (f": {said}" if said else ""))
+        documents.append(document)
+        reading = next_page(headers.get("Link") or "") if paginate else ""
+    return documents if paginate else documents[0]
 
 
 def read(repository, revision):
@@ -287,7 +340,12 @@ def main(argv=None):
     except Refusal as refusal:
         print(f"::error::{refusal}", file=sys.stderr)
         return 1
-    check_runs, stated, statuses = read(repository, revision)
+    try:
+        check_runs, stated, statuses = read(repository, revision)
+    except RuntimeError as unreadable:
+        # A read this gate could not make is not a verdict about the commit.
+        print(f"::error::{unreadable}", file=sys.stderr)
+        return 1
     if not check_runs:
         print(
             f"::error::{revision} has no check runs; an unverified commit cannot be promoted",
