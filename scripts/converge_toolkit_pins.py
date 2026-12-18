@@ -693,6 +693,28 @@ def roster_problems(github: Api, found: dict[str, dict],
     return rows
 
 
+def remote_stated_revisions(full_name: str, row: dict, work_root: Path,
+                            token: str) -> set[str] | None:
+    """What one tree names, read from a shallow clone; `None` when it cannot be read.
+
+    A credential that cannot push to a repository does not make that repository a
+    failure: a tree that names no toolkit revision at any pin site is not a
+    consumer, and that is a fact the pass can read. So the classification comes
+    from the read - `set()` is not a consumer, a set is a consumer, and `None` is a
+    tree this pass could not look at, which stays a failure because unreadable is
+    not the same as needing nothing.
+    """
+    base = row.get("default_branch") or "main"
+    scratch = Path(tempfile.mkdtemp(prefix="classify-", dir=str(work_root)))
+    try:
+        clone(full_name, scratch / "tree", base, token)
+        return stated_revisions(scratch / "tree")
+    except (Refused, ValueError, OSError):
+        return None
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def converge_tree(github: Api, full_name: str, row: dict, target: str, work_root: Path,
                   token: str, identity: tuple[str, str], key: Path | None,
                   verify: bool, publish_allowed: bool, run_url: str) -> dict:
@@ -817,9 +839,26 @@ def wave(github: Api, accounts: tuple[str, ...], target: str, work_root: Path, t
             rows.append({"repository": full_name, "state": "held", "detail": HELD[full_name]})
             continue
         if not (row.get("permissions") or {}).get("push", True):
-            rows.append({"repository": full_name, "state": "failed",
-                         "detail": "This credential cannot push here: the listing reports no"
-                                   " push permission"})
+            # The credential's own access is not the tree's verdict. A tree that
+            # names no toolkit revision is not a consumer - and that is read, never
+            # listed, because a list of repositories this pass may skip is a second
+            # source of truth about who consumes the toolkit.
+            revisions = remote_stated_revisions(full_name, row, work_root, token)
+            note = " This credential cannot push here: the listing reports no push permission."
+            if revisions is None:
+                rows.append({"repository": full_name, "state": "failed",
+                             "detail": "Its default branch could not be read, so this pass cannot"
+                                       " tell whether it is a consumer." + note})
+            elif not revisions:
+                rows.append({"repository": full_name, "state": "no-toolkit-pin",
+                             "detail": "Nothing in this tree names a toolkit revision, so it is not"
+                                       " a consumer." + note})
+            else:
+                rows.append({"repository": full_name, "state": "failed",
+                             "detail": "It names toolkit revision " + ", ".join(sorted(revisions)) +
+                                       " at a pin site, so it is a consumer this wave cannot move." +
+                                       note})
+            print(f"{rows[-1]['state']:<14} {full_name}  {rows[-1]['detail']}", flush=True)
             continue
         # One line per tree as it is decided: a wave that goes quiet for twenty
         # minutes is indistinguishable, in a run log, from one that has hung.
