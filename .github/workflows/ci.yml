@@ -45,10 +45,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up the module's Go toolchain
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        # The shared wrapper, so this job inherits one cache policy: restore on every
+        # run, save only off a pull request. `cache: true` here is what saved a
+        # duplicate 1.4 GB module tree per pull request into `refs/pull/<n>/merge`.
+        uses: ./actions/setup-go
         with:
           go-version-file: tools/scorecard-scan/go.mod
-          cache-dependency-path: tools/scorecard-scan/go.sum
+          tools: 'false'
       - name: Initialize CodeQL for Go
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

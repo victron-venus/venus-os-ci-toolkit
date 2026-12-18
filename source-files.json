@@ -401,6 +401,7 @@
   "scripts/prepare_oci_promotion.py",
   "scripts/prepare_runner_reserve.py",
   "scripts/prepare_version.py",
+  "scripts/prune_pull_request_caches.sh",
   "scripts/prune_runner_npm.py",
   "scripts/publish_runner_budget_ledger.sh",
   "scripts/publish_verified.py",
