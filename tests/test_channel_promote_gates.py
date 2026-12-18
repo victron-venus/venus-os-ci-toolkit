@@ -1,7 +1,7 @@
 """A promotion is decided by this commit's verification, not by a cancelled wave.
 
 The success gate in `channel-promote.yml` calls `scripts/check_promotion_checks.py`.
-These contracts run the shipped step itself with a `gh` shim that serves the
+These contracts run the shipped step itself against a local API serving the
 payloads recorded from the commit a cancelled convergence run disqualified
 (`462e1c61`, 2026-12-18), so the exclusion rule is exercised as written rather
 than restated here. The unit contracts below drive the same decision directly and
@@ -12,15 +12,17 @@ from another workflow, a check published by an app that is not Actions.
 from __future__ import annotations
 
 import contextlib
+import http.server
 import io
 import json
 import os
 from pathlib import Path
-import subprocess  # nosec B404: fixed argv, no shell built from input, throwaway shim
+import re
+import subprocess  # nosec B404: fixed argv, no shell built from input, throwaway server
 import sys
-import tempfile
+import threading
 import unittest
-import shutil
+import urllib.parse
 
 import yaml
 
@@ -36,51 +38,49 @@ INCIDENT = "462e1c61b45b612233cd15238dba9d8b6d3131aa"
 CONVERGE = ".github/workflows/toolkit-pin-converge.yml"
 RELEASE = ".github/workflows/release-pipeline.yml"
 
-SHIM = '''#!/usr/bin/env python3
-import json, os, re, subprocess, sys
+class RecordedApi(http.server.BaseHTTPRequestHandler):
+    """The recorded payloads, served at the paths the gate reads.
 
-arguments = sys.argv[1:]
-path = ""
-for argument in arguments:
-    if argument.startswith("repos/"):
-        path = argument
-filter_expression = ""
-if "--jq" in arguments:
-    filter_expression = arguments[arguments.index("--jq") + 1]
-bundle = json.loads(os.environ["FAKE_API"])
+    A bundle that sets `page_size` makes the check-run listing arrive in pages with
+    a `Link` header, so the gate's own pagination is exercised rather than assumed.
+    A path the bundle cannot answer is a 404, which the gate must report as a read
+    it could not make.
+    """
 
-run = re.search(r"actions/runs/(\\d+)$", path)
-if "check-runs?" in path:
-    payload = {"total_count": bundle.get("total_count", len(bundle["check_runs"])),
-               "check_runs": bundle["check_runs"]}
-elif "statuses?" in path:
-    payload = bundle["statuses"]
-elif run:
-    record = bundle["runs"].get(run.group(1))
-    if record is None:
-        sys.stderr.write("no recorded run %s\\n" % run.group(1))
-        raise SystemExit(1)
-    payload = record
-elif "channel-promote.yml/runs" in path:
-    payload = {"workflow_runs": []}
-else:
-    sys.stderr.write("unexpected gh call: %r\\n" % (arguments,))
-    raise SystemExit(97)
+    def do_GET(self):
+        bundle = self.server.bundle
+        url = urllib.parse.urlsplit(self.path)
+        page = int((urllib.parse.parse_qs(url.query).get("page") or ["1"])[0])
+        run = re.fullmatch(r"/repos/[^/]+/[^/]+/actions/runs/(\d+)", url.path)
+        link = ""
+        if url.path.endswith("/check-runs") and bundle.get("unreadable"):
+            payload, status = {"message": "unavailable for this test"}, 503
+        elif url.path.endswith("/check-runs"):
+            runs = bundle["check_runs"]
+            size = bundle.get("page_size") or len(runs) or 1
+            payload = {"total_count": bundle.get("total_count", len(runs)),
+                       "check_runs": runs[(page - 1) * size: page * size]}
+            if page * size < len(runs):
+                link = (f'<http://{self.headers["Host"]}{url.path}'
+                        f'?per_page=100&page={page + 1}>; rel="next"')
+            status = 200
+        elif url.path.endswith("/statuses"):
+            payload, status = bundle["statuses"], 200
+        elif run and bundle["runs"].get(run.group(1)) is not None:
+            payload, status = bundle["runs"][run.group(1)], 200
+        else:
+            payload, status = {"message": "not recorded: " + url.path}, 404
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        if link:
+            self.send_header("Link", link)
+        self.end_headers()
+        self.wfile.write(body)
 
-document = [payload] if "--slurp" in arguments else payload
-if not filter_expression:
-    print(json.dumps(document))
-    raise SystemExit(0)
-completed = subprocess.run(  # nosec B603: fixed argv, this shim's own filter
-    ["jq", "-r", filter_expression],
-    input=json.dumps(document),
-    text=True,
-    capture_output=True,
-)
-sys.stdout.write(completed.stdout)
-sys.stderr.write(completed.stderr)
-raise SystemExit(completed.returncode)
-'''
+    def log_message(self, *arguments):
+        """Keep the suite's own output to its assertions."""
 
 
 def step_script():
@@ -299,31 +299,91 @@ class RecordedIncidentTests(unittest.TestCase):
                          ["checks / check-2 / Workflow contracts"])
 
 
-@unittest.skipIf(sys.platform == "win32", "the gh shim is a POSIX executable")
-@unittest.skipUnless(shutil.which("jq"), "the shim applies the old step's filter with jq")
+class ApiPathValueTests(unittest.TestCase):
+    """A value the gate interpolates into an API path is that component's shape, or refused.
+
+    `gh api` takes its argument verbatim: a value carrying a space, a newline, a
+    semicolon or another slash would change what the call means, and one that is not
+    a path component at all is not a repository, revision or run id this gate can
+    read. Each is refused by name before any call is made.
+    """
+
+    def test_a_repository_that_is_not_owner_slash_name_is_refused_by_name(self):
+        for value in ("victron-venus", "victron-venus/", "/venus-os-ci-toolkit",
+                      "victron-venus/venus/os", "victron-venus/venus os",
+                      "victron-venus/venus;id", "victron-venus/venus-os-ci-toolkit\n",
+                      "victron-venus/venus-os-ci-toolkit\nrepos/x/y", " victim", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_repository(value)
+                self.assertIn("repository", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+
+    def test_a_well_formed_repository_is_returned_unchanged(self):
+        for value in ("victron-venus/venus-os-ci-toolkit", "4alvit/a.b_c-d", "o/r"):
+            with self.subTest(value=value):
+                self.assertEqual(gate.checked_repository(value), value)
+
+    def test_a_revision_that_is_not_a_full_commit_sha_is_refused_by_name(self):
+        good = INCIDENT
+        for value in ("58267b5b", good.upper(), good + "\n", " " + good, "HEAD", "main",
+                      good[:-1], good + "0", "z" * 40, ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_revision(value)
+                self.assertIn("revision", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+        self.assertEqual(gate.checked_revision(good), good)
+
+    def test_a_run_id_that_is_not_a_positive_integer_is_refused_by_name(self):
+        for value in ("0", "-1", " 12", "12 ", "12a", "1.5", "0x10", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.Refusal) as caught:
+                    gate.checked_run_id(value)
+                self.assertIn("run id", str(caught.exception))
+                self.assertIn(repr(value), str(caught.exception))
+        self.assertEqual(gate.checked_run_id("50287016628"), 50287016628)
+
+    def test_a_check_run_whose_url_carries_no_run_id_has_no_provenance(self):
+        for url in ("https://github.com/o/r/actions/runs/0/job/1",
+                    "https://github.com/o/r/actions/runs//job/1",
+                    "https://sonarcloud.io/dashboard?id=x", "", None):
+            with self.subTest(url=url):
+                check = check_run("Quality gate")
+                check["details_url"] = url
+                self.assertIsNone(gate.actions_run_id(check))
+
+    def test_a_refused_revision_never_builds_a_path(self):
+        """The refusal happens before `gh` is asked, so no argv carries the value."""
+        with self.assertRaises(gate.Refusal):
+            gate.read("victron-venus/venus-os-ci-toolkit", "58267b5b")
+
+
+@unittest.skipIf(sys.platform == "win32", "the step is a POSIX shell command")
 class ShippedGateTests(unittest.TestCase):
     """The step as the workflow writes it, driven by the recorded payloads."""
 
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.bin = self.root / "bin"
-        self.bin.mkdir()
-        shim = self.bin / "gh"
-        shim.write_text(SHIM, encoding="utf-8")
-        shim.chmod(0o755)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RecordedApi)
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.api = f"http://127.0.0.1:{self.server.server_port}"
         self.script = step_script()
 
-    def run_gate(self, bundle, revision=INCIDENT):
+    def run_gate(self, bundle, revision=INCIDENT, repository="victron-venus/venus-os-ci-toolkit",
+                 token="fixture-token"):
+        self.server.bundle = bundle
         environment = dict(os.environ)
+        for name in gate.TOKEN_NAMES:
+            environment.pop(name, None)
+        if token:
+            environment["GH_TOKEN"] = token
         environment.update(
-            PATH=f"{self.bin}{os.pathsep}{environment.get('PATH', '')}",
-            GH_TOKEN="fixture-token",
-            GITHUB_REPOSITORY="victron-venus/venus-os-ci-toolkit",
+            GITHUB_API_URL=self.api,
+            GITHUB_REPOSITORY=repository,
             CHANNEL="stable",
             REVISION=revision,
-            FAKE_API=json.dumps(bundle),
         )
         return subprocess.run(  # nosec B603,B607: fixed argv, no shell built from input
             ["bash", "-e", "-o", "pipefail", "-c", self.script],
@@ -368,6 +428,55 @@ class ShippedGateTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("1 commit status(es) at", completed.stderr)
         self.assertIn("some/check: failure", completed.stderr)
+
+    def test_a_malformed_repository_is_refused_by_name_before_any_call(self):
+        completed = self.run_gate(incident_bundle(),
+                                  repository="victron-venus/venus os")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("repository", completed.stderr)
+        self.assertIn("victron-venus/venus os", completed.stderr)
+        self.assertNotIn("answered HTTP", completed.stderr)
+
+    def test_a_malformed_revision_is_refused_by_name_before_any_call(self):
+        completed = self.run_gate(incident_bundle(), revision="58267b5b")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("revision", completed.stderr)
+        self.assertNotIn("answered HTTP", completed.stderr)
+
+    def test_a_repository_the_shipped_gate_could_not_read_is_refused_by_name(self):
+        """An empty GITHUB_REPOSITORY is a refusal, not a call to `repos//commits/...`."""
+        completed = self.run_gate(incident_bundle(), repository="")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("repository", completed.stderr)
+        self.assertNotIn("answered HTTP", completed.stderr)
+
+    def test_a_well_formed_set_decides_exactly_as_before(self):
+        """The same recorded payload, through the same step, keeps its verdict and names."""
+        completed = self.run_gate(incident_bundle())
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(f"check runs: 66 at {INCIDENT}, commit statuses: clean\n",
+                      completed.stdout)
+        self.assertIn("excluded 6 check run(s) from 2 workflow(s)", completed.stdout)
+        self.assertEqual(completed.stderr, "")
+
+    def test_a_listing_that_arrives_in_pages_is_read_whole(self):
+        bundle = incident_bundle()
+        bundle["page_size"] = 20
+        completed = self.run_gate(bundle)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(f"check runs: 66 at {INCIDENT}, commit statuses: clean", completed.stdout)
+
+    def test_a_read_the_api_will_not_answer_refuses_the_promotion(self):
+        completed = self.run_gate(dict(incident_bundle(), unreadable=True))
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("answered HTTP 503", completed.stderr)
+        self.assertNotIn("Traceback", completed.stderr)
+
+    def test_a_missing_token_is_refused_by_name(self):
+        completed = self.run_gate(incident_bundle(), token=None)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("GH_TOKEN or GITHUB_TOKEN is required", completed.stderr)
+        self.assertNotIn("Traceback", completed.stderr)
 
     def test_a_commit_without_check_runs_is_refused(self):
         completed = self.run_gate({"check_runs": [], "statuses": [], "runs": {}})
