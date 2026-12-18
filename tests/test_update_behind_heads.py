@@ -385,11 +385,31 @@ class WorkflowTests(unittest.TestCase):
             for forbidden in ("--admin", "pr merge", "/merge"):
                 self.assertNotIn(forbidden, text)
 
-    def test_the_workflow_runs_on_a_schedule_and_by_dispatch(self):
+    def test_the_workflow_is_driven_by_events_and_not_by_the_schedule(self):
+        """A pass that never fires advances no head, so the trigger is the subject.
+
+        `*/10 * * * *` produced zero scheduled events in this workflow's entire history:
+        the only run it ever had was a dispatch. The mechanism is now the two events
+        this repository can actually observe - a wave completing, and its own main
+        moving - and the schedule is a backstop that is asserted to exist and asserted
+        not to be the mechanism.
+        """
+        on = self.workflow()[True] if True in self.workflow() else self.workflow()["on"]
+        self.assertIn("workflow_run", on)
+        self.assertIn("Toolkit pin convergence", on["workflow_run"]["workflows"])
+        self.assertIn("completed", on["workflow_run"]["types"])
+        self.assertEqual(on["push"], {"branches": ["main"]})
+        self.assertIn("workflow_dispatch", on)
+
+    def test_the_schedule_survives_only_as_a_backstop(self):
         on = self.workflow()[True] if True in self.workflow() else self.workflow()["on"]
         self.assertIn("schedule", on)
-        self.assertIn("workflow_dispatch", on)
         self.assertTrue(on["schedule"][0]["cron"].strip())
+
+    def test_the_workflow_never_runs_on_a_pull_request(self):
+        on = self.workflow()[True] if True in self.workflow() else self.workflow()["on"]
+        self.assertNotIn("pull_request", on)
+        self.assertNotIn("pull_request_target", on)
 
 
 if __name__ == "__main__":
