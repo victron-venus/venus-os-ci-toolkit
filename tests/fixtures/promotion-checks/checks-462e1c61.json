@@ -1,0 +1,1063 @@
+{
+  "check_runs": [
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135881206866
+      },
+      "completed_at": "2026-12-18T10:48:01Z",
+      "conclusion": "failure",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50279329162/job/155081286320",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155081286320,
+      "name": "Promote stable",
+      "started_at": "2026-12-18T10:47:43Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:42:49Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155078675852",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155078675852,
+      "name": "final",
+      "started_at": "2026-12-18T10:42:49Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:45:42Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155078672561",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155078672561,
+      "name": "candidate",
+      "started_at": "2026-12-18T10:42:51Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:42:49Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155078540382",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155078540382,
+      "name": "Release gate",
+      "started_at": "2026-12-18T10:42:37Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:42:34Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155078438958",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155078438958,
+      "name": "checks / CI gate",
+      "started_at": "2026-12-18T10:42:25Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:41:33Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155077997035",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155077997035,
+      "name": "checks / check-2 / Source-bound OCI tools / Reviewed disposable OCI runtime (${{ matrix.arch }})",
+      "started_at": "2026-12-18T10:41:34Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:10Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074683970",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074683970,
+      "name": "checks / check-2 / Locked Go consumer workflow / CI",
+      "started_at": "2026-12-18T10:35:35Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:49Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074537070",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074537070,
+      "name": "checks / check-2 / Verified TFLint and Terraform validation / Terraform CI",
+      "started_at": "2026-12-18T10:35:33Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:13Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534670",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534670,
+      "name": "checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.12)",
+      "started_at": "2026-12-18T10:36:55Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:11Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534616",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534616,
+      "name": "checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.14)",
+      "started_at": "2026-12-18T10:36:44Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:28Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534590",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534590,
+      "name": "checks / check-2 / python-action-contracts / Python action (windows-latest, 3.14)",
+      "started_at": "2026-12-18T10:35:51Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:11Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534576",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534576,
+      "name": "checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.11)",
+      "started_at": "2026-12-18T10:36:55Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:38Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534569",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534569,
+      "name": "checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.13)",
+      "started_at": "2026-12-18T10:36:13Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:56Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534538",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534538,
+      "name": "checks / check-2 / python-action-contracts / Python action (macos-26-intel, 3.10)",
+      "started_at": "2026-12-18T10:36:42Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:08Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534514",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534514,
+      "name": "checks / check-2 / python-action-contracts / Python action (windows-latest, 3.10)",
+      "started_at": "2026-12-18T10:35:57Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:03Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534493",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534493,
+      "name": "checks / check-2 / python-action-contracts / Python action (macos-26-intel, 3.14)",
+      "started_at": "2026-12-18T10:36:14Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:26Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534481",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534481,
+      "name": "checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.10)",
+      "started_at": "2026-12-18T10:36:03Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:49Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534415",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534415,
+      "name": "checks / check-2 / python-action-contracts / Secret recovery (ubuntu-latest, 3.14)",
+      "started_at": "2026-12-18T10:36:00Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:42Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534390",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534390,
+      "name": "checks / check-2 / python-action-contracts / Secret recovery (macos-26, 3.12)",
+      "started_at": "2026-12-18T10:35:49Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:42:23Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534360",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534360,
+      "name": "checks / check-2 / python-action-contracts / Secret recovery (macos-26, 3.14)",
+      "started_at": "2026-12-18T10:40:51Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:38:14Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534293",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534293,
+      "name": "checks / check-2 / python-action-contracts / Downloaded Python action (macos-26-intel)",
+      "started_at": "2026-12-18T10:37:45Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:08Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534256",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534256,
+      "name": "checks / check-2 / python-action-contracts / Downloaded Python action (ubuntu-latest)",
+      "started_at": "2026-12-18T10:35:51Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:39Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534252",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534252,
+      "name": "checks / check-2 / python-action-contracts / Secret recovery (ubuntu-latest, 3.12)",
+      "started_at": "2026-12-18T10:35:36Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:36:08Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074534238",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074534238,
+      "name": "checks / check-2 / python-action-contracts / Downloaded Python action (windows-latest)",
+      "started_at": "2026-12-18T10:35:34Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:05Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074488420",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074488420,
+      "name": "checks / check-1 / Full-source security scan / Dependency Review",
+      "started_at": "2026-12-18T10:35:06Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:05Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074487282",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074487282,
+      "name": "checks / check-1 / Full-source security scan / CodeQL Analysis",
+      "started_at": "2026-12-18T10:35:06Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:49Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074484550",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074484550,
+      "name": "checks / check-1 / Full-source security scan / Trivy Scan",
+      "started_at": "2026-12-18T10:35:28Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:57Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074352820",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074352820,
+      "name": "checks / check-2 / Locked Python consumer workflow / CI",
+      "started_at": "2026-12-18T10:35:12Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:40Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074259650",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074259650,
+      "name": "checks / check-2 / Source-bound OCI tools / Prepare source-bound locks for review",
+      "started_at": "2026-12-18T10:34:41Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:41:33Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074256538",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074256538,
+      "name": "checks / check-2 / Source-bound OCI tools / Native source and security (amd64)",
+      "started_at": "2026-12-18T10:35:07Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:40:23Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074256522",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074256522,
+      "name": "checks / check-2 / Source-bound OCI tools / Native source and security (arm64)",
+      "started_at": "2026-12-18T10:34:50Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:40Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074163558",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074163558,
+      "name": "checks / check-2 / Source-bound OCI tools / Lock review state",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:11Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074163247",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074163247,
+      "name": "checks / check-2 / python-action-contracts / Platform change scope / Classify changed paths",
+      "started_at": "2026-12-18T10:34:58Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:26Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074163230",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074163230,
+      "name": "checks / check-2 / Locked Go consumer workflow / change-scope / Classify changed paths",
+      "started_at": "2026-12-18T10:35:17Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:51Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074163053",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074163053,
+      "name": "checks / check-2 / Locked Python consumer workflow / change-scope / Classify changed paths",
+      "started_at": "2026-12-18T10:34:42Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:11Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074163032",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074163032,
+      "name": "checks / check-2 / Verified TFLint and Terraform validation / change-scope / Classify changed paths",
+      "started_at": "2026-12-18T10:35:03Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:05Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162927",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162927,
+      "name": "checks / check-1 / Full-source security scan / change-scope / Classify changed paths",
+      "started_at": "2026-12-18T10:34:56Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:54Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162763",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162763,
+      "name": "checks / check-2 / Source-built runner tool (containerd)",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:14Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162557",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162557,
+      "name": "checks / check-2 / Source-built runner tool (buildx)",
+      "started_at": "2026-12-18T10:35:56Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:53Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162544",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162544,
+      "name": "checks / check-2 / Source-built runner tool (compose)",
+      "started_at": "2026-12-18T10:37:16Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:00Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162491",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162491,
+      "name": "checks / check-2 / Pinned Go analysis tools (1.27.5, lint v2)",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:46Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162475",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162475,
+      "name": "checks / check-2 / Workflow contracts",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:33Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162411",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162411,
+      "name": "checks / check-2 / Patched release signer and TLS contract",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:52Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162403",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162403,
+      "name": "checks / check-2 / Exact runner qualification admission",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:37:06Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162372",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162372,
+      "name": "checks / check-0 / Analyze",
+      "started_at": "2026-12-18T10:35:03Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:46Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162365",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162365,
+      "name": "checks / check-2 / Qualified GitHub CLI and bootstrap TLS contract",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:39:48Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162353",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162353,
+      "name": "checks / check-2 / Atomic dependency update contracts",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:02Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162347",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162347,
+      "name": "checks / check-2 / Pinned Go analysis tools (1.26.12, lint v1)",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:35:29Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162330",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162330,
+      "name": "checks / check-2 / Fail-closed Scorecard adapter contracts",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:51Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162260",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162260,
+      "name": "checks / check-3 / Vendored release files match the recorded toolkit",
+      "started_at": "2026-12-18T10:34:32Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:38:59Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155074162252",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155074162252,
+      "name": "checks / check-0 / Analyze Go adapter",
+      "started_at": "2026-12-18T10:34:53Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:34:30Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073843740",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073843740,
+      "name": "checks / CI configuration contracts",
+      "started_at": "2026-12-18T10:33:58Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:38:47Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073843648",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073843648,
+      "name": "checks / Release tooling contracts",
+      "started_at": "2026-12-18T10:33:58Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "sonarqubecloud"
+      },
+      "check_suite": {
+        "id": 135874514193
+      },
+      "completed_at": "2026-12-18T10:33:41Z",
+      "conclusion": "success",
+      "details_url": "https://sonarcloud.io/dashboard?id=victron-venus_venus-os-ci-toolkit&branch=main",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073714899,
+      "name": "SonarCloud Code Analysis",
+      "started_at": "2026-12-18T10:31:55Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:33:56Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073697795",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073697795,
+      "name": "checks / Change scope",
+      "started_at": "2026-12-18T10:33:42Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:33:16Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073481721",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073481721,
+      "name": "stable",
+      "started_at": "2026-12-18T10:33:16Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:33:16Z",
+      "conclusion": "skipped",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073481608",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073481608,
+      "name": "fuzz",
+      "started_at": "2026-12-18T10:33:16Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:39:10Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073479859",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073479859,
+      "name": "build / package",
+      "started_at": "2026-12-18T10:33:19Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:33:40Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155073479607",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073479607,
+      "name": "Proven quality gate",
+      "started_at": "2026-12-18T10:33:18Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874585456
+      },
+      "completed_at": "2026-12-18T10:32:28Z",
+      "conclusion": "cancelled",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276827563/job/155073034511",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155073034511,
+      "name": "Converge summary",
+      "started_at": "2026-12-18T10:32:28Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:33:16Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155072880147",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072880147,
+      "name": "prepare",
+      "started_at": "2026-12-18T10:32:14Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874585456
+      },
+      "completed_at": "2026-12-18T10:32:24Z",
+      "conclusion": "cancelled",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276827563/job/155072774596",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072774596,
+      "name": "Render ha-homelab",
+      "started_at": "2026-12-18T10:32:14Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874585456
+      },
+      "completed_at": "2026-12-18T10:32:23Z",
+      "conclusion": "cancelled",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276827563/job/155072774374",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072774374,
+      "name": "Render 4alvit",
+      "started_at": "2026-12-18T10:32:03Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874585456
+      },
+      "completed_at": "2026-12-18T10:32:23Z",
+      "conclusion": "cancelled",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276827563/job/155072774269",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072774269,
+      "name": "Render victron-venus",
+      "started_at": "2026-12-18T10:32:03Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874585456
+      },
+      "completed_at": "2026-12-18T10:32:28Z",
+      "conclusion": "cancelled",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276827563/job/155072774147",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072774147,
+      "name": "Render open-ott-play",
+      "started_at": "2026-12-18T10:32:04Z",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "slug": "github-actions"
+      },
+      "check_suite": {
+        "id": 135874527176
+      },
+      "completed_at": "2026-12-18T10:32:11Z",
+      "conclusion": "success",
+      "details_url": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/50276805270/job/155072692110",
+      "head_sha": "462e1c61b45b612233cd15238dba9d8b6d3131aa",
+      "id": 155072692110,
+      "name": "Change scope",
+      "started_at": "2026-12-18T10:31:54Z",
+      "status": "completed"
+    }
+  ],
+  "note": "Recorded 2026-12-18 for the commit a cancelled convergence run disqualified from promotion; reduced to the fields the gate reads (app to its slug, check_suite to its id).",
+  "source": "gh api repos/victron-venus/venus-os-ci-toolkit/commits/462e1c61b45b612233cd15238dba9d8b6d3131aa/check-runs?per_page=100",
+  "total_count": 66
+}
