@@ -1,0 +1,118 @@
+# Read every open red in the estate and say whether it is the tree's or the environment's.
+#
+# Nothing in this estate re-checks a red once it is filed, so a red lives until a person
+# reads it. Reading one correctly means reading four objects no rollup carries: the
+# branch's own rules for the required contexts, the run's jobs for a job queued with no
+# runner, the pull request's base commit for a failure that is inherited, and the head
+# for a required name nothing produces. On 2026-12-18 that reading, done by hand over 28
+# pull requests, was 12 `red-real` of which 10 were already red at the base, 7 starved,
+# 4 conflicts and 5 that were never candidates - and it took a thread 35 minutes.
+#
+# So this run does the reading on a schedule, and it does nothing else. It has no write
+# path in its code at all: the client it uses exposes one GET and no argument that could
+# name another verb, so it cannot merge, label, comment, approve, re-run, cancel, edit a
+# ruleset or write a lever. That matters because the token it holds can do all of those.
+#
+# Why an event and not a cron. A schedule in this estate is not a promise: measured over
+# 72 hours this repository produced 3 scheduled events against 21 expected, the converger's
+# daily entry fired five hours fifty-five minutes late and failed, and the behind-head
+# updater's ten-minute entry has produced one run in its entire history - a dispatch. So
+# the trigger that counts is an event, and the event that matters here is a wave finishing:
+# `Toolkit pin convergence` opening the estate's render pull requests is the moment 105
+# heads appear at once, and it is the only estate-wide change this repository can observe
+# from inside itself. A push to `main` costs nothing and covers a toolkit change. The
+# schedule is a slow backstop and is deliberately not the mechanism.
+#
+# It never runs on a pull request: a pass that reads other repositories is not a check on
+# this one, and a required context whose authority is another repository's open PRs would
+# make every merge here depend on somebody else's red.
+name: Red audit
+
+on:
+  workflow_run:
+    # The wave is what creates heads. Everything else that reddens a head is a push in a
+    # repository this one cannot subscribe to, which is why the dispatch exists.
+    workflows: ["Toolkit pin convergence"]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    # A backstop, not the mechanism. Off :00 on purpose: a cron at :00 queues behind every
+    # other quarter-hour job on a shared account.
+    - cron: '13 6,18 * * *'
+  workflow_dispatch:
+    inputs:
+      accounts:
+        description: Comma-separated organisations and accounts to read
+        type: string
+        default: victron-venus,ha-homelab,open-ott-play,4alvit
+      only:
+        description: Comma-separated owner/repository names, for one named branch
+        type: string
+        default: ''
+      limit:
+        description: How many open pull requests this pass may judge at most
+        type: string
+        default: '40'
+      fail-on:
+        description: >-
+          Comma-separated verdicts whose presence fails the run, e.g.
+          own-red,absent-context. Empty reports without failing.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # Read-only, so two passes cannot conflict; the group exists to keep a dispatch from
+  # spending the same API budget twice at once.
+  group: red-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read the open reds
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The same token the auto-merge path already uses. It is read here and never
+      # written: the script has no call that is not a GET, and the tests assert it.
+      - name: Read every open red in the estate
+        env:
+          GH_TOKEN: ${{ secrets.BOT_PAT }}
+          ACCOUNTS: ${{ inputs.accounts || 'victron-venus,ha-homelab,open-ott-play,4alvit' }}
+          ONLY: ${{ inputs.only || '' }}
+          LIMIT: ${{ inputs.limit || '40' }}
+          FAIL_ON: ${{ inputs.fail-on || '' }}
+        run: |
+          set -euo pipefail
+          arguments=(--accounts "$ACCOUNTS" --limit "$LIMIT" --report-name red-report.json)
+          if [ -n "$ONLY" ]; then arguments+=(--only "$ONLY"); fi
+          if [ -n "$FAIL_ON" ]; then arguments+=(--fail-on "$FAIL_ON"); fi
+          python3 scripts/audit_open_reds.py "${arguments[@]}"
+
+      - name: Keep the pass's report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: red-report
+          path: ${{ runner.temp }}/red-report.json
+          if-no-files-found: ignore
