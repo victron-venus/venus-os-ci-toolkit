@@ -242,14 +242,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Restore this month's per-run measurement
+      # The measurement is carried twice, and the durable copy is the one that
+      # matters: a repository's cache pool is capped, eviction deletes by last
+      # access, and this entry is the smallest and coldest object in a pool that is
+      # mostly Go toolchain — so it is the first thing a busy week removes, and one
+      # miss restarts the month's walk. The branch copy cannot be evicted.
+      - name: Restore this month's per-run measurement from the cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/runner-budget-cache.json
+          path: ${{ runner.temp }}/runner-budget-cache-from-cache.json
           key: runner-budget-cache-${{ github.run_id }}
           restore-keys: |
             runner-budget-cache-
+      - name: Resume from the copy the ledger branch carries
+        env:
+          CACHE: ${{ runner.temp }}/runner-budget-cache.json
+          PREVIOUS: ${{ runner.temp }}/runner-budget-cache-from-cache.json
+        run: |
+          set -euo pipefail
+          bash scripts/restore_runner_budget_cache.sh "$CACHE" "$LEDGER_BRANCH" "$PREVIOUS"
       - name: Load the ledger from its own branch
         run: |
           set -euo pipefail
@@ -299,7 +311,24 @@ jobs:
         # read, or the only copy of the evidence is the log.
         if: ${{ always() }}
         run: bash scripts/publish_runner_budget_ledger.sh "$LEDGER" "$LEDGER_BRANCH"
-      - name: Keep this pass's measurement for the next one
+      - name: Publish this pass's measurement
+        # Before the cache save, not after: the branch copy is the one the next
+        # pass prefers, so it is published even when the pass ended badly, and even
+        # when the API has just refused half of it — a refusal here leaves the
+        # previous copy in place, which is older and says so.
+        if: ${{ always() }}
+        env:
+          CACHE: ${{ runner.temp }}/runner-budget-cache.json
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$CACHE" ]]; then
+            echo '::notice title=No measurement to carry::this pass wrote no per-run costs, so the branch keeps what it had'
+            exit 0
+          fi
+          bash scripts/publish_runner_budget_ledger.sh "$CACHE" "$LEDGER_BRANCH"
+      - name: Keep this pass's measurement in the cache too
+        # The second copy, not the first: it is the one a full cache pool evicts
+        # first, and it survives a branch publish that was refused.
         if: ${{ always() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

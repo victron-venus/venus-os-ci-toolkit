@@ -1764,9 +1764,68 @@ def cache_read(path):
 
 
 def cache_write(path, cache):
+    """Write the measurement, and state when it was written.
+
+    `written_at` is not part of the arithmetic and never decides a figure: it is
+    how two copies of the same cache are told apart. The workflow carries this
+    file twice — once in `actions/cache`, which a full repository cache pool
+    evicts first because it is the coldest and smallest entry, and once on the
+    ledger branch, which nothing evicts — and resuming from the older of the two
+    would re-read runs that are already measured. Measured on 2026-12-17: one
+    eviction restarted the month's walk and the pass spent its whole budget
+    re-deriving runs it had held the day before.
+    """
     path = ledger_path(path)  # NOSONAR - the same confinement the ledger gets
-    path.write_text(json.dumps({"schema": CACHE_SCHEMA, "accounts": cache},  # NOSONAR - confined
-                    sort_keys=True) + "\n")
+    path.write_text(json.dumps({"schema": CACHE_SCHEMA, "written_at": _answered(),  # NOSONAR - confined
+                                "accounts": cache}, sort_keys=True) + "\n")
+
+
+def cache_stamp(path):
+    """When the cache at this path was written, and whether it is one of ours.
+
+    A file at this schema but without the stamp predates it, so it is older than
+    anything stamped — which is exactly the order a caller needs. A file this
+    module cannot use is not a candidate at all, and says so with `False` rather
+    than with an empty instant.
+    """
+    try:
+        stored = json.loads(Path(path).read_text())  # NOSONAR - confined by the caller
+    except (OSError, ValueError):
+        return "", False
+    if not isinstance(stored, dict) or stored.get("schema") not in (CACHE_SCHEMA,
+                                                                    LIFTED_CACHE_SCHEMA):
+        return "", False
+    return str(stored.get("written_at") or ""), True
+
+
+def cache_resume(out, candidates):
+    """Copy the newest copy of the measurement to `out`, and say which and why.
+
+    Two copies of one measurement exist because each can fail on its own: the
+    actions cache is the first thing a full cache pool evicts, and the branch
+    publish is a REST call that a refused window can refuse too. Resuming from the
+    older of the two would re-read runs that are already measured — so the choice
+    is made on the instant the file states about itself, never on which one
+    happened to arrive. Nothing usable is not a failure: it is a cold start, which
+    is what the pass did before either copy existed.
+    """
+    usable = []
+    for label, path in candidates:
+        when, ours = cache_stamp(path)
+        if ours:
+            usable.append((when, label, path))
+    if not usable:
+        print("::notice title=No measurement to resume::neither copy carries one, so this pass "
+              "starts the month's walk from the oldest run")
+        return 0
+    usable.sort()
+    when, label, path = usable[-1]
+    shutil.copyfile(path, ledger_path(out))
+    print("Resuming from %s (%s, %d bytes)."
+          % (label, when or "written before the stamp", Path(path).stat().st_size))
+    for older in usable[:-1]:
+        print("Ignored the %s copy (%s)." % (older[1], older[0] or "written before the stamp"))
+    return 0
 
 
 def ledger_read(path):
@@ -1821,7 +1880,22 @@ def main(argv=None):  # NOSONAR - a command line reads as a list, not as six hel
         command.add_argument("--no-provider-usage", action="store_true",
                              help="decide on GitHub's job records alone, recording every "
                                   "provider figure as unverified")
+    # Resuming needs no token and no account: it reads two files the workflow has
+    # already put on disk and keeps the newer one.
+    resume = subparsers.add_parser("cache-resume",
+                                   help="resume from the newest copy of the measurement")
+    resume.add_argument("--out", required=True,
+                        help="the path the pass reads its measurement from")
+    resume.add_argument("--candidate", action="append", default=[], metavar="LABEL=PATH",
+                        help="a copy of the measurement and where it came from")
     options = parser.parse_args(argv)
+
+    if options.command == "cache-resume":
+        candidates = []
+        for entry in options.candidate:
+            label, _, path = entry.partition("=")
+            candidates.append((label or path, path))
+        return cache_resume(options.out, candidates)
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:

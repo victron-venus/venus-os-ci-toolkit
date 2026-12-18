@@ -1076,6 +1076,69 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(budget.cache_read(self.path), cache)
         self.assertEqual(json.loads(self.path.read_text())["schema"], budget.CACHE_SCHEMA)
 
+    def test_the_cache_states_when_it_was_written(self):
+        # Two copies of one measurement exist — the actions cache and the ledger
+        # branch — and resuming from the older one re-reads runs already measured.
+        # The instant the file states about itself is the only honest tiebreak.
+        budget.cache_write(self.path, {"victron-venus/a": {}})
+        stored = json.loads(self.path.read_text())
+        self.assertRegex(stored["written_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        # The stamp is not part of the arithmetic: a file that carries it reads
+        # exactly as the cache that was written.
+        self.assertEqual(budget.cache_read(self.path), {"victron-venus/a": {}})
+
+    def write(self, name, when, accounts=None, schema=None):
+        path = Path(self.temporary.name) / name
+        document = {"schema": schema if schema is not None else budget.CACHE_SCHEMA,
+                    "accounts": accounts if accounts is not None else {"acct": {"repos": {}}}}
+        if when is not None:
+            document["written_at"] = when
+        path.write_text(json.dumps(document))
+        return path
+
+    def resume(self, *candidates):
+        out = Path(self.temporary.name) / "resumed.json"
+        budget.cache_resume(out, list(candidates))
+        return out
+
+    def test_a_resume_keeps_the_newer_copy_and_says_which(self):
+        old = self.write("old.json", "2026-12-17T20:20:17Z", {"acct": {"repos": {"a": {}}}})
+        new = self.write("new.json", "2026-12-18T10:07:10Z", {"acct": {"repos": {"b": {}}}})
+        out = self.resume(("ledger branch", old), ("actions cache", new))
+        self.assertEqual(json.loads(out.read_text())["accounts"], {"acct": {"repos": {"b": {}}}})
+
+    def test_a_copy_without_a_stamp_is_the_older_one(self):
+        # A file written before the field existed is not newer than a stamped one.
+        unstamped = self.write("unstamped.json", None, {"acct": {"repos": {"a": {}}}})
+        stamped = self.write("stamped.json", "2026-12-18T10:07:10Z", {"acct": {"repos": {"b": {}}}})
+        out = self.resume(("actions cache", stamped), ("ledger branch", unstamped))
+        self.assertEqual(json.loads(out.read_text())["accounts"], {"acct": {"repos": {"b": {}}}})
+
+    def test_a_file_this_module_cannot_use_is_not_a_candidate(self):
+        # The branch copy is the durable one, and a wrong schema there must not win
+        # a comparison against a usable cache copy merely by being present.
+        wrong = self.write("wrong.json", "2026-12-31T00:00:00Z", schema=1)
+        usable = self.write("usable.json", "2026-12-18T10:07:10Z", {"acct": {"repos": {"b": {}}}})
+        out = self.resume(("ledger branch", wrong), ("actions cache", usable))
+        self.assertEqual(json.loads(out.read_text())["accounts"], {"acct": {"repos": {"b": {}}}})
+
+    def test_nothing_usable_leaves_the_pass_cold(self):
+        out = self.resume(("ledger branch", str(Path(self.temporary.name) / "absent.json")),
+                          ("actions cache", ""))
+        self.assertFalse(out.exists())
+
+    def test_resuming_is_a_command_and_needs_no_token(self):
+        # The step runs before any measurement and outside any account, so a token
+        # it does not need must not be a reason for it to fail.
+        copy = self.write("ledger.json", "2026-12-18T10:07:10Z")
+        out = Path(self.temporary.name) / "cli.json"
+        environment = {name: value for name, value in budget.os.environ.items()
+                       if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        with unittest.mock.patch.dict(budget.os.environ, environment, clear=True):
+            self.assertEqual(budget.main(["cache-resume", "--out", str(out),
+                                          "--candidate", "ledger branch=%s" % copy]), 0)
+        self.assertTrue(out.exists())
+
 
 class ScopeTests(unittest.TestCase):
     def test_an_organisation_writes_at_two_levels_and_a_person_at_one(self):
@@ -1597,6 +1660,41 @@ class ProviderWiringTests(unittest.TestCase):
 
     def steps(self, job):
         return {step.get("name"): step for step in self.workflow["jobs"][job]["steps"]}
+
+    def test_the_measurement_is_resumed_from_the_branch_as_well_as_the_cache(self):
+        """One miss of the actions cache cost a week of coverage, not one pass.
+
+        A repository's cache pool is capped and evicted by last access, so the
+        publisher's entry is the first thing a busy week removes; the branch copy
+        cannot be evicted, is read by a `git fetch` rather than a REST call, and is
+        therefore also the copy a refused window cannot take away. The pass resumes
+        from whichever of the two says it is newer.
+        """
+        steps = self.steps("measure")
+        resume = [step for step in steps.values()
+                  if "scripts/restore_runner_budget_cache.sh" in str(step.get("run") or "")]
+        self.assertEqual(len(resume), 1, "the pass resumes from one place, and says so once")
+        self.assertIn("$LEDGER_BRANCH", resume[0]["run"])
+        self.assertIn("$PREVIOUS", resume[0]["run"])
+        names = [name or "" for name in steps]
+        self.assertTrue(any("cache" in name for name in names))
+
+    def test_this_pass_measurement_is_published_before_the_cache_save(self):
+        """The branch copy is the one the next pass prefers, so it is written first.
+
+        Both run under `always()`, and both after the measurement, so a pass that
+        ends badly still hands its costs to the next one.
+        """
+        steps = list(self.steps("measure").values())
+        order = [index for index, step in enumerate(steps)
+                 if "scripts/publish_runner_budget_ledger.sh" in str(step.get("run") or "")]
+        self.assertEqual(len(order), 2, "the ledger and the measurement are both published")
+        tools = [index for index, step in enumerate(steps)
+                 if "actions/cache/save" in str(step.get("uses") or "")]
+        self.assertEqual(len(tools), 1)
+        self.assertLess(order[-1], tools[0], "the measurement is on the branch before the cache")
+        for index in order + tools:
+            self.assertEqual(steps[index].get("if"), "${{ always() }}")
 
     def test_each_provider_credential_reaches_the_measurement_from_a_secret(self):
         env = self.steps("measure")["Measure and decide"]["env"]
