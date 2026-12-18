@@ -40,7 +40,7 @@ def render_map() -> dict[str, str]:
     if installer.release_signing_workflow.enabled(policy):  # type: ignore[attr-defined]
         installer.signed_release_files(files, policy)  # type: ignore[attr-defined]
     installer.versioned_release_files(files, policy)  # type: ignore[attr-defined]
-    files.update(installer.runtime_release_files(policy))  # type: ignore[attr-defined]
+    files.update(installer.runtime_release_files(ROOT, policy))  # type: ignore[attr-defined]
     return files
 
 
