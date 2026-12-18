@@ -1547,6 +1547,12 @@ class NativeSettlementTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "CI gate"):
             self.settle([value], environment={"NATIVE_SETTLE_MINUTES": "0"})
 
+    def test_a_head_behind_the_default_branch_is_named_as_the_reason(self):
+        """Strict required checks need an up-to-date head, and no merge advances it."""
+        behind = self.blocked(conclusion="SUCCESS") | {"mergeStateStatus": "BEHIND"}
+        with self.assertRaisesRegex(RuntimeError, "behind the default branch"):
+            self.settle([behind], environment={"NATIVE_SETTLE_MINUTES": "0"})
+
     def test_the_head_is_merged_directly_once_the_merge_state_allows_it(self):
         """Waiting ends the moment the protections stop holding the head."""
         values = [self.blocked(), pr() | {"mergeStateStatus": "CLEAN"}]
