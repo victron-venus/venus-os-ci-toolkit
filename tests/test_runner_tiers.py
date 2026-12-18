@@ -203,15 +203,35 @@ class MetadataLaneTests(unittest.TestCase):
         import runner_selection
         self.runner = runner_selection.metadata_labels()
 
-    def test_the_gate_prefers_the_control_lane_when_the_repository_has_one(self):
-        variables = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
-                     "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
-        # The lane is private infrastructure, so it belongs to a private
-        # repository; a public one answers on its free hosted minutes.
-        self.assertEqual(["jit-control-owner-repo"],
-                         resolved_runner(PRIVATE_PUSH, variables, self.runner))
+    # A gate takes a fifth of a minute of compute and is measured by how long it
+    # waits for it: over 72 h and 2 994 required contexts the same gate queued
+    # p50 0.1 min / p90 5.5 min on hosted and p50 11.0 / p90 63.0 on the control
+    # lane. So hosted comes first while the allowance lasts, and the control lane
+    # is what a private repository keeps once that allowance is spent.
+    LANE = {"CI_RUNNER_CONTROL_LABELS": '["jit-control-owner-repo"]',
+            "CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
+
+    def test_the_gate_takes_hosted_compute_while_the_allowance_lasts(self):
+        variables = dict(self.LANE)
         self.assertEqual(["ubuntu-24.04"],
-                         resolved_runner(PUBLIC_PUSH, variables, self.runner))
+                         resolved_runner(PRIVATE_PUSH, variables, self.runner),
+                         "a private repository with minutes left runs its gate on them")
+        self.assertEqual(["ubuntu-24.04"],
+                         resolved_runner(PUBLIC_PUSH, variables, self.runner),
+                         "a public repository's hosted minutes are free and unmetered")
+
+    def test_the_gate_falls_back_to_the_control_lane_once_hosted_is_spent(self):
+        for lever in ({"CI_HOSTED_RUNNERS_ENABLED": "false"},
+                      {"CI_RUNNER_HOSTED_BUDGET": "exhausted"},
+                      {"CI_HOSTED_BUDGET": "exhausted"}):
+            with self.subTest(lever=lever):
+                variables = dict(self.LANE, **lever)
+                self.assertEqual(["jit-control-owner-repo"],
+                                 resolved_runner(PRIVATE_PUSH, variables, self.runner))
+                # A public repository is unmetered, so no budget lever may veto
+                # its standard runners: that half of the rule spends nothing.
+                self.assertEqual(["ubuntu-24.04"],
+                                 resolved_runner(PUBLIC_PUSH, variables, self.runner))
 
     def test_the_work_pool_is_never_the_gates_fallback(self):
         variables = {"CI_RUNNER_LABELS": '["jit-ci-owner-repo"]'}
@@ -297,8 +317,13 @@ class RenderedWorkflowTests(unittest.TestCase):
                 self.assertIn("vars.CI_RUNNER_CONTROL_LABELS", line,
                               "a metadata job must ask for the control lane")
                 self.assertEqual(
-                    ["jit-control-owner-repo"],
+                    ["ubuntu-24.04"],
                     resolved_runner(PRIVATE_PUSH, variables,
+                                    line.split("runs-on:", 1)[1].strip()))
+                self.assertEqual(
+                    ["jit-control-owner-repo"],
+                    resolved_runner(PRIVATE_PUSH,
+                                    dict(variables, CI_RUNNER_HOSTED_BUDGET="exhausted"),
                                     line.split("runs-on:", 1)[1].strip()))
                 self.assertEqual(
                     ["ubuntu-24.04"],
