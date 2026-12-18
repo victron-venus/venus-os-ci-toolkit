@@ -429,6 +429,65 @@ class DecisionTests(unittest.TestCase):
             self.assertNotIn("unverified", result["detail"])
 
 
+class MergeLabelTests(unittest.TestCase):
+    """The wave asks the estate's own auto-merge path to carry it, and nothing more.
+
+    The label is the whole of this pass's merge-adjacent authority: `auto-merge.yml` merges
+    only when every required context on the head is green, binds the merge to the head it
+    read, and holds no admin bypass. So the tests here hold three things - the label is
+    written, a refused label never fails the render, and no merge, admin flag or ruleset
+    write appears anywhere in the module.
+    """
+
+    def publish(self, answers):
+        github = FakeApi(answers)
+        published = converge.publish(github, "owner/other", "ci/render-" + TARGET, TARGET,
+                                     "main", "stable", {"ci": "exit 0"}, ["ci.yml"],
+                                     TARGET, "https://example/run/1")
+        return published, github
+
+    def labels(self, github):
+        return [payload for method, path, payload in github.calls
+                if method == "POST" and path.endswith("/labels")]
+
+    def test_a_published_render_carries_the_automerge_label(self):
+        published, github = self.publish({
+            ("POST", "/repos/owner/other/pulls"): (201, {"number": 7}),
+            ("POST", "/repos/owner/other/issues/7/labels"): (200, []),
+            ("GET", "/repos/owner/other/commits/"): (200, COMMIT_READ),
+        })
+        self.assertEqual(self.labels(github), [{"labels": ["automerge"]}])
+        self.assertIs(published["merge_label"], True)
+        self.assertEqual(published["pr"], 7)
+
+    def test_a_refused_label_does_not_fail_the_render(self):
+        published, github = self.publish({
+            ("POST", "/repos/owner/other/pulls"): (201, {"number": 7}),
+            ("POST", "/repos/owner/other/issues/7/labels"):
+                (403, {"message": "Resource not accessible by integration"}),
+            ("GET", "/repos/owner/other/commits/"): (200, COMMIT_READ),
+        })
+        self.assertEqual(len(self.labels(github)), 1)
+        self.assertIsNone(published["merge_label"])
+        self.assertIn("403", published["merge_label_reason"])
+        self.assertIn("Resource not accessible", published["merge_label_reason"])
+        self.assertEqual(published["pr"], 7)
+
+    def test_the_body_says_the_label_does_not_merge_the_render(self):
+        body = converge.pull_body(TARGET, "stable", "ci/render-" + TARGET, {"ci": "exit 0"},
+                                  ["ci.yml"], "https://example/run/1")
+        self.assertIn("carries the `automerge` label", body)
+        self.assertIn("does not merge it", body)
+        self.assertIn("no admin bypass", body)
+        self.assertNotIn("merged by a person who read it", body)
+
+    def test_the_module_holds_no_merge_authority_of_its_own(self):
+        source = (ROOT / "scripts/converge_toolkit_pins.py").read_text(encoding="utf-8")
+        for forbidden in ("--admin", "merge_method", "bypass_actors", "/merge"):
+            self.assertNotIn(forbidden, source)
+        self.assertEqual(converge.MERGE_LABEL, "automerge")
+
+
 class CommitVerificationTests(unittest.TestCase):
     """GitHub's verdict, read where GitHub puts it, and unknown kept distinct from false."""
 
