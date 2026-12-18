@@ -1415,15 +1415,20 @@ class MetadataRoutingTests(unittest.TestCase):
 
         self.selection = runner_selection
 
-    def test_the_control_lane_comes_before_every_other_lane(self):
-        """The gate and the change scope are the jobs that deadlock the fleet.
+    def test_hosted_comes_first_and_the_control_lane_before_every_other_lane(self):
+        """A gate is measured by its queue, and the lane decides it.
 
-        They wait, so a work slot held by one of them starves the tier of its own
-        run that needs it. `CI_RUNNER_CONTROL_LABELS` therefore resolves first,
-        ahead of the metadata variables, and the hosted labels stay the floor.
+        Hosted compute resolves first while the allowance lasts — the same job
+        queued p50 0.1 min there against p50 11.0 on the control lane over 72 h —
+        and the control lane follows for a private repository that has spent its
+        minutes, ahead of the metadata variables. It stays ahead of them because a
+        work slot held by a waiting gate starves the tier of its own run, which is
+        how `alvit-meet` and `home-assistant-k3s` deadlocked the fleet.
         """
         expression = self.selection.metadata_labels()
+        hosted = expression.index("vars.CI_HOSTED_RUNNERS_ENABLED")
         control = expression.index("vars.CI_RUNNER_CONTROL_LABELS")
+        self.assertLess(hosted, control, "hosted is the first lane while it lasts")
         for later in ("vars.CI_METADATA_LABELS", "vars.CI_RUNNER_PIN_METADATA",
                       "vars.CI_RUNNER_METADATA_LABELS", "vars.CI_RUNNER_HOSTED_LABELS"):
             self.assertLess(control, expression.index(later), later)

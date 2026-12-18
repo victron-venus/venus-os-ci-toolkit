@@ -548,9 +548,9 @@ calls it in the same render. A `ci_execution: self-hosted` consumer renders no
 quality gate, so the same job arrives with its own triggers — a pull request
 against the default branch and a manual run. Only the `on:` block and the
 one-line runner differ: a `self-hosted` repository's budget can stand hosted
-compute down, so its gate runs on the control lane
-(`CI_RUNNER_CONTROL_LABELS`, hosted `ubuntu-24.04` when that variable is unset)
-exactly as the ladder's own gate does. Every job, step, timeout and permission
+compute down, so its gate takes hosted `ubuntu-24.04` while that allowance lasts
+and the control lane (`CI_RUNNER_CONTROL_LABELS`) once the hosted lever reads
+spent, exactly as the ladder's own gate does. Every job, step, timeout and permission
 stays canonical.
 
 The job reads the toolkit revision the repository records — `versioning` or

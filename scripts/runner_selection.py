@@ -149,18 +149,51 @@ def control_lane():
             "&& vars.CI_RUNNER_CONTROL_LABELS != '' && vars.CI_RUNNER_CONTROL_LABELS)")
 
 
-def metadata_labels():
-    """Route a gate or classifier to the control lane, then to its own pool.
+def hosted_while_allowed():
+    """Hosted compute first for a job that only asserts, while the minutes last.
 
-    `CI_RUNNER_CONTROL_LABELS` comes first because these jobs mostly wait and the
-    lane that serves work jobs deadlocks with them. Below it the metadata variables
-    still apply — a repository that names a dedicated pool for this work keeps it —
-    and the chain ends at hosted compute, never at the work pool.
+    A gate, a classifier and a closer take a fifth of a minute of compute and are
+    measured entirely by how long they wait for it. Over 72 h and 2 994 required
+    contexts the same twelve-second ladder gate queued p50 0.1 min / p90 5.5 min
+    on hosted and p50 11.0 min / p90 63.0 min on `jit-control-<repository>`, with
+    a 407-minute maximum; the closer reached 1 277. Queue, not logic, was 97 % of
+    every gate's dwell, so the lane decides a merge's latency and the assertion
+    never does.
+
+    That places the term ahead of the control lane rather than behind it, and the
+    guard is the condition under which hosted minutes may be spent at all:
+    standard runners are free and unmetered on a public repository, so a public
+    one always qualifies, and a private one qualifies until its allowance is
+    spent — `CI_HOSTED_RUNNERS_ENABLED` is the account switch and
+    `CI_RUNNER_HOSTED_BUDGET` (with its `CI_HOSTED_BUDGET` alias) is the tier
+    lever the budget publisher writes. A private repository that reads
+    `exhausted` falls through to the control lane below and keeps its dwell:
+    that quarter is capacity, and this resolver does not buy it with minutes the
+    account does not have.
+    """
+    return (
+        "(github.event.repository.private != true || "
+        "(vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && "
+        "vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && "
+        "vars.CI_HOSTED_BUDGET != 'exhausted')) && '[\"ubuntu-24.04\"]'"
+    )
+
+
+def metadata_labels():
+    """Route a gate or classifier to hosted compute, then to the control lane.
+
+    Hosted first while the allowance lasts, because these jobs mostly wait and
+    the wait is what a merge pays for. The control lane comes next for the
+    private repository whose hosted minutes are spent: it serves no work job, so
+    a gate standing there cannot starve the tier of its own run. Below it the
+    metadata variables still apply — a repository that names a dedicated pool for
+    this work keeps it — and the chain ends at hosted compute, never at the work
+    pool.
     """
     managed = runner_labels("metadata")
     inner = managed[len("${{ fromJSON("):-len(") }}")]
     return (
-        "${{ fromJSON(" + control_lane() + " || "
+        "${{ fromJSON(" + hosted_while_allowed() + " || " + control_lane() + " || "
         "vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || " + inner + ") }}"
     )
 

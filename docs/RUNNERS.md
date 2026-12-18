@@ -113,10 +113,15 @@ names the earliest tier that passed. A private repository skips the hosted tier
 altogether, so it has three tiers, and Blacksmith offers organization runners
 only, so personal-account repositories skip it.
 
-The gate and the closer stand on the control lane, never on a pool that serves
-work jobs: a gate spends its life waiting, so a work slot it holds is a slot the
-tier it supervises cannot use, and with the fleet's work ceiling reached the two
-wait for each other forever. Two runs stalled exactly that way
+The gate and the closer take hosted compute while the allowance lasts and the
+control lane once it is spent, and never a pool that serves work jobs: a gate
+spends its life waiting, so a work slot it holds is a slot the tier it supervises
+cannot use, and with the fleet's work ceiling reached the two wait for each other
+forever. Hosted comes first because it is the lane that answers: measured over
+72 h, the same twelve-second gate queued p50 0.1 min on hosted against p50 11.0
+min and p90 63.0 on a control lane shared by every repository that declares one.
+A private repository that has spent its minutes reads `exhausted` from its hosted
+lever and falls back to the control lane, which is the capacity it keeps. Two runs stalled exactly that way
 (`4alvit/github-deploy-webhook` run 49587947342 and
 `4alvit/home-assistant-k3s` run 49587957232: each `Dependency validation` gate on
 a `jit-ci-*` work runner while the self-hosted tier of its own run queued for one
