@@ -147,8 +147,15 @@ through the grouped and security paths above.
 The pin is owned by `toolkit-pin-converge.yml`, which runs
 `scripts/converge_toolkit_pins.py`. One pass:
 
-1. resolves the target as toolkit `main` at run time and refuses a target this
-   checkout is not, because a render records the revision it was taken from;
+1. resolves the target as the commit `channel/<name>` names when the run starts -
+   `stable` unless a dispatch names another channel - peeling the annotation the
+   promotion writes, and names both the channel and the revision it held to in
+   the run's own summary, so a reader can tell "nothing drifted" from "the
+   channel did not move". It refuses a channel that does not exist (with the
+   name), a channel it could not read (with the HTTP status, never as "nothing to
+   do"), a `--target` that disagrees with what the channel names, and a checkout
+   that is not that revision, because a render records the revision it was taken
+   from;
 2. enumerates the accounts **by reading them** - never from a list - with two
    independent readings (each owner's own listing and the token's affiliations),
    and reports a repository the roster names, **in the accounts this pass reads**,
@@ -158,9 +165,10 @@ The pin is owned by `toolkit-pin-converge.yml`, which runs
    that already names the target alone (re-rendering it to prove it is its own
    render when verification is on);
 4. for a drifting tree, in a scratch clone: rewrites every pin site at the
-   target, renders with the renderer pinned at the target, re-renders the vendored
-   bundles, derives the record from what was written, and proves the result with
-   `--vendored-check --check` (`Verified N files`) and `vendor_workflows.py
+   target, renders with the renderer pinned at the target and told the channel
+   (`--render-channel <name>`), re-renders the vendored bundles, derives the
+   record from what was written, and proves the result with `--vendored-check
+   --check` (`Verified N files`, told the same channel) and `vendor_workflows.py
    --check` (`changed 0`) where a lock exists;
 5. commits that result signed, pushes `ci/render-<target>`, and opens one pull
    request per repository, with the receipts in its body and no `automerge` label.
@@ -175,13 +183,34 @@ verdict this pass could not read is never reported as unverified), and a tree no
 listing returned although a direct read answered HTTP 200 (`unlisted`, and not
 examined). A pass that finds nothing drifting is green and says so.
 
-Two properties are deliberate. The branch name carries the revision it was
-rendered at, so a wave that starts after `main` moved supersedes the older pull
-request with a pointer instead of updating a branch that would then name one
-revision and carry another. And the triggers are `workflow_dispatch` plus one
-off-minute `schedule`, not a push to `main`: a cron is not a promise (the budget
-publisher's hourly entry produced no `schedule` events in a day), so the dispatch
-is the trigger that is certain and the schedule is the drift detector.
+Three properties are deliberate. **The target is a channel, not `main`'s head**:
+the toolkit cuts a release on every push to `main` (`release-pipeline.yml` is
+`on: push: branches: [main]`), so a target read from the head made every commit a
+wave - three waves of 105 pull requests in one hour on 2026-12-18, for two commits
+that changed nothing a consumer runs - while `channel/stable` moves only through
+`channel-promote.yml`, onto a commit whose check runs and commit statuses are all
+green. A tree already at the channel's revision is a no-op, exactly as before, so
+"nothing is drifting" is a statement about that channel at that revision and not
+about the calendar. The branch name carries the revision it was rendered at, so a
+wave that starts after the channel moved supersedes the older pull request with a
+pointer instead of updating a branch that would then name one revision and carry
+another. And the triggers are `workflow_dispatch` plus one off-minute `schedule`,
+not a push to `main`: a cron is not a promise (the budget publisher's hourly
+entry produced no `schedule` events in a day), so the dispatch is the trigger that
+is certain and the schedule is the drift detector - it renders nothing when the
+channel has not moved, because then nothing has drifted.
+
+**The record names the channel beside the revision.** `.github/toolkit-render.json`
+gains `channel` next to `revision`: `revision` stays the full 40-character commit
+a consumer pins, because a `uses:` reference cannot follow a moving ref, and the
+channel says which promotion that commit was released on. The two are recorded by
+the same render that writes the files, and only by a render that was told a
+channel, so a record without one is a tree that has not been re-rendered since -
+not a mismatch to chase. For the same reason the record's drift comparison owns
+`schema`, `revision` and `files`, which a re-render can prove, and not `channel`,
+which a consumer's drift gate cannot compute: comparing it would report every
+consumer as drifted for a fact the check cannot see, and a red that fires on every
+render is invisible as a signal.
 
 Credentials and identity. `BOT_PAT` is the organisation secret every dependency
 pull request in all four accounts has been opened with, and the auto-approve and
