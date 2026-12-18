@@ -151,7 +151,9 @@ The pin is owned by `toolkit-pin-converge.yml`, which runs
    checkout is not, because a render records the revision it was taken from;
 2. enumerates the accounts **by reading them** - never from a list - with two
    independent readings (each owner's own listing and the token's affiliations),
-   and reports a repository the roster names that no reading returned;
+   and reports a repository the roster names, **in the accounts this pass reads**,
+   that no reading returned; a repository one reading answered HTTP 200 for is
+   reported as unlisted by the listing rather than as one nothing could see;
 3. reads each tree's pins through the renderer's own readers, and leaves a tree
    that already names the target alone (re-rendering it to prove it is its own
    render when verification is on);
@@ -165,9 +167,13 @@ The pin is owned by `toolkit-pin-converge.yml`, which runs
 
 A tree that cannot be made whole is named in the renderer's own words and left
 exactly as it was; the wave continues, and the summary job is the run's only
-verdict - it is red when anything could not be rendered, listing those
-repositories, and it closes the tracking issue a previous failure opened. A pass
-that finds nothing drifting is green and says so.
+verdict - it is red when anything did not converge, and it closes the tracking
+issue a previous failure opened. Three states are not a pass and each is named in
+its own words: a tree the render could not move, a tree it pushed whose commit
+GitHub gave no verification verdict for (`unresolved`, with its pull request - a
+verdict this pass could not read is never reported as unverified), and a tree no
+listing returned although a direct read answered HTTP 200 (`unlisted`, and not
+examined). A pass that finds nothing drifting is green and says so.
 
 Two properties are deliberate. The branch name carries the revision it was
 rendered at, so a wave that starts after `main` moved supersedes the older pull
@@ -184,7 +190,9 @@ token cannot read is a failure with its HTTP status, never a skip. Commits are
 signed with the same dedicated SSH key described below (`RENOVATE_SIGNING_KEY`,
 registered on `4alvit`), because these repositories require signed commits and an
 unsigned branch would look like a successful wave while being unmergeable: a
-branch whose commit GitHub reports as unverified is a failure with its reason.
+branch whose commit GitHub reports as unverified, in `commit.verification` of the
+commit read, is a failure with its reason - and a verdict this pass could not read
+is reported as unknown, with the push it made, never as unverified.
 
 `scripts/renovate_toolkit_pin.py` remains in the tree as the refusal it always
 was - it names the two revisions a half-moved branch carries - but nothing runs

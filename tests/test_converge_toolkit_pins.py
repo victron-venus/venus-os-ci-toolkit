@@ -79,6 +79,25 @@ LOCK = {
 }
 
 
+# The shape GitHub answers for a commit, reduced to what this pass reads: recorded
+# from `repos/victron-venus/inverter-climate/commits/0dc318cfd0` on 2026-12-18. The
+# verification sits under `commit`, and there is nothing at the top level - which is
+# why every signed render of run 50214468825 was reported unverified.
+COMMIT_READ = {
+    "sha": "0dc318cfd0a0033aa0d34c5bb241cc869c8aba80",
+    "commit": {
+        "message": "ci: render the toolkit pin at 5dbab6f5\n",
+        "verification": {
+            "verified": True,
+            "reason": "valid",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nsSHJ...\n-----END SSH SIGNATURE-----",
+            "payload": "tree fe5c970baac6ed24e58ab03cfcf152f0be21b2a5\n",
+            "verified_at": "2026-12-18T03:07:36Z",
+        },
+    },
+}
+
+
 class FakeApi:
     """A GitHub that answers from a table and records every call it was given."""
 
@@ -311,8 +330,8 @@ class DecisionTests(unittest.TestCase):
             tree = Tree(Path(temporary))
             tree.write(".github/workflows/ci.yml", CALLER)
             github = FakeApi({
-                ("GET", "/repos/owner/other/commits/"): (200, {"verification": {
-                    "verified": False, "reason": "unverified_email"}}),
+                ("GET", "/repos/owner/other/commits/"): (200, {"sha": "c" * 40, "commit": {
+                    "verification": {"verified": False, "reason": "unverified_email"}}}),
             })
             with (
                 patch.object(converge, "render_tree", return_value={}),
@@ -326,6 +345,99 @@ class DecisionTests(unittest.TestCase):
                 result = self.converge(tree, github, publish_allowed=True, key=Path("/dev/null"))
             self.assertEqual(result["state"], "failed")
             self.assertIn("unverified_email", result["detail"])
+
+    def test_a_verified_render_is_a_successful_wave_and_streams_its_own_publish(self):
+        # Run 50214468825's regression, through the real publish path: the commit
+        # is signed and verified, so this tree rendered and nothing about it fails.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            github = FakeApi({
+                ("GET", "/repos/owner/other/commits/"): (200, COMMIT_READ),
+                ("POST", "/repos/owner/other/pulls"): (201, {"number": 7}),
+            })
+            with (
+                patch.object(converge, "render_tree", return_value={}),
+                patch.object(converge, "changed_paths", return_value=["ci.yml"]),
+                patch.object(converge, "commit", return_value="c" * 40),
+                patch.object(converge, "push"),
+            ):
+                result = self.converge(tree, github, publish_allowed=True, key=Path("/dev/null"))
+            self.assertEqual(result["state"], "rendered")
+            self.assertIs(result["verified"], True)
+            self.assertEqual(result["pr"], 7)
+            self.assertNotIn("unverified", result["detail"])
+
+    def test_a_render_whose_verification_cannot_be_read_says_unknown_and_keeps_the_push(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            with (
+                patch.object(converge, "render_tree", return_value={}),
+                patch.object(converge, "changed_paths", return_value=["ci.yml"]),
+                patch.object(converge, "commit", return_value="c" * 40),
+                patch.object(converge, "push") as push,
+                patch.object(converge, "publish", return_value={
+                    "pr": 7, "url": "https://example/7", "verified": None,
+                    "verification_reason": "reading the commit answered HTTP 404",
+                    "superseded": []}),
+            ):
+                result = self.converge(tree, publish_allowed=True, key=Path("/dev/null"))
+            push.assert_called_once()
+            self.assertEqual(result["state"], "unresolved")
+            self.assertIsNone(result["verified"])
+            self.assertIn("pull request #7", result["detail"])
+            self.assertIn("HTTP 404", result["detail"])
+            self.assertIn("cannot say the branch is mergeable", result["detail"])
+            self.assertNotIn("unverified", result["detail"])
+
+
+class CommitVerificationTests(unittest.TestCase):
+    """GitHub's verdict, read where GitHub puts it, and unknown kept distinct from false."""
+
+    def read(self, answer):
+        github = FakeApi({("GET", "/repos/owner/other/commits/"): answer})
+        return converge.commit_verification(github, "owner/other", "c" * 40), github
+
+    def test_a_signed_commit_is_verified_and_its_reason_is_githubs(self):
+        (verified, reason), github = self.read((200, COMMIT_READ))
+        self.assertIs(verified, True)
+        self.assertEqual(reason, "valid")
+        self.assertEqual(github.calls,
+                         [("GET", "/repos/owner/other/commits/" + "c" * 40, None)])
+
+    def test_the_verdict_is_read_from_commit_dot_verification_and_nowhere_else(self):
+        # The exact path, so the top-level read cannot come back: this body carries
+        # a top-level `verification` that says the opposite of the nested one.
+        body = {"sha": "c" * 40, "verification": {"verified": True, "reason": "valid"},
+                "commit": {"verification": {"verified": False, "reason": "not_signed"}}}
+        (verified, reason), _github = self.read((200, body))
+        self.assertIs(verified, False)
+        self.assertEqual(reason, "not_signed")
+        # And a body carrying only the top-level object is not a verdict at all.
+        (verified, reason), _github = self.read(
+            (200, {"sha": "c" * 40, "verification": {"verified": True, "reason": "valid"},
+                   "commit": {"message": "no verification object here"}}))
+        self.assertIsNone(verified)
+        self.assertIn("commit.verification", reason)
+
+    def test_an_unverified_commit_carries_githubs_own_reason(self):
+        body = {"sha": "c" * 40, "commit": {"verification": {
+            "verified": False, "reason": "unverified_email"}}}
+        (verified, reason), _github = self.read((200, body))
+        self.assertIs(verified, False)
+        self.assertEqual(reason, "unverified_email")
+
+    def test_a_read_without_a_verdict_is_unknown_and_never_unverified(self):
+        for label, answer in (
+                ("no verification object", (200, {"sha": "c" * 40, "commit": {"message": "x"}})),
+                ("no commit object", (200, {"sha": "c" * 40})),
+                ("no verdict inside it", (200, {"commit": {"verification": {"reason": "x"}}})),
+                ("a read that did not answer 200", (404, {"message": "Not Found"}))):
+            with self.subTest(label):
+                (verified, reason), _github = self.read(answer)
+                self.assertIsNone(verified)
+                self.assertTrue(reason)
 
 
 class ReportTests(unittest.TestCase):
@@ -532,6 +644,172 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(converge.identity_of(github, "", ""),
                          ("californiantiramisu (toolkit pin render)",
                           "californiantiramisu@users.noreply.github.com"))
+
+
+class RosterAndJoinTests(unittest.TestCase):
+    """A failure list names a repository once, and only when a reading could not see it.
+
+    Run 50214468825's second defect: four jobs each read one account, each compared
+    the whole roster against its own census, and the summary concatenated the four.
+    The list named every repository up to four times and called 261 repositories
+    "returned by no reading" with `answered HTTP 200` in the same sentence.
+    """
+
+    def problems(self, roster, found, accounts, answers=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / converge.ROSTER).write_text(json.dumps(roster))
+            github = FakeApi(answers or {})
+            with patch.object(converge, "TOOLKIT_ROOT", Path(temporary)):
+                return converge.roster_problems(github, found, accounts), github
+
+    def test_a_repository_another_account_owns_is_not_this_passs_failure(self):
+        rows, github = self.problems(
+            ["victron-venus/dbus-ev", "open-ott-play/ottplay-core", "ha-homelab/scripts"],
+            {"ha-homelab/scripts": {"readings": {"org"}}}, ("ha-homelab",))
+        self.assertEqual(rows, [])
+        self.assertEqual(github.calls, [])
+
+    def test_a_readable_repository_the_listing_did_not_return_is_unlisted_not_unread(self):
+        # A 200 is a reading that saw the repository, so the failure it states is the
+        # listing's, and never that the repository could not be read.
+        rows, github = self.problems(
+            ["4alvit/gh-traffic-archive"], {}, ("4alvit",),
+            {("GET", "/repos/4alvit/gh-traffic-archive"):
+                (200, {"full_name": "4alvit/gh-traffic-archive", "archived": False})})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["state"], "unlisted")
+        self.assertNotIn("returned by no reading", rows[0]["detail"])
+        self.assertIn("GET /repos/4alvit/gh-traffic-archive answered HTTP 200", rows[0]["detail"])
+        self.assertEqual([call[1] for call in github.calls], ["/repos/4alvit/gh-traffic-archive"])
+
+    def test_a_repository_no_reading_could_see_is_a_failure_with_its_status(self):
+        rows, _github = self.problems(
+            ["4alvit/vamished"], {}, ("4alvit",),
+            {("GET", "/repos/4alvit/vamished"): (404, {"message": "Not Found"})})
+        self.assertEqual([row["state"] for row in rows], ["failed"])
+        self.assertIn("HTTP 404", rows[0]["detail"])
+
+    def test_an_archived_roster_entry_is_the_named_exception_and_not_a_failure(self):
+        rows, _github = self.problems(
+            ["4alvit/default"], {}, ("4alvit",),
+            {("GET", "/repos/4alvit/default"): (200, {"archived": True})})
+        self.assertEqual(rows, [])
+
+    def test_the_join_names_a_repository_once_however_many_jobs_reported_it(self):
+        reports = [
+            {"accounts": ["ha-homelab"], "trees": [
+                {"repository": "ha-homelab/scripts", "state": "failed", "detail": "drifted"},
+                {"repository": "victron-venus/dbus-ev", "state": "failed",
+                 "detail": "returned by no reading"}]},
+            {"accounts": ["victron-venus"], "trees": [
+                {"repository": "victron-venus/dbus-ev", "state": "rendered", "pr": 4},
+                {"repository": "ha-homelab/scripts", "state": "failed",
+                 "detail": "returned by no reading"}]},
+        ]
+        joined = converge.join_trees(reports)
+        self.assertEqual(sorted(tree["repository"] for tree in joined),
+                         ["ha-homelab/scripts", "victron-venus/dbus-ev"])
+        by_name = {tree["repository"]: tree for tree in joined}
+        self.assertEqual(by_name["victron-venus/dbus-ev"]["state"], "rendered")
+        self.assertEqual(by_name["ha-homelab/scripts"]["detail"], "drifted")
+
+    def test_the_summary_names_every_repository_once_and_only_from_its_own_account(self):
+        reports = [
+            {"target": TARGET, "accounts": ["ha-homelab"], "reading": [], "trees": [
+                {"repository": "ha-homelab/scripts", "state": "failed", "detail": "drifted"},
+                {"repository": "victron-venus/dbus-ev", "state": "failed",
+                 "detail": "Named by renovate-repositories.json but returned by no reading"}]},
+            {"target": TARGET, "accounts": ["victron-venus"], "reading": [], "trees": [
+                {"repository": "victron-venus/dbus-ev", "state": "failed", "detail": "drifted"},
+                {"repository": "ha-homelab/scripts", "state": "failed",
+                 "detail": "Named by renovate-repositories.json but returned by no reading"}]},
+        ]
+        published, error = [], io.StringIO()
+        github = FakeApi({("POST", "/repos/victron-venus/venus-os-ci-toolkit/issues"):
+                          (201, {"number": 5})})
+        with patch.object(converge, "publish_summary", published.append), \
+                contextlib.redirect_stderr(error):
+            verdict = converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
+                                         "", ("ha-homelab", "victron-venus"))
+        self.assertEqual(verdict, 1)
+        summary = published[0]
+        for name in ("ha-homelab/scripts", "victron-venus/dbus-ev"):
+            with self.subTest(name):
+                self.assertEqual(summary.count(name), 1)
+        self.assertNotIn("returned by no reading", summary)
+        body = next(call[2]["body"] for call in github.calls if call[0] == "POST")
+        self.assertEqual(body.count("victron-venus/dbus-ev"), 1)
+
+    def summary_of(self, trees, accounts=("4alvit",)):
+        github = FakeApi({("POST", "/repos/victron-venus/venus-os-ci-toolkit/issues"):
+                          (201, {"number": 5})})
+        published, out = [], io.StringIO()
+        reports = [{"target": TARGET, "accounts": list(accounts), "reading": [], "trees": trees}]
+        with patch.object(converge, "publish_summary", published.append), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            verdict = converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
+                                         "", accounts)
+        body = next((call[2]["body"] for call in github.calls if call[0] == "POST"), "")
+        return verdict, published[0] if published else "", body, out.getvalue()
+
+    def test_a_pushed_branch_with_an_unreadable_verification_keeps_the_issue_open(self):
+        # The verdict this pass could not read is not a pass: a wave that cannot say
+        # a branch is mergeable must not close the issue that reports it, and must
+        # not word it as unverified either.
+        verdict, summary, issue, error = self.summary_of([{
+            "repository": "4alvit/example", "state": "unresolved", "pr": 7,
+            "url": "https://example/7", "verified": None,
+            "verification_reason": "reading the commit answered HTTP 404",
+            "detail": "Rendered at the target over record " + OLD + "; the branch is pushed as"
+                      " pull request #7, and GitHub's verification of its commit is unknown"
+                      " (reading the commit answered HTTP 404), so this pass cannot say the"
+                      " branch is mergeable"}])
+        self.assertEqual(verdict, 1)
+        self.assertIn("Pushed, and GitHub's verification of the commit could not be read", summary)
+        self.assertIn("4alvit/example", issue)
+        self.assertIn("4alvit/example (unresolved)", error)
+        self.assertNotIn("unverified", summary)
+
+    def test_a_repository_no_listing_returned_keeps_the_issue_open_and_not_the_failed_list(self):
+        # CodeRabbit's second finding: an unexamined tree is a coverage gap, so the
+        # run may not report the estate converged - and it is still not a row that
+        # says nothing could read the repository.
+        verdict, summary, issue, error = self.summary_of([{
+            "repository": "4alvit/gh-traffic-archive", "state": "unlisted",
+            "detail": "Named by renovate-repositories.json and readable - GET /repos/"
+                      "4alvit/gh-traffic-archive answered HTTP 200 - but no listing this pass"
+                      " read returned it, so this pass did not render it"}])
+        self.assertEqual(verdict, 1)
+        self.assertIn("Readable, and not returned by this pass's listing", summary)
+        self.assertNotIn("Trees the render could not move", summary)
+        self.assertNotIn("returned by no reading", summary)
+        self.assertIn("4alvit/gh-traffic-archive (unlisted)", error)
+        self.assertIn("4alvit/gh-traffic-archive", issue)
+
+    def test_the_published_table_carries_the_verification_verdict_of_every_row(self):
+        report = {"target": TARGET, "trees": [
+            {"repository": "4alvit/verified", "state": "rendered", "pr": 1,
+             "url": "https://example/1", "revision": "c" * 40, "verified": True,
+             "verification_reason": "valid", "receipts": {}},
+            {"repository": "4alvit/unknown", "state": "rendered", "pr": 2,
+             "url": "https://example/2", "revision": "c" * 40, "verified": None,
+             "verification_reason": "reading the commit answered HTTP 404", "receipts": {}},
+            {"repository": "4alvit/unverified", "state": "rendered", "pr": 3,
+             "url": "https://example/3", "revision": "c" * 40, "verified": False,
+             "verification_reason": "unverified_email", "receipts": {}},
+            {"repository": "4alvit/dry-run", "state": "would-render", "revision": "c" * 40,
+             "receipts": {}}]}
+        markdown = converge.report_markdown(report, "")
+        self.assertIn("| verification |", markdown)
+        self.assertIn("| verified |", markdown)
+        self.assertIn("| unknown: reading the commit answered HTTP 404 |", markdown)
+        self.assertIn("| unverified: unverified_email |", markdown)
+
+    def test_a_clean_wave_with_no_attention_is_still_green(self):
+        verdict, summary, _issue, _error = self.summary_of([
+            {"repository": "4alvit/example", "state": "at-target", "detail": "clean"}])
+        self.assertEqual(verdict, 0)
+        self.assertIn("Nothing is drifting", summary)
 
 
 class CensusTests(unittest.TestCase):
