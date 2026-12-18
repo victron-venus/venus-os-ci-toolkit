@@ -167,9 +167,13 @@ The pin is owned by `toolkit-pin-converge.yml`, which runs
 
 A tree that cannot be made whole is named in the renderer's own words and left
 exactly as it was; the wave continues, and the summary job is the run's only
-verdict - it is red when anything could not be rendered, listing those
-repositories, and it closes the tracking issue a previous failure opened. A pass
-that finds nothing drifting is green and says so.
+verdict - it is red when anything did not converge, and it closes the tracking
+issue a previous failure opened. Three states are not a pass and each is named in
+its own words: a tree the render could not move, a tree it pushed whose commit
+GitHub gave no verification verdict for (`unresolved`, with its pull request - a
+verdict this pass could not read is never reported as unverified), and a tree no
+listing returned although a direct read answered HTTP 200 (`unlisted`, and not
+examined). A pass that finds nothing drifting is green and says so.
 
 Two properties are deliberate. The branch name carries the revision it was
 rendered at, so a wave that starts after `main` moved supersedes the older pull

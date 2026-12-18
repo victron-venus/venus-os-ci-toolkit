@@ -767,19 +767,25 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         }
         verified = published.get("verified")
         result["verified"] = verified
+        result["verification_reason"] = published.get("verification_reason") or ""
         if verified is False:
             result["state"] = "failed"
             result["detail"] = ("The branch cannot merge: GitHub reports the commit as"
                                 " unverified (" + (published.get("verification_reason") or
                                                    "no reason given") + ")")
         elif verified is None:
-            # Not a pass and not a failure: the branch is pushed and its pull
-            # request is open, and the only thing unknown is GitHub's own verdict
-            # on the signature - so it says unknown, and keeps the push.
-            result["detail"] += ("; GitHub's verification of the commit is unknown (" +
-                                 (published.get("verification_reason") or "no reading") +
-                                 "), and the branch is pushed as pull request #" +
-                                 str(published["pr"]))
+            # Not a pass and not "unverified": the branch is pushed and its pull
+            # request is open, and what this pass could not read is GitHub's own
+            # verdict on the signature. So it says unknown, keeps the push - and
+            # stays unresolved, because a wave that cannot say a branch is mergeable
+            # must not close the issue that reports it.
+            result["state"] = "unresolved"
+            result["detail"] = ("Rendered at the target over record " + str(record) +
+                                "; the branch is pushed as pull request #" +
+                                str(published["pr"]) + ", and GitHub's verification of its"
+                                " commit is unknown (" +
+                                (published.get("verification_reason") or "no reading") +
+                                "), so this pass cannot say the branch is mergeable")
         return result
     except Refused as error:
         return {"repository": full_name, "state": "failed", "detail": str(error)}
@@ -834,8 +840,35 @@ def counts(trees: list[dict]) -> dict[str, int]:
 
 
 def failures_of(trees: list[dict]) -> list[dict]:
-    """The trees a reader has to act on."""
+    """The trees the render could not make whole, named in its own words."""
     return [tree for tree in trees if tree["state"] == "failed"]
+
+
+def attention_of(trees: list[dict]) -> list[dict]:
+    """Every tree this pass cannot stand behind, in the three ways that are not a pass.
+
+    A tree the render could not move is `failed`; a tree it pushed whose commit
+    GitHub would not give a verdict for is `unresolved`; a tree no listing returned
+    although a direct read saw it is `unlisted` and was never examined. Only the
+    first is a red in the render's words, and the other two are still reasons this
+    run may not report the estate converged: a summary that closed the tracking
+    issue while a branch may be unmergeable, or while a repository went unexamined,
+    would be the same defect as the one this report exists to state.
+    """
+    return [tree for tree in trees if tree["state"] in ("failed", "unresolved", "unlisted")]
+
+
+def verdict_of(tree: dict) -> str:
+    """GitHub's verdict on the commit a row published, so the table never hides it."""
+    if "verified" not in tree:
+        return "-"
+    verdict = tree["verified"]
+    reason = tree.get("verification_reason") or ""
+    if verdict is True:
+        return "verified"
+    if verdict is False:
+        return "unverified" + (": " + reason if reason else "")
+    return "unknown" + (": " + reason if reason else "")
 
 
 def report_markdown(report: dict, run_url: str) -> str:
@@ -861,7 +894,8 @@ def report_markdown(report: dict, run_url: str) -> str:
     if rendered:
         lines += ["### " + ("Pull requests this wave opened" if any(
             tree["state"] == "rendered" for tree in rendered) else "Renders this pass made"),
-            "", "| repository | pull request | head | receipts |", "| --- | --- | --- | --- |"]
+            "", "| repository | pull request | head | verification | receipts |",
+            "| --- | --- | --- | --- | --- |"]
         for tree in rendered:
             receipts = "; ".join(name + ": " + (value or "exit 0")
                                  for name, value in (tree.get("receipts") or {}).items())
@@ -869,7 +903,14 @@ def report_markdown(report: dict, run_url: str) -> str:
                          ("[#" + str(tree["pr"]) + "](" + tree["url"] + ")"
                           if tree.get("pr") else "not published") + " | `" +
                          (tree.get("revision") or "-")[:12] + "` | " +
+                         verdict_of(tree) + " | " +
                          receipts.replace("|", "/") + " |")
+        lines.append("")
+    unresolved = [tree for tree in trees if tree["state"] == "unresolved"]
+    if unresolved:
+        lines += ["### Pushed, and GitHub's verification of the commit could not be read", ""]
+        for tree in unresolved:
+            lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
         lines.append("")
     at_target = [tree for tree in trees if tree["state"] == "at-target"]
     if at_target:
@@ -885,12 +926,11 @@ def report_markdown(report: dict, run_url: str) -> str:
         lines.append("")
     unlisted = [tree for tree in trees if tree["state"] == "unlisted"]
     if unlisted:
-        lines += ["### Readable, and not returned by this pass's listing", "",
-                  "| repository | what the two readings said |", "| --- | --- |"]
+        lines += ["### Readable, and not returned by this pass's listing", ""]
         for tree in unlisted:
-            lines.append("| " + tree["repository"] + " | " + tree["detail"] + " |")
+            lines.append("* **" + tree["repository"] + "** — " + tree["detail"])
         lines.append("")
-    if not failed and not rendered and not unlisted:
+    if not failed and not rendered and not unlisted and not unresolved:
         lines += ["Nothing is drifting: every tree that pins the toolkit states `" +
                   report["target"] + "`.", ""]
     if run_url:
@@ -923,13 +963,16 @@ def sync_issue(github: Api, repository: str, report: dict, run_url: str) -> str:
     if status == 200:
         existing = [issue for issue in issues
                     if ISSUE_MARKER in (issue.get("body") or "") and "pull_request" not in issue]
-    failed = failures_of(report["trees"])
-    if failed:
-        title = ISSUE_TITLE + " (" + str(len(failed)) + ")"
+    attention = attention_of(report["trees"])
+    if attention:
+        title = ISSUE_TITLE + " (" + str(len(attention)) + ")"
         body = (ISSUE_MARKER + "\n\nThe toolkit pin converger renders every consumer at `" +
-                report["target"] + "`. These trees could not be made whole, and were left exactly"
-                " as they were:\n\n" +
-                "\n".join("* `" + tree["repository"] + "` — " + tree["detail"] for tree in failed) +
+                report["target"] + "`. These trees did not reach a state the render can stand"
+                " behind - a tree it could not move was left exactly as it was, a tree it pushed"
+                " with an unreadable verification is named with its pull request, and a tree no"
+                " listing returned was not examined:\n\n" +
+                "\n".join("* `" + tree["repository"] + "` — " + tree["detail"]
+                          for tree in attention) +
                 "\n\n" + (run_url + "\n\n" if run_url else "") +
                 "This issue closes itself on the next run that finds nothing to report.\n")
         if existing:
@@ -1095,11 +1138,12 @@ def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
     if published:
         markdown += "\nTracking issue: " + published + "\n"
     publish_summary(markdown)
-    failed = failures_of(trees)
-    if failed:
-        print("::error title=Toolkit pin convergence::" + str(len(failed)) +
-              " tree(s) could not be rendered at " + target + ": " +
-              ", ".join(tree["repository"] for tree in failed))
+    attention = attention_of(trees)
+    if attention:
+        named = [tree["repository"] if tree["state"] == "failed"
+                 else tree["repository"] + " (" + tree["state"] + ")" for tree in attention]
+        print("::error title=Toolkit pin convergence::" + str(len(attention)) +
+              " tree(s) did not converge at " + target + ": " + ", ".join(named))
         return 1
     return 0
 
@@ -1169,10 +1213,10 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.report_name:
             report_path(arguments.report_name).write_text(
                 json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        failed = failures_of(report["trees"])
+        attention = attention_of(report["trees"])
         print("Converged at " + target + ": " + ", ".join(
             key_name + " " + str(value) for key_name, value in sorted(counts(report["trees"]).items())))
-        if failed and not arguments.record_only:
+        if attention and not arguments.record_only:
             return 1
         return 0
     except Refused as error:

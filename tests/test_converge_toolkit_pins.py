@@ -384,11 +384,12 @@ class DecisionTests(unittest.TestCase):
             ):
                 result = self.converge(tree, publish_allowed=True, key=Path("/dev/null"))
             push.assert_called_once()
-            self.assertEqual(result["state"], "rendered")
+            self.assertEqual(result["state"], "unresolved")
             self.assertIsNone(result["verified"])
-            self.assertIn("unknown", result["detail"])
-            self.assertIn("HTTP 404", result["detail"])
             self.assertIn("pull request #7", result["detail"])
+            self.assertIn("HTTP 404", result["detail"])
+            self.assertIn("cannot say the branch is mergeable", result["detail"])
+            self.assertNotIn("unverified", result["detail"])
 
 
 class CommitVerificationTests(unittest.TestCase):
@@ -738,6 +739,77 @@ class RosterAndJoinTests(unittest.TestCase):
         self.assertNotIn("returned by no reading", summary)
         body = next(call[2]["body"] for call in github.calls if call[0] == "POST")
         self.assertEqual(body.count("victron-venus/dbus-ev"), 1)
+
+    def summary_of(self, trees, accounts=("4alvit",)):
+        github = FakeApi({("POST", "/repos/victron-venus/venus-os-ci-toolkit/issues"):
+                          (201, {"number": 5})})
+        published, out = [], io.StringIO()
+        reports = [{"target": TARGET, "accounts": list(accounts), "reading": [], "trees": trees}]
+        with patch.object(converge, "publish_summary", published.append), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            verdict = converge.summarise(reports, github, "victron-venus/venus-os-ci-toolkit",
+                                         "", accounts)
+        body = next((call[2]["body"] for call in github.calls if call[0] == "POST"), "")
+        return verdict, published[0] if published else "", body, out.getvalue()
+
+    def test_a_pushed_branch_with_an_unreadable_verification_keeps_the_issue_open(self):
+        # The verdict this pass could not read is not a pass: a wave that cannot say
+        # a branch is mergeable must not close the issue that reports it, and must
+        # not word it as unverified either.
+        verdict, summary, issue, error = self.summary_of([{
+            "repository": "4alvit/example", "state": "unresolved", "pr": 7,
+            "url": "https://example/7", "verified": None,
+            "verification_reason": "reading the commit answered HTTP 404",
+            "detail": "Rendered at the target over record " + OLD + "; the branch is pushed as"
+                      " pull request #7, and GitHub's verification of its commit is unknown"
+                      " (reading the commit answered HTTP 404), so this pass cannot say the"
+                      " branch is mergeable"}])
+        self.assertEqual(verdict, 1)
+        self.assertIn("Pushed, and GitHub's verification of the commit could not be read", summary)
+        self.assertIn("4alvit/example", issue)
+        self.assertIn("4alvit/example (unresolved)", error)
+        self.assertNotIn("unverified", summary)
+
+    def test_a_repository_no_listing_returned_keeps_the_issue_open_and_not_the_failed_list(self):
+        # CodeRabbit's second finding: an unexamined tree is a coverage gap, so the
+        # run may not report the estate converged - and it is still not a row that
+        # says nothing could read the repository.
+        verdict, summary, issue, error = self.summary_of([{
+            "repository": "4alvit/gh-traffic-archive", "state": "unlisted",
+            "detail": "Named by renovate-repositories.json and readable - GET /repos/"
+                      "4alvit/gh-traffic-archive answered HTTP 200 - but no listing this pass"
+                      " read returned it, so this pass did not render it"}])
+        self.assertEqual(verdict, 1)
+        self.assertIn("Readable, and not returned by this pass's listing", summary)
+        self.assertNotIn("Trees the render could not move", summary)
+        self.assertNotIn("returned by no reading", summary)
+        self.assertIn("4alvit/gh-traffic-archive (unlisted)", error)
+        self.assertIn("4alvit/gh-traffic-archive", issue)
+
+    def test_the_published_table_carries_the_verification_verdict_of_every_row(self):
+        report = {"target": TARGET, "trees": [
+            {"repository": "4alvit/verified", "state": "rendered", "pr": 1,
+             "url": "https://example/1", "revision": "c" * 40, "verified": True,
+             "verification_reason": "valid", "receipts": {}},
+            {"repository": "4alvit/unknown", "state": "rendered", "pr": 2,
+             "url": "https://example/2", "revision": "c" * 40, "verified": None,
+             "verification_reason": "reading the commit answered HTTP 404", "receipts": {}},
+            {"repository": "4alvit/unverified", "state": "rendered", "pr": 3,
+             "url": "https://example/3", "revision": "c" * 40, "verified": False,
+             "verification_reason": "unverified_email", "receipts": {}},
+            {"repository": "4alvit/dry-run", "state": "would-render", "revision": "c" * 40,
+             "receipts": {}}]}
+        markdown = converge.report_markdown(report, "")
+        self.assertIn("| verification |", markdown)
+        self.assertIn("| verified |", markdown)
+        self.assertIn("| unknown: reading the commit answered HTTP 404 |", markdown)
+        self.assertIn("| unverified: unverified_email |", markdown)
+
+    def test_a_clean_wave_with_no_attention_is_still_green(self):
+        verdict, summary, _issue, _error = self.summary_of([
+            {"repository": "4alvit/example", "state": "at-target", "detail": "clean"}])
+        self.assertEqual(verdict, 0)
+        self.assertIn("Nothing is drifting", summary)
 
 
 class CensusTests(unittest.TestCase):
