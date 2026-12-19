@@ -51,6 +51,10 @@ on:
         description: The suite needs a Docker daemon
         type: boolean
         default: false
+      platform-tools:
+        description: Comma-separated host tools the suite needs
+        type: string
+        default: ''
   push:
     branches:
       - 'proof/**'
@@ -119,6 +123,7 @@ jobs:
       platform-cores: ${{ fromJSON(inputs['platform-cores'] || '0') }}
       platform-memory-gb: ${{ fromJSON(inputs['platform-memory-gb'] || '0') }}
       platform-docker: ${{ inputs['platform-docker'] || false }}
+      platform-tools: ${{ inputs['platform-tools'] }}
       # The suite reads the tier it was handed to and prints its own name, which is
       # the account of where the suite went.
       suite-command: |
