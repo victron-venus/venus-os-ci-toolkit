@@ -120,19 +120,27 @@ jobs:
       platform-memory-gb: ${{ fromJSON(inputs['platform-memory-gb'] || '0') }}
       platform-docker: ${{ inputs['platform-docker'] || false }}
       # The suite reads the tier it was handed to and prints its own name, which is
-      # the account of where the suite went. It refuses on the hosted tier only
-      # when this proof asked for a fall-through, because a hosted tier that keeps
-      # passing is a hosted tier no tier behind it can overtake.
+      # the account of where the suite went.
+      suite-command: |
+        set -euo pipefail
+        echo "suite ran on tier=${RUNNER_TIER} runner=${RUNNER_NAME:-unknown}"
+        echo "the suite passed on ${RUNNER_TIER}"
+      # The refusal is a refusal of the *job*, never a failed suite: the ladder
+      # reads a suite that ran and failed as the verdict about the commit and stops
+      # walking, because a failure the code produced is not something another
+      # provider can answer differently. So the hosted tier is made to fail here,
+      # before its suite, which is exactly the provider refusal this proof exists
+      # to simulate - an exhausted allowance, a suspended account, a broker that
+      # will not admit the job.
       #
       # A push has no inputs, so the refusal also answers to
       # `CI_RUNNER_PROOF_REFUSES_HOSTED`: that is how the same revision is proved
       # twice, with the lever moved between the two runs and no commit in between.
-      suite-command: |
+      setup-command: |
         set -euo pipefail
-        echo "suite ran on tier=${RUNNER_TIER} runner=${RUNNER_NAME:-unknown}"
         if [ "${RUNNER_TIER}" = github-hosted ] \
            && [ "${{ inputs.skip_hosted || vars.CI_RUNNER_PROOF_REFUSES_HOSTED }}" = 'true' ]; then
-          echo "::error title=Hosted tier refused by this proof::the fall-through it proves needs the hosted tier not to pass"
+          echo "::error title=Hosted tier refused by this proof::the fall-through it proves needs the hosted tier not to run the suite, which is what a provider refusal looks like"
           exit 1
         fi
-        echo "the suite passed on ${RUNNER_TIER}"
+        echo "the proof prepared the suite on ${RUNNER_TIER}"
