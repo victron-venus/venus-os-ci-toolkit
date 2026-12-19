@@ -59,10 +59,19 @@ be delivered is printed with its traceback and reported as a warning naming the
 account and the reason, and the step exits successfully — never `continue-on-error`,
 which would hide which of the two happened. A skip and a delivered request are
 notices. Recover from the warning with the dispatch below; nothing about the pull
-request is withheld while the request is missing. The workflow posts a comment as
-the bot account and never uses `requested_reviewers`: `coderabbitai` is an
-organization account and cannot be a repository collaborator, so a reviewer
-request to it answers `422 Reviews may only be requested from collaborators`.
+request is withheld while the request is missing.
+
+This holds from the revisions that carry the handler. A caller pinned to an
+earlier revision — including the example below until it is re-pinned after the
+render — still fails the step on a refusal, so upgrade before relying on it. A
+repository that needs a request to have been *delivered* must gate on the marked
+comment itself, not on this check, which reports a refusal and succeeds either
+way.
+
+The workflow posts a comment as the bot account and never uses
+`requested_reviewers`: `coderabbitai` is an organization account and cannot be a
+repository collaborator, so a reviewer request to it answers `422 Reviews may
+only be requested from collaborators`.
 
 The workflow paginates all PR comments. It skips its exact marked request only
 when both the comment author's account ID and login match the verified bot.
