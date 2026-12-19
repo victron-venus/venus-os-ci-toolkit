@@ -51,9 +51,11 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
         self.assertEqual(selected(github, variables), ["reviewed-ci"])
         # An unconfigured private pool is named, never left empty: an empty
         # selection is not a refusal GitHub enforces, so whatever self-hosted
-        # fleet is installed claims the job and answers in its own words.
+        # fleet is installed claims the job and answers in its own words. This
+        # dispatch is admitted by the reserve boundary and the account switch is
+        # off, so the name is the switch rather than the allowance.
         for changed in ({"CI_RUNNER_LABELS": ""},):
-            self.assertEqual(selected(github, variables | changed), ["private-runner-not-configured"])
+            self.assertEqual(selected(github, variables | changed), ["hosted-runners-disabled"])
         public = github | {"event": github["event"] | {"repository": {"private": False, "default_branch": "main"}}}
         self.assertEqual(selected(public, variables), ["ubuntu-latest"])
         # A public repository never takes the private pool: standard runners are
@@ -69,7 +71,7 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             self.assertEqual(selected(github, variables, runner), ["reviewed-ci"])
             self.assertEqual(selected(fork, variables, runner), ["untrusted-event-refused"])
             self.assertEqual(selected(github, variables | {"CI_RUNNER_LABELS": ""}, runner),
-                             ["private-runner-not-configured"])
+                             ["hosted-runners-disabled"])
         for enabled in ("", "true"):
             # A private repository never spends paid hosted minutes, so an event
             # outside the trusted boundary refuses the job instead of falling
@@ -80,6 +82,58 @@ console.log(JSON.stringify(evaluate(p.github, p.vars, JSON.parse, JSON.stringify
             # by any installed self-hosted fleet instead of refusing anything.
             self.assertEqual(selected(github, variables | {"CI_HOSTED_RUNNERS_ENABLED": enabled}),
                              ["untrusted-event-refused"])
+
+    def test_the_hosted_default_reads_the_allowance_in_both_directions(self):
+        """The fallback is a budget, not a literal.
+
+        Before this the last term of every rendered selection was
+        `|| '["ubuntu-24.04"]'`, so a repository whose mode was unset landed on
+        hosted compute whatever `CI_HOSTED_BUDGET` said. The rule the fleet runs
+        under has two halves and both are asserted here: a public repository's
+        standard runners are free and unmetered, so no budget variable may veto
+        them, and a private repository consults its allowance — hosted while the
+        free minutes last, never once they are spent.
+        """
+        javascript = """
+const p = JSON.parse(process.argv[1]);
+const evaluate = source => new Function('github', 'vars', 'matrix', 'fromJSON', 'toJSON', 'contains', 'format', 'inputs',
+  'return fromJSON(' + source.replace(/inputs\\.runner-labels/g, 'inputs["runner-labels"]') + ')')(
+  p.github, p.vars, p.matrix, JSON.parse, JSON.stringify,
+  (values, value) => values.includes(value), (s, value) => s.replace('{0}', value), p.inputs);
+console.log(JSON.stringify(evaluate(p.runner)));
+"""
+        pool = '["self-hosted","jit-ci-owner-project"]'
+        spent = {"CI_HOSTED_BUDGET": "exhausted", "CI_RUNNER_HOSTED_BUDGET": "exhausted"}
+
+        def resolved(variables, private):
+            github = {"event_name": "push", "ref": "refs/heads/main", "repository": "owner/project",
+                      "event": {"repository": {"private": private, "default_branch": "main"}}}
+            result = subprocess.run(["node", "-e", javascript, json.dumps({
+                "runner": runner_labels("ci").removeprefix("${{ fromJSON(").removesuffix(") }}"),
+                "github": github, "vars": variables, "matrix": {"os": "ubuntu-latest"},
+                "inputs": {}})],
+                capture_output=True, text=True, check=True)
+            return json.loads(result.stdout)
+
+        # Public: hosted under every lever, including the account switch and a
+        # spent allowance — those minutes cost nothing and are not metered.
+        for lever in ({}, {"CI_HOSTED_BUDGET": "exhausted"},
+                      {"CI_RUNNER_HOSTED_BUDGET": "exhausted"},
+                      {"CI_HOSTED_RUNNERS_ENABLED": "false"}, spent):
+            self.assertEqual(resolved(lever, False), ["ubuntu-24.04"], lever)
+        # Private with a pool: the pool, which is the tier that costs nothing.
+        for lever in ({}, spent, {"CI_HOSTED_RUNNERS_ENABLED": "false"}):
+            self.assertEqual(resolved(lever | {"CI_RUNNER_LABELS": pool}, True),
+                             json.loads(pool), lever)
+        # Private, no pool, allowance unspent: hosted is available to it.
+        self.assertEqual(resolved({}, True), ["ubuntu-24.04"])
+        # Private, no pool, allowance spent: no hosted term may answer, not even
+        # an organisation-wide hosted label somebody left set.
+        for lever in (spent, {"CI_RUNNER_HOSTED_BUDGET": "exhausted"},
+                      {"CI_HOSTED_RUNNERS_ENABLED": "false"}):
+            for extra in ({}, {"CI_RUNNER_HOSTED_LABELS": '["ubuntu-24.04"]'}):
+                self.assertEqual(resolved(lever | extra, True), ["hosted-budget-exhausted"],
+                                 (lever, extra))
 
     def test_no_rendered_runner_selection_can_be_empty(self):
         """Every dispatch expression resolves to a label, never to `[]`.
