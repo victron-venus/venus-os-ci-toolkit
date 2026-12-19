@@ -66,6 +66,20 @@ class IfTheProofCallsTheLadderTests(unittest.TestCase):
             self.assertTrue(numeric or text.startswith("${{ fromJSON("),
                             "%s is a number input passed %r" % (key, value))
 
+    def test_the_proof_refuses_the_job_before_the_suite(self):
+        """A proved fall-through must be a provider refusal, never a failed suite.
+
+        The ladder now treats a tier that ran its suite and failed as the verdict
+        about the commit and stops walking, so a proof that refused by failing the
+        suite would no longer prove the fall-through it exists for: the refusal has
+        to land before the suite starts, which is what an exhausted allowance or a
+        suspended account looks like.
+        """
+        with_inputs = self.proof["jobs"]["ladder"]["with"]
+        self.assertIn("RUNNER_TIER", with_inputs["setup-command"])
+        self.assertIn("exit 1", with_inputs["setup-command"])
+        self.assertNotIn("exit 1", with_inputs["suite-command"])
+
     def test_every_input_it_passes_exists_on_the_ladder(self):
         declared = self.ladder["on"]["workflow_call"]["inputs"]
         unknown = sorted(set(self.proof["jobs"]["ladder"]["with"]) - set(declared))
@@ -400,7 +414,8 @@ class RunnerLadderTests(unittest.TestCase):
                     continue
                 self.assertIn(INSTANT, str(step.get("if", "")), (tier, name))
 
-    def _run_record_step(self, tier, deferred, suite_outcome, suite_conclusion=""):
+    def _run_record_step(self, tier, deferred, suite_outcome, suite_conclusion="",
+                         deferred_reason=""):
         """Execute one tier's record step the way GitHub would, with its env."""
         import subprocess
 
@@ -409,6 +424,7 @@ class RunnerLadderTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", recorder["run"]], capture_output=True, text=True, timeout=60,
             env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "DEFERRED": deferred,
+                 "DEFERRED_REASON": deferred_reason,
                  "SUITE_OUTCOME": suite_outcome, "SUITE_CONCLUSION": suite_conclusion})
 
     def test_a_deferred_tier_records_deferred_and_stays_green(self):
@@ -427,6 +443,20 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn("tier=%s outcome=deferred" % tier.replace("ladder-", ""),
                           result.stdout, tier)
             self.assertIn("did not run the suite", result.stdout, tier)
+
+    def test_a_stand_down_on_a_decided_failure_says_so_and_stays_green(self):
+        """The tier behind a failed suite stands down, and says which fact it read.
+
+        A stand-down must never claim "an earlier tier already passed" here: no
+        tier passed. It is green because it has no verdict of its own to publish,
+        and the gate is red on the tier that ran the suite.
+        """
+        result = self._run_record_step("ladder-sengi", "true", "", "",
+                                       deferred_reason="decided")
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        self.assertIn("tier=sengi outcome=deferred", result.stdout)
+        self.assertIn("a tier ahead ran the suite and it failed", result.stdout)
+        self.assertNotIn("did not run the suite", result.stdout)
 
     def test_a_tier_that_ran_and_failed_still_fails_its_record(self):
         result = self._run_record_step("ladder-blacksmith", "false", "failure", "failure")
@@ -490,12 +520,43 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(result.outputs.get("deferred"), "false")
         self.assertIn("no runner picked up", result.stdout)
 
-    def test_a_tier_takes_over_when_the_hosted_attempt_failed(self):
+    def test_a_tier_stands_down_when_the_tier_ahead_ran_the_suite_and_failed(self):
+        """A decided verdict is not an outage: no second runner on the same commit.
+
+        Every failed tier ahead used to read as `open`, so a real
+        `assert left == right` on the hosted tier was re-run on the Blacksmith
+        tier, then on sengi, then on Ubicloud, then on run.cloud, then on the
+        private pool — five machines asked the same question and got the same
+        answer. The tier ahead publishes its suite step, and a completed one under
+        a failed job is the verdict: this tier stands down and leaves the red to
+        the gate.
+        """
         result = self._watch({"name": "Lint / " + TIER_NAMES["ladder-github-hosted"],
                               "status": "completed", "conclusion": "failure",
-                              "steps": [{"started_at": "2026-12-14T00:00:00Z"}]})
+                              "steps": [{"name": "Run suite (github-hosted)",
+                                         "status": "completed", "conclusion": "failure"}]})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.outputs.get("deferred"), "true")
+        self.assertEqual(result.outputs.get("reason"), "decided")
+        self.assertIn("the verdict for this commit is decided", result.stdout)
+        self.assertNotIn("asking the next tier ahead", result.stdout)
+
+    def test_a_tier_takes_over_when_the_tier_ahead_failed_before_its_suite(self):
+        """A provider failure has no verdict to inherit, so the ladder keeps walking.
+
+        This is the reading the ladder exists for: a spent allowance, a dead
+        runner or a refused provisioning step is not a statement about the commit,
+        and the tier behind it must run the suite itself.
+        """
+        result = self._watch({"name": "Lint / " + TIER_NAMES["ladder-github-hosted"],
+                              "status": "completed", "conclusion": "failure",
+                              "steps": [{"name": "Prepare the suite environment (github-hosted)",
+                                         "status": "completed", "conclusion": "failure"},
+                                        {"name": "Run suite (github-hosted)",
+                                         "status": "completed", "conclusion": "skipped"}]})
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertEqual(result.outputs.get("deferred"), "false")
+        self.assertIn("without running the suite", result.stdout)
         self.assertIn("asking the next tier ahead", result.stdout)
 
     def test_a_tier_takes_over_when_the_hosted_attempt_outlasts_the_window(self):
@@ -1143,6 +1204,143 @@ class RunnerLadderTests(unittest.TestCase):
             extra_env={"GATE_NAME": "Lint"})
         self.assertEqual(result.returncode, 1, result.stdout[-1500:])
         self.assertIn("every configured tier failed or was skipped", result.stdout)
+
+    @staticmethod
+    def _ladder_payload(hosted_steps, hosted_conclusion, behind=("self-hosted", "success")):
+        """One ladder: the hosted tier as given, one tier behind it, the rest absent."""
+        behind_tier, behind_conclusion = behind
+        steps = [{"name": "Run suite (%s)" % behind_tier, "status": "completed",
+                  "conclusion": "success"}] if behind_conclusion == "success" else []
+        payload = {"jobs": [
+            {"name": "CI / CI", "status": "in_progress", "conclusion": None,
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            {"name": "CI / Runner ladder (github-hosted)", "status": "completed",
+             "conclusion": hosted_conclusion, "steps": hosted_steps},
+            {"name": "CI / Runner ladder (%s)" % behind_tier, "status": "completed",
+             "conclusion": behind_conclusion, "steps": steps},
+        ]}
+        payload["jobs"] += [
+            {"name": "CI / %s" % TIER_NAMES[tier], "status": "completed",
+             "conclusion": "skipped", "steps": []}
+            for tier in TIERS
+            if tier not in ("ladder-github-hosted",
+                            "ladder-%s" % behind_tier)]
+        return payload
+
+    MEASURED_ENV = {"HOSTED_TIER": "true", "CLOUD_TIER": "true",
+                    "CLOUD_BUDGET": "available", "BLACKSMITH_TIER": "false",
+                    "SELF_HOSTED_TIER": "true"}
+
+    def test_gate_is_red_when_a_tier_ran_the_suite_and_failed(self):
+        """A pass on another tier does not absorb a failure the suite reported.
+
+        The ladder used to take the first success and exit green, so a run where
+        `github-hosted` got a runner, ran the suite and returned `failure` while a
+        tier behind it passed published a green check on the pull request: the
+        account printed "ran the suite, failed" into the log and every reader of
+        the checks page saw a pass. The tier behind cannot supply a better answer
+        to the same commit, so the verdict is red and names the tier.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._ladder_payload(
+                [{"name": "Run suite (github-hosted)", "status": "completed",
+                  "conclusion": "failure"}],
+                "failure"),
+            extra_env=dict(self.MEASURED_ENV))
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("github-hosted ran the suite and it failed", result.stdout)
+        self.assertNotIn("succeeded on", result.stdout)
+        self.assertIn("ran the suite, failed",
+                      self._account_line(result.stdout, "github-hosted"))
+
+    def test_gate_reads_a_masked_suite_step_as_a_verdict_too(self):
+        """The suite step carries continue-on-error, so the API may call it green.
+
+        The recorder is what fails the job, so the gate's reading must not depend
+        on how the step's own conclusion is reported: a completed suite step under
+        a failed tier is a verdict either way.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._ladder_payload(
+                [{"name": "Run suite (github-hosted)", "status": "completed",
+                  "conclusion": "success"}],
+                "failure"),
+            extra_env=dict(self.MEASURED_ENV))
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("github-hosted ran the suite and it failed", result.stdout)
+
+    def test_gate_stays_green_when_the_tier_failed_before_its_suite(self):
+        """A provider failure is not a verdict, so the tier behind still answers.
+
+        `victron-venus/.github` run 49399191296 is the shape: hosted ran the suite
+        and passed, blacksmith never prepared and never ran its suite. Walking to
+        the tier that can serve the job is the whole point of the ladder, and this
+        reading must not turn it into a red.
+        """
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE",
+            self._ladder_payload(
+                [{"name": "Prepare the suite environment (github-hosted)",
+                  "status": "completed", "conclusion": "failure"},
+                 {"name": "Run suite (github-hosted)", "status": "completed",
+                  "conclusion": "skipped"}],
+                "failure"),
+            extra_env=dict(self.MEASURED_ENV))
+        self.assertEqual(result.returncode, 0, result.stdout[-1500:])
+        self.assertIn("succeeded on self-hosted", result.stdout)
+        self.assertIn("failed without running the suite",
+                      self._account_line(result.stdout, "github-hosted"))
+        self.assertIn("ran the suite, passed",
+                      self._account_line(result.stdout, "self-hosted"))
+
+    def test_gate_names_a_tier_that_stood_down_on_an_earlier_failure(self):
+        """A stand-down must not be reported as "an earlier tier already passed".
+
+        Every tier behind a decided failure records `deferred` in green, and the
+        account has to say which tier decided the verdict rather than credit the
+        pass that never happened.
+        """
+        payload = self._ladder_payload(
+            [{"name": "Run suite (github-hosted)", "status": "completed",
+              "conclusion": "failure"}],
+            "failure")
+        for job in payload["jobs"]:
+            if job["name"] == "CI / Runner ladder (self-hosted)":
+                job["conclusion"] = "success"
+                job["steps"] = [{"name": "Run suite (self-hosted)", "status": "completed",
+                                 "conclusion": "skipped"}]
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", payload, extra_env=dict(self.MEASURED_ENV))
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("stood down, github-hosted ran the suite and failed, which decided "
+                      "the verdict", self._account_line(result.stdout, "self-hosted"))
+
+    def test_gate_is_red_when_every_tier_was_skipped_or_refused(self):
+        """Nothing passed and nothing was decided: red, with every reason named."""
+        payload = {"jobs": [
+            {"name": "CI / CI", "status": "in_progress", "conclusion": None,
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+        ] + [
+            {"name": "CI / %s" % TIER_NAMES[tier], "status": "completed",
+             "conclusion": "skipped", "steps": []}
+            for tier in TIERS
+        ]}
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", payload,
+            extra_env={"HOSTED_TIER": "true", "BLACKSMITH_TIER": "true",
+                       "BLACKSMITH_BUDGET": "exhausted", "SENGI_TIER": "false",
+                       "UBICLOUD_TIER": "false", "CLOUD_TIER": "true",
+                       "CLOUD_BUDGET": "exhausted", "SELF_HOSTED_TIER": "false"})
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("every configured tier failed or was skipped", result.stdout)
+        self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET=exhausted",
+                      self._account_line(result.stdout, "blacksmith"))
+        self.assertIn("CI_RUNNER_CLOUD_BUDGET=exhausted",
+                      self._account_line(result.stdout, "runcloud"))
+        self.assertIn("CI_RUNNER_LABELS is unset",
+                      self._account_line(result.stdout, "self-hosted"))
 
     def test_closer_script_reads_a_nested_run(self):
         # The closer reads the same job list; reading it as a mapping crashed it

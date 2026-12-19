@@ -488,5 +488,7 @@ A tier's label is a claim: that a runner carries it and that it serves a job at
 all. [The tier proof](../.github/workflows/runner-tier-proof.yml) measures that
 claim in one job on exactly those labels, printing the runner name, the labels
 GitHub recorded and the architecture. Dispatched with no labels it calls the
-ladder instead, and `skip_hosted` makes the hosted tier refuse the suite so the
+ladder instead, and `skip_hosted` makes the hosted tier refuse the job before its
+suite — a provider refusal, which is the shape the ladder falls through, and not
+a suite failure, which is a verdict about the commit that stops the walk — so the
 fall-through to the tiers behind it is visible in one run.
