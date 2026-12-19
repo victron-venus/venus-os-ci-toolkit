@@ -183,8 +183,14 @@ class ChannelValidationTests(unittest.TestCase):
         for name in ("quality-gate.yml", "release-quality-gate.yml", "beta-checks.yml"):
             for key, job in after[name]["jobs"].items():
                 if "runs-on" in job:
-                    self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
-                    self.assertNotIn("CI_RUNNER_RELEASE_LABELS", job["runs-on"])
+                    # These validators keep a CI-profile lane rather than the
+                    # release one: the work pool for a job that builds, the
+                    # control lane for a gate that mostly waits.
+                    runner = job["runs-on"]
+                    self.assertNotIn("CI_RUNNER_RELEASE_LABELS", runner)
+                    self.assertTrue(
+                        "CI_RUNNER_CONTROL_LABELS" in runner or "vars.CI_RUNNER_LABELS" in runner,
+                        runner)
                     original = copy.deepcopy(before[name]["jobs"][key])
                     original["runs-on"] = job["runs-on"]
                     self.assertEqual(job, original)

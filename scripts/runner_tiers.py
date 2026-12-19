@@ -47,6 +47,30 @@ DEFAULT = ["ubuntu-24.04"]
 MACOS = ["macos-15-intel"]
 HOSTED = ["ubuntu-24.04"]
 
+# The hosted terms are the only ones in this file that spend money, so they are
+# the only ones that read a lever. A public repository's standard runners are
+# free and unmetered, so no budget variable may veto them. A private repository
+# consults the allowance: while it is unspent hosted is available, and once it is
+# spent the resolution continues past every hosted term to the self-hosted
+# terminator, which is where a spent month must end.
+#
+# The three variables are exactly the three the ladder's own hosted tier reads,
+# so a lever cannot mean one thing to the ladder and another to a job the ladder
+# cannot carry. `CI_HOSTED_RUNNERS_ENABLED` is the account switch,
+# `CI_RUNNER_HOSTED_BUDGET` the tier lever the publisher writes and
+# `CI_HOSTED_BUDGET` the name the ladder carried before it.
+HOSTED_UNSPENT = ("(github.event.repository.private != true || "
+                  "(vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && "
+                  "vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && "
+                  "vars.CI_HOSTED_BUDGET != 'exhausted'))")
+
+# Where a private repository with no lane of its own comes to rest once its
+# allowance is spent. It is a refusal, not a target: no runner carries the label,
+# so the job is unrunnable rather than billing minutes the account does not have,
+# and the label states the reason in the run itself. It is the only dead label a
+# resolver may render, and it is reachable only with the lever reading spent.
+SPENT = '["hosted-budget-exhausted"]'
+
 ROLES = {
     "ci": ("CI_RUNNER_CI_LABELS", True),
     # A metadata job is a gate or a classifier: it holds no toolchain, so it must
@@ -139,15 +163,33 @@ def chain(role: str, trusted: str | None = None) -> str:
         terms.append(guarded(private_only(
             "(vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)")))
     if role != "macos":
-        terms.append("(vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)")
+        # The hosted term is the one that spends, so it is the one that reads the
+        # allowance: a private repository whose month is spent falls past it to
+        # the pool above and, with no pool, to the refusal below.
+        terms.append("(%s && (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS))"
+                     % HOSTED_UNSPENT)
     return " || ".join(terms)
+
+
+def hosted_term(labels=None) -> str:
+    """The hosted tier, guarded by the allowance, with a named refusal under it.
+
+    A literal here was the whole defect: a repository whose mode was unset landed
+    on `ubuntu-latest` whatever `CI_HOSTED_BUDGET` said, so removing the mode did
+    not defer to the allowance, it armed billed minutes. The term now reads the
+    same three levers the ladder's hosted rung reads, a public repository keeps
+    its unmetered minutes under every one of them, and a private repository with
+    nothing below hosted ends on a label that names the exhaustion.
+    """
+    return "(%s && '%s') || '%s'" % (
+        HOSTED_UNSPENT, json.dumps(labels or DEFAULT), SPENT)
 
 
 def resolver(role: str, indent: int = 4) -> str:
     """The `runs-on` line a rendered job of this role carries."""
     default = MACOS if role == "macos" else HOSTED if role == "hosted" else DEFAULT
-    return '%sruns-on: ${{ fromJSON(%s || \'%s\') }}' % (
-        " " * indent, chain(role), json.dumps(default))
+    return "%sruns-on: ${{ fromJSON(%s || %s) }}" % (
+        " " * indent, chain(role), hosted_term(default))
 
 
 def role_for_line(line: str) -> str:

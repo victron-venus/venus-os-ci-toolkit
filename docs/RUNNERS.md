@@ -180,12 +180,35 @@ wanted": the job still exists with no label filter, so any organisation-wide
 self-hosted fleet — Blacksmith, an ARC scale set — claims it and the run reports
 that provider's own message instead of the configuration that caused it. A
 refusal is therefore a label no runner carries and whose name states the problem:
-`private-runner-not-configured` when a private repository has no pool,
-`untrusted-event-refused` when it has one but the event is outside the trusted
-boundary, and `hosted-runners-disabled` when `CI_HOSTED_RUNNERS_ENABLED=false`
-withdraws the hosted fallback. `tests/test_runner_selection.py` evaluates every
-rendered dispatch expression across private, public, fork and dispatch events and
-fails on any empty result.
+`untrusted-event-refused` when the event is outside the trusted boundary,
+`hosted-runners-disabled` when `CI_HOSTED_RUNNERS_ENABLED=false`, and
+`hosted-budget-exhausted` when the allowance is spent and the private repository
+has no pool under the hosted tier. `tests/test_runner_selection.py` and
+`tools/runner-expressions/test.mjs` evaluate every rendered dispatch expression
+across private, public, fork and dispatch events and fail on any empty result.
+
+**The hosted default is a budget, not a literal.** Every rendered selection used
+to end `|| '["ubuntu-24.04"]'`, so a repository whose `CI_RUNNER_MODE` was unset
+landed on hosted compute whatever `CI_HOSTED_BUDGET` said: removing the mode did
+not defer to the allowance, it armed billed minutes. The term now reads the same
+three levers the ladder's own hosted rung reads — `CI_HOSTED_RUNNERS_ENABLED`,
+`CI_RUNNER_HOSTED_BUDGET` and its `CI_HOSTED_BUDGET` alias — and the rule has two
+halves. A **public** repository always attempts GitHub-hosted first, whatever any
+budget variable says: those minutes are free and unmetered for it, so no lever may
+veto them. A **private** one consults its allowance — hosted is available to it
+while the free minutes last, and once they are spent no hosted term may answer,
+not even an organisation-wide `CI_RUNNER_HOSTED_LABELS` somebody left set; the
+resolution continues past every hosted term to the self-hosted terminator, which
+is the tier that always works. The refusal under it names the month rather than
+the configuration, because a spent allowance is a fact about the month and not a
+setting anybody got wrong.
+
+A caller that hands a reusable workflow a label set gets it honoured only when it
+names a lane. An older caller stub computed its value from `CI_RUNNER_MODE` and
+passed `["private-runner-not-configured"]` when the mode was unset, and the
+workflow took any value but the hosted default as a real target — so that
+automation ran on a label no runner carries while the automation lane its own
+repository configures sat idle.
 
 The shapes the ladder can and cannot serve — a Python matrix, a pipeline of
 several jobs, a macOS or Windows job, a container build, a job that delegates to
