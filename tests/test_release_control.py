@@ -4831,7 +4831,7 @@ class CheckRunExecutionTests(unittest.TestCase):
         current, job = self.execution()
         for late in ("attempt", "jobs"):
             self.now = 0
-            def read(path):
+            def read(path, late=late):
                 if late == "attempt" and "/attempts/" in path:
                     self.now = 301
                 return current
