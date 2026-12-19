@@ -103,7 +103,9 @@ The [CodeRabbit integration](docs/CODERABBIT.md) requests one advisory review as
 `californiantiramisu` when a PR opens in a public repository with fewer than 10
 stars, including drafts and forks. Copy the [pinned caller template](docs/examples/coderabbit-review.yml)
 after installing the CodeRabbit app. It verifies repository visibility and bot
-identity and avoids duplicate requests without checking out PR code.
+identity and avoids duplicate requests without checking out PR code. A request it
+cannot deliver — a spent token budget, a foreign or missing token — is reported as
+a warning naming the account and the reason and does not fail the pull request.
 
 The optional [Review policy](docs/REVIEW_POLICY.md) requires a current-head
 independent approval and can explicitly accept a verified CodeRabbit rate-limit
