@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import re
 from pathlib import Path
 
@@ -45,16 +46,25 @@ ACTIVE_WORKFLOWS = {
 }
 
 
-def private_refusal():
-    """Never fall back to paid hosted compute for a private repository.
+def private_refusal(trusted):
+    """Refuse the job that must never reach a lane, and only that job.
 
     A private repository that fell outside the trusted event boundary used to
-    land on `ubuntu-latest`: a fork pull request, a merge-queue entry, a
-    dispatch of a topic branch and every event the selector does not name. That
-    spends billed minutes on a private project, and when the account budget is
-    exhausted the job is refused before any step runs, so it publishes neither a
-    log nor a verdict. Refusing instead keeps an unreviewed fork head off the
-    private network, which a redirect to the private pool would not.
+    land on `ubuntu-latest`: a fork pull request, a merge-queue entry, a dispatch
+    of a topic branch and every event the selector does not name. That spends
+    billed minutes on a private project, and when the account budget is exhausted
+    the job is refused before any step runs, so it publishes neither a log nor a
+    verdict. Refusing instead keeps an unreviewed fork head off the private
+    network, which a redirect to the private pool would not.
+
+    What is *not* refused here is a trusted job with no pool of its own. The rule
+    the fleet runs under is a budget, not a prohibition: a public repository's
+    standard runners are free and unmetered, and a private repository consults
+    its allowance — hosted is available to it while the free minutes last, and
+    once they are spent it must not use hosted at all. So the spent case is the
+    hosted term's business, below, where the levers are read. Refusing every
+    private job here made the allowance unreadable on exactly the paths that
+    could spend it.
 
     The refusal is a label, not an empty list. An empty selection is not a
     refusal GitHub enforces: the job still exists with no label filter, so any
@@ -65,9 +75,8 @@ def private_refusal():
     label no runner carries keeps the job unrunnable and names the reason in the
     run itself, exactly as the ladder reports `private-runner-not-configured`.
     """
-    return ("(github.event.repository.private == true && "
-            "(vars.CI_RUNNER_LABELS == '' && '[\"private-runner-not-configured\"]' "
-            "|| '[\"untrusted-event-refused\"]'))")
+    return ("(github.event.repository.private == true && !(%s) && "
+            "'[\"untrusted-event-refused\"]')" % trusted)
 
 
 def _budget_boundary(profile, trusted, fallback):
@@ -89,9 +98,17 @@ def _budget_boundary(profile, trusted, fallback):
     # them, and a public job that lands on the pool is a bug rather than a
     # policy. A private repository keeps the veto, because it is the half of
     # this rule that spends money.
-    budget_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' "
-                       "&& github.event.repository.private == true "
-                       "&& '[\"hosted-runners-disabled\"]' || '[\"ubuntu-latest\"]')")
+    # The last term reads the allowance instead of naming a hosted label: a
+    # private repository that got this far has no hosted minutes left by
+    # definition, so it is refused with the reason — the account switch where
+    # that is what closed the tier, the spent allowance otherwise. A literal
+    # here was the whole defect: it armed billed minutes for any repository whose
+    # mode was unset, whatever `CI_HOSTED_BUDGET` said.
+    budget_fallback = ("(!%s && github.event.repository.private == true "
+                       "&& (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' "
+                       "&& '[\"hosted-runners-disabled\"]' || '%s') "
+                       "|| '[\"ubuntu-latest\"]')" % (runner_tiers.HOSTED_UNSPENT,
+                                                       runner_tiers.SPENT))
     return budget_trusted, budget_fallback
 
 
@@ -101,8 +118,11 @@ def _browser_matrix_selection(managed, fallback, profile, explicit_input, hosted
         raise ValueError("Browser matrices support only the CI profile")
     matrix_fallback = "format('[\"{0}\"]', matrix.os)"
     if hosted_budget:
-        matrix_fallback = ("(vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '[\"hosted-runners-disabled\"]' "
-                           "|| " + matrix_fallback + ")")
+        # Every row of this matrix is a hosted product, so the row is a hosted
+        # term: it keeps its image while the allowance lasts, and a private
+        # repository whose month is spent refuses rather than bills.
+        matrix_fallback = ("(%s && %s || '%s')" % (
+            runner_tiers.HOSTED_UNSPENT, matrix_fallback, runner_tiers.SPENT))
     # The guard has to cover the whole chain: `&&` binds tighter than `||`, so an
     # unparenthesised chain leaves every term but the first outside it and a
     # Windows or macOS row resolves onto the Linux pool.
@@ -120,8 +140,16 @@ def _explicit_input_selection(managed, trusted, explicit_input, scalar, hosted_b
     # Existing private callers retain their reviewed explicit pool selection.
     # Public callers cannot use an input to bypass the fork/event boundary.
     explicit_allowed = "vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && " if hosted_budget else ""
+    # A caller's input is honoured only when it names a lane. An older caller
+    # stub computes its value from `CI_RUNNER_MODE` and falls back to
+    # `["private-runner-not-configured"]` when the mode is unset, and this
+    # workflow used to take any value but the hosted default as a real target —
+    # so that caller ran on a label no runner carries while the automation lane
+    # its own repository configures sat idle. The refusal names no runner, so it
+    # resolves through the chain below instead of becoming the answer.
+    refusal = f"!contains(inputs.{explicit_input} || '', 'private-runner-not-configured') && "
     return (
-        f"{explicit_allowed}(github.event.repository.private || {trusted}) && "
+        f"{explicit_allowed}{refusal}(github.event.repository.private || {trusted}) && "
         f"inputs.{explicit_input} != '{default}' && {value} || ({managed})"
     )
 
@@ -204,6 +232,7 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
     trusted = {"ci": TRUSTED_EVENT, "metadata": METADATA_EVENT,
                "automation": METADATA_EVENT, "release": DEFAULT_BRANCH_EVENT}[profile]
     fallback = "'[\"ubuntu-24.04\"]'"
+    hosted = json.loads(fallback.strip("'"))
     if hosted_budget:
         trusted, fallback = _budget_boundary(profile, trusted, fallback)
     # The tier comes from the labels that select it, never from a mode override:
@@ -218,8 +247,12 @@ def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_ma
     else:
         # A private repository never falls back to paid hosted compute: an
         # event outside the trusted boundary refuses the job instead, so a fork
-        # pull request cannot put unreviewed code on a hosted island.
-        managed = managed + " || " + private_refusal() + " || " + fallback
+        # pull request cannot put unreviewed code on a hosted island. Below the
+        # refusal the hosted default is the tier's own budget rather than a
+        # literal, so a spent allowance ends on a label that says so instead of
+        # arming minutes the account does not have.
+        terminal = fallback if hosted_budget else runner_tiers.hosted_term(hosted)
+        managed = managed + " || " + private_refusal(trusted) + " || " + terminal
     if explicit_input is not None:
         managed = _explicit_input_selection(
             managed, trusted, explicit_input, scalar, hosted_budget

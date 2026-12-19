@@ -77,12 +77,24 @@ equal('ci', { CI_RUNNER_LABELS: '' }, 'push', {}, hosted);
 equal('ci', { CI_RUNNER_HOSTED_LABELS: '["org-hosted"]' }, 'push', {}, ['org-hosted']);
 equal('ci', vars, 'pull_request_target', {}, hosted);
 equal('automation', vars, 'pull_request_target', {}, ['isolated-automation']);
-// A private repository refuses the run rather than falling back to paid hosted compute.
-// A private repository refuses the run rather than falling back to paid hosted
+// An event outside the trusted boundary is refused rather than sent to hosted
 // compute, and names the refusal in its labels: an empty selection is claimed by
 // whatever self-hosted fleet is installed.
 equal('ci', vars, 'pull_request', { fork: true, private: true }, ['untrusted-event-refused']);
-equal('ci', { CI_RUNNER_LABELS: '' }, 'push', { private: true }, ['private-runner-not-configured']);
+// The hosted default is a budget, not a literal. A private repository consults
+// its allowance: hosted is available to it while the free minutes last, and once
+// they are spent no hosted term may answer — not even an organisation-wide
+// hosted label somebody left set.
+equal('ci', { CI_RUNNER_LABELS: '' }, 'push', { private: true }, hosted);
+for (const spent of [{ CI_HOSTED_BUDGET: 'exhausted' }, { CI_RUNNER_HOSTED_BUDGET: 'exhausted' }]) {
+  equal('ci', { CI_RUNNER_LABELS: '', ...spent }, 'push', { private: true }, ['hosted-budget-exhausted']);
+  equal('ci', { CI_RUNNER_LABELS: '', CI_RUNNER_HOSTED_LABELS: '["org-hosted"]', ...spent },
+        'push', { private: true }, ['hosted-budget-exhausted']);
+  // A public repository's standard runners are free and unmetered, so no budget
+  // variable may veto them.
+  equal('ci', { ...spent }, 'push', {}, hosted);
+  equal('ci', { ...spent, CI_HOSTED_RUNNERS_ENABLED: 'false' }, 'push', {}, hosted);
+}
 // An explicit caller input stays, and cannot carry a fork pull request to the pool.
 equal('legacy', {}, 'pull_request_target', { private: true, fork: true, inputs: { 'runner-labels': '["existing-private"]' } }, ['existing-private']);
 equal('legacy', vars, 'pull_request_target', { fork: true, inputs: { 'runner-labels': '["forbidden"]' } }, hosted);
@@ -147,6 +159,11 @@ assert.deepEqual(evaluateBudget(exhausted, {}), ['ubuntu-latest'],
 assert.deepEqual(evaluateBudget(exhausted, { private: true }), pool,
   'a private repository keeps its pool when the allowance is spent');
 assert.deepEqual(evaluateBudget({ ...exhausted, CI_RUNNER_LABELS: '' }, { private: true }),
-                 ['private-runner-not-configured'],
+                 ['hosted-runners-disabled'],
                  'a private repository with no pool must refuse rather than reach hosted');
+assert.deepEqual(evaluateBudget({ CI_RUNNER_LABELS: '', CI_HOSTED_BUDGET: 'exhausted' }, { private: true }),
+                 ['hosted-budget-exhausted'],
+                 'the allowance alone closes the hosted fallback: no switch is needed');
+assert.deepEqual(evaluateBudget({ CI_RUNNER_LABELS: '' }, { private: true }), ['ubuntu-latest'],
+                 'a private repository with its allowance unspent may take hosted');
 console.log('PASS: the hosted-minutes policy holds in both directions');
