@@ -1053,17 +1053,37 @@ def _yaml_scalar_span(text, key):
     return start, start + len(token.group(1)), token.group(1)
 
 
+def _yaml_key_spans(lines, entries, key):
+    """Return every line whose indentation level declares the exact key."""
+    found = []
+    for index in entries:
+        span = _yaml_scalar_span(lines[index].rstrip("\r\n"), key)
+        if span is not None:
+            found.append((index, span))
+    return found
+
+
+def _yaml_block_end(lines, index, parent):
+    """Return the first later line that is not part of the mapping opened at index."""
+    for stop_index in range(index + 1, len(lines)):
+        candidate = lines[stop_index].rstrip("\r\n")
+        if not candidate.strip() or candidate.lstrip().startswith("#"):
+            continue
+        if len(candidate) - len(candidate.lstrip(" ")) <= parent:
+            return stop_index
+    return len(lines)
+
+
 def _yaml_locate(text, field):
     """Locate one exact dotted scalar through block mappings, refusing ambiguity."""
     lines = text.splitlines(keepends=True)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
     parent, start, end = -1, 0, len(lines)
     for depth, key in enumerate(field):
         _, entries = _yaml_entries(lines, start, end, parent)
-        found = []
-        for index in entries:
-            span = _yaml_scalar_span(lines[index].rstrip("\r\n"), key)
-            if span is not None:
-                found.append((index, span))
+        found = _yaml_key_spans(lines, entries, key)
         path = ".".join(field[: depth + 1])
         require(
             len(found) == 1,
@@ -1072,21 +1092,12 @@ def _yaml_locate(text, field):
         index, (begin, stop, old) = found[0]
         if depth == len(field) - 1:
             require(old is not None, f"YAML version key has no inline value: {path}")
-            offsets = [0]
-            for line in lines:
-                offsets.append(offsets[-1] + len(line))
             return offsets[index] + begin, offsets[index] + stop, old
         require(old is None, f"YAML version path must name a mapping: {path}")
         opener = lines[index].rstrip("\r\n")
         parent = len(opener) - len(opener.lstrip(" "))
-        start, end = index + 1, len(lines)
-        for stop_index in range(index + 1, len(lines)):
-            candidate = lines[stop_index].rstrip("\r\n")
-            if not candidate.strip() or candidate.lstrip().startswith("#"):
-                continue
-            if len(candidate) - len(candidate.lstrip(" ")) <= parent:
-                end = stop_index
-                break
+        start = index + 1
+        end = _yaml_block_end(lines, index, parent)
     raise VersionError("YAML version field is empty: " + ".".join(field))
 
 
