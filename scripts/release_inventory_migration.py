@@ -87,6 +87,25 @@ YAML_INPUT = {
     ],
 }
 
+
+# The YAML locator was split into two helpers so one function does not carry
+# the whole block-mapping walk. The accepted YAML-input source stays reversible
+# and an installed runtime gains the same split on migration.
+YAML_LOCATE_HELPERS = {
+    "hunks": [
+        {
+            "before": 'def _yaml_locate(text, field):\n    """Locate one exact dotted scalar through block mappings, refusing ambiguity."""\n    lines = text.splitlines(keepends=True)\n    parent, start, end = -1, 0, len(lines)\n    for depth, key in enumerate(field):\n        _, entries = _yaml_entries(lines, start, end, parent)\n        found = []\n        for index in entries:\n            span = _yaml_scalar_span(lines[index].rstrip("\\r\\n"), key)\n            if span is not None:\n                found.append((index, span))\n        path = ".".join(field[: depth + 1])\n        require(\n            len(found) == 1,\n            f"YAML version key must appear exactly once at its declared path: {path}",\n        )\n        index, (begin, stop, old) = found[0]\n        if depth == len(field) - 1:\n            require(old is not None, f"YAML version key has no inline value: {path}")\n            offsets = [0]\n            for line in lines:\n                offsets.append(offsets[-1] + len(line))\n            return offsets[index] + begin, offsets[index] + stop, old\n        require(old is None, f"YAML version path must name a mapping: {path}")\n        opener = lines[index].rstrip("\\r\\n")\n        parent = len(opener) - len(opener.lstrip(" "))\n        start, end = index + 1, len(lines)\n        for stop_index in range(index + 1, len(lines)):\n            candidate = lines[stop_index].rstrip("\\r\\n")\n            if not candidate.strip() or candidate.lstrip().startswith("#"):\n                continue\n            if len(candidate) - len(candidate.lstrip(" ")) <= parent:\n                end = stop_index\n                break\n    raise VersionError("YAML version field is empty: " + ".".join(field))\n',
+            "after": 'def _yaml_key_spans(lines, entries, key):\n    """Return every line whose indentation level declares the exact key."""\n    found = []\n    for index in entries:\n        span = _yaml_scalar_span(lines[index].rstrip("\\r\\n"), key)\n        if span is not None:\n            found.append((index, span))\n    return found\n\n\ndef _yaml_block_end(lines, index, parent):\n    """Return the first later line that is not part of the mapping opened at index."""\n    for stop_index in range(index + 1, len(lines)):\n        candidate = lines[stop_index].rstrip("\\r\\n")\n        if not candidate.strip() or candidate.lstrip().startswith("#"):\n            continue\n        if len(candidate) - len(candidate.lstrip(" ")) <= parent:\n            return stop_index\n    return len(lines)\n\n\ndef _yaml_locate(text, field):\n    """Locate one exact dotted scalar through block mappings, refusing ambiguity."""\n    lines = text.splitlines(keepends=True)\n    offsets = [0]\n    for line in lines:\n        offsets.append(offsets[-1] + len(line))\n    parent, start, end = -1, 0, len(lines)\n    for depth, key in enumerate(field):\n        _, entries = _yaml_entries(lines, start, end, parent)\n        found = _yaml_key_spans(lines, entries, key)\n        path = ".".join(field[: depth + 1])\n        require(\n            len(found) == 1,\n            f"YAML version key must appear exactly once at its declared path: {path}",\n        )\n        index, (begin, stop, old) = found[0]\n        if depth == len(field) - 1:\n            require(old is not None, f"YAML version key has no inline value: {path}")\n            return offsets[index] + begin, offsets[index] + stop, old\n        require(old is None, f"YAML version path must name a mapping: {path}")\n        opener = lines[index].rstrip("\\r\\n")\n        parent = len(opener) - len(opener.lstrip(" "))\n        start = index + 1\n        end = _yaml_block_end(lines, index, parent)\n    raise VersionError("YAML version field is empty: " + ".".join(field))\n',
+        }
+    ],
+    "original_to_current": {
+        "c3c6dca0399ef9f89ce848e9076cac1cb0c8cff6384f160c68af02998e2c06eb": "7a988da51d7263397c6450a98b6ab3bf8034322dcd55e8d5910cc4b3ebe6759b",
+    },
+    "current": [
+        "7a988da51d7263397c6450a98b6ab3bf8034322dcd55e8d5910cc4b3ebe6759b",
+    ],
+}
+
 # Reviewed path-input guards keep CLI-supplied version inputs inside the checkout.
 # Fold the version-input guard into the shared reviewed-path helper.
 SHARED_GUARD_SIGNATURE = "    roots: Sequence[Path] | None = None,"
@@ -782,7 +801,8 @@ def _before_casefold(source: str) -> str:
 
 def _before_yaml_input(source: str) -> str:
     """Return the exact accepted pre-YAML-input source when recognized."""
-    return _before_casefold(_before_layer(source, YAML_INPUT, "YAML input"))
+    accepted = _before_layer(source, YAML_LOCATE_HELPERS, "YAML locate helpers")
+    return _before_casefold(_before_layer(accepted, YAML_INPUT, "YAML input"))
 
 
 def _require_versioned_policy(directory: Path) -> None:
@@ -803,11 +823,12 @@ def _require_versioned_policy(directory: Path) -> None:
 
 
 def _after_yaml_input(source: str, name: str) -> str:
-    """Install the reviewed YAML version-input format on a pre-YAML source."""
+    """Install the reviewed YAML version-input format and locator split."""
     body = source.replace(receipts.HEADER, "", 1)
-    if receipts.digest(body) in YAML_INPUT["current"]:
-        return source
-    _, result = receipts.transform(source, name, YAML_INPUT)
+    result = source
+    if receipts.digest(body) not in YAML_INPUT["current"]:
+        _, result = receipts.transform(source, name, YAML_INPUT)
+    _, result = receipts.transform(result, name, YAML_LOCATE_HELPERS)
     return result
 
 
