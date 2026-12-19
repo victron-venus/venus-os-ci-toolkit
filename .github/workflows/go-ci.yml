@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: victron-venus/venus-os-ci-toolkit/actions/setup-go@ef16a77cdbcd5b8e3073c91fcba7dc0dc2694a5d # main
+        uses: victron-venus/venus-os-ci-toolkit/actions/setup-go@fb3079095ed6bd29b80a24247c3aca898e0325ba # main
         with:
           go-version: ${{ inputs.go-version }}
           golangci-lint-major: ${{ inputs.golangci-lint-major }}
