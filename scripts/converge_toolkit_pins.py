@@ -43,6 +43,7 @@ import shutil
 import subprocess  # nosec B404 - fixed argument vectors, never shell text
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -193,11 +194,12 @@ def next_link(header: str) -> str:
     return ""
 
 
-def run(arguments: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(arguments: list[str], cwd: Path | None = None,
+        text_input: str | None = None) -> subprocess.CompletedProcess[str]:
     """Run one reviewed command and keep its words for the report."""
     return subprocess.run(  # nosec B603, B607 - fixed argv without a shell
         arguments, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
-        check=False, timeout=3600,
+        check=False, timeout=3600, input=text_input,
     )
 
 
@@ -482,30 +484,128 @@ def git_arguments(token: str) -> list[str]:
             "-c", "http.https://github.com/.extraheader=" + authorization(token)]
 
 
+# A dropped TLS connection, not an unreachable repository, has been leaving one tree
+# per wave unconverged: `git clone: fatal: ... SSL connection timeout` hit
+# amazon-echo-home-voice on one pass, dbus-event-log on the next and ha-desloc-card
+# after that, always a different repository and never the same one twice. The
+# connection is the variable, so three attempts with a short backoff turn it into a
+# retry - and the third failure is still this tree's failure, in git's own words.
+CLONE_ATTEMPTS = 3
+CLONE_BACKOFF_SECONDS = (2, 5)
+
+
 def clone(full_name: str, destination: Path, branch: str, token: str) -> None:
-    """Shallow-clone one default branch; the token travels in a header, never a URL."""
-    completed = run(["git", *git_arguments(token), "clone", "--quiet", "--depth", "1",
-                     "--no-tags", "--branch", branch,
-                     "https://github.com/" + full_name + ".git", str(destination)])
-    if completed.returncode != 0:
-        raise refusal(completed, "git clone")
+    """Shallow-clone one default branch, retrying a dropped connection a bounded number of times."""
+    for attempt in range(1, CLONE_ATTEMPTS + 1):
+        if attempt > 1:
+            # A clone that died halfway leaves a directory the next attempt refuses
+            # to write into, so an attempt clears the previous one's partial work.
+            shutil.rmtree(destination, ignore_errors=True)
+        completed = run(["git", *git_arguments(token), "clone", "--quiet", "--depth", "1",
+                         "--no-tags", "--branch", branch,
+                         "https://github.com/" + full_name + ".git", str(destination)])
+        if completed.returncode == 0:
+            return
+        if attempt < CLONE_ATTEMPTS:
+            time.sleep(CLONE_BACKOFF_SECONDS[attempt - 1])
+    raise refusal(completed, "git clone")
 
 
-def changed_paths(directory: Path) -> list[str]:
-    """Every path this render touched, tracked or not."""
+def changed_paths(directory: Path, also: list[str] | None = None) -> list[str]:
+    """Every path this render touched, tracked or not, plus the ones git would skip.
+
+    `git status` hides an ignored path, so a render-owned file this tree's
+    `.gitignore` covers is a change a reader and a receipt would both miss unless
+    the caller names it.
+    """
     completed = run(["git", "-C", str(directory), "status", "--porcelain"])
     names = []
     for line in completed.stdout.splitlines():
         if len(line) > 3:
             names.append(line[3:].strip())
-    return sorted(names)
+    return sorted(set(names) | set(also or []))
 
 
-def commit(directory: Path, target: str, identity: tuple[str, str], key: Path) -> str:
-    """Commit what the render wrote, signed with the key that makes it mergeable."""
+def rendered_files(directory: Path, channel: str) -> dict[str, str]:
+    """What the renderer at this revision would write for this tree, without writing it.
+
+    The renderer is the authority on its own file set, so the wave asks it instead
+    of keeping a second list of what a render owns and letting the two disagree.
+    """
+    if not (directory / POLICY).is_file():
+        return {}
+    return install_release.render(directory, channel=channel)
+
+
+def ignored_rendered(directory: Path, channel: str) -> list[str]:
+    """Rendered paths this tree's `.gitignore` would keep out of the commit.
+
+    `git add --all` skips an ignored path, so a render can write a file, verify it
+    and deliver nothing. On 2026-12-18 the `base_reads` fixture's `Cargo.lock` was
+    written and verified in `victron-venus/inverter-desktop` (`Cargo.lock` in its
+    `.gitignore`) and `victron-venus/dbus-mqtt-battery` (`*.lock`), the pin pull
+    request carried every other path, and both trees then failed every later wave on
+    a file no render could land - `Generated files drifted: .../src-tauri/Cargo.lock`,
+    wave after wave. `check-ignore` leaves tracked paths out on its own, which is the
+    rule this needs: a tracked file is already carried by `git add --all`.
+    """
+    files = rendered_files(directory, channel)
+    present = [relative for relative in sorted(files) if (directory / relative).is_file()]
+    if not present:
+        return []
+    completed = run(["git", "-C", str(directory), "check-ignore", "--stdin"],
+                    text_input="".join(relative + "\n" for relative in present))
+    # `check-ignore` exits 1 when no path matched, which is not a failure.
+    if completed.returncode not in (0, 1):
+        raise refusal(completed, "git check-ignore")
+    return sorted(line.strip() for line in completed.stdout.splitlines() if line.strip())
+
+
+def tracked_paths(directory: Path, paths: list[str]) -> list[str]:
+    """Which of these paths this tree has committed.
+
+    A tracked path is one the tree claims: replacing it would overwrite the tree's
+    own decision, and the vendored check exists to refuse exactly that. A path git
+    does not track is a claim nobody made, so the render is still its only writer.
+    """
+    if not paths:
+        return []
+    completed = run(["git", "-C", str(directory), "ls-files", "-z", "--", *paths])
+    if completed.returncode != 0:
+        raise refusal(completed, "git ls-files")
+    return sorted(name for name in completed.stdout.split("\0") if name)
+
+
+def unclaimed_drift(directory: Path, channel: str) -> list[str] | None:
+    """The drifted rendered paths this tree never carried, or `None` if it claimed any.
+
+    The drift list is the renderer's own: `compare_or_write` is the comparison
+    `--vendored-check` runs, so this cannot disagree with the refusal it answers.
+    """
+    files = rendered_files(directory, channel)
+    if not files:
+        return None
+    drift = install_release.compare_or_write(directory, files, check=True)
+    if not drift or tracked_paths(directory, drift):
+        return None
+    return sorted(drift)
+
+
+def commit(directory: Path, target: str, identity: tuple[str, str], key: Path,
+           force: list[str] | None = None) -> str:
+    """Commit what the render wrote, signed with the key that makes it mergeable.
+
+    `force` names the render-owned paths this tree's `.gitignore` covers: they are
+    the render's to deliver, and a commit that quietly leaves them behind is how two
+    trees converged onto a revision they could never satisfy again.
+    """
     completed = run(["git", "-C", str(directory), "add", "--all"])
     if completed.returncode != 0:
         raise refusal(completed, "git add")
+    if force:
+        completed = run(["git", "-C", str(directory), "add", "--force", "--", *force])
+        if completed.returncode != 0:
+            raise refusal(completed, "git add --force")
     message = ("ci: render the toolkit pin at " + target[:8] + "\n\n"
                "Rendered by " + TOOLKIT + " at " + target + ".\n")
     completed = run(["git", "-C", str(directory),
@@ -831,44 +931,63 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         if not revisions:
             return {"repository": full_name, "state": "no-toolkit-pin",
                     "detail": "Nothing in this tree names the toolkit"}
+        repaired: list[str] = []
         if revisions == {target}:
             if not verify:
                 return {"repository": full_name, "state": "at-target",
                         "detail": "States one revision, and it is the target"}
-            receipts = verify_only(checkout, channel)
-            return {"repository": full_name, "state": "at-target", "receipts": receipts,
-                    "detail": "States the target, and re-renders to itself"}
-        touched = retarget(checkout, target, revisions)
-        receipts = render_tree(checkout, channel)
+            try:
+                receipts = verify_only(checkout, channel)
+                return {"repository": full_name, "state": "at-target", "receipts": receipts,
+                        "detail": "States the target, and re-renders to itself"}
+            except Refused:
+                repaired = unclaimed_drift(checkout, channel) or []
+                if not repaired:
+                    # Either a check the render cannot fix by rewriting, or a file
+                    # this tree committed and changed: both stay refusals, and both
+                    # keep the renderer's own words.
+                    raise
+                touched = []
+                receipts = render_tree(checkout, channel)
+                receipts["repair"] = ("rewrote " + str(len(repaired)) + " rendered file(s)"
+                                      " this tree never carried: " + ", ".join(repaired))
+        else:
+            touched = retarget(checkout, target, revisions)
+            receipts = render_tree(checkout, channel)
         after = stated_revisions(checkout)
         if after != {target}:
             raise Refused("The render left this tree naming " +
                           ", ".join(sorted(after)) + " rather than " + target +
                           ", so a pin site moved outside what this command rewrites")
-        carried = changed_paths(checkout)
+        force = ignored_rendered(checkout, channel)
+        carried = changed_paths(checkout, force)
         if not carried:
             raise Refused("The render produced no change although this tree named " +
                           ", ".join(sorted(revisions)) + ", so there is nothing to propose")
+        detail = ("Rendered at the target over record " + str(record) if not repaired
+                  else "Repaired at the target over record " + str(record) +
+                  ": this tree never carried " + ", ".join(repaired))
         if not publish_allowed:
             return {"repository": full_name, "state": "would-render",
-                    "detail": "Rendered at the target over record " + str(record),
+                    "detail": detail,
                     "record": record, "receipts": receipts, "changed": carried}
         if key is None:
             raise Refused("No signing key is configured, so a branch here would be"
                           " unmergeable under required_signatures: not published")
-        revision = commit(checkout, target, identity, key)
+        revision = commit(checkout, target, identity, key, force)
         push(checkout, branch, token)
         published = publish(github, full_name, branch, target, base, channel, receipts,
                             carried, revision, run_url)
         result = {
             "repository": full_name,
             "state": "rendered",
-            "detail": "Rendered at the target over record " + str(record),
+            "detail": detail,
             "record": record,
             "revision": revision,
             "receipts": receipts,
             "changed": carried,
             "retargeted": touched,
+            "repaired": repaired,
             "pr": published["pr"],
             "url": published["url"],
             "superseded": published.get("superseded") or [],

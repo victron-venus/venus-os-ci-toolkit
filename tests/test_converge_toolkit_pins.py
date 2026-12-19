@@ -1292,5 +1292,242 @@ class WorkflowDependencyTests(unittest.TestCase):
                             name + " runs the converger without installing its dependencies")
 
 
+class RepairTests(unittest.TestCase):
+    """A rendered file this tree never carried is repairable; one it edited is not.
+
+    On 2026-12-18 `victron-venus/inverter-desktop` (`Cargo.lock` in its `.gitignore`)
+    and `victron-venus/dbus-mqtt-battery` (`*.lock`) each rendered the `base_reads`
+    fixture, verified it, and had `git add --all` drop it: the pin pull request carried
+    every other path, both trees recorded `ef16a77c`, and every later wave refused with
+    `Generated files drifted: .../src-tauri/Cargo.lock`. The render was right, the file
+    was its own, and the tree had never carried it - so the check has to be able to say
+    which of the two it is looking at. A file the tree committed and changed stays a
+    refusal, because that is the whole of what the vendored check is for.
+    """
+
+    DRIFT = ("install_release.py --vendored-check --check: Generated files drifted:"
+             " .github/release-tests/fixtures/base_reads/legacy-cli/src-tauri/Cargo.lock")
+    LOCK = ".github/release-tests/fixtures/base_reads/legacy-cli/src-tauri/Cargo.lock"
+
+    def converge(self, tree, **keywords):
+        arguments = {"publish_allowed": True, "key": Path("/dev/null"), "verify": True}
+        arguments.update(keywords)
+        return converge.converge_checkout(
+            FakeApi(), tree.root, "owner/other", "main", TARGET, "stable", "token",
+            ("Toolkit pin render", "bot@example.com"), arguments["key"], arguments["verify"],
+            arguments["publish_allowed"], "")
+
+    def at_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER.replace(OLD, TARGET))
+            yield tree
+
+    def test_a_tree_that_never_carried_a_rendered_file_repairs_it_and_the_branch_carries_it(self):
+        for tree in self.at_target():
+            with (
+                patch.object(converge, "verify_only", side_effect=converge.Refused(self.DRIFT)),
+                patch.object(converge, "unclaimed_drift", return_value=[self.LOCK]),
+                patch.object(converge, "render_tree",
+                             return_value={"vendored": "Verified 81 files in ."}) as render,
+                patch.object(converge, "ignored_rendered", return_value=[self.LOCK]),
+                patch.object(converge, "commit", return_value="c" * 40) as commit,
+                patch.object(converge, "push"),
+                patch.object(converge, "publish", return_value={
+                    "pr": 7, "url": "https://example/7", "verified": True,
+                    "verification_reason": "valid", "superseded": []}) as publish,
+            ):
+                result = self.converge(tree)
+            self.assertEqual(result["state"], "rendered")
+            self.assertEqual(result["repaired"], [self.LOCK])
+            # The branch carries the file, and the receipt a reader checks says so.
+            self.assertIn(self.LOCK, result["changed"])
+            self.assertIn(self.LOCK, publish.call_args.args[7])
+            self.assertIn("rewrote 1 rendered file", result["receipts"]["repair"])
+            self.assertEqual(commit.call_args.args[4], [self.LOCK])
+            render.assert_called_once_with(tree.root, "stable")
+
+    def test_a_rendering_tree_force_adds_the_rendered_file_its_gitignore_would_skip(self):
+        # This is the shape #887 took in `inverter-desktop`: five pin sites visible to
+        # git, the fixture written and verified, and nothing saying the file was left
+        # behind. A branch that carries the pin sites alone is a tree that can never
+        # satisfy the check again.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            with (
+                patch.object(converge, "render_tree", return_value={}),
+                patch.object(converge, "ignored_rendered", return_value=[self.LOCK]),
+                patch.object(converge, "commit", return_value="c" * 40) as commit,
+                patch.object(converge, "push"),
+                patch.object(converge, "publish", return_value={
+                    "pr": 7, "url": "https://example/7", "verified": True,
+                    "verification_reason": "valid", "superseded": []}),
+            ):
+                result = self.converge(tree)
+            self.assertEqual(result["state"], "rendered")
+            self.assertEqual(result["changed"], [self.LOCK])
+            self.assertEqual(commit.call_args.args[4], [self.LOCK])
+
+    def test_a_tree_that_committed_and_changed_a_rendered_file_still_refuses(self):
+        # The render is allowed to write a file the tree never carried. It is never
+        # allowed to replace one the tree did: that is a local edit, and this is the
+        # check that exists to catch it.
+        for tree in self.at_target():
+            with (
+                patch.object(converge, "verify_only", side_effect=converge.Refused(self.DRIFT)),
+                patch.object(converge, "unclaimed_drift", return_value=None),
+                patch.object(converge, "render_tree") as render,
+                patch.object(converge, "commit") as commit,
+                patch.object(converge, "push") as push,
+                patch.object(converge, "publish") as publish,
+            ):
+                result = self.converge(tree)
+            self.assertEqual(result["state"], "failed")
+            self.assertEqual(result["detail"], self.DRIFT)
+            render.assert_not_called()
+            commit.assert_not_called()
+            push.assert_not_called()
+            publish.assert_not_called()
+
+    def test_a_refusal_the_render_cannot_fix_is_not_repaired_into_a_branch(self):
+        for tree in self.at_target():
+            with (
+                patch.object(converge, "verify_only",
+                             side_effect=converge.Refused("vendor_workflows.py --check: changed 2")),
+                patch.object(converge, "unclaimed_drift", return_value=[]),
+                patch.object(converge, "render_tree") as render,
+                patch.object(converge, "commit") as commit,
+            ):
+                result = self.converge(tree)
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("vendor_workflows.py --check", result["detail"])
+            render.assert_not_called()
+            commit.assert_not_called()
+
+    def test_a_repair_whose_file_cannot_reach_the_branch_is_refused_not_opened_empty(self):
+        for tree in self.at_target():
+            with (
+                patch.object(converge, "verify_only", side_effect=converge.Refused(self.DRIFT)),
+                patch.object(converge, "unclaimed_drift", return_value=[self.LOCK]),
+                patch.object(converge, "render_tree", return_value={}),
+                patch.object(converge, "ignored_rendered", return_value=[]),
+                patch.object(converge, "commit") as commit,
+                patch.object(converge, "publish") as publish,
+            ):
+                result = self.converge(tree)
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("produced no change", result["detail"])
+            commit.assert_not_called()
+            publish.assert_not_called()
+
+
+class GitClaimTests(unittest.TestCase):
+    """Which paths a render owns, and which of those the tree has claimed for itself."""
+
+    def repo(self, temporary):
+        root = Path(temporary)
+        converge.run(["git", "init", "--quiet", str(root)])
+        return root
+
+    def test_an_ignored_untracked_rendered_file_is_force_added_and_a_tracked_one_is_not(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.repo(temporary)
+            (root / ".gitignore").write_text("*.lock\n", encoding="utf-8")
+            for name in ("dropped.lock", "carried.lock", "visible.txt"):
+                (root / name).write_text(name, encoding="utf-8")
+            # `carried.lock` is tracked despite the ignore rule - the `-f` the wave
+            # gives a rendered path it owns is the only way a path like this lands.
+            converge.run(["git", "-C", str(root), "add", "-f", "carried.lock", "visible.txt"])
+            rendered = {"dropped.lock": "x", "carried.lock": "y", "visible.txt": "z"}
+            with patch.object(converge, "rendered_files", return_value=rendered):
+                self.assertEqual(converge.ignored_rendered(root, "stable"), ["dropped.lock"])
+            self.assertEqual(
+                converge.tracked_paths(root, ["dropped.lock", "carried.lock"]), ["carried.lock"])
+
+    def test_drift_this_tree_never_claimed_is_repairable_and_drift_it_committed_is_not(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.repo(temporary)
+            (root / "claimed.txt").write_text("edited locally", encoding="utf-8")
+            (root / "dropped.txt").write_text("", encoding="utf-8")
+            converge.run(["git", "-C", str(root), "add", "claimed.txt"])
+            with (
+                patch.object(converge, "rendered_files", return_value={"x": "y"}),
+                patch.object(install_release, "compare_or_write",
+                             return_value=["dropped.txt"]),
+            ):
+                self.assertEqual(converge.unclaimed_drift(root, "stable"), ["dropped.txt"])
+            with (
+                patch.object(converge, "rendered_files", return_value={"x": "y"}),
+                patch.object(install_release, "compare_or_write",
+                             return_value=["claimed.txt"]),
+            ):
+                self.assertIsNone(converge.unclaimed_drift(root, "stable"))
+
+    def test_a_tree_with_no_policy_has_no_render_to_repair(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.repo(temporary)
+            self.assertIsNone(converge.unclaimed_drift(root, "stable"))
+            self.assertEqual(converge.ignored_rendered(root, "stable"), [])
+
+
+class CloneRetryTests(unittest.TestCase):
+    """One dropped TLS connection must not cost a wave, and a dead repository must."""
+
+    def clone(self):
+        return converge.clone("owner/other", Path("/tmp/does-not-matter"), "main", "token")
+
+    def attempt(self):
+        return subprocess.CompletedProcess(
+            args=[], returncode=128, stdout="",
+            stderr="fatal: unable to access ... SSL connection timeout")
+
+    def success(self):
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    def test_a_dropped_connection_is_retried_and_the_clone_succeeds(self):
+        with (
+            patch.object(converge, "run",
+                         side_effect=[self.attempt(), self.success()]) as run,
+            patch.object(converge.time, "sleep") as sleep,
+        ):
+            converge.clone("owner/other", Path("/tmp/x"), "main", "token")
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2])
+
+    def test_a_clone_that_fails_every_attempt_still_fails_the_tree(self):
+        with (
+            patch.object(converge, "run", return_value=self.attempt()) as run,
+            patch.object(converge.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(converge.Refused) as refused:
+                self.clone()
+        self.assertEqual(run.call_count, converge.CLONE_ATTEMPTS)
+        self.assertIn("SSL connection timeout", str(refused.exception))
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list),
+                         sum(converge.CLONE_BACKOFF_SECONDS))
+
+    def test_a_retry_clears_the_partial_clone_it_replaces(self):
+        # A half-written tree is a directory `git clone` refuses to write into, so a
+        # retry that left it behind would fail on its own leftovers, not on the network.
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "tree"
+            found = []
+
+            def failed_clone(*arguments, **keywords):
+                found.append((destination / "half").exists())
+                destination.mkdir(parents=True, exist_ok=True)
+                (destination / "half").write_text("x", encoding="utf-8")
+                return self.attempt()
+
+            with (
+                patch.object(converge, "run", side_effect=failed_clone),
+                patch.object(converge.time, "sleep"),
+            ):
+                with self.assertRaises(converge.Refused):
+                    converge.clone("owner/other", destination, "main", "token")
+            self.assertEqual(found, [False] + [False] * (converge.CLONE_ATTEMPTS - 1))
+
+
 if __name__ == "__main__":
     unittest.main()
