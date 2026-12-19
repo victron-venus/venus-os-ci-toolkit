@@ -50,10 +50,12 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLKIT_REPOSITORY = "victron-venus/venus-os-ci-toolkit"
 SONAR_CONFIG_FILES = (".sonarcloud.properties", "sonar-project.properties")
 SONAR_ORGANIZATION = "sonar.organization"
+SONAR_EXCLUSIONS = "sonar.exclusions="
 SONAR_CPD_EXCLUSIONS = "sonar.cpd.exclusions="
 SONAR_EXCLUSION_NOTE = (
-    "# Generated: the vendored and generated toolkit paths are excluded from duplication,",
-    "# because every consumer carries the same bytes and a re-pin reports them as new code.",
+    "# Generated: every path this render writes is a vendored copy of toolkit source,",
+    "# analysed once in the toolkit project, so each copy is excluded from analysis and",
+    "# duplication. A consumer's own files and its own exclusions are kept.",
 )
 ACTION_PINS = json.loads((ROOT / ".github/action-pins.json").read_text())
 ACTION_REFS = {
@@ -4049,17 +4051,30 @@ def corrected_sonar_organization(lines, owner):
     return corrected
 
 
-def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str]:
-    """Exclude the vendored toolkit paths from a consumer's duplication analysis.
+def declared_sonar_exclusions(lines, prefix):
+    """Return the entries a consumer already declared for one exclusion property."""
+    existing = next((line for line in lines if line.startswith(prefix)), "")
+    return [entry for entry in existing[len(prefix):].split(",") if entry]
 
-    A consumer runs SonarCloud automatic analysis from its own configuration, so
-    a re-pin lands the same toolkit bytes next to the code they mirror and the
-    gate reports them as duplicated new code. Only the paths this render writes
-    are excluded; a consumer's own entries and every other property are kept.
+
+def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str]:
+    """Exclude the vendored toolkit paths from a consumer's analysis and duplication.
+
+    A consumer runs SonarCloud automatic analysis from its own configuration. The
+    paths this render writes are generated artifacts: each is the bytes of one
+    toolkit source file, verified against the render record and analysed once in
+    the toolkit project, so analysing the copies is not extra coverage but one file
+    counted once per consumer. They are excluded from analysis for that reason, and
+    from duplication because a re-pin reports them as duplicated new code.
+
+    The excluded set is the render's own file list, never a pattern: a glob over
+    `scripts/` would also cover a file a consumer wrote by hand, which is not
+    vendored and has to stay analysed, and the render record is what tells the two
+    apart. A consumer's own entries and every other property are kept.
 
     The same file names the organisation that owns the repository. A consumer
     without one gets it, because a missing file silently drops the exclusion and
-    leaves the duplication gate unarmed. A file that names another organisation is
+    leaves the gate unarmed. A file that names another organisation is
     corrected: automatic analysis ignores that line, so a wrong one survives every
     re-render and points a later scanner-based analysis at the organisation the
     repository moved away from.
@@ -4071,6 +4086,7 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
          if (directory / candidate).is_file()),
         SONAR_CONFIG_FILES[0],
     )
+    vendored = sorted(files)
     generated = sorted(
         path for path in files
         if path.startswith(("scripts/", ".github/release-tests/", ".github/workflow-tests/"))
@@ -4083,18 +4099,17 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
         else [f"{SONAR_ORGANIZATION}={owner}"]
     )
     lines = corrected_sonar_organization(lines, owner)
-    existing = next(
-        (line for line in lines if line.startswith(SONAR_CPD_EXCLUSIONS)), ""
-    )
-    declared = [entry for entry in existing[len(SONAR_CPD_EXCLUSIONS):].split(",") if entry]
-    excluded = sorted(set(declared) | set(generated))
+    analysed = sorted(set(declared_sonar_exclusions(lines, SONAR_EXCLUSIONS)) | set(vendored))
+    excluded = sorted(set(declared_sonar_exclusions(lines, SONAR_CPD_EXCLUSIONS)) | set(generated))
     merged = [
         line for line in lines
-        if not line.startswith(SONAR_CPD_EXCLUSIONS) and line not in SONAR_EXCLUSION_NOTE
+        if not line.startswith((SONAR_EXCLUSIONS, SONAR_CPD_EXCLUSIONS))
+        and line not in SONAR_EXCLUSION_NOTE
     ]
     while merged and not merged[-1].strip():
         merged.pop()
     merged.extend(SONAR_EXCLUSION_NOTE)
+    merged.append(SONAR_EXCLUSIONS + ",".join(analysed))
     merged.append(SONAR_CPD_EXCLUSIONS + ",".join(excluded))
     return {name: "\n".join(merged) + "\n"}
 
