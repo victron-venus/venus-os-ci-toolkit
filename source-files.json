@@ -743,6 +743,7 @@
   "tests/test_verified_publication.py",
   "tests/test_version_fixture.py",
   "tests/test_version_plan.py",
+  "tests/test_version_plan_yaml_scalar.py",
   "tests/test_version_receipt.py",
   "tests/test_version_state.py",
   "tests/test_versioned_release.py",

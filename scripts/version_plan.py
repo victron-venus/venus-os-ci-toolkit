@@ -66,6 +66,8 @@ ARTIFACT_FORMATS = {
     "zip-json",
 }
 MAX_METADATA = 2_000_000
+YAML_BLANKS = " \t"
+YAML_VALUE_BREAKS = " \t\n\r\f\v#"
 
 
 class VersionError(ValueError):
@@ -1038,19 +1040,72 @@ def _yaml_entries(lines, start, end, parent_indent):
     return child_indent, entries
 
 
+def _yaml_mapping_split(text):
+    """Return the indentation, key and value offset of one block-mapping line."""
+    indent = len(text) - len(text.lstrip(" "))
+    if "\n" in text or indent == len(text):
+        return None
+    stop = indent
+    while stop < len(text) and text[stop] not in "#:\n":
+        stop += 1
+    if stop == len(text) or text[stop] != ":":
+        return None
+    if stop > indent:
+        return indent, text[indent:stop], stop + 1
+    if not indent:
+        return None
+    return indent - 1, text[indent - 1], stop + 1
+
+
+def _yaml_value_ends(rest, index):
+    """Return whether only blanks and an optional comment follow `index`."""
+    while index < len(rest) and rest[index] in YAML_BLANKS:
+        index += 1
+    return index == len(rest) or rest[index] == "#"
+
+
+def _yaml_quoted_value(rest, lead, quote):
+    """Return the span of one quoted value at `lead`, or None when it is not one."""
+    stop = lead + 1
+    while stop < len(rest) and rest[stop] != quote and rest[stop] != "\\":
+        stop += 1
+    if stop < len(rest) and rest[stop] == quote and _yaml_value_ends(rest, stop + 1):
+        return lead, stop + 1, rest[lead:stop + 1]
+    return None
+
+
+def _yaml_inline_value(rest):
+    """Return the offset, extent and text of one inline value, or None when refused."""
+    lead = 0
+    while lead < len(rest) and rest[lead] in YAML_BLANKS:
+        lead += 1
+    if lead == len(rest):
+        return -1, -1, None
+    quote = rest[lead] if rest[lead] in "\"'" else ""
+    quoted = _yaml_quoted_value(rest, lead, quote) if quote else None
+    if quoted is not None:
+        return quoted
+    stop = lead
+    while stop < len(rest) and rest[stop] not in YAML_VALUE_BREAKS:
+        stop += 1
+    if stop > lead and _yaml_value_ends(rest, stop):
+        return lead, stop, rest[lead:stop]
+    return (-1, -1, None) if rest[lead] == "#" else None
+
+
 def _yaml_scalar_span(text, key):
     """Return the value span of `key` on one block-mapping line, or None when absent."""
-    match = re.fullmatch(r"( *)([^#:\n]+):([^\n]*)", text)
-    if match is None or match.group(2) != key:
+    split = _yaml_mapping_split(text)
+    if split is None or split[1] != key:
         return None
-    rest = match.group(3).rstrip()
-    token = re.fullmatch(r"[ \t]*(\"[^\"\\]*\"|'[^'\\]*'|[^\s#]+)?[ \t]*(?:#.*)?", rest)
+    offset = split[2]
+    token = _yaml_inline_value(text[offset:].rstrip())
     if token is None:
         return None
-    if token.group(1) is None:
+    if token[2] is None:
         return -1, -1, None
-    start = match.start(3) + token.start(1)
-    return start, start + len(token.group(1)), token.group(1)
+    start = offset + token[0]
+    return start, start + len(token[2]), token[2]
 
 
 def _yaml_key_spans(lines, entries, key):

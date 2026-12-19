@@ -73,6 +73,11 @@ class InventoryMigrationTests(unittest.TestCase):
             "original_to_current": {plan_digest: plan_digest},
             "current": [plan_digest],
         }))
+        self.enterContext(patch.object(migration, "YAML_SCALAR_TOKENIZER", {
+            "hunks": [],
+            "original_to_current": {plan_digest: plan_digest},
+            "current": [plan_digest],
+        }))
         (self.consumer / ".gitignore").write_text("keep-private-data\n")
         self.delta = self.root / "delta.json"
         self.delta.write_text(json.dumps({"files": specs}))
@@ -303,7 +308,13 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
         self.current[receipts.PUBLISHER] = migration._before_notes_provenance(self.notes_publisher)
         self.pre_yaml_plan = migration._before_layer(
             migration._before_layer(
-                self.current[migration.PLAN], migration.YAML_LOCATE_HELPERS, "YAML locate helpers"
+                migration._before_layer(
+                    self.current[migration.PLAN],
+                    migration.YAML_SCALAR_TOKENIZER,
+                    "YAML scalar tokenizer",
+                ),
+                migration.YAML_LOCATE_HELPERS,
+                "YAML locate helpers",
             ),
             migration.YAML_INPUT, "YAML input"
         )
