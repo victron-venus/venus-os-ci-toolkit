@@ -42,7 +42,20 @@ Provenance, per tier, because a capability nobody can source is a guess:
   the per-job broker, which is what `docs/RUNNER_SMOKE.md` measures from inside a
   job. Its capacity is 4 cores and 6 GiB, measured on the nuc (HOME-79), not
   published by a vendor. The arm64 lane is a separate ARC scale set, so this tier
-  as configured here is x86-64 only.
+  as configured here is x86-64 only. Its image carries no Clang: the recipe
+  installs `build-essential` and `cmake`, so `c++` is g++, and `clang++` is
+  absent — measured in `victron-venus/esphome-jbd-bms-mqtt` run 50444928739,
+  where the suite resolved `c++` and found no `clang++` on this tier after
+  passing on `github-hosted`.
+
+**A tool a tier's image lacks is a fact of the same kind as a missing daemon**,
+and it is declared the same way. `MISSING_TOOLS` names only an absence somebody
+has a record for: a tier that declares nothing there is still offered the job,
+because an unmeasured absence is not an absence, and the attempt is where the
+fact gets measured. A suite states the host tools it needs on `platform-tools`;
+a tier whose image is measured not to carry one is skipped before it is offered
+the work, instead of running the suite and reddening the repository for a tool
+that machine never had.
 
 **A size ceiling is a claim about the lane, not about the provider's catalogue.**
 A provider's largest class is a machine nobody has asked for, so a ceiling taken
@@ -80,6 +93,17 @@ LIT_LABELS = {
 # difference would offer a private job a machine GitHub will not give it.
 PRIVATE_CLASS = {"github-hosted": (2, 8)}
 
+# The host tools a tier's image is measured not to carry, and nothing else. This
+# is an absence with a record behind it, never an inventory: a tier whose image
+# nobody has measured is offered the job, because a guess of absence would refuse
+# work that machine can run. The private pool's recipe installs `build-essential`,
+# so g++ answers `c++`, and carries no Clang: `victron-venus/esphome-jbd-bms-mqtt`
+# run 50444928739 found `c++` and no `clang++` on this tier and passed on
+# `github-hosted`, which is the measurement this entry records.
+MISSING_TOOLS = {
+    "self-hosted": ("clang", "clang++"),
+}
+
 
 def _sized(tier, capability):
     """The tier's capability with its size ceiling taken from its lit labels."""
@@ -93,33 +117,53 @@ def _sized(tier, capability):
     return capability
 
 
+def _tooled(tier, capability):
+    """The tier's capability with the tools its image is measured not to carry."""
+    missing = MISSING_TOOLS.get(tier)
+    if missing:
+        capability["missing_tools"] = missing
+    return capability
+
+
 CAPABILITIES = {
-    "github-hosted": _sized("github-hosted",
-                            {"os": ("linux",), "arches": ("x64",), "docker": True}),
-    "blacksmith": _sized("blacksmith",
-                         {"os": ("linux",), "arches": ("x64",), "docker": True}),
-    "sengi": _sized("sengi", {"os": ("linux",), "arches": ("x64",), "docker": True}),
-    "ubicloud": _sized("ubicloud",
-                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True}),
-    "runcloud": _sized("runcloud",
-                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True}),
-    "self-hosted": {"os": ("linux",), "arches": ("x64",), "docker": False,
-                    "cores": 4, "memory_gb": 6},
+    "github-hosted": _tooled("github-hosted", _sized("github-hosted",
+                            {"os": ("linux",), "arches": ("x64",), "docker": True})),
+    "blacksmith": _tooled("blacksmith", _sized("blacksmith",
+                         {"os": ("linux",), "arches": ("x64",), "docker": True})),
+    "sengi": _tooled("sengi", _sized("sengi",
+                     {"os": ("linux",), "arches": ("x64",), "docker": True})),
+    "ubicloud": _tooled("ubicloud", _sized("ubicloud",
+                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True})),
+    "runcloud": _tooled("runcloud", _sized("runcloud",
+                       {"os": ("linux",), "arches": ("x64", "arm64"), "docker": True})),
+    "self-hosted": _tooled("self-hosted",
+                           {"os": ("linux",), "arches": ("x64",), "docker": False,
+                            "cores": 4, "memory_gb": 6}),
 }
 
 # The inputs a caller states, and what an unstated one means. A private pool with
 # no daemon is the only default that is a refusal rather than an assumption: the
 # ladder already refuses a Docker suite on that lane by measurement.
-DEFAULTS = {"os": "linux", "arch": "x64", "cores": 0, "memory_gb": 0, "docker": False}
+DEFAULTS = {"os": "linux", "arch": "x64", "cores": 0, "memory_gb": 0, "docker": False,
+            "tools": ()}
 
 
-def requirement(os_name=None, arch=None, cores=0, memory_gb=0, docker=False):
+def tools_needed(tools):
+    """The host tools a caller needs, from the comma-separated form the ladder carries."""
+    if isinstance(tools, str):
+        tools = tools.split(",")
+    return tuple(sorted({tool.strip() for tool in tools if tool.strip()}))
+
+
+def requirement(os_name=None, arch=None, cores=0, memory_gb=0, docker=False,
+                tools=()):
     """The platform a caller needs, from one place, with the defaults applied."""
     return {"os": (os_name or DEFAULTS["os"]).strip().lower(),
             "arch": (arch or DEFAULTS["arch"]).strip().lower(),
             "cores": int(cores or 0),
             "memory_gb": int(memory_gb or 0),
-            "docker": bool(docker)}
+            "docker": bool(docker),
+            "tools": tools_needed(tools)}
 
 
 def sized(tier, private=None):
@@ -144,6 +188,10 @@ def allows(tier, needed, private=None):
     if needed["arch"] not in capability["arches"]:
         return False
     if needed["docker"] and not capability["docker"]:
+        return False
+    # A declared absence is a refusal; an undeclared tool is not. Only a tool
+    # somebody measured as missing on this image refuses the job.
+    if any(tool in capability.get("missing_tools", ()) for tool in needed["tools"]):
         return False
     # An undeclared ceiling is not a ceiling of zero: a provider whose classes
     # nobody has recorded is still attempted, and the attempt is where the fact
@@ -191,6 +239,9 @@ def serves(tier, private=None):
                      % (capability["cores"],
                         "" if "memory_gb" not in capability
                         else " / %d GiB" % capability["memory_gb"]))
+    if capability.get("missing_tools"):
+        parts.append("its image carries no %s"
+                     % " or ".join(capability["missing_tools"]))
     return "; ".join(parts)
 
 
@@ -203,6 +254,9 @@ def refuses(tier, needed, private=None):
         return "the job needs %s, and %s" % (needed["arch"], serves(tier, private))
     if needed["docker"] and not capability["docker"]:
         return "the job needs a Docker daemon, and %s" % serves(tier, private)
+    for tool in needed["tools"]:
+        if tool in capability.get("missing_tools", ()):
+            return "the job needs %s, and %s" % (tool, serves(tier, private))
     cores, memory = sized(tier, private)
     if needed["cores"] and cores and needed["cores"] > cores:
         return "the job asks for %d cores, and %s" % (needed["cores"], serves(tier, private))
@@ -244,6 +298,12 @@ def expression(tier):
         # capability adds nothing there; a tier without one refuses a suite that
         # needs it before the job is created.
         terms.append("!inputs.platform-docker")
+    for tool in capability.get("missing_tools", ()):
+        # The same rule for a tool: the suite states the host tools it needs as a
+        # comma-separated list, and a tier whose image is measured not to carry
+        # one stands down before the job exists. The commas anchor the match, so
+        # `clang` never matches `clang++` and a substring is never a requirement.
+        terms.append("!contains(format(',{0},', inputs.platform-tools), ',%s,')" % tool)
     return "(%s)" % " && ".join(terms)
 
 

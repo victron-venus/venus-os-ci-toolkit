@@ -49,6 +49,17 @@ class TableTests(unittest.TestCase):
         for tier in ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud"):
             self.assertTrue(caps.CAPABILITIES[tier]["docker"], tier)
 
+    def test_only_the_private_pool_declares_a_tool_its_image_lacks(self):
+        # A measured absence, and the only kind this table may carry: the private
+        # image installs build-essential (so `c++` is g++) and no Clang, and a
+        # suite that declared Clang failed there after passing on hosted. Every
+        # other tier declares nothing, because nothing about their toolchains was
+        # measured by refusing work they can run.
+        self.assertEqual(caps.CAPABILITIES["self-hosted"]["missing_tools"],
+                         ("clang", "clang++"))
+        for tier in ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud"):
+            self.assertNotIn("missing_tools", caps.CAPABILITIES[tier], tier)
+
     def test_a_size_ceiling_is_the_size_the_lit_label_serves(self):
         # The ceiling is a claim about the lane, not about the provider's
         # catalogue: every organisation lights `sengi-basic-4-ubuntu-2404` and
@@ -135,6 +146,36 @@ class AllowsTests(unittest.TestCase):
         self.assertFalse(caps.allows("self-hosted", needed))
         self.assertIn("no Docker daemon", caps.refuses("self-hosted", needed))
 
+    def test_a_suite_that_needs_clang_passes_every_tier_but_the_private_pool(self):
+        # `victron-venus/esphome-jbd-bms-mqtt` run 50444928739: the suite resolved
+        # `c++` and found no `clang++` on the self-hosted tier, so it failed there
+        # after passing on `github-hosted`. The suite states the tool it needs, and
+        # the one tier whose image is measured not to carry it stands down instead
+        # of being offered work it will always fail.
+        needed = caps.requirement(tools="clang++")
+        for tier in ("github-hosted", "blacksmith", "sengi", "ubicloud", "runcloud"):
+            self.assertTrue(caps.allows(tier, needed), tier)
+        self.assertFalse(caps.allows("self-hosted", needed))
+        refusal = caps.refuses("self-hosted", needed)
+        self.assertIn("clang++", refusal)
+        self.assertIn("its image carries no clang or clang++", refusal)
+
+    def test_a_tool_no_tier_declares_missing_is_still_attempted(self):
+        # The same doctrine as an undeclared size ceiling: a tool nobody measured
+        # as absent refuses nothing, and the attempt is where the fact is measured.
+        needed = caps.requirement(tools="cmake")
+        for tier in caps.TIERS:
+            self.assertTrue(caps.allows(tier, needed), tier)
+
+    def test_a_tool_requirement_is_matched_by_name_never_by_substring(self):
+        # The suite states a comma-separated list, so the match is anchored on the
+        # separators: `clang` is not satisfied by `clang++` and vice versa.
+        self.assertIn(",clang,", caps.expression("self-hosted"))
+        self.assertIn(",clang++,", caps.expression("self-hosted"))
+        self.assertEqual(caps.tools_needed(" clang++ , cmake "), ("clang++", "cmake"))
+        self.assertEqual(caps.tools_needed(""), ())
+        self.assertEqual(caps.tools_needed(("a", "a", "")), ("a",))
+
     def test_no_requirement_is_served_by_every_tier(self):
         needed = caps.requirement()
         for tier in caps.TIERS:
@@ -142,7 +183,8 @@ class AllowsTests(unittest.TestCase):
 
     def test_an_unstated_platform_is_linux_on_x86_64_with_no_size_requirement(self):
         self.assertEqual(caps.requirement(), {"os": "linux", "arch": "x64", "cores": 0,
-                                              "memory_gb": 0, "docker": False})
+                                              "memory_gb": 0, "docker": False,
+                                              "tools": ()})
 
 
 class LadderTests(unittest.TestCase):
@@ -178,6 +220,7 @@ class LadderTests(unittest.TestCase):
         self.assertEqual(inputs["platform-cores"]["default"], "0")
         self.assertEqual(inputs["platform-memory-gb"]["default"], "0")
         self.assertEqual(inputs["platform-docker"]["default"], "false")
+        self.assertEqual(inputs["platform-tools"]["default"], "")
 
     def test_blacksmith_refuses_a_user_owned_repository(self):
         # Blacksmith provisions runners only inside an organisation, so a stray

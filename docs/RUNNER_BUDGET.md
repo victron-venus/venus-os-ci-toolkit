@@ -423,12 +423,26 @@ renders — a test fails when the two disagree.
 | `self-hosted` | linux | x64 | **no** | 4 cores / 6 GiB | measured on the nuc (HOME-79), and the broker publishes no Docker daemon — `docs/RUNNER_SMOKE.md` |
 
 A caller states the requirement once, in the ladder's inputs: `platform-os`,
-`platform-arch`, `platform-cores`, `platform-memory-gb`, `platform-docker`. The
-default is Linux x86-64 with no size requirement, which every tier serves — so a
-repository that states nothing keeps exactly the four-tier attempt it had before.
-An undeclared ceiling is not a ceiling of zero: a provider whose classes nobody
-has recorded is still attempted, because the attempt is where the fact gets
-measured.
+`platform-arch`, `platform-cores`, `platform-memory-gb`, `platform-docker`,
+`platform-tools`. The default is Linux x86-64 with no size requirement, which
+every tier serves — so a repository that states nothing keeps exactly the
+four-tier attempt it had before. An undeclared ceiling is not a ceiling of zero:
+a provider whose classes nobody has recorded is still attempted, because the
+attempt is where the fact gets measured.
+
+`platform-tools` is that same rule applied to the tools a suite needs rather than
+to its machine. It takes a comma-separated list, and `MISSING_TOOLS` in
+`scripts/runner_capabilities.py` records a tool a tier's **image** is measured not
+to carry — the way `docker` records a daemon a lane does not publish. A tier with
+no record is still offered the job, so an unmade measurement never refuses work a
+machine can run; only a measured absence does. Today the private pool is the one
+tier with such a record, and it is Clang: its image installs `build-essential`, so
+`c++` is g++ and `clang++` is absent, which
+`victron-venus/esphome-jbd-bms-mqtt` run 50444928739 measured from inside a job —
+`AssertionError: unexpectedly None : Install clang++ for C++ static analysis`
+after the same suite passed on `github-hosted`. A suite that needs Clang now
+states `platform-tools: clang++` and is handed to a tier that can compile what it
+declares instead of failing on the one that cannot.
 
 One lane has two classes and the workflow knows which one it gets. GitHub answers
 an `ubuntu-24.04` request with 4 vCPU / 16 GiB on a public repository and 2 vCPU /
