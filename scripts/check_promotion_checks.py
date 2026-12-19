@@ -161,7 +161,8 @@ WORKFLOW_CLASSIFICATION = {
     ".github/workflows/coderabbit-autofix.yml": Classification(
         PAYLOAD,
         "requests a review bot's autofix on a pull request and reports whether the "
-        "request was made; it attaches to a pull request's head and never to a "
+        "request was made, and still fails a pull request when the request it owns "
+        "cannot be delivered; it attaches to a pull request's head and never to a "
         "commit on main",
     ),
     ".github/workflows/coderabbit-review-reusable.yml": Classification(
@@ -172,8 +173,8 @@ WORKFLOW_CLASSIFICATION = {
     ".github/workflows/coderabbit-review.yml": Classification(
         PAYLOAD,
         "requests a review bot's review of a pull request and reports whether the "
-        "request was made; it attaches to a pull request's head and never to a "
-        "commit on main",
+        "request was made, without failing the pull request when it was refused; it "
+        "attaches to a pull request's head and never to a commit on main",
     ),
     ".github/workflows/contract-tests.yml": Classification(
         PAYLOAD,

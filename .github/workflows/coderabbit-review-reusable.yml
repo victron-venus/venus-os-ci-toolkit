@@ -42,9 +42,14 @@ jobs:
           import os
           import re
           import subprocess
+          import traceback
 
           BOT_LOGIN = "californiantiramisu"
           BODY = "@coderabbitai review\n\n<!-- toolkit-coderabbit-review:v1 -->"
+
+          def announce(level, message):
+              text = str(message).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::{level}::{text}")
 
           def api(path, token, *, payload=None, paginate=False):
               command = ["gh", "api", path]
@@ -105,10 +110,10 @@ jobs:
               repository_endpoint = f"repos/{repository}"
               pr_endpoint = f"{repository_endpoint}/pulls/{number}"
               if not eligible_repository(api(repository_endpoint, token), repository):
-                  print("Repository is not an active public repository with fewer than 10 stars")
+                  announce("notice", "Repository is not an active public repository with fewer than 10 stars")
                   return
               if not eligible_pr(api(pr_endpoint, token), repository, number):
-                  print("Pull request is no longer open in this repository")
+                  announce("notice", "Pull request is no longer open in this repository")
                   return
               identity = api("user", token)
               if (identity.get("login") != BOT_LOGIN
@@ -121,15 +126,26 @@ jobs:
                       if (author.get("id") == identity["id"]
                               and author.get("login") == BOT_LOGIN
                               and comment.get("body") == BODY):
-                          print("This bot already requested a CodeRabbit review")
+                          announce("notice", "This bot already requested a CodeRabbit review")
                           return
               # Recheck live eligibility after pagination, immediately before the only write.
               if (not eligible_repository(api(repository_endpoint, token), repository)
                       or not eligible_pr(api(pr_endpoint, token), repository, number)):
-                  print("Repository or pull request eligibility changed; no comment posted")
+                  announce("notice", "Repository or pull request eligibility changed; no comment posted")
                   return
               api(comments_endpoint, token, payload={"body": BODY})
-              print(f"Requested a CodeRabbit review on pull request #{number} as {BOT_LOGIN}")
+              announce("notice", f"Requested a CodeRabbit review on pull request #{number} as {BOT_LOGIN}")
 
           if __name__ == "__main__":
-              main()
+              try:
+                  main()
+              except Exception as error:
+                  detail = str(error).strip().replace("\n", " ") or type(error).__name__
+                  print(traceback.format_exc())
+                  announce(
+                      "warning",
+                      f"could not request a CodeRabbit review as {BOT_LOGIN}: {detail}. "
+                      "A review request is an observation, not a result about the commit, so this "
+                      "job reports it and stays green. Dispatch this workflow with the pull "
+                      "request number once the cause is gone if the review is still wanted.",
+                  )
