@@ -1,10 +1,12 @@
 """Exercise the real metadata-only review workflow with an offline GitHub API."""
 
 import copy
+import io
 import json
 import os
 import subprocess
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -66,6 +68,8 @@ class CodeRabbitReviewContract(unittest.TestCase):
         self.calls = []
         self.read_counts = {REPO_ENDPOINT: 0, PR_ENDPOINT: 0}
         self.fail_post = False
+        self.fail_read = False
+        self.output = ""
 
     def api_process(self, command, **kwargs):
         """Reject unexpected commands and model paginated API responses."""
@@ -80,6 +84,15 @@ class CodeRabbitReviewContract(unittest.TestCase):
         if path in self.read_counts:
             self.assertEqual(command[3:], [])
             self.read_counts[path] += 1
+            if self.fail_read:
+                raise subprocess.CalledProcessError(
+                    1,
+                    command,
+                    stderr=(
+                        "gh: API rate limit exceeded for user ID 123. "
+                        "(HTTP 403)"
+                    ),
+                )
             if path == REPO_ENDPOINT:
                 snapshots = (self.repository, self.current_repository)
             else:
@@ -104,13 +117,29 @@ class CodeRabbitReviewContract(unittest.TestCase):
         return subprocess.CompletedProcess(command, 0, json.dumps(result), "")
 
     def execute(self):
-        """Execute the repository-owned workflow with every subprocess intercepted."""
+        """Execute the repository-owned workflow with every subprocess intercepted.
+
+        The step is the job's whole verdict, and its verdict must never be a
+        statement about the pull request: a request it could not deliver is
+        reported, never raised.
+        """
+        self.output = ""
+        stream = io.StringIO()
         with (
             patch.dict(os.environ, self.environment, clear=True),
             patch("subprocess.run", side_effect=self.api_process),
+            redirect_stdout(stream),
         ):
             # pylint: disable-next=exec-used
             exec(compile(self.code, str(WORKFLOW), "exec"), {"__name__": "__main__"})  # noqa: S102
+        self.output = stream.getvalue()
+        return self.output
+
+    def assert_reports(self, reason):
+        """The step says why no request was delivered, as a run annotation."""
+        self.assertIn("::warning::could not request a CodeRabbit review", self.output)
+        self.assertIn(reason, self.output)
+        self.assertNotIn("::error::", self.output)
 
     def assert_posts(self, count):
         """Count writes, including failed attempts, rather than only API successes."""
@@ -178,8 +207,8 @@ class CodeRabbitReviewContract(unittest.TestCase):
                 self.execute()
                 self.assert_posts(0)
 
-    def test_wrong_or_missing_identity_fails(self):
-        """A token for another account or an unverifiable account cannot post."""
+    def test_wrong_or_missing_identity_reports_without_posting(self):
+        """A token for another account cannot post, and the job still ends green."""
         for identity in (
             {"login": "github-actions[bot]", "id": 123},
             {"login": "another-user", "id": 123},
@@ -190,17 +219,18 @@ class CodeRabbitReviewContract(unittest.TestCase):
             with self.subTest(identity=identity):
                 self.setUp()
                 self.identity = identity
-                with self.assertRaisesRegex(RuntimeError, "must belong"):
-                    self.execute()
+                self.execute()
                 self.assert_posts(0)
+                self.assert_reports("must belong")
+                self.assertNotIn("github-actions[bot]", self.output.split("::warning::")[-1])
 
-    def test_missing_token_fails_without_fallback(self):
+    def test_missing_token_reports_without_fallback(self):
         """The Actions token cannot silently replace the designated bot."""
         self.environment.pop("BOT_PAT")
         self.environment["GITHUB_TOKEN"] = "other-token"
-        with self.assertRaisesRegex(RuntimeError, "Configure BOT_PAT"):
-            self.execute()
+        self.execute()
         self.assertEqual(self.calls, [])
+        self.assert_reports("Configure BOT_PAT")
 
     def test_existing_request_on_later_page_skips(self):
         """Pagination finds a matching request beyond the first hundred comments."""
@@ -252,7 +282,7 @@ class CodeRabbitReviewContract(unittest.TestCase):
         self.execute()
         self.assert_posts(1)
 
-    def test_invalid_event_or_number_fails_before_api(self):
+    def test_invalid_event_or_number_reports_before_api(self):
         """Ordinary pull_request, sync events and untrusted identifiers are rejected."""
         for change in (
             {"GITHUB_EVENT_NAME": "pull_request"},
@@ -268,19 +298,34 @@ class CodeRabbitReviewContract(unittest.TestCase):
             with self.subTest(change=change):
                 self.setUp()
                 self.environment.update(change)
-                with self.assertRaisesRegex(RuntimeError, "newly opened"):
-                    self.execute()
+                self.execute()
                 self.assertEqual(self.calls, [])
+                self.assert_reports("newly opened")
 
     def test_ambiguous_post_is_not_retried_and_redacts_token(self):
-        """A failed write is surfaced once without exposing its credential."""
+        """A failed write is reported once without exposing its credential."""
         self.fail_post = True
-        with self.assertRaisesRegex(
-            RuntimeError, r"ambiguous API failure: \*\*\*"
-        ) as error:
-            self.execute()
-        self.assertNotIn("test-bot-token", str(error.exception))
+        self.execute()
+        self.assertNotIn("test-bot-token", self.output)
+        self.assert_reports("ambiguous API failure: ***")
         self.assert_posts(1)
+
+    def test_api_refusal_reports_and_leaves_the_pull_request_green(self):
+        """A rate-limited read says so once and never becomes the check's verdict."""
+        self.fail_read = True
+        self.execute()
+        self.assertIn("API rate limit exceeded", self.output)
+        self.assert_reports("API rate limit exceeded for user ID 123")
+        self.assert_posts(0)
+
+    def test_every_report_is_a_single_escaped_annotation_line(self):
+        """Annotation payloads cannot open a second workflow command."""
+        self.environment.update(GITHUB_EVENT_NAME="push", EVENT_ACTION="")
+        self.execute()
+        annotations = [line for line in self.output.splitlines() if line.startswith("::")]
+        self.assertEqual(len(annotations), 1)
+        self.assertNotIn("\n", annotations[0][2:])
+        self.assertNotIn("\r", annotations[0][2:])
 
     def test_workflow_and_callers_preserve_trust_boundary(self):
         """No checkout or token inheritance; manual and opened events share one lock."""
