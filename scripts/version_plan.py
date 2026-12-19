@@ -1064,6 +1064,16 @@ def _yaml_value_ends(rest, index):
     return index == len(rest) or rest[index] == "#"
 
 
+def _yaml_quoted_value(rest, lead, quote):
+    """Return the span of one quoted value at `lead`, or None when it is not one."""
+    stop = lead + 1
+    while stop < len(rest) and rest[stop] != quote and rest[stop] != "\\":
+        stop += 1
+    if stop < len(rest) and rest[stop] == quote and _yaml_value_ends(rest, stop + 1):
+        return lead, stop + 1, rest[lead:stop + 1]
+    return None
+
+
 def _yaml_inline_value(rest):
     """Return the offset, extent and text of one inline value, or None when refused."""
     lead = 0
@@ -1072,12 +1082,9 @@ def _yaml_inline_value(rest):
     if lead == len(rest):
         return -1, -1, None
     quote = rest[lead] if rest[lead] in "\"'" else ""
-    if quote:
-        stop = lead + 1
-        while stop < len(rest) and rest[stop] != quote and rest[stop] != "\\":
-            stop += 1
-        if stop < len(rest) and rest[stop] == quote and _yaml_value_ends(rest, stop + 1):
-            return lead, stop + 1, rest[lead:stop + 1]
+    quoted = _yaml_quoted_value(rest, lead, quote) if quote else None
+    if quoted is not None:
+        return quoted
     stop = lead
     while stop < len(rest) and rest[stop] not in YAML_VALUE_BREAKS:
         stop += 1

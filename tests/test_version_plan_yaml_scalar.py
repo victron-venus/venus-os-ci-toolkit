@@ -239,14 +239,13 @@ class YamlScalarGoldenTests(unittest.TestCase):
     def test_every_recorded_document_answers_exactly_as_recorded(self):
         for label, document, field, expected in GOLDEN_DOCUMENTS:
             with self.subTest(document=label, field=field):
+                path = tuple(field.split("."))
+                locate = version._yaml_locate  # pylint: disable=protected-access
                 if isinstance(expected, str):
                     with self.assertRaisesRegex(ValueError, expected.replace(":", r"\:")):
-                        version._yaml_locate(document, tuple(field.split(".")))  # pylint: disable=protected-access
+                        locate(document, path)
                 else:
-                    self.assertEqual(
-                        version._yaml_locate(document, tuple(field.split("."))),  # pylint: disable=protected-access
-                        expected,
-                    )
+                    self.assertEqual(locate(document, path), expected)
 
     def test_recorded_edits_rewrite_one_scalar_and_keep_every_other_byte(self):
         cases = [
