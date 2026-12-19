@@ -2168,57 +2168,19 @@ class LifecycleTests(unittest.TestCase):  # pylint: disable=too-many-public-meth
     def test_publisher_termination_during_final_tag_read_stops_before_public_release(self):
         """The exact-attempt callback catches termination after the final tag read."""
         plan = self.automatic_build()
-        api = self.gh.api
-        final_tag_reads = 0
-        final_boundary_events = []
-        tag_path = f"git/ref/tags/{plan['tag']}"
-
-        def terminate_during_final_tag_read(path, method="GET", body=None):
-            nonlocal final_tag_reads
-            draft = next((release for release in self.gh.releases.values()
-                          if release["tag_name"] == plan["tag"]), None)
-            if path == "actions/runs/99/jobs" and draft and self.gh.assets[draft["id"]]:
-                final_boundary_events.append("full-publisher-validation")
-            if "tag" in final_boundary_events and path in {
-                "actions/runs/99", "actions/runs/99/jobs",
-            }:
-                final_boundary_events.append("aggregate")
-            result = api(path, method, body)
-            if path == tag_path and draft and self.gh.assets[draft["id"]]:
-                final_tag_reads += 1
-                if final_tag_reads == 1:
-                    final_boundary_events.append("tag")
-                    # The tag GET succeeds, but the publisher ends before the
-                    # exact-attempt GET which immediately precedes the PATCH.
-                    self.gh.runs[99].update(status="completed", conclusion="cancelled")
-            elif path == "actions/runs/99/attempts/1" and final_boundary_events:
-                final_boundary_events.append("attempt")
-            return result
-
-        pages = self.gh.pages
-
-        def record_full_publisher_validation(path, field=None):
-            draft = next((release for release in self.gh.releases.values()
-                          if release["tag_name"] == plan["tag"]), None)
-            if (path == "actions/runs/99/attempts/1/jobs" and draft
-                    and self.gh.assets[draft["id"]]):
-                final_boundary_events.append("full-publisher-validation")
-            return pages(path, field)
-
+        state = {"reads": 0, "events": [], "plan": plan, "tag_path": f"git/ref/tags/{plan['tag']}"}
         with (
-            patch.object(self.gh, "api", side_effect=terminate_during_final_tag_read),
-            patch.object(self.gh, "pages", side_effect=record_full_publisher_validation),
-
+            patch.object(self.gh, "api",
+                         side_effect=terminate_after_final_tag_read(self.gh, state, self.gh.api)),
+            patch.object(self.gh, "pages",
+                         side_effect=record_full_publisher_validation(self.gh, state, self.gh.pages)),
             self.assertRaisesRegex(rc.ReleaseError, "not active"),
         ):
             lifecycle.publish_versioned(self.args)
 
-        self.assertEqual(final_tag_reads, 1)
-        self.assertEqual(
-            final_boundary_events,
-            ["full-publisher-validation", "tag", "attempt"],
-        )
-        self.assertNotIn("aggregate", final_boundary_events,
+        self.assertEqual(state["reads"], 1)
+        self.assertEqual(state["events"], ["full-publisher-validation", "tag", "attempt"])
+        self.assertNotIn("aggregate", state["events"],
                          "the post-tag publisher check must remain a single exact-attempt read")
         draft = next(release for release in self.gh.releases.values()
                      if release["tag_name"] == plan["tag"])
@@ -2918,6 +2880,45 @@ class PlanBaseTests(unittest.TestCase):
         self.assertIsNone(lifecycle.check_plan_base(self.root, self.policy(state_file=False), "1.2.3"))
 
 
+def terminate_after_final_tag_read(gh, state, api):
+    """Model a publisher that ends right after its first successful final tag read."""
+    plan = state["plan"]
+
+    def callback(path, method="GET", body=None):
+        draft = next((release for release in gh.releases.values()
+                      if release["tag_name"] == plan["tag"]), None)
+        if path == "actions/runs/99/jobs" and draft and gh.assets[draft["id"]]:
+            state["events"].append("full-publisher-validation")
+        if "tag" in state["events"] and path in {"actions/runs/99", "actions/runs/99/jobs"}:
+            state["events"].append("aggregate")
+        result = api(path, method, body)
+        if path == state["tag_path"] and draft and gh.assets[draft["id"]]:
+            state["reads"] += 1
+            if state["reads"] == 1:
+                state["events"].append("tag")
+                # The tag GET succeeds, but the publisher ends before the
+                # exact-attempt GET which immediately precedes the PATCH.
+                gh.runs[99].update(status="completed", conclusion="cancelled")
+        elif path == "actions/runs/99/attempts/1" and state["events"]:
+            state["events"].append("attempt")
+        return result
+
+    return callback
+
+
+def record_full_publisher_validation(gh, state, pages):
+    """Record the full-publisher-validation read, then delegate to the modelled pages."""
+
+    def callback(path, field=None):
+        draft = next((release for release in gh.releases.values()
+                      if release["tag_name"] == state["plan"]["tag"]), None)
+        if path == "actions/runs/99/attempts/1/jobs" and draft and gh.assets[draft["id"]]:
+            state["events"].append("full-publisher-validation")
+        return pages(path, field)
+
+    return callback
+
+
 def rewrite_retained_receipt(fixture, manifest, mutate):
     """Bind a historical receipt shape into its real synthetic immutable evidence."""
     gh = fixture.gh
@@ -3334,7 +3335,7 @@ class CompactConsumerTests(unittest.TestCase):
             self.gh = copy.deepcopy(original)
             transfer = self.gh.download_asset
             stable_ids = {str(item["id"]) for item in self.gh.assets[self.stable_id]}
-            def changed(path, stream):
+            def changed(path, stream, transfer=transfer, stable_ids=stable_ids, mutation=mutation):
                 transfer(path, stream)
                 if path.rsplit("/", 1)[-1] not in stable_ids:
                     return
