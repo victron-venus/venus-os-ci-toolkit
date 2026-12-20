@@ -64,6 +64,14 @@ FUZZ = (
     "    with:\n"
     "      toolkit-ref: " + OLD + "\n"
 )
+DELIVERY = (
+    "jobs:\n"
+    "  deliver:\n"
+    "    uses: victron-venus/venus-os-ci-toolkit/"
+    ".github/workflows/vendor-update.yml@" + OLD + "\n"
+    "    with:\n"
+    "      toolkit-revision: '" + TARGET + "'\n"
+)
 CHECKOUT = (
     "jobs:\n"
     "  scan:\n"
@@ -172,6 +180,27 @@ class StatedRevisionTests(unittest.TestCase):
                     tree.write(".github/workflows/" + name, text)
                 self.assertEqual(converge.stated_revisions(tree.root), {OLD})
 
+    def test_a_with_input_naming_a_revision_is_a_stated_revision(self):
+        """A delivery job's `toolkit-revision` names a revision the `uses:` scan misses.
+
+        `open-ott-play/ottplay-core` called `vendor-update.yml@cb4d137b` while its
+        `toolkit-revision:` input still said `d1dcd6a9`, and the tree's own
+        contracts test demands the two agree: the input is a statement about which
+        toolkit qualified the payload, so a wave that moves the call has to move it
+        too, and the reader has to be able to see it at all.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/core.yml", DELIVERY)
+            self.assertEqual(
+                converge.stated_revisions(tree.root),
+                {OLD, TARGET},
+            )
+            self.assertEqual(
+                install_release.workflow_pin_sites(tree.root),
+                {OLD: ["core.yml"], TARGET: ["core.yml"]},
+            )
+
     def test_a_marked_literal_a_consumer_suite_pins_is_a_stated_revision(self):
         with tempfile.TemporaryDirectory() as temporary:
             tree = Tree(Path(temporary))
@@ -211,6 +240,19 @@ class RetargetTests(unittest.TestCase):
             self.assertEqual(tree.read(".github/workflows/ci.yml"),
                              CALLER.replace(OLD, TARGET) + "  note: keep this line\n")
             self.assertNotIn(OLD, tree.read(converge.POLICY))
+
+    def test_a_delivery_call_and_its_revision_input_move_together(self):
+        """The call and the `toolkit-revision` it hands over are one statement."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/core.yml",
+                       DELIVERY.replace(TARGET, "c" * 40))
+            changed = converge.retarget(tree.root, TARGET, converge.stated_revisions(tree.root))
+            self.assertEqual(changed, [".github/workflows/core.yml"])
+            text = tree.read(".github/workflows/core.yml")
+            self.assertIn("vendor-update.yml@" + TARGET, text)
+            self.assertIn("toolkit-revision: '" + TARGET + "'", text)
+            self.assertEqual(converge.stated_revisions(tree.root), {TARGET})
 
     def test_a_vendored_bundle_is_named_and_never_edited(self):
         bundle = "toolkit-auto-approve-reusable-" + OLD + ".yml"

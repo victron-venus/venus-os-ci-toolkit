@@ -76,6 +76,12 @@ TOOLKIT_PIN = re.compile(
     r"victron-venus/venus-os-ci-toolkit/\.github/workflows/[\w.-]+\.ya?ml@([0-9a-f]{40})")
 LOCAL_BUNDLE_PIN = re.compile(
     r"\./\.github/workflows/toolkit-[\w.-]+?-([0-9a-f]{40})\.ya?ml")
+# A job that delivers or fuzzes names the revision it hands the toolkit in a
+# `with:` input, not in its `uses:` ref. The ref moves with the pin wave and the
+# input stays where a person last wrote it, so a tree can call one revision and
+# describe another while every `uses:` scan reads it as whole.
+TOOLKIT_INPUT_PIN = re.compile(
+    r"(?m)^[ \t]+(?:toolkit-revision|toolkit-ref):[ \t]*'?([0-9a-f]{40})'?[ \t]*(?:#[^\n]*)?$")
 CONTRACT_REQUIREMENTS = ".github/requirements-workflow-contracts.txt"
 TEST_ROOT_EXPRESSION = "Path(__file__).parents[1]"
 VENDORED_TEST_ROOT_EXPRESSION = "Path(__file__).parents[2]"
@@ -3150,6 +3156,7 @@ def workflow_pins(directory: Path) -> set[str]:
         text = path.read_text(encoding="utf-8", errors="replace")
         revisions.update(TOOLKIT_PIN.findall(text))
         revisions.update(LOCAL_BUNDLE_PIN.findall(text))
+        revisions.update(TOOLKIT_INPUT_PIN.findall(text))
     # A step that checks the toolkit out at a commit builds from that commit, so
     # it is one of the revisions this tree executes.
     revisions.update(checkout_pin_sites(directory))
@@ -3215,8 +3222,10 @@ def workflow_pin_sites(directory: Path) -> dict[str, list[str]]:
         return sites
     for path in sorted(workflows.glob("*.y*ml")):
         text = path.read_text(encoding="utf-8", errors="replace")
-        # One file may name a revision as a reusable call and as a bundle it runs.
-        for revision in set(TOOLKIT_PIN.findall(text)) | set(LOCAL_BUNDLE_PIN.findall(text)):
+        # One file may name a revision as a reusable call, as a bundle it runs,
+        # and as the revision a delivery or fuzz job hands the toolkit.
+        for revision in (set(TOOLKIT_PIN.findall(text)) | set(LOCAL_BUNDLE_PIN.findall(text))
+                         | set(TOOLKIT_INPUT_PIN.findall(text))):
             sites.setdefault(revision, []).append(path.name)
     # A step that checks the toolkit out beside this tree is a pin too: it decides
     # which bytes the job builds from, and nothing else here would report it.
