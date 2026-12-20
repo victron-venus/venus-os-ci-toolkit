@@ -280,7 +280,10 @@ class InventoryOracleTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(old.encode()).hexdigest(), expected)
                 state, result = receipts.transform(old.replace("#!/usr/bin/env python3\n", PREFIX, 1), name, specifications[name])
                 self.assertEqual(state, "original")
-                inventory_v1 = migration._before_yaml_input(current) if name == migration.PLAN else current
+                inventory_v1 = (
+                    migration._before_yaml_input(migration._before_properties_input(current))
+                    if name == migration.PLAN else current
+                )
                 if name == receipts.PUBLISHER:
                     inventory_v1 = migration._before_publisher_successors(inventory_v1)
                     inventory_v1 = migration._before_notes_provenance(
@@ -306,10 +309,14 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
         self.notes_publisher = migration._before_compact_distribution(self.compact_publisher)
         # Inventory-only upgrades retain their literal pre-notes publisher scope.
         self.current[receipts.PUBLISHER] = migration._before_notes_provenance(self.notes_publisher)
+        self.assertEqual(
+            receipts.digest(self.current[migration.PLAN]),
+            "6768652431f560bda1ff7784c980a195bed51612a4284049f085771dab04480c",
+        )
         self.pre_yaml_plan = migration._before_layer(
             migration._before_layer(
                 migration._before_layer(
-                    self.current[migration.PLAN],
+                    migration._before_properties_input(self.current[migration.PLAN]),
                     migration.YAML_SCALAR_TOKENIZER,
                     "YAML scalar tokenizer",
                 ),
