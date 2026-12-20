@@ -1,0 +1,134 @@
+# Post-release version bump: a stable publish spends its tag, so the authored version moves.
+#
+# `release-versioned: Tag already exists: v0.1.6` is how the next release of a repository
+# begins when nothing moved the authored version after its base was published. The pipeline
+# cannot be argued out of that refusal - the plan base must agree with the authored file -
+# so the work is real and it was being done by hand, one comparison of every owned version
+# field against the tag list, one changelog section, one pull request and one merge per
+# repository, four times in one batch.
+#
+# This run is that work for the whole estate. It enumerates the accounts by reading them,
+# and for each repository asks the releases API for `v<base>`, computes the next number with
+# `scripts/release.py prepare-version --bump next-patch` in a checkout of the default branch,
+# writes the changelog skeleton from the merged commit subjects, and opens one pull request
+# carrying the `automerge` label. The label does not merge: `auto-merge.yml` merges only when
+# every required context on that head is green, binds the merge to the head it read, and
+# holds no admin bypass.
+#
+# Why a schedule and a dispatch, and no `workflow_run`: `workflow_run` fires only for
+# workflows in the same repository, so the toolkit cannot be woken by a consumer's release
+# pipeline. The release itself is read per repository from the API, which is the stronger
+# signal - a missed event would leave the estate unbumped until the next one, and a read
+# cannot be missed. The schedule is the backstop and the dispatch is the trigger that is
+# certain; this estate has already learned that schedules alone do not fire.
+name: Post-release version bump
+
+on:
+  schedule:
+    # Off-minute on purpose: a cron at :00 queues behind every other quarter-hour job on a
+    # shared account, and this pass clones every releasing repository in the estate.
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Decide every repository and publish nothing
+        type: boolean
+        default: false
+      only:
+        description: Comma-separated owner/repository names, for a narrowed pass
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # One pass at a time: two would race for the same bump branch and the same pull request.
+  group: post-release-version-bump
+  cancel-in-progress: false
+
+env:
+  # This token reaches all four accounts: every dependency and render pull request in them
+  # was opened with it, and the auto-merge gate merges that identity. An account it cannot
+  # read is a failure with its HTTP status, never a skip.
+  GH_TOKEN: ${{ secrets.BOT_PAT }}
+  # Commits are signed with the key the estate already signs its bot branches with: these
+  # repositories require signed commits, so an unsigned bump would look like a successful
+  # pass and be unmergeable.
+  COMMITTER_NAME: Post-release version bump
+  COMMITTER_EMAIL: 272257197+4alvit@users.noreply.github.com
+
+jobs:
+  bump:
+    name: Bump every released base
+    # Never from a pull request: this job writes to other repositories.
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 180
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # The pass loads the converger, which loads the renderer, which needs these.
+      - name: Install the renderer's locked YAML dependencies
+        run: >-
+          python3 -m pip install --require-hashes --only-binary=:all:
+          -r .github/requirements-generator.txt
+          -r .github/requirements-workflow-contracts.txt
+
+      - name: Write the signing key this pass commits with
+        if: ${{ !inputs.dry-run }}
+        env:
+          RENOVATE_SIGNING_KEY: ${{ secrets.RENOVATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          key = os.environ.get('RENOVATE_SIGNING_KEY', '').strip()
+          if not key:
+              raise SystemExit('::error title=No signing key::RENOVATE_SIGNING_KEY is unset,'
+                               ' so every bump branch this pass opened would be unmergeable')
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'post-release-bump-signing-key'
+          path.write_text(key + '\n')
+          path.chmod(0o600)
+          print('Wrote the signing key to ' + str(path))
+          PY
+
+      - name: Open the next release cycle of every published base
+        env:
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+          ONLY: ${{ inputs.only }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          arguments=(--report-name post-release-bump.json --run-url "$RUN_URL"
+                     --committer-name "$COMMITTER_NAME" --committer-email "$COMMITTER_EMAIL")
+          if [ "$DRY_RUN" = 'true' ]; then
+            arguments+=(--dry-run)
+          fi
+          if [ -n "$ONLY" ]; then
+            arguments+=(--only "$ONLY")
+          fi
+          # The pass reads the key from $RUNNER_TEMP/post-release-bump-signing-key, where the
+          # step above wrote it: no argument names a file to sign with.
+          python3 scripts/bump_released_versions.py "${arguments[@]}"
+      - name: Remove the temporary signing material
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/post-release-bump-signing-key"
+
+      - name: Keep this pass's report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: post-release-bump-report
+          path: ${{ runner.temp }}/post-release-bump.json
+          if-no-files-found: warn
+          retention-days: 14
