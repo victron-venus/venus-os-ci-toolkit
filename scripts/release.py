@@ -118,6 +118,25 @@ def resolve_version(config: dict, requested: str = "") -> str:
                 return json.loads(plan.read_text())["base_version"]
             raise ValueError(f"Authored version must be X.Y.Z, got {authored!r}")
         return authored
+    owned = (config.get("versioning") or {}).get("files") or []
+    if config.get("version_file") and any(
+        item.get("path") == config["version_file"] for item in owned
+    ):
+        # The policy owns the committed base in a declared field, so read it
+        # through the adapter that writes it: a format outside this client's own
+        # text, JSON and TOML shapes (a `key=value` properties file) then resolves
+        # the same way the plan does. A policy that derives its base from a tag or
+        # a manual input declares no version_file and keeps the paths below.
+        if __package__:
+            from . import version_plan  # pylint: disable=import-outside-toplevel
+        else:
+            import importlib  # pylint: disable=import-outside-toplevel
+
+            directory = str(Path(__file__).resolve().parent)
+            if directory not in sys.path:
+                sys.path.insert(0, directory)
+            version_plan = importlib.import_module("version_plan")
+        return version_plan.read_base_version(ROOT, config)
     if config.get("version_file"):
         return metadata_version(ROOT / config["version_file"])
     if config.get("version_from_tags"):
