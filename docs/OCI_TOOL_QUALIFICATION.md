@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 981 observed
+commit; the reviewed finite applicability guard below now covers all 987 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,9 +219,10 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 981 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+set of 987 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
-100-ID extension, an 80-ID extension, a 5-ID extension and a 48-ID extension)
+100-ID extension, an 80-ID extension, a 5-ID extension, a 48-ID extension and
+a 6-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-155.155`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
