@@ -122,6 +122,13 @@ def verify_required_signatures(directory: Path, repo: str, sha: str) -> None:
     verify(directory, policy, sha)
 VERSION_PATTERN = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 VERSION_RE = re.compile(VERSION_PATTERN, re.ASCII)
+# A cycle opened by the estate's post-release bump pass carries this marker under
+# `### Upgrade` and `### Security` until the release owner writes them. Those two are
+# judgements - "no migration required" is true or it is not - and a pass that has
+# never run the software may not write them, so it names the person who may. A stable
+# publish refuses the marker; prerelease channels may ship it, because they publish
+# daily and must not stop on a note a human has not written yet.
+RELEASE_OWNER_MARKER = "TODO(release-owner)"
 TAG_RE = re.compile(
     "v"
     + VERSION_PATTERN
@@ -3087,6 +3094,27 @@ def release_notes(gh: GitHub, tag: str, sha: str, provenance: str) -> str:
     return body
 
 
+def require_release_owner_notes(prerelease: bool, body: str) -> None:
+    """Refuse a stable release that would publish the placeholder a cycle opens with.
+
+    A cycle opened by the post-release bump pass carries `TODO(release-owner)` under
+    `### Upgrade` and `### Security`, and a prerelease channel publishes it: nightlies
+    and betas run daily and must not stop on a note a human has not written yet, and a
+    checkout's own release-note suite validates every tag form with that answer. A
+    stable release is the one place the marker must never reach, because it is the
+    release a person reads and because there is no later run to correct it. So the
+    refusal sits in the publisher, where `prerelease` is already known and where
+    `release_versioned` and every other publisher meet.
+    """
+    if prerelease:
+        return
+    require(
+        RELEASE_OWNER_MARKER not in body,
+        f"A stable release may not publish the {RELEASE_OWNER_MARKER} placeholder: `### Upgrade`"
+        " and `### Security` are the release owner's guidance, not a note a pass invented",
+    )
+
+
 def publish(
     gh: GitHub, tag: str, sha: str, directory: Path, prerelease: bool, body: str
 ) -> JSONObject:
@@ -3172,6 +3200,7 @@ def _publish_prepared(
     Callers that maintain publication state prepare notes before their first
     persistent write. Keep mutable tag/workflow authorization checks here too.
     """
+    require_release_owner_notes(prerelease, body)
     verify_required_signatures(directory, gh.repo, sha)
     reject_restricted_assets(path.name for path in directory.iterdir())
     ensure_absent(gh, tag)

@@ -252,6 +252,12 @@ WORKFLOW_CLASSIFICATION = {
         "runs this repository's validation suite and its CI gate over the tree at "
         "the checked-out revision",
     ),
+    ".github/workflows/post-release-version-bump.yml": Classification(
+        NOT_PAYLOAD,
+        "a bump run moves the authored version of every consumer whose released base "
+        "is still the authored one, and it clones and commits in other repositories: "
+        "it states the condition of the consumer estate, never this commit's payload",
+    ),
     ".github/workflows/red-audit.yml": Classification(
         NOT_PAYLOAD,
         "the red audit reads the open reds across every repository and default "

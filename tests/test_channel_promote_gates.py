@@ -44,6 +44,7 @@ STEP = "Refuse a commit whose checks are not all successful"
 RECORDED = ROOT / "tests" / "fixtures" / "promotion-checks"
 INCIDENT = "462e1c61b45b612233cd15238dba9d8b6d3131aa"
 CONVERGE = ".github/workflows/toolkit-pin-converge.yml"
+POST_RELEASE = ".github/workflows/post-release-version-bump.yml"
 RELEASE = ".github/workflows/release-pipeline.yml"
 RELEASE_BUILD = ".github/workflows/release-build.yml"
 BUDGET = ".github/workflows/runner-budget.yml"
@@ -412,7 +413,8 @@ class PayloadClassificationTests(unittest.TestCase):
                      if entry.kind == gate.NOT_PAYLOAD}
         self.assertEqual(observing, {
             ".github/workflows/channel-promote.yml",
-            CONVERGE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS, CACHE_PRUNE,
+            CONVERGE, POST_RELEASE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS,
+            CACHE_PRUNE,
         })
         for workflow in (RELEASE, RELEASE_BUILD, ".github/workflows/quality-gate.yml"):
             self.assertEqual(gate.WORKFLOW_CLASSIFICATION[workflow].kind, gate.PAYLOAD)
