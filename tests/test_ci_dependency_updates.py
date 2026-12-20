@@ -332,6 +332,7 @@ class CoupledWorkflowTests(unittest.TestCase):
             for path in rule.get("matchFileNames") or []
         }
         for path in (
+            ".github/action-pins.json",
             ".github/cosign/go.mod",
             ".github/cosign/go.sum",
             ".github/release-tests/fixtures/**",

@@ -71,7 +71,11 @@ anything the toolkit produces, so the drift check reports it on the head of ever
 later pull request in that repository — and no bot branch can repair it, because
 repairing it means re-rendering. The same holds for the rendered cosign module
 (`.github/cosign/go.mod`, `go.sum`) and the base-reads fixture under
-`.github/release-tests/fixtures/`. Action pins travel with the toolkit's own
+`.github/release-tests/fixtures/`. The generator manifest `.github/action-pins.json`
+is closed too, because it generates files the updater may no longer edit: a bump
+to the manifest alone reds `CI configuration contracts` with
+`quality-gate.yml: step-security/harden-runner differs from generator pins`.
+Action pins travel with the toolkit's own
 `.github/action-pins.json` and reach a consumer on the next render at a new
 toolkit revision; a rendered pin is never a consumer dependency. Workflows a
 consumer owns stay updatable — `release-build.yml`, `tests.yml`, `codeql.yml` and

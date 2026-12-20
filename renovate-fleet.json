@@ -114,12 +114,13 @@
       "enabled": false
     },
     {
-      "description": "The renderer owns these paths outright, so no updater may edit one. `install_release.py` writes them, records their digests in `.github/toolkit-render.json`, and `--vendored-check` compares the tree against the bytes the tree's recorded revision renders; a bot edit moves one copy and reddens `check-2 / Vendored release files match the recorded toolkit` on every pull request in the repository, which no bot branch can repair because repairing it means re-rendering, not editing. An action pin inside a rendered workflow travels with the toolkit's own `.github/action-pins.json` and reaches a consumer on the next render with a new toolkit revision; the cosign module and the base-reads fixture travel the same way. The names are the workflows the renderer emits, and `tests/test_ci_dependency_updates.py` fails when it learns to emit one this rule does not cover.",
+      "description": "The renderer owns these paths outright, so no updater may edit one. `install_release.py` writes them, records their digests in `.github/toolkit-render.json`, and `--vendored-check` compares the tree against the bytes the tree's recorded revision renders; a bot edit moves one copy and reddens `check-2 / Vendored release files match the recorded toolkit` on every pull request in the repository, which no bot branch can repair because repairing it means re-rendering, not editing. An action pin inside a rendered workflow travels with the toolkit's own `.github/action-pins.json` and reaches a consumer on the next render with a new toolkit revision; the cosign module and the base-reads fixture travel the same way. The manifest itself is excluded because it generates the files the bot may no longer edit: a bump to it alone reds `CI configuration contracts` with `quality-gate.yml: step-security/harden-runner differs from generator pins`, so the pin wave moves the manifest, the example template it feeds and a re-render together. The names are the workflows the renderer emits, and `tests/test_ci_dependency_updates.py` fails when it learns to emit one this rule does not cover.",
       "matchFileNames": [
         ".github/workflows/quality-gate.yml",
         ".github/workflows/release-pipeline.yml",
         ".github/workflows/toolkit-drift.yml",
         ".github/workflows/release-quality-gate.yml",
+        ".github/action-pins.json",
         ".github/cosign/go.mod",
         ".github/cosign/go.sum",
         ".github/release-tests/fixtures/**"
