@@ -61,6 +61,29 @@ these in-range updates. Out-of-range updates keep the normal replacement
 behavior and remain subject to each consumer's version bounds and review.
 Coupled exports run after lock-only changes as well as manifest changes.
 
+Every path the render owns is closed to the updater, not only the two locks. The
+renderer writes `quality-gate.yml`, `release-pipeline.yml`, `toolkit-drift.yml`
+and, where channel validation is enabled, `release-quality-gate.yml`, records
+their digests in `.github/toolkit-render.json`, and `--vendored-check` compares a
+tree with the bytes that tree's recorded revision renders. An updater that bumps
+an action inside one of them moves the file away from the render without changing
+anything the toolkit produces, so the drift check reports it on the head of every
+later pull request in that repository — and no bot branch can repair it, because
+repairing it means re-rendering. The same holds for the rendered cosign module
+(`.github/cosign/go.mod`, `go.sum`) and the base-reads fixture under
+`.github/release-tests/fixtures/`. The generator manifest `.github/action-pins.json`
+is closed too, because it generates files the updater may no longer edit: a bump
+to the manifest alone reds `CI configuration contracts` with
+`quality-gate.yml: step-security/harden-runner differs from generator pins`.
+Action pins travel with the toolkit's own
+`.github/action-pins.json` and reach a consumer on the next render at a new
+toolkit revision; a rendered pin is never a consumer dependency. Workflows a
+consumer owns stay updatable — `release-build.yml`, `tests.yml`, `codeql.yml` and
+their neighbours are not render output, and the fleet preset names only what the
+renderer emits. `tests/test_ci_dependency_updates.py` derives that set from the
+renderer and fails when it learns to emit a workflow the preset does not cover,
+so the exclusion cannot rot when the template grows.
+
 Two requirement locks are generated output rather than an input:
 `.github/requirements-workflow-contracts.txt` and
 `.github/requirements-generator.txt`. The full-fleet preset disables

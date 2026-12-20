@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -277,6 +278,67 @@ class CoupledWorkflowTests(unittest.TestCase):
         self.assertEqual(hold_rule["matchUpdateTypes"], ["major", "minor"])
         self.assertIs(hold_rule["enabled"], False)
         self.assertNotIn("allowedVersions", hold_rule)
+
+    @staticmethod
+    def rendered_workflow_paths():
+        """Name every workflow path the renderer writes from its own source.
+
+        A name the renderer takes from consumer policy instead - a coverage
+        report's `workflow`, or a fuzz entrypoint the consumer already owns - is
+        an adoption of a file this preset cannot name without also freezing the
+        same filename for every repository that owns it outright.
+        """
+        names = {
+            value
+            for module in (installer, installer.release_validation)
+            for attribute, value in vars(module).items()
+            if attribute.isupper()
+            and isinstance(value, str)
+            and re.fullmatch(r"[A-Za-z0-9][\w.-]*\.ya?ml", value)
+        }
+        source = (ROOT / "scripts/install_release.py").read_text()
+        names.update(re.findall(r'WORKFLOWS \+ "/([^"/]+\.ya?ml)"', source))
+        return sorted(".github/workflows/" + name for name in names)
+
+    def test_fleet_preset_never_offers_an_update_inside_a_rendered_path(self):
+        # The render is the only writer of the files it owns. A bot edit moves a
+        # consumer away from the bytes its recorded revision renders, and the
+        # drift gate then reds every pull request in that repository.
+        fleet = json.loads((ROOT / "renovate-fleet.json").read_text())
+        disabled = {
+            path
+            for rule in fleet["packageRules"]
+            if rule.get("enabled") is False
+            for path in rule.get("matchFileNames") or []
+        }
+        rendered = self.rendered_workflow_paths()
+        self.assertEqual(
+            [path for path in rendered if path not in disabled],
+            [],
+            "a rendered workflow the fleet preset still offers updates for",
+        )
+        self.assertEqual(
+            sorted(path for path in disabled if path.startswith(".github/workflows/")),
+            rendered,
+            "the preset names a workflow the renderer does not emit",
+        )
+
+    def test_fleet_preset_holds_the_rendered_cosign_module_and_base_reads_fixture(self):
+        fleet = json.loads((ROOT / "renovate-fleet.json").read_text())
+        disabled = {
+            path
+            for rule in fleet["packageRules"]
+            if rule.get("enabled") is False
+            for path in rule.get("matchFileNames") or []
+        }
+        for path in (
+            ".github/action-pins.json",
+            ".github/cosign/go.mod",
+            ".github/cosign/go.sum",
+            ".github/release-tests/fixtures/**",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, disabled)
 
     def test_repository_allowlist_keeps_shared_custom_managers_enabled(self):
         preset = json.loads((ROOT / "renovate-ci.json").read_text())
