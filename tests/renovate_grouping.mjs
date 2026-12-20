@@ -611,7 +611,7 @@ const securityPackages = {
     ...structuredClone(vulnerableAction), depName: 'example/ordinary-action', packageName: 'example/ordinary-action',
     updates: [{ updateType: 'major', newValue: 'v2.0.0', newVersion: '2.0.0', newDigest: next, newMajor: 2, newMinor: 0 }],
   }] }],
-  'custom.regex': [{ packageFile: '.github/action-pins.json', deps: [structuredClone(vulnerableAction)] }],
+  'custom.regex': [{ packageFile: '.github/workflows/release-build.yml', deps: [structuredClone(vulnerableAction)] }],
   'custom.jsonata': [{ packageFile: '.github/workflows/ci.yml', deps: [{
     depName: 'victron-venus/venus-os-ci-toolkit', packageName: 'https://github.com/victron-venus/venus-os-ci-toolkit',
     datasource: 'git-refs', currentValue: 'main', currentDigest: old,
@@ -641,6 +641,21 @@ assert.ok(securityUpdates.filter((update) => update.manager === 'pip_requirement
   .every((update) => update.branchName === 'renovate/pypi-example-package-vulnerability'));
 console.log('Synthetic advisories preserve atomic CI grouping and separate application security fixes.');
 
+// The renderer owns the paths it writes, so a synthetic advisory inside one is
+// refused there instead of being proposed: a bot edit moves one copy of a file
+// whose digest `.github/toolkit-render.json` records, and `--vendored-check`
+// then reddens every head in the repository.
+const ownedPackages = structuredClone(securityPackages);
+ownedPackages['custom.regex'] = [
+  { packageFile: '.github/action-pins.json', deps: [structuredClone(vulnerableAction)] },
+  { packageFile: '.github/workflows/quality-gate.yml', deps: [structuredClone(vulnerableAction)] },
+];
+const ownedUpdates = await flattenUpdates(await detectVulnerabilityAlerts(fleetConfig), ownedPackages);
+assert.equal(ownedUpdates.filter((update) => update.manager === 'custom.regex').length, 0);
+assert.deepEqual(ownedUpdates.map((update) => update.depName).sort(),
+  ['example-package', 'example/action', 'example/ordinary-action']);
+console.log('A renderer-owned path is refused even when its advisory is a security update.');
+
 // Security detection stays active without forcing disabled consumer dependencies on.
 const heldConfig = mergeChildConfig(fleetConfig, { packageRules: [{
   matchPackageNames: ['example/action', 'example-package'], enabled: false,
@@ -654,7 +669,7 @@ assert.ok(heldUpdates.every((update) => update.depName !== 'victron-venus/venus-
 const ciSecurityPackages = Object.fromEntries(Object.entries(structuredClone(securityPackages))
   .filter(([manager]) => manager !== 'pip_requirements'));
 const ciSecurityUpdates = await flattenUpdates(await detectVulnerabilityAlerts(config), ciSecurityPackages);
-// Three CI updates: the advisory, the ordinary action and the action-pin digest.
+// Three CI updates: the advisory, the ordinary action and the regex-pinned digest.
 // The toolkit pin the fixture feeds through custom.jsonata is not proposed.
 assert.equal(ciSecurityUpdates.length, 3);
 assert.ok(ciSecurityUpdates.some((update) => update.isVulnerabilityAlert));
