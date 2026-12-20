@@ -415,5 +415,53 @@ class FuzzContracts(unittest.TestCase):
                     fuzz.verify_report(root, root, "owner/repo", "a" * 40, 42, 2)
 
 
+class RegistryReachabilityTests(unittest.TestCase):
+    def test_a_lockfile_from_a_private_mirror_is_refused_with_the_host_named(self):
+        """A campaign must fail in its first second, not ten minutes into setup.
+
+        `open-ott-play/ottplay-swop` recorded 27 of 133 packages against a LAN
+        mirror and its rc setup died with `npm error network` twice.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            root.joinpath("fuzz").mkdir()
+            root.joinpath("fuzz/package-lock.json").write_text(json.dumps({"packages": {
+                "node_modules/@esbuild/linux-x64": {"resolved": "https://npm.2560801.xyz/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz"},
+                "node_modules/esbuild": {"resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz"},
+            }}))
+            with self.assertRaises(ValueError) as raised:
+                fuzz.require_public_registry(root)
+            self.assertIn("npm.2560801.xyz", str(raised.exception))
+            self.assertIn("fuzz/package-lock.json", str(raised.exception))
+
+    def test_a_public_lockfile_is_accepted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            root.joinpath("package-lock.json").write_text(json.dumps({"packages": {
+                "node_modules/esbuild": {"resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz"},
+                "node_modules/local": {"resolved": "file:../vendor"},
+            }}))
+            fuzz.require_public_registry(root)
+
+    def test_a_javascript_manifest_is_checked_and_a_python_one_is_not(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            root.joinpath(".github").mkdir()
+            root.joinpath("package-lock.json").write_text(json.dumps({"packages": {
+                "node_modules/esbuild": {"resolved": "https://npm.2560801.xyz/esbuild/-/esbuild-0.28.2.tgz"},
+            }}))
+            manifest = {"schema": 1, "language": "javascript",
+                        "setup": [["npm", "ci"], ["node", "fuzz/build.mjs"]],
+                        "targets": [{"name": "auth", "engine": "libfuzzer",
+                                     "command": ["node", "fuzz/node_modules/@jazzer.js/core/dist/cli.js", "fuzz/auth.mjs", "--"],
+                                     "seconds": 30}]}
+            root.joinpath(".github/fuzz.json").write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                fuzz.manifest(root)
+            manifest["language"] = "python"
+            root.joinpath(".github/fuzz.json").write_text(json.dumps(manifest))
+            self.assertNotIn("registry", str(fuzz.manifest(root)))
+
+
 if __name__ == "__main__":
     unittest.main()
