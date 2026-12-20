@@ -53,6 +53,50 @@ NAME_LIMIT = {
 
 
 
+# The accepted key=value version-field layer. An installed runtime that predates
+# `properties` inputs gains them on migration, and the immutable inventory oracle
+# can still reverse a current plan file to its accepted predecessor.
+PROPERTIES_INPUT = {
+    "hunks": [
+        {
+            "before": "    \"npm-lock\",\n    \"text\",\n    \"python\",\n    \"plist\",\n    \"pbxproj\",\n    \"yaml\",\n}\nVALUES = {\"base\", \"full\", \"package\", \"build\", \"apple-build\"}\n",
+            "after": "    \"npm-lock\",\n    \"text\",\n    \"properties\",\n    \"python\",\n    \"plist\",\n    \"pbxproj\",\n    \"yaml\",\n}\n# Platform representations of the frozen identity. `major`/`minor`/`patch` exist\n# for formats whose own version field is a number, such as a Roku manifest's\n# major_version/minor_version, so a consumer never edits them by hand.\nVALUES = {\n    \"base\",\n    \"full\",\n    \"package\",\n    \"build\",\n    \"apple-build\",\n    \"major\",\n    \"minor\",\n    \"patch\",\n}\nPROPERTIES_KEY = re.compile(r\"[A-Za-z][A-Za-z0-9_.-]*\\Z\", re.ASCII)\n",
+        },
+        {
+            "before": "    if kind in {\"json\", \"toml\", \"python\", \"plist\", \"pbxproj\", \"yaml\"}:\n",
+            "after": "    if kind in {\"json\", \"toml\", \"properties\", \"python\", \"plist\", \"pbxproj\", \"yaml\"}:\n",
+        },
+        {
+            "before": "    if kind in {\"text\", \"python\", \"plist\", \"yaml\"}:\n",
+            "after": "    if kind in {\"text\", \"properties\", \"python\", \"plist\", \"yaml\"}:\n",
+        },
+        {
+            "before": "    build = plan[\"build_number\"]\n    apple = None\n    if build is not None and 0 < build <= 99_990_000:\n        n = build - 1\n        apple = f\"{n // 10000 + 1}.{n // 100 % 100}.{n % 100}\"\n    return {\n        \"base\": plan[\"base_version\"],\n        \"full\": plan[\"version\"],\n        \"package\": package,\n        \"build\": build,\n        \"apple-build\": apple,\n    }\n",
+            "after": "    build = plan[\"build_number\"]\n    apple = None\n    if build is not None and 0 < build <= 99_990_000:\n        n = build - 1\n        apple = f\"{n // 10000 + 1}.{n // 100 % 100}.{n % 100}\"\n    major, minor, patch = (int(part) for part in plan[\"base_version\"].split(\".\"))\n    return {\n        \"base\": plan[\"base_version\"],\n        \"full\": plan[\"version\"],\n        \"package\": package,\n        \"build\": build,\n        \"apple-build\": apple,\n        # Numeric platform fields carry the released line, so a channel\n        # suffix can never reach a format that accepts integers only.\n        \"major\": major,\n        \"minor\": minor,\n        \"patch\": patch,\n    }\n",
+        },
+        {
+            "before": "def _python_edit(raw, declaration, value):\n",
+            "after": "def _properties_edit(raw, declaration, value):\n    \"\"\"Rewrite exactly one key=value entry and preserve every other byte.\n\n    This covers the `key=value` files platform toolchains require: a Roku\n    `app/manifest` and a Gradle `version.properties`. Duplicate keys are rejected\n    because a reader would silently take a different one than this edit changed.\n    \"\"\"\n    key = declaration[\"field\"]\n    require(\n        isinstance(key, str) and PROPERTIES_KEY.fullmatch(key),\n        \"Properties selector must be one bare key\",\n    )\n    try:\n        text = raw.decode(\"utf-8\")\n    except UnicodeDecodeError as error:\n        raise VersionError(\"Properties input must be UTF-8 without a BOM\") from error\n    require(\n        not text.startswith(\"\\ufeff\") and \"\\0\" not in text,\n        \"Properties input must be UTF-8 without a BOM\",\n    )\n    matches = []\n    offset = 0\n    for line in text.splitlines(keepends=True):\n        body = line.rstrip(\"\\r\\n\")\n        match = re.fullmatch(r\"([ \\t]*)([^=:\\s][^=:]*?)[ \\t]*([=:])([ \\t]*)(.*)\", body)\n        if match and match.group(2) == key:\n            matches.append((offset + match.start(5), offset + match.end(5)))\n        offset += len(line)\n    require(\n        len(matches) == 1,\n        f\"Properties version key must appear exactly once: {key}\",\n    )\n    start, end = matches[0]\n    old = text[start:end]\n    require(\n        old and old == old.strip() and not any(c in old for c in \"\\\\#!\"),\n        f\"Properties value for {key} must be one plain token\",\n    )\n    replacement = str(_scalar(value, old))\n    require(\n        replacement\n        and replacement == replacement.strip()\n        and not any(c in replacement for c in \"\\\\#!\\r\\n\"),\n        f\"Properties projection for {key} is not a plain token\",\n    )\n    return (text[:start] + replacement + text[end:]).encode(\"utf-8\"), [old]\n\n\ndef _python_edit(raw, declaration, value):\n",
+        },
+        {
+            "before": "    if kind == \"python\":\n        return _python_edit(raw, declaration, value)\n",
+            "after": "    if kind == \"properties\":\n        return _properties_edit(raw, declaration, value)\n    if kind == \"python\":\n        return _python_edit(raw, declaration, value)\n",
+        },
+    ],
+    "original_to_current": {
+        "91e7816718f289fc70cb42ee7f2f2121bf6bbc3d739e8c16768a6f1a244ba24b":
+        "6768652431f560bda1ff7784c980a195bed51612a4284049f085771dab04480c"
+    },
+    "current": [
+        "6768652431f560bda1ff7784c980a195bed51612a4284049f085771dab04480c"
+    ],
+}
+
+
+def _before_properties_input(source: str) -> str:
+    """Reverse only the accepted key=value version-field layer."""
+    return _before_layer(source, PROPERTIES_INPUT, "Properties input")
+
 # The accepted version-input format layer. An installed runtime that predates
 # `yaml` inputs gains it on migration, and the immutable inventory oracle can
 # still reverse a current plan file to its accepted pre-inventory source.
@@ -858,14 +902,24 @@ def _after_yaml_input(source: str, name: str) -> str:
     return result
 
 
+def _after_properties_input(result: str, name: str) -> str:
+    """Install the accepted key=value version-field layer onto its predecessor."""
+    body = result.replace(receipts.HEADER, "", 1)
+    if receipts.digest(body) not in PROPERTIES_INPUT["original_to_current"]:
+        return result
+    _, result = receipts.transform(result, name, PROPERTIES_INPUT)
+    return result
+
+
 def _apply_plan_layers(result: str, name: str, directory: Path) -> str:
-    """Install the accepted casefold, length, guard, and YAML-input plan layers."""
+    """Install the accepted casefold, length, guard, YAML and properties plan layers."""
     _, result = receipts.transform(result, name, CASEFOLD)
     _, result = receipts.transform(result, name, NAME_LIMIT)
     result = _after_path_guards(result, name)
     result = _after_shared_root_guard(result, name, directory)
     result = _after_rooted_read(result, name, directory)
-    return _after_yaml_input(result, name)
+    result = _after_yaml_input(result, name)
+    return _after_properties_input(result, name)
 
 
 def _apply_layer_if_present(
@@ -929,7 +983,10 @@ def render(directory: Path) -> dict[str, str]:
     for name in FILES:
         source = receipts.read_local(directory, name)
         source_for_layers = source
-        prior = _before_yaml_input(source) if name == PLAN else source
+        prior = (
+            _before_yaml_input(_before_properties_input(source))
+            if name == PLAN else source
+        )
         if name == receipts.PUBLISHER:
             source_for_layers = _before_publisher_successors(source)
             prior = _before_notes_provenance(source_for_layers)
@@ -961,7 +1018,7 @@ def previous_canonical_source(source: str, name: str) -> str:
     if name == receipts.SIGNER:
         return source
     if name == PLAN:
-        source = _before_yaml_input(source)
+        source = _before_yaml_input(_before_properties_input(source))
     elif name == receipts.PUBLISHER:
         source = _before_notes_provenance(_before_publisher_successors(source))
     if name not in FILES:
