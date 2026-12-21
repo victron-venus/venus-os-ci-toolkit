@@ -97,6 +97,33 @@ Application updates form a separate group, with major updates separated from
 minor/patch updates. Defaults permit two open ordinary PRs and one new ordinary
 PR per hour per repository. Renovate reads GitHub vulnerability alerts for
 security fixes, with one concurrent security PR and no dashboard approval wait.
+
+### A major that cannot lock is a dashboard item, not a pull request
+
+A major in an ecosystem that carries a lock artifact (`pep621`,
+`pip_requirements`, `npm`, `poetry`, `cargo`, `bundler`, `gomod`) is held
+for approval on the Dependency Dashboard. The bot regenerates the artifact on
+the branch it proposes, and a regeneration that fails is reported in a comment:
+the manifest keeps the new pin, the lock keeps the old version, the branch stays
+green, and the locked install never notices because it installs what the lock
+says. That branch is mergeable and wrong, so the fleet does not let an unattended
+major create one. Minor, patch and digest updates still flow ungated, and
+security fixes keep their `prHourlyLimit`/`prConcurrentLimit` exemption.
+
+`dependencyDashboard: true` is what makes the checkbox answerable, so the fleet
+preset enables the issue in every consumer that extends it. A repository that
+already carries open bot PRs keeps them; approval gates branch creation, not an
+existing branch.
+
+The gate cannot rely on resolution to catch a stale pair: `uv lock --check`
+also fails on a healthy tree, because unpinned transitive dependencies resolve
+differently as the index moves. `scripts/check_locked_dependencies.py` compares
+the two files instead — every `==` pin in `pyproject.toml` must appear in
+`uv.lock` at that version, with PEP 503 name normalization and path, workspace
+and editable sources skipped. It needs no network, no interpreter download and no
+build, and the rendered `quality-gate.yml` runs it in `CI configuration
+contracts` for a tree that ships both files, so no new required context is
+added. Patch updates, which the approval rule does not cover, red the same way.
 CI security fixes remain in the same atomic `renovate/ci-workflows` branch;
 application security fixes retain separate per-package branches, unless a
 consumer preserves a required coupled dependency group. Both presets omit
