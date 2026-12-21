@@ -906,6 +906,24 @@ def workflow_contract_job(directory, policy=None):
             {"run": workflow_test_command},
         ],
     }
+    if (
+        directory is not None
+        and (directory / "uv.lock").is_file()
+        and (directory / "pyproject.toml").is_file()
+    ):
+        # A dependency bot reports a lock it could not regenerate in a comment and
+        # leaves the branch green, so the commit can carry a new requirement pin
+        # the lock never learned. Assert the pair here: comparing the two files
+        # needs no resolution, no network and no interpreter download.
+        install = next(
+            index
+            for index, step in enumerate(job["steps"])
+            if str(step.get("run", "")).startswith("python3 -m pip install")
+        )
+        job["steps"].insert(install + 1, {
+            "name": "Verify uv.lock records every pinned requirement",
+            "run": "python3 scripts/check_locked_dependencies.py",
+        })
     if is_toolkit:
         # A reviewed disposition can expire inside any merge window, and the full
         # suite that also covers it is one of the slowest jobs. Fail here first.
@@ -2424,6 +2442,7 @@ def versioned_release_files(files: dict[str, str], policy: dict) -> None:
         "version_plan",
         "version_state",
         "check_base_reads",
+        "check_locked_dependencies",
         "version_fixture",
         "version_receipt",
         "apply_release_plan",
