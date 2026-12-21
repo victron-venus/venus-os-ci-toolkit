@@ -83,6 +83,11 @@ COMPOSITE_PIN = re.compile(re.escape(TOOLKIT) + r"/actions/[\w.-]+@([0-9a-f]{40}
 MARKED_LITERAL = re.compile(
     r"(# renovate: toolkit-reference\r?\n(?:const )?TOOLKIT_REF = [\"'])([0-9a-f]{40})([\"'])"
 )
+# A digest table is a file that assigns the map at line start, not one that names it:
+# the renderer's own `scripts/vendor_workflows.py` names it inside a string
+# (`DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", ...`), and reading that as a
+# table refused the toolkit's own tree on every pass while it stated its pin plainly.
+DIGEST_TABLE_ASSIGNMENT = re.compile(r"(?m)^" + vendor_workflows.DIGEST_TABLE + r"\s*=")
 MARKED_SURFACE = ("scripts/*.py", "scripts/*.mjs", "scripts/*.cjs", "scripts/*.js",
                   "tests/*.py", "tests/*.mjs", "tests/*.cjs", "tests/*.js",
                   ".github/scripts/**/*.py", ".github/scripts/**/*.mjs")
@@ -384,7 +389,7 @@ def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
     for path in text_pin_files(directory):
         text = path.read_text(encoding="utf-8")
         relative = str(path.relative_to(directory))
-        if vendor_workflows.DIGEST_TABLE in text:
+        if DIGEST_TABLE_ASSIGNMENT.search(text):
             new = retarget_table(TOOLKIT_ROOT, path, relative, target, stale)
         else:
             new = text
