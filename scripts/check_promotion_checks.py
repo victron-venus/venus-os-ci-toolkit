@@ -280,11 +280,13 @@ WORKFLOW_CLASSIFICATION = {
         "not migrated to its successor",
     ),
     ".github/workflows/renovate.yml": Classification(
-        PAYLOAD,
-        "opens dependency update pull requests from a schedule or a dispatch; it "
-        "edits this tree's dependencies rather than verifying the commit, so it stays "
-        "a condition - a dispatch from a main commit attaches to that commit, and "
-        "nothing it reads is an observation of the estate",
+        NOT_PAYLOAD,
+        "the dependency updater resolves the versions this repository and the estate "
+        "pin against upstream package indexes and opens update pull requests from the "
+        "result, so its outcome reports what those indexes offered rather than "
+        "anything about this commit's bytes, and a scheduled, dispatched or "
+        "rate-limited run of it attaches to whatever commit on main its trigger fired "
+        "from while it is still in progress",
     ),
     ".github/workflows/review-policy-reusable.yml": Classification(
         PAYLOAD,

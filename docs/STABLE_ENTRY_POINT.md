@@ -153,7 +153,8 @@ every workflow the repository carries, each with its reason: the workflows that 
 scan, lint or validate the tree are payload checks, and the ones that observe the estate
 instead - this workflow's own runs (the one doing the reading is still in progress and a
 refusal would disqualify its own target), the convergence wave, the runner-budget publisher,
-the behind-head updater, the red audit and the two auto-merge automations - are not. A
+the behind-head updater, the dependency updater, the red audit and the two auto-merge
+automations - are not. A
 workflow the table does not name is a payload check, and the run names it as unclassified, so
 an unknown workflow can block a promotion but never be silently excluded from one. The gate
 reads the `.github/workflows/` listing at the revision being promoted, not a remembered list.
