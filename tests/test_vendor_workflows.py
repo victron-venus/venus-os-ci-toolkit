@@ -638,6 +638,14 @@ class ConsumerDigestTests(Fixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a flat revision map"):
             vendor.render(self.consumer, self.source)
 
+    def test_a_source_outside_the_workflows_directory_is_refused(self):
+        """The path reaches Git, so it is a published workflow or it is nothing."""
+        path = self.table()
+        path.write_text(path.read_text().replace(
+            f'SOURCE_PATH = "{self.SOURCE}"', 'SOURCE_PATH = "../elsewhere/parent.yml"'))
+        with self.assertRaisesRegex(ValueError, "does not publish"):
+            vendor.render(self.consumer, self.source)
+
     def test_a_table_naming_no_pinned_source_is_refused(self):
         path = self.table()
         path.write_text(path.read_text().replace(

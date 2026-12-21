@@ -50,6 +50,9 @@ DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", "SOURCE_PATH"
 TABLE_BLOCK = re.compile(r"(?m)^PINNED_SOURCE_HASHES = \{\n(.*?)^\}\n", re.DOTALL)
 TABLE_ENTRY = re.compile(r'(?m)^    "([0-9a-f]{40})": \(\n        "([0-9a-f]{64})"\n    \),\n')
 TABLE_SOURCE = re.compile(r'(?m)^SOURCE_PATH = "([^"]+)"$')
+# The one shape a table's source may take: a workflow this toolkit publishes, which
+# is also the path its own guard fetches from the pinned revision.
+PINNED_PATH = re.compile(re.escape(WORKFLOWS) + r"[A-Za-z0-9_-]+\.ya?ml")
 # The files a pin wave has to look at by hand because no renderer writes them:
 # the consumer's own workflows, the modules its workflows run, and its CI policy.
 CI_SURFACE = (".github/workflows/*.y*ml", ".github/scripts/**/*.py", "scripts/**/*.py")
@@ -363,7 +366,11 @@ def table_source(text, relative):
     sources = set(TABLE_SOURCE.findall(text))
     if len(sources) != 1:
         raise ValueError("Consumer digest table names no single pinned source: " + relative)
-    return sources.pop()
+    source = sources.pop()
+    if not PINNED_PATH.fullmatch(source):
+        raise ValueError("Consumer digest table names a source this toolkit does not"
+                         " publish: " + source + " in " + relative)
+    return source
 
 
 def table_entries(block, relative):
@@ -379,11 +386,15 @@ def published_digest(toolkit, source, revision):
     executable = shutil.which("git")
     if not executable:
         raise ValueError("Git is required to read the pinned source")
-    # No shell, remote access or caller-controlled Git options; SHA/path are bounded.
+    if not SHA.fullmatch(revision) or not PINNED_PATH.fullmatch(source):
+        raise ValueError("Not a pinned toolkit revision: " + revision + ":" + source)
+    # No shell, no remote access and no caller-controlled Git option: the revision is
+    # a full commit SHA, the path is a published workflow under the toolkit's own
+    # directory, and both are matched above before Git sees them.
     completed = subprocess.run(  # nosec B603
         [executable, "-C", str(toolkit), "show", f"{revision}:{source}"],
         capture_output=True,
-    )
+    )  # NOSONAR(S8705) - argv carries a validated 40-hex SHA and a published path
     return source_digest(completed.stdout) if completed.returncode == 0 else None
 
 
