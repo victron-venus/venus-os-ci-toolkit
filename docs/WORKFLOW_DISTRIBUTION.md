@@ -87,9 +87,11 @@ on the next push — the suite compares the digest it records with the bytes Git
 serves at the revision the caller pins.
 
 The renderer writes it. For every table under `.github/scripts/` whose
-`SOURCE_PATH` names a workflow this render vendored, the entry for each pinned
-revision is recorded from the very bytes `git show <revision>:<path>` returned —
-the bytes the bundle was rendered from, not a digest computed by hand:
+`SOURCE_PATH` names a workflow this render vendored *or this tree pins remotely* —
+a `uses:` at a full SHA, which no bundle of the render describes — the entry for
+each pinned revision is recorded from the very bytes `git show <revision>:<path>`
+returned, not a digest computed by hand and not the value the entry it replaces
+carried:
 
 ```python
 PINNED_SOURCE_HASHES = {
@@ -106,6 +108,18 @@ rather than skipped, because a table nothing writes is a table that drifts.
 `--check` names the file, the revision and the digest a regeneration would
 record, so a pull request that moves the pin cannot pass while the table still
 describes the one before it.
+
+A key here is a revision whose *bytes* the value describes, not a statement about
+which revision the tree runs, so nothing moves one without the other. The pin
+converger renders a tree at its target and records that revision from `git show
+<target>:<path>`; substituting the revision through the file instead — which is
+what a plain pin wave does to a caller, the policy and a marked literal — left
+every historical entry under one key with the digests of the revisions they
+replaced, and the suite, reading whichever entry came last, reported
+`Pinned Toolkit workflow hash differs`. A revision this checkout cannot produce
+keeps the digest the table recorded for it, because a stale entry is better than
+an invented one, and two different digests under one revision it cannot check are
+refused rather than reduced to one of them.
 
 ## A consumer file that names the pin itself
 

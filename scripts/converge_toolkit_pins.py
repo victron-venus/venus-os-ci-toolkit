@@ -53,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_release  # pylint: disable=wrong-import-position
 import source_revision  # pylint: disable=wrong-import-position
+import vendor_workflows  # pylint: disable=wrong-import-position
 from tls_profile import open_url  # pylint: disable=wrong-import-position
 
 API = "https://api.github.com"
@@ -340,15 +341,41 @@ def text_pin_files(directory: Path) -> list[Path]:
     return sorted(set(files))
 
 
+def retarget_table(toolkit: Path, path: Path, relative: str, target: str,
+                   stale: set[str]) -> str:
+    """Move a pinned digest table's pin from the bytes, never by substitution.
+
+    The keys of a digest table are the revisions its pinned source was published
+    at and its values are the sha256 of that source at those revisions, so an
+    occurrence here records bytes rather than stating which revision this tree
+    runs. Substituting it leaves several revisions under one key while the digests
+    stay with the revisions they were read from, and the consumer's own guard then
+    reports a changed source: a table must never equate two revisions. So the pin
+    is recorded from the bytes this checkout has at the target - the revision this
+    pass renders from - and the history the table keeps is left alone.
+    """
+    text = path.read_text(encoding="utf-8")
+    match = vendor_workflows.TABLE_BLOCK.search(text)
+    if match is None:
+        raise ValueError("A pinned digest table this pass cannot read is one it must not"
+                         " rewrite: " + relative)
+    head, block = text[:match.start()], text[match.start():match.end()]
+    tail = text[match.end():]
+    for revision in sorted(stale):
+        head, tail = head.replace(revision, target), tail.replace(revision, target)
+    return vendor_workflows.table_update(toolkit, head + block + tail, relative, [target])
+
+
 def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
     """Write this tree's toolkit pins at the target revision, and name what moved.
 
     Plain substitution of the exact revisions the tree states, in the files that
     write a pin by hand: an occurrence of a stated revision in a workflow, the
     policy or a marked literal is a statement about which toolkit revision the job
-    runs. The vendor lock is edited structurally instead, because its keys name
-    files that exist on disk and rewriting them would point at a file the render
-    has not written yet.
+    runs. The vendor lock and the consumer's pinned-source digest table are edited
+    structurally instead, because their keys name something other than the
+    revision this tree runs - files on disk, and the bytes a revision published -
+    so rewriting them equates things that disagree.
     """
     stale = {revision for revision in revisions if revision != target}
     if not stale:
@@ -356,12 +383,16 @@ def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
     changed = []
     for path in text_pin_files(directory):
         text = path.read_text(encoding="utf-8")
-        new = text
-        for revision in sorted(stale):
-            new = new.replace(revision, target)
+        relative = str(path.relative_to(directory))
+        if vendor_workflows.DIGEST_TABLE in text:
+            new = retarget_table(TOOLKIT_ROOT, path, relative, target, stale)
+        else:
+            new = text
+            for revision in sorted(stale):
+                new = new.replace(revision, target)
         if new != text:
             path.write_text(new, encoding="utf-8")
-            changed.append(str(path.relative_to(directory)))
+            changed.append(relative)
     changed.extend(retarget_lock(directory, target, stale))
     return sorted(set(changed))
 

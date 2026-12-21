@@ -64,3 +64,28 @@ coverage and identity). Run them with:
 python3 -m unittest discover -s tests -p test_release_path_guards.py
 python3 -m unittest discover -s tests -p test_version_receipt.py
 ```
+
+## Pinned-source digest: `pythonsecurity:S8705`
+
+The finding reports command-argument injection into `published_digest`'s
+`git show <revision>:<path>` in `scripts/vendor_workflows.py`. The argv is built
+from a table key and a `SOURCE_PATH` literal in a consumer's own module.
+
+Assessment: false positive for this flow, and the flow was narrowed anyway. A key
+must fully match `[0-9a-f]{40}` before it reaches the writer (`TABLE_ENTRY`,
+`SHA`), and `table_source` now refuses a `SOURCE_PATH` that is not
+`.github/workflows/<name>.y[a]ml` — a path this toolkit publishes — where it used
+to accept any literal. `published_digest` re-checks both patterns before the call,
+so Git is handed a commit SHA and a workflow path, never an option and never a
+path outside the toolkit's own directory. Nothing is written by the command: it
+prints one blob, and a revision or path that does not exist is simply unreadable
+and leaves the table as it was.
+
+The sink carries a rule-scoped `# NOSONAR(S8705)` with the reason. No guard was
+removed or relaxed; `test_a_source_outside_the_workflows_directory_is_refused` and
+`test_a_workflow_pinned_remotely_is_recorded_from_its_own_revision` cover the
+refusal and the accepted path. Run them with:
+
+```sh
+python3 -m unittest discover -s tests -p test_vendor_workflows.py
+```
