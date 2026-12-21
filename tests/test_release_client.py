@@ -2,6 +2,7 @@
 
 import ast
 import importlib.util
+from importlib import import_module
 import json
 import os
 import shutil
@@ -1125,6 +1126,32 @@ jobs:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("does not permit releases", result.stderr)
             self.assertFalse(output.exists())
+
+
+class StatedBaseTest(unittest.TestCase):
+    """A stated base is taken only when this tree's own version file corroborates it."""
+
+    def setUp(self):
+        root = str(SCRIPTS.parent)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        self.release = import_module("scripts.release")
+        self.config = {"version_file": "SOURCE_VERSION"}
+        self.committed = (SCRIPTS.parent / "SOURCE_VERSION").read_text().strip()
+
+    def test_a_corroborated_statement_is_taken(self):
+        with mock.patch.dict(os.environ, {"TOOLKIT_RELEASE_BASE": self.committed}):
+            self.assertEqual(self.release.stated_base(self.config), self.committed)
+
+    def test_a_statement_this_tree_does_not_corroborate_is_refused(self):
+        with mock.patch.dict(os.environ, {"TOOLKIT_RELEASE_BASE": "9.9.9"}):
+            self.assertIsNone(self.release.stated_base(self.config))
+
+    def test_no_statement_and_no_version_file_state_nothing(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(self.release.stated_base(self.config))
+        with mock.patch.dict(os.environ, {"TOOLKIT_RELEASE_BASE": self.committed}):
+            self.assertIsNone(self.release.stated_base({}))
 
 
 if __name__ == "__main__":

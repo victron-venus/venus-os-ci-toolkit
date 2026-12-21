@@ -248,6 +248,15 @@ class ToolkitSourceTests(unittest.TestCase):
         self.assertEqual(run.call_args_list[discover_index].kwargs["cwd"], source)
         self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
+    def test_the_plan_base_is_stated_only_when_the_tree_carries_the_plan(self):
+        """An archive is told the base it was cut from; a tree without a plan is told nothing."""
+        self.assertEqual(toolkit_source.planned_base(self.root), {})
+        (self.root / ".release-plan.json").write_text(json.dumps({"base_version": "0.1.1"}))
+        self.assertEqual(toolkit_source.planned_base(self.root),
+                         {toolkit_source.BASE_ENV: "0.1.1"})
+        (self.root / ".release-plan.json").write_text(json.dumps({"channel": "beta"}))
+        self.assertEqual(toolkit_source.planned_base(self.root), {})
+
     def test_beta_and_rc_versions_are_frozen_and_reproducible(self):
         for channel in ("beta", "rc"):
             with self.subTest(channel=channel):

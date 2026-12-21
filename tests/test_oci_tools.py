@@ -244,6 +244,17 @@ TENTH_HEADER_REVIEW_FILES = {
     "CVE-2026-146227": ["arch/arm64/kvm/vgic/vgic-its.c"],
 }
 
+# Eleventh batch: the six KVM advisories the 2026-12-20 scanner database raises
+# from MEDIUM to HIGH without publishing a fix.
+ELEVENTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-146231": ["virt/kvm/kvm_main.c", "virt/kvm/kvm_mm.h", "virt/kvm/pfncache.c"],
+    "CVE-2026-146232": ["arch/x86/kvm/mmu/mmu.c"],
+    "CVE-2026-146233": ["arch/x86/kvm/mmu/mmu.c"],
+    "CVE-2026-146234": ["arch/loongarch/kvm/mmu.c"],
+    "CVE-2026-146236": ["arch/x86/kvm/lapic.c"],
+    "CVE-2026-146237": ["arch/x86/kvm/lapic.c"],
+}
+
 # Extension batch: the two advisories published after the 45-ID review.
 HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99312": ["arch/x86/kvm/x86.c"],
@@ -491,7 +502,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 10, "Unexpected header review batch count")
+    headers.need(len(batches) == 11, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -633,17 +644,33 @@ def validate_new_header_review(review, policy, inventories):
     headers.need(set(tenth["finding_ids"]) == set(TENTH_HEADER_REVIEW_FILES),
                  "Kernel advisory review batch changed")
     validate_header_batch(review, tenth, TENTH_HEADER_REVIEW_FILES, 232, policy, inventories)
+
+    eleventh = batches[10]
+    headers.need(eleventh["finding_count"] == 6
+                 and len(eleventh["finding_ids"]) == 6
+                 and eleventh["finding_ids"] == sorted(set(eleventh["finding_ids"]))
+                 and eleventh["severity_counts"] == {"HIGH": 6}
+                 and eleventh["referenced_stable_patch_count"] == 34
+                 and eleventh["exported_uapi_patch_hits"] == []
+                 and eleventh["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and eleventh["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64"
+                 and not set(eleventh["finding_ids"]) & set(tenth["finding_ids"]),
+                 "Refreshed-database advisory review batch changed")
+    headers.need(set(eleventh["finding_ids"]) == set(ELEVENTH_HEADER_REVIEW_FILES),
+                 "Refreshed-database advisory review batch changed")
+    validate_header_batch(review, eleventh, ELEVENTH_HEADER_REVIEW_FILES, 34, policy,
+                          inventories)
     headers.need(len({cve for unit in (review["base_review"], *batches)
                       for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
                  "Review units overlap or miss a policy finding")
 
     revalidation = policy["input_revalidation"]
-    # The refresh to 6.8.0-155.155 moved the finite policy to its final size and
-    # re-anchored the exported-header diff; no exported header changed there.
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 981,
+    # The refreshed scanner database re-reported six kernel advisories at HIGH with no
+    # published fix; the finite policy grew by those six and no exported header changed.
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 987,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == tenth["finding_count"]
-                 and revalidation["new_dispositions"] == tenth["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == eleventh["finding_count"]
+                 and revalidation["new_dispositions"] == eleventh["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
@@ -1946,7 +1973,7 @@ class ReviewDueTests(unittest.TestCase):
             self.assertEqual(record["review_due"], "2027-03-17")
             self.assertTrue(record["reviewed_at"].startswith("2026-12-17"))
             self.assertIn("no fixed version", record["disposition_reason"])
-        self.assertEqual(review["review_batches"][-1]["review_due"], "2027-03-17")
+        self.assertEqual(review["review_batches"][9]["review_due"], "2027-03-17")
 
 
 class HeaderApplicabilityTests(unittest.TestCase):

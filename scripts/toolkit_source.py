@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,10 @@ else:
     from release_version_adapter import checked_version
 
 PREFIX = "venus-os-ci-toolkit"
+# The plan field the archive is built from, stated to the suite it ships: an
+# archive carries the released version, so the authored base it was cut from is
+# only knowable from the plan that stamped it.
+BASE_ENV = "TOOLKIT_RELEASE_BASE"
 MAX_FILE = 16 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 
@@ -183,6 +188,16 @@ def extract_verified(root, archive, destination):
     return destination / PREFIX
 
 
+def planned_base(root):
+    """State the base the archive was cut from, when this tree carries the plan."""
+    try:
+        plan = json.loads((Path(root) / ".release-plan.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    base = plan.get("base_version")
+    return {BASE_ENV: base} if isinstance(base, str) and base else {}
+
+
 def acceptance(root, archive):
     """Install shipped test dependencies and exercise the extracted source."""
     with tempfile.TemporaryDirectory(prefix="toolkit-source-") as temporary:
@@ -195,7 +210,12 @@ def acceptance(root, archive):
             "--only-binary=:all:", "-r", str(source / ".github/requirements-generator.txt"),
             "-r", str(source / "tools/secret_control/requirements-github-lock.txt"),
         ], check=True)
-        subprocess.run([str(python), "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"], cwd=source, check=True)
+        # The archive holds the released version, so the suite it runs is told the
+        # authored base it was cut from rather than reading it out of a stamp.
+        subprocess.run(
+            [str(python), "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"],
+            cwd=source, check=True, env={**os.environ, **planned_base(root)},
+        )
 
 
 def main():
