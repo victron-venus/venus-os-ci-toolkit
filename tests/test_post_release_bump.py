@@ -416,6 +416,13 @@ class ChangelogTests(unittest.TestCase):
 
 
 class PullRequestBodyTests(unittest.TestCase):
+    def test_a_cycle_with_no_quoted_subject_says_so_instead_of_quoting_zero(self):
+        """An empty cycle is the owner's to fill, and the body says which it is."""
+        body = bump.pull_body("0.2.2", "0.2.3", "2026-12-20", ["VERSION"], 0,
+                              'prepare-version  {"version": "0.2.3"}', "")
+        self.assertIn("no commit has merged since `v0.2.2` was published", body)
+        self.assertNotIn("quoting the 0 merged commit subject(s)", body)
+
     def test_the_body_says_the_authored_version_is_ahead_of_the_released_one(self):
         body = bump.pull_body("0.1.13", "0.1.14", "2026-12-20", ["VERSION"], 2,
                               'prepare-version  {"version": "0.1.14"}', "")
@@ -458,14 +465,21 @@ class EstateTests(unittest.TestCase):
     def test_a_failure_is_the_only_thing_that_reddens_the_run(self):
         rows = [
             {"repository": "a/one", "state": "bumped"},
-            {"repository": "a/two", "state": "no-release-for-base"},
-            {"repository": "a/three", "state": "no-standard-release-policy"},
-            {"repository": "a/four", "state": "open-bump-pr"},
+            {"repository": "a/two", "state": "no-release-for-base", "detail": "ahead of the tag"},
+            {"repository": "a/three", "state": "no-standard-release-policy", "detail": "no policy"},
+            {"repository": "a/four", "state": "open-bump-pr", "detail": "an open bump"},
             {"repository": "a/five", "state": "default-branch-red", "detail": "Quality gate"},
             {"repository": "a/six", "state": "failed", "detail": "git clone"},
         ]
         self.assertEqual([row["repository"] for row in bump.attention_of(rows)],
                          ["a/five", "a/six"])
+        # The refusal is reported and named, and it does not redden the run: the pass
+        # succeeded in deciding, and a nightly that is red for a correct decision stops
+        # being read. Its detail still reaches the summary and the tracking issue.
+        self.assertEqual([row["repository"] for row in bump.blocking_of(rows)], ["a/six"])
+        report = bump.report_markdown({"repositories": rows, "published": True}, "")
+        self.assertIn("Repositories this pass could not carry", report)
+        self.assertIn("**a/five** — Quality gate", report)
 
 
 class VersionArithmeticTests(unittest.TestCase):
