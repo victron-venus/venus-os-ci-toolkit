@@ -391,10 +391,10 @@ def published_digest(toolkit, source, revision):
     # No shell, no remote access and no caller-controlled Git option: the revision is
     # a full commit SHA, the path is a published workflow under the toolkit's own
     # directory, and both are matched above before Git sees them.
-    completed = subprocess.run(  # nosec B603
+    completed = subprocess.run(  # nosec B603  # NOSONAR(S8705) validated SHA and path
         [executable, "-C", str(toolkit), "show", f"{revision}:{source}"],
         capture_output=True,
-    )  # NOSONAR(S8705) - argv carries a validated 40-hex SHA and a published path
+    )
     return source_digest(completed.stdout) if completed.returncode == 0 else None
 
 
