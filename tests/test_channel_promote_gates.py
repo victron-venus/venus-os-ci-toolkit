@@ -51,6 +51,7 @@ BUDGET = ".github/workflows/runner-budget.yml"
 BEHIND = ".github/workflows/behind-head-updater.yml"
 RED_AUDIT = ".github/workflows/red-audit.yml"
 CACHE_PRUNE = ".github/workflows/cache-prune.yml"
+RENOVATE = ".github/workflows/renovate.yml"
 AUTO_MERGE = ".github/workflows/auto-merge.yml"
 AUTO_MERGE_PRS = ".github/workflows/auto-merge-prs.yml"
 UNCLASSIFIED = ".github/workflows/added-after-the-table-was-written.yml"
@@ -341,13 +342,41 @@ class PayloadClassificationTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("Something new: in_progress", err)
 
+    def test_an_unsettled_dependency_update_is_excluded_and_does_not_refuse(self):
+        """The updater reports what upstream offered, so its run cannot gate this commit.
+
+        On 2026-12-21 promotion run 50918173786 refused `9b25982f` because the nightly
+        `renovate` sweep was still in progress against it: the updater reads the
+        estate's dependency manifests and resolves them against package indexes, so
+        its outcome is a statement about those indexes, not about these bytes. The
+        contract below is that payload, with the same check run in the same state.
+        """
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("renovate", status="in_progress", conclusion=None, run=2)],
+            runs={1: RELEASE, 2: RENOVATE})
+        self.assertEqual(code, 0, err)
+        self.assertIn("renovate: in_progress", out)
+        self.assertIn(RENOVATE, out)
+        self.assertIn("excluded 1 check run(s) from 1 workflow(s)", out)
+
+    def test_the_same_unsettled_state_in_an_unknown_workflow_still_refuses(self):
+        """One classification, not a relaxation: the job's name cannot excuse it."""
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run("renovate", status="in_progress", conclusion=None, run=2)],
+            runs={1: RELEASE, 2: UNCLASSIFIED})
+        self.assertEqual(code, 1, out)
+        self.assertIn("renovate: in_progress", err)
+
     def test_a_failure_in_an_observing_workflow_does_not_refuse(self):
         for workflow, name in ((BUDGET, "Measure this month's allowance"),
                                (BEHIND, "Advance stranded heads"),
                                (RED_AUDIT, "Read the open reds"),
                                (AUTO_MERGE, "Auto Merge"),
                                (AUTO_MERGE_PRS, "Auto Merge PRs"),
-                               (CONVERGE, "Converge summary")):
+                               (CONVERGE, "Converge summary"),
+                               (RENOVATE, "renovate")):
             with self.subTest(workflow=workflow):
                 code, out, err = rendered(
                     [check_run("Quality gate", run=1),
@@ -414,7 +443,7 @@ class PayloadClassificationTests(unittest.TestCase):
         self.assertEqual(observing, {
             ".github/workflows/channel-promote.yml",
             CONVERGE, POST_RELEASE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS,
-            CACHE_PRUNE,
+            CACHE_PRUNE, RENOVATE,
         })
         for workflow in (RELEASE, RELEASE_BUILD, ".github/workflows/quality-gate.yml"):
             self.assertEqual(gate.WORKFLOW_CLASSIFICATION[workflow].kind, gate.PAYLOAD)
