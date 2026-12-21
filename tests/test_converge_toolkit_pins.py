@@ -9,6 +9,7 @@ pull request.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import subprocess
@@ -287,6 +288,137 @@ class RetargetTests(unittest.TestCase):
                        "# renovate: toolkit-reference\nTOOLKIT_REF = \"" + OLD + "\"\n")
             converge.retarget(tree.root, TARGET, {OLD})
             self.assertIn(TARGET, tree.read("scripts/pins.py"))
+
+
+class PinnedDigestTableTests(unittest.TestCase):
+    """A table records bytes, so a pin moves through it by being derived again.
+
+    `ha-homelab/home-assistant-private` pins the merger remotely and keeps its
+    digest in `.github/scripts/`, which makes the table the only record of the
+    bytes that workflow published. Substituting a revision there gives every
+    historical entry one key while the digests stay with the revisions they were
+    read from, and the consumer's own guard reports the pinned source as changed.
+    """
+
+    SOURCE = ".github/workflows/auto-merge.yml"
+    TABLE = ".github/scripts/test_renovate_merge_base.py"
+
+    def git(self, repository: Path, *arguments: str) -> str:
+        return subprocess.run(["git", "-C", str(repository), *arguments], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def toolkit(self, root: Path) -> tuple[Path, list[str]]:
+        """A toolkit checkout with one workflow published at three revisions."""
+        repository = root / "toolkit"
+        (repository / self.SOURCE).parent.mkdir(parents=True)
+        self.git(repository, "init", "--quiet")
+        revisions = []
+        for index in range(3):
+            (repository / self.SOURCE).write_text(
+                "on: {workflow_call: {}}\njobs:\n  merge:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: echo revision-" + str(index) + "\n")
+            self.git(repository, "add", ".")
+            self.git(repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                     "commit", "--quiet", "-m", "revision " + str(index))
+            revisions.append(self.git(repository, "rev-parse", "HEAD"))
+        return repository, revisions
+
+    def digest(self, repository: Path, revision: str) -> str:
+        return hashlib.sha256(subprocess.run(
+            ["git", "-C", str(repository), "show", f"{revision}:{self.SOURCE}"],
+            check=True, capture_output=True).stdout).hexdigest()
+
+    def table(self, tree: Tree, entries: list[tuple[str, str]]) -> None:
+        body = "".join(f'    "{key}": (\n        "{value}"\n    ),\n' for key, value in entries)
+        tree.write(self.TABLE,
+                   '"""Execute the merger from the revision the caller pins."""\n\n'
+                   f'SOURCE_PATH = "{self.SOURCE}"\n\n'
+                   f"PINNED_SOURCE_HASHES = {{\n{body}}}\n\n\n"
+                   "def expected_digest(pin):\n    return PINNED_SOURCE_HASHES[pin]\n")
+
+    def recorded(self, tree: Tree) -> list[tuple[str, str]]:
+        block = converge.vendor_workflows.TABLE_BLOCK.search(tree.read(self.TABLE))
+        return converge.vendor_workflows.table_entries(block.group(1), self.TABLE)
+
+    def caller(self, tree: Tree, name: str, revision: str) -> None:
+        tree.write(".github/workflows/" + name,
+                   "on: push\njobs:\n  merge:\n    uses: victron-venus/"
+                   "venus-os-ci-toolkit/" + self.SOURCE + "@" + revision + "\n")
+
+    def test_a_pin_moves_into_the_table_with_the_digest_of_its_own_revision(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, second, target) = Tree(root), *self.toolkit(root)
+            self.table(tree, [(first, self.digest(repository, first)),
+                              (second, self.digest(repository, second))])
+            self.caller(tree, "auto-merge.yml", first)
+            self.caller(tree, "release.yml", second)
+            with patch.object(converge, "TOOLKIT_ROOT", repository):
+                changed = converge.retarget(tree.root, target,
+                                            converge.stated_revisions(tree.root))
+            self.assertIn(self.TABLE, changed)
+            self.assertEqual(self.recorded(tree),
+                             [(target, self.digest(repository, target)),
+                              (first, self.digest(repository, first)),
+                              (second, self.digest(repository, second))])
+            self.assertEqual(converge.stated_revisions(tree.root), {target})
+
+    def test_the_retargeted_table_keeps_the_invariant_its_guard_reads(self):
+        """One entry per revision, each holding the sha256 of that revision's bytes.
+
+        A key written twice is one entry that silently wins, and a value belonging
+        to another revision is what the guard reports as a changed source - the
+        collapse measured on a consumer's own table. Asserted over the written
+        table, not against an expected list.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, second, target) = Tree(root), *self.toolkit(root)
+            self.table(tree, [(first, self.digest(repository, first)),
+                              (first, self.digest(repository, second)),
+                              (second, "d" * 64)])
+            self.caller(tree, "auto-merge.yml", first)
+            self.caller(tree, "release.yml", second)
+            with patch.object(converge, "TOOLKIT_ROOT", repository):
+                converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
+            entries = self.recorded(tree)
+            keys = [key for key, _value in entries]
+            self.assertEqual(len(keys), len(set(keys)), "one entry per revision")
+            for key, value in entries:
+                self.assertEqual(value, self.digest(repository, key),
+                                 key + " held another revision's digest")
+
+    def test_a_revision_it_cannot_read_keeps_the_digest_the_table_recorded(self):
+        """Stale is the honest answer for history this checkout cannot check."""
+        unreachable = "c" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, _second, target) = Tree(root), *self.toolkit(root)
+            self.table(tree, [(first, self.digest(repository, first)),
+                              (unreachable, "d" * 64)])
+            self.caller(tree, "auto-merge.yml", first)
+            with patch.object(converge, "TOOLKIT_ROOT", repository):
+                converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
+            self.assertEqual(self.recorded(tree),
+                             [(target, self.digest(repository, target)),
+                              (first, self.digest(repository, first)),
+                              (unreachable, "d" * 64)])
+
+    def test_a_pin_it_cannot_describe_refuses_the_tree_by_name(self):
+        """A table given an entry nothing read is worse than one that says it cannot."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, _second, target) = Tree(root), *self.toolkit(root)
+            self.table(tree, [(first, self.digest(repository, first))])
+            (repository / self.SOURCE).unlink()
+            self.git(repository, "add", "-A")
+            self.git(repository, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                     "commit", "--quiet", "-m", "retire the source")
+            target = self.git(repository, "rev-parse", "HEAD")
+            self.caller(tree, "auto-merge.yml", first)
+            with patch.object(converge, "TOOLKIT_ROOT", repository), \
+                    self.assertRaisesRegex(ValueError, self.TABLE):
+                converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
 
 
 class DecisionTests(unittest.TestCase):
