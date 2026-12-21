@@ -681,6 +681,7 @@
   "tests/test_release_state.py",
   "tests/test_release_state_http.py",
   "tests/test_release_strategy_notes.py",
+  "tests/test_release_tag_strand.py",
   "tests/test_release_validation.py",
   "tests/test_render_change_scope.py",
   "tests/test_render_import_closure.py",
