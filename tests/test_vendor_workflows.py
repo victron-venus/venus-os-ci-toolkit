@@ -58,10 +58,10 @@ class Fixture:
         )
         return path
 
-    def vendored_digest(self, revision):
+    def vendored_digest(self, revision, source=None):
         """The digest of the very bytes the toolkit publishes at that revision."""
         return hashlib.sha256(subprocess.run(
-            ["git", "-C", str(self.source), "show", f"{revision}:{self.SOURCE}"],
+            ["git", "-C", str(self.source), "show", f"{revision}:{source or self.SOURCE}"],
             check=True, capture_output=True,
         ).stdout).hexdigest()
 
@@ -580,12 +580,70 @@ class ConsumerDigestTests(Fixture, unittest.TestCase):
         self.assertEqual(self.recorded(path)[self.revision], self.vendored_digest(self.revision))
         self.assertEqual(self.check().returncode, 0)
 
+    def test_a_workflow_pinned_remotely_is_recorded_from_its_own_revision(self):
+        """A tree that pins by `uses:` and vendors no bundle still has a table to write.
+
+        `ha-homelab/home-assistant-private` calls the merger remotely and keeps its
+        digest in `.github/scripts/`; no bundle of any render names that workflow, so
+        recording only from the vendored set left the revision the caller states
+        described by the digest of the revision before it - and the consumer's own
+        suite refused the pin it was running.
+        """
+        self.write_source("fuzz.yml", "on: {workflow_call: {}}\njobs:\n  fuzz:\n"
+                                      "    runs-on: ubuntu-latest\n")
+        revision = self.commit()
+        (self.consumer / ".release-policy.json").write_text(
+            json.dumps({"fuzzing": {"toolkit_ref": revision}}))
+        (self.consumer / ".github/workflows/release-pipeline.yml").write_text(
+            "on: workflow_dispatch\njobs:\n  fuzz:\n    uses: " + vendor.UPSTREAM + "fuzz.yml@"
+            + revision + "\n")
+        path = self.table()
+        path.write_text(path.read_text().replace(
+            f'SOURCE_PATH = "{self.SOURCE}"', f'SOURCE_PATH = "{vendor.WORKFLOWS}fuzz.yml"'))
+        self.apply()
+        self.assertEqual(self.recorded(path)[revision],
+                         self.vendored_digest(revision, vendor.WORKFLOWS + "fuzz.yml"))
+        self.assertEqual(
+            list((self.consumer / vendor.WORKFLOWS).glob("toolkit-fuzz-*.yml")), [],
+            "the policy's workflow stays remote; only its digest is this tree's to write")
+
+    def test_a_revision_recorded_twice_is_written_once_from_its_own_bytes(self):
+        """A collapsed table is repaired from Git, not carried forward.
+
+        Moving every 40-hex key of a table onto the revision being rendered leaves
+        one revision holding whichever digests the older entries had, and a guard
+        that reads the revision the caller pins gets the last one. The revision's
+        digest is derivable from the bytes it published, so the entries collapse
+        back into the one entry that revision has.
+        """
+        path = self.table([(self.revision, "d" * 64), (self.revision, "e" * 64),
+                           (self.HISTORY, self.HISTORY_DIGEST)])
+        self.apply()
+        block = vendor.TABLE_BLOCK.search(path.read_text())
+        self.assertEqual(vendor.table_entries(block.group(1), str(path)),
+                         [(self.revision, self.vendored_digest(self.revision)),
+                          (self.HISTORY, self.HISTORY_DIGEST)])
+
+    def test_two_digests_for_a_revision_it_cannot_read_are_refused(self):
+        """One revision cannot have two digests; a stale table is the honest answer."""
+        self.table([(self.HISTORY, "c" * 64), (self.HISTORY, "d" * 64)])
+        with self.assertRaisesRegex(ValueError, "two different digests"):
+            vendor.render(self.consumer, self.source)
+
     def test_a_table_it_cannot_read_is_refused(self):
         path = self.table()
         path.write_text(path.read_text().replace(
             "PINNED_SOURCE_HASHES = {", "PINNED_SOURCE_HASHES = {\n    'junk',"
         ))
         with self.assertRaisesRegex(ValueError, "not a flat revision map"):
+            vendor.render(self.consumer, self.source)
+
+    def test_a_source_outside_the_workflows_directory_is_refused(self):
+        """The path reaches Git, so it is a published workflow or it is nothing."""
+        path = self.table()
+        path.write_text(path.read_text().replace(
+            f'SOURCE_PATH = "{self.SOURCE}"', 'SOURCE_PATH = "../elsewhere/parent.yml"'))
+        with self.assertRaisesRegex(ValueError, "does not publish"):
             vendor.render(self.consumer, self.source)
 
     def test_a_table_naming_no_pinned_source_is_refused(self):
