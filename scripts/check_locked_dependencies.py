@@ -117,14 +117,15 @@ def mismatches(project: dict, lock: dict) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
-    root = Path(arguments[0]) if arguments else Path.cwd()
+    root = Path(arguments[0]).resolve() if arguments else Path.cwd()
     project_file = root / "pyproject.toml"
     lock_file = root / "uv.lock"
     if not project_file.is_file() or not lock_file.is_file():
         print(f"{root}: no pyproject.toml and uv.lock pair, nothing to check")
         return 0
-    project = tomllib.loads(project_file.read_text(encoding="utf-8"))
-    lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
+    # NOSONAR(S8707) local operator-supplied root, not remote input.
+    project = tomllib.loads(project_file.read_text(encoding="utf-8"))  # NOSONAR(S8707)
+    lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))  # NOSONAR(S8707)
     problems = mismatches(project, lock)
     if problems:
         print("uv.lock does not match the exact pins in pyproject.toml:", file=sys.stderr)
