@@ -374,45 +374,99 @@ def table_entries(block, relative):
     return [(match.group(1), match.group(2)) for match in matches]
 
 
-def record_digest(text, relative, revision, value):
-    """Record one pinned source's digest in a table, newest revision first.
+def published_digest(toolkit, source, revision):
+    """The sha256 of one pinned source at the revision a table records for it."""
+    executable = shutil.which("git")
+    if not executable:
+        raise ValueError("Git is required to read the pinned source")
+    # No shell, remote access or caller-controlled Git options; SHA/path are bounded.
+    completed = subprocess.run(  # nosec B603
+        [executable, "-C", str(toolkit), "show", f"{revision}:{source}"],
+        capture_output=True,
+    )
+    return source_digest(completed.stdout) if completed.returncode == 0 else None
 
-    An entry for another revision is history the consumer's suite keeps, so it is
-    left in place and in order; only the revision being rendered is written, and
-    any recorded value for it is corrected from the bytes read out of Git.
+
+def recorded_entries(toolkit, entries, source, relative):
+    """Each revision a table records, once, with the digest of the bytes it names.
+
+    A table's keys are the revisions its source was published at and its values are
+    the sha256 of that source at those revisions, so every entry is derivable from
+    Git and one revision recorded twice is one revision, not two. A revision this
+    checkout cannot produce keeps the value the table recorded - a stale table is
+    better than one written from a guess - but a table that holds two different
+    digests for one revision it cannot check is refused, because the only entry a
+    reader would keep is whichever came last, and that is not a fact.
+    """
+    recorded = {}
+    for revision, value in entries:
+        derived = published_digest(toolkit, source, revision)
+        if derived is None:
+            if revision in recorded and recorded[revision] != value:
+                raise ValueError(
+                    "Consumer digest table records two different digests for " + revision +
+                    " and this checkout has no " + source + " at that revision: " + relative
+                )
+            recorded[revision] = value
+        else:
+            recorded[revision] = derived
+    return recorded
+
+
+def table_update(toolkit, text, relative, revisions):
+    """Rewrite a digest table from the bytes each revision it names published.
+
+    The table is a record of the pin that no renderer used to know about and the
+    consumer's suite enforces on its own: newest revision first, every earlier one
+    kept, because that suite reads the revision the caller pins and refuses one it
+    has no entry for. `revisions` are the revisions this tree pins now, and each is
+    recorded from the bytes Git has for the table's own source at that revision -
+    derived, never carried across from the entry it replaces, because a key moved
+    without its digest equates two revisions and the guard that reads it cannot
+    tell. A pinned revision this checkout cannot produce is refused rather than
+    written wrong: an entry that names bytes nothing read is the defect.
     """
     match = TABLE_BLOCK.search(text)
     if match is None:
         raise ValueError("Consumer digest table is not a flat revision map: " + relative)
-    entries = table_entries(match.group(1), relative)
-    if (revision, value) in entries:
-        return text
-    written = [(key, value if key == revision else recorded) for key, recorded in entries]
-    if not any(key == revision for key, _ in entries):
-        written.insert(0, (revision, value))
-    block = "".join(f'    "{key}": (\n        "{recorded}"\n    ),\n' for key, recorded in written)
+    source = table_source(text, relative)
+    recorded = recorded_entries(toolkit, table_entries(match.group(1), relative), source,
+                                relative)
+    written = []
+    for revision in revisions:
+        derived = published_digest(toolkit, source, revision)
+        if derived is None:
+            raise ValueError(
+                "Cannot record the pinned digest for " + revision + " of " + source + " in " +
+                relative + ": this checkout has no such revision, so the table is left"
+                " describing the revisions it can rather than given an entry nothing read"
+            )
+        written.append((revision, derived))
+        recorded.pop(revision, None)
+    written.extend(recorded.items())
+    block = "".join(f'    "{key}": (\n        "{value}"\n    ),\n' for key, value in written)
     return text[:match.start(1)] + block + text[match.end(1):]
 
 
-def digest_updates(repository, sources):
-    """Write each vendored source's digest into the consumer's own table.
+def digest_updates(repository, toolkit, sources, pins):
+    """Write each pinned source's digest into the consumer's own table.
 
-    The table is a record of the pin that no renderer used to know about and the
-    consumer's suite enforces on its own. A wave that moved every revision the
-    renderer knew left it describing the revision before, so the consumer went red
-    on its next push and nothing caught it on the pull request that moved the pin.
-    Recording it here, from the bytes this render read out of Git, is what keeps
-    the two from disagreeing at all.
+    A wave that moved every revision the renderer knew left the table describing
+    the revision before, so the consumer went red on its next push and nothing
+    caught it on the pull request that moved the pin. Recording it here, from the
+    bytes read out of Git, is what keeps the two from disagreeing at all - and it
+    covers a workflow this tree pins remotely, which no bundle of this render
+    describes: the table names its source, so the pin the policy or the caller
+    states is recorded the same way a vendored one is.
     """
     updates = {}
     for path in digest_tables(repository):
         relative = str(path.relative_to(repository))
         text = path.read_text()
         source = table_source(text, relative)
-        for (name, revision), value in sorted(sources.items()):
-            if name == source:
-                text = record_digest(text, relative, revision, value)
-        updates[relative] = text
+        revisions = {revision for name, revision in sources if name == source}
+        revisions |= {revision for name, revision in pins.items() if WORKFLOWS + name == source}
+        updates[relative] = table_update(toolkit, text, relative, sorted(revisions))
     return updates
 
 
@@ -570,7 +624,7 @@ def render_files(repository, toolkit, previous):
     files.update(bundle.files)
     require_recorded_revision(repository, bundle.metadata)
     require_current_references(repository, bundle, previous, pins)
-    files.update(digest_updates(repository, bundle.sources))
+    files.update(digest_updates(repository, toolkit, bundle.sources, pins))
     # The map is part of the lock schema: an empty object says "nothing is
     # locally patched", so a consumer can tell that from a generator which
     # dropped the declarations it was given.
