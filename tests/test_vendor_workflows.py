@@ -624,6 +624,31 @@ class ConsumerDigestTests(Fixture, unittest.TestCase):
                          [(self.revision, self.vendored_digest(self.revision)),
                           (self.HISTORY, self.HISTORY_DIGEST)])
 
+    def test_a_written_table_keeps_the_invariant_its_guard_reads(self):
+        """One entry per revision, each holding the sha256 of that revision's bytes.
+
+        The guard reads this table by key, so a key written twice is one entry that
+        silently wins and a value that belongs to another revision reads as "the
+        pinned source changed". Asserted over the written table rather than against
+        an expected list, because the failure that mattered was a collapse: three
+        revisions becoming one key while the digests stayed where they were.
+        """
+        self.write_source("fuzz.yml", "on: {workflow_call: {}}\njobs:\n  fuzz:\n"
+                                      "    runs-on: ubuntu-latest\n")
+        revision = self.commit()
+        path = self.table([(self.HISTORY, self.HISTORY_DIGEST), (revision, "d" * 64),
+                           (revision, "e" * 64)])
+        self.apply()
+        block = vendor.TABLE_BLOCK.search(path.read_text())
+        entries = vendor.table_entries(block.group(1), str(path))
+        keys = [key for key, _value in entries]
+        self.assertEqual(len(keys), len(set(keys)), "one entry per revision")
+        for key, value in entries:
+            if key == self.HISTORY:
+                self.assertEqual(value, self.HISTORY_DIGEST, "an unreadable entry is left as it was")
+                continue
+            self.assertEqual(value, self.vendored_digest(key), key + " held another revision's digest")
+
     def test_two_digests_for_a_revision_it_cannot_read_are_refused(self):
         """One revision cannot have two digests; a stale table is the honest answer."""
         self.table([(self.HISTORY, "c" * 64), (self.HISTORY, "d" * 64)])
