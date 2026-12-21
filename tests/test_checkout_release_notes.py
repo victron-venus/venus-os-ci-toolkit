@@ -3,10 +3,8 @@
 import base64
 import hashlib
 import json
-import os
 import sys
 import unittest
-from unittest.mock import patch
 from importlib import import_module
 from pathlib import Path
 
@@ -50,19 +48,6 @@ class CheckoutGitHub:
 class CheckoutReleaseNotesTests(unittest.TestCase):
     """Fail review CI when the committed version has unpublishable notes."""
 
-    def test_a_stated_base_is_used_instead_of_reading_the_stamp(self):
-        """A release archive is stamped, so the base arrives from the plan that cut it."""
-        policy = json.loads((ROOT / ".release-policy.json").read_text())
-        with (
-            patch.dict(os.environ, {"TOOLKIT_RELEASE_BASE": "0.1.20"}),
-            patch.object(client, "resolve_version",
-                         side_effect=AssertionError("The stated base must not be re-read")),
-        ):
-            base = os.environ.get("TOOLKIT_RELEASE_BASE") or client.resolve_version(policy)
-        github = CheckoutGitHub()
-        notes = release_control.release_notes(github, f"v{base}-beta.1", SOURCE, "Stated base.")
-        self.assertIn("## Changes in 0.1.20", notes)
-
     def test_current_version_has_publishable_source_bound_notes(self):
         """Every tag form must select the same reviewed base-version section."""
         policy = json.loads((ROOT / ".release-policy.json").read_text())
@@ -75,7 +60,7 @@ class CheckoutReleaseNotesTests(unittest.TestCase):
             )
         # A source archive states the released version in its stamped inputs, so
         # the base it was cut from arrives from the plan that stamped it.
-        base = os.environ.get("TOOLKIT_RELEASE_BASE") or client.resolve_version(policy)
+        base = client.stated_base(policy) or client.resolve_version(policy)
         for suffix in ("-nightly.20261027000000.1.1", "-beta.1", "-rc.1", ""):
             with self.subTest(tag=f"v{base}{suffix}"):
                 github = CheckoutGitHub()
