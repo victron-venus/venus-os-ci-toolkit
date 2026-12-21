@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 # Subprocess calls below use argument vectors with shell=False.
@@ -94,6 +95,25 @@ def next_tag_version() -> str:
         )
     major, minor, patch = max(versions)
     return f"{major}.{minor}.{patch + 1}"
+
+
+def stated_base(config: dict) -> str | None:
+    """Return the base a release archive was cut from, when its own stamp agrees.
+
+    A release build writes the package version into the declared version input, so
+    the authored base is no longer readable there; the plan that cut the archive
+    states it. The statement is taken only when this tree corroborates it, so a
+    checkout or another repository's tree never inherits one.
+    """
+    stated = os.environ.get("TOOLKIT_RELEASE_BASE")
+    name = config.get("version_file")
+    if not stated or not isinstance(name, str):
+        return None
+    try:
+        committed = (ROOT / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return stated if committed == stated or committed.startswith(f"{stated}-") else None
 
 
 def resolve_version(config: dict, requested: str = "") -> str:

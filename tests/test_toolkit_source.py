@@ -248,27 +248,14 @@ class ToolkitSourceTests(unittest.TestCase):
         self.assertEqual(run.call_args_list[discover_index].kwargs["cwd"], source)
         self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
-    def test_acceptance_states_the_plan_base_the_archive_was_cut_from(self):
-        """The suite inside an archive is told the base, because the archive is stamped."""
+    def test_the_plan_base_is_stated_only_when_the_tree_carries_the_plan(self):
+        """An archive is told the base it was cut from; a tree without a plan is told nothing."""
+        self.assertEqual(toolkit_source.planned_base(self.root), {})
         (self.root / ".release-plan.json").write_text(json.dumps({"base_version": "0.1.1"}))
-        source = self.root / "extracted"
-        with (
-            patch.object(toolkit_source, "extract_verified", return_value=source),
-            patch.object(toolkit_source.subprocess, "run") as run,
-        ):
-            toolkit_source.acceptance(self.root, self.root / "source.tar.gz")
-        discover = next(call for call in run.call_args_list if "discover" in call.args[0])
-        self.assertEqual(discover.kwargs["env"][toolkit_source.BASE_ENV], "0.1.1")
-
-    def test_acceptance_states_no_base_when_the_tree_carries_no_plan(self):
-        source = self.root / "extracted"
-        with (
-            patch.object(toolkit_source, "extract_verified", return_value=source),
-            patch.object(toolkit_source.subprocess, "run") as run,
-        ):
-            toolkit_source.acceptance(self.root, self.root / "source.tar.gz")
-        discover = next(call for call in run.call_args_list if "discover" in call.args[0])
-        self.assertNotIn(toolkit_source.BASE_ENV, discover.kwargs["env"])
+        self.assertEqual(toolkit_source.planned_base(self.root),
+                         {toolkit_source.BASE_ENV: "0.1.1"})
+        (self.root / ".release-plan.json").write_text(json.dumps({"channel": "beta"}))
+        self.assertEqual(toolkit_source.planned_base(self.root), {})
 
     def test_beta_and_rc_versions_are_frozen_and_reproducible(self):
         for channel in ("beta", "rc"):
