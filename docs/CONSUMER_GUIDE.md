@@ -231,9 +231,21 @@ Verify in the consumer checkout before pushing:
 ```sh
 python3 scripts/workflow_contracts.py --workflow-layout   # shipped and generated workflows
 python3 scripts/workflow_contracts.py --actions-only      # native adapter with a custom CI graph
-python3 scripts/workflow_contracts.py                     # standard single-entry graph
+python3 scripts/workflow_contracts.py                     # the checks the policy's CI model implies
 python3 -m unittest discover -s .github/workflow-tests -p 'test_*.py'
 ```
+
+The last command reads the model from `.release-policy.json` rather than from
+the caller. A policy that declares `single_entry_ci` hands the whole graph to the
+toolkit, and the reader then requires what that model owes: every validator is a
+callable job of Quality gate, the gate names all of them plus the configuration
+contracts job, and nothing else starts on a pull request. A policy that does not
+declare it keeps its own graph — the render still writes the drift check and the
+gate it is called from, but the repository runs its own validators on their own
+triggers and registers the checks itself, so those files keep the triggers they
+carry and are not judged for not being inside a gate. The same reader is
+therefore safe to run over either kind of tree, and it says which model it read
+so a green is never a check that quietly asked nothing.
 
 The release engine that the pin also brings in reads through
 `scripts/async_process.py`, which needs Python 3.12 or newer on Linux and 3.13
