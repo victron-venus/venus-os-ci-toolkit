@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import converge_toolkit_pins as converge  # noqa: E402
 import install_release  # noqa: E402
+import vendor_workflows  # noqa: E402
 
 TARGET = "b" * 40
 OLD = "a" * 40
@@ -403,6 +404,40 @@ class PinnedDigestTableTests(unittest.TestCase):
                              [(target, self.digest(repository, target)),
                               (first, self.digest(repository, first)),
                               (unreachable, "d" * 64)])
+
+    def test_a_module_that_names_the_table_without_holding_one_is_not_a_table(self):
+        """The name is not the table, and a tree holding the renderer's own source said so.
+
+        `scripts/vendor_workflows.py` carries `DIGEST_TABLE, DIGEST_SOURCE =
+        "PINNED_SOURCE_HASHES", "SOURCE_PATH"`, so the toolkit's own tree was refused by
+        name on every pass - "a pinned digest table this pass cannot read" - while the
+        revision it stated was plain text a substitution could move.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, _second, target) = Tree(root), *self.toolkit(root)
+            self.caller(tree, "auto-merge.yml", first)
+            tree.write("scripts/vendor_workflows.py",
+                       'DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", "SOURCE_PATH"\n'
+                       f'PINNED = "{first}"\n')
+            with patch.object(converge, "TOOLKIT_ROOT", repository):
+                changed = converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
+            self.assertIn("scripts/vendor_workflows.py", changed)
+            self.assertEqual(tree.read("scripts/vendor_workflows.py"),
+                             'DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", "SOURCE_PATH"\n'
+                             f'PINNED = "{target}"\n')
+
+    def test_an_assignment_it_cannot_read_still_refuses_the_tree_by_name(self):
+        """A table whose block does not read is refused, never substituted in place."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, _second, target) = Tree(root), *self.toolkit(root)
+            self.caller(tree, "auto-merge.yml", first)
+            tree.write(self.TABLE, vendor_workflows.DIGEST_TABLE + " = {\n"
+                                    f'    "{first}": (\n        "{"d" * 64}"\n    ),\n')
+            with patch.object(converge, "TOOLKIT_ROOT", repository), \
+                    self.assertRaisesRegex(ValueError, self.TABLE):
+                converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
 
     def test_a_pin_it_cannot_describe_refuses_the_tree_by_name(self):
         """A table given an entry nothing read is worse than one that says it cannot."""
