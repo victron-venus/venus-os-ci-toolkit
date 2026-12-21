@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import subprocess
+import time
 import sys
 import unittest
 from contextlib import contextmanager
@@ -90,7 +91,9 @@ class AutoMergeTests(unittest.TestCase):
             # A request that was accepted, not a merge that happened.
             return "deferred"
         self.code["request_native_with_cleanup"] = native_transport_stub
+        # Pacing is exercised directly; these cases assert on retry and backoff waits.
         self.environment = {
+            "TOOLKIT_GH_PACE_SECONDS": "0",
             "GH_TOKEN": "test-token",
             "GITHUB_REPOSITORY": "example/repo",
             "PR_NUMBER": "7",
@@ -1117,7 +1120,7 @@ class NativeRequestReconciliationTests(unittest.TestCase):
 
     def test_ambiguous_enable_transport_failure_is_never_replayed(self):
         for explicit in (False, True):
-            with self.subTest(explicit=explicit), self.assertRaises(self.code["subprocess"].CalledProcessError):
+            with self.subTest(explicit=explicit), self.assertRaises(self.code["ApiError"]):
                 self.run_case(explicit=explicit, error=True)
             self.assertEqual((self.enables, self.disables, self.direct), (1, 0, 0))
 
@@ -1141,7 +1144,7 @@ class NativeRequestReconciliationTests(unittest.TestCase):
 
     def test_account_read_failure_or_invalid_shape_blocks_mutations(self):
         for explicit in (False, True):
-            with self.assertRaises(self.code["subprocess"].CalledProcessError):
+            with self.assertRaises(self.code["ApiError"]):
                 self.run_case(explicit=explicit, account_error=True)
             self.assertEqual((self.enables, self.disables, self.direct), (0, 0, 0))
             for value in ({}, {"id": 319626568, "login": "californiantiramisu", "type": "Bot"}):
@@ -1225,7 +1228,7 @@ class NativeRequestReconciliationTests(unittest.TestCase):
 
     def test_unknown_does_not_retry_graphql_transport_missing_or_invalid_metadata(self):
         for failure in ("graphql", "transport"):
-            expected = RuntimeError if failure == "graphql" else self.code["subprocess"].CalledProcessError
+            expected = RuntimeError if failure == "graphql" else self.code["ApiError"]
             with self.subTest(failure=failure), self.assertRaises(expected):
                 self.run_case(status="UNKNOWN", state_error=failure)
             self.assertEqual((self.state_reads, self.retry_sleeps, self.enables, self.direct), (1, [], 0, 0))
@@ -1243,7 +1246,7 @@ class NativeRequestReconciliationTests(unittest.TestCase):
 
     def test_unknown_resolution_never_retries_an_ambiguous_enable(self):
         for explicit in (False, True):
-            with self.subTest(explicit=explicit), self.assertRaises(self.code["subprocess"].CalledProcessError):
+            with self.subTest(explicit=explicit), self.assertRaises(self.code["ApiError"]):
                 self.run_case(explicit=explicit, states=["UNKNOWN", "BLOCKED"], error=True)
             self.assertEqual(self.retry_sleeps, [4])
             self.assertEqual((self.state_reads, self.enables, self.disables, self.direct), (2, 1, 0, 0))
@@ -1786,18 +1789,21 @@ class SinglePassReviewedTests(unittest.TestCase):
             nonlocal rejected_write_seen
             if args == ("api", "repos/example/repo", "--jq", ".default_branch"):
                 return "main"
+            if args[:2] == ("api", "rate_limit"):
+                return json.dumps({"limit": 5000, "remaining": 4999, "reset": 0})
             if args[:2] == ("pr", "merge"):
                 if int(args[2]) in rejected_merges:
                     rejected_write_seen = True
-                    raise self.code["subprocess"].CalledProcessError(1, args)
+                    raise self.code["ApiError"](
+                        f"gh {' '.join(args)} failed: HTTP 405: Pull Request is not mergeable", 405)
                 return ""
             if args[:2] == ("api", "user") and author_read_failure:
-                raise self.code["subprocess"].CalledProcessError(1, args)
+                raise self.code["ApiError"](
+                    f"gh {' '.join(args)} failed: HTTP 500: Server Error", 500)
             endpoint = next(item for item in args if item.startswith("repos/"))
             if any(item in endpoint for item in missing):
-                raise self.code["subprocess"].CalledProcessError(
-                    1, args, stderr="gh: Not Found (HTTP 404)"
-                )
+                raise self.code["ApiError"](
+                    f"gh api {endpoint} failed: HTTP 404: Not Found", 404)
             if failure and failure in endpoint and (
                 not failure_after_merge or rejected_write_seen
             ):
@@ -1994,7 +2000,7 @@ class SinglePassReviewedTests(unittest.TestCase):
         """An unexplained CLEAN rejection remains red after later candidates are checked."""
         snapshots = [self.ready()] * 7
         pages = [[self.candidate(), self.candidate(8)]]
-        with self.assertRaisesRegex(RuntimeError, r"#7 \(exit 1\)"):
+        with self.assertRaisesRegex(RuntimeError, r"#7 \(gh pr merge .* HTTP 405: Pull Request is not mergeable\)"):
             self.run_once(snapshots, pages=pages, rejected_merges=(7,))
         self.assertEqual([call[2] for call in self.merges(self.last_calls)], ["7", "8"])
         self.assertEqual(
@@ -2069,7 +2075,7 @@ class SinglePassReviewedTests(unittest.TestCase):
         blocked = self.ready() | {"mergeStateStatus": "BLOCKED"}
         with patch.dict(self.code, {"merge_author_email": self.real_merge_author_email}):
             snapshots = {7: [self.ready(), self.ready(), self.ready(), blocked]}
-            with self.assertRaises(self.code["subprocess"].CalledProcessError):
+            with self.assertRaises(self.code["ApiError"]):
                 self.run_once(snapshots, author_read_failure=True)
         self.assertFalse(self.merges(self.last_calls))
         self.assertEqual(sum("/compare/" in " ".join(call.args) for call in self.last_calls), 3)
@@ -2638,14 +2644,14 @@ class MergeAuthorIdentityTests(unittest.TestCase):
     def test_unavailable_account_never_reaches_merge(self):
         def transport(*args):
             if args[:2] == ("api", "user"):
-                raise self.code["subprocess"].CalledProcessError(1, ["gh", "api", "user"])
+                raise self.code["ApiError"]("gh api user failed: HTTP 500: Server Error", 500)
             return "true" if args[-1] == ".allow_auto_merge" else "main"
         mocked = unittest.mock.Mock(side_effect=transport)
         with patch.dict(os.environ, self.environment), patch.dict(self.code, {
             "gh": mocked, "snapshot": unittest.mock.Mock(side_effect=[pr(), pr(), pr()]),
             "merge_author_email": self.real_merge_author_email,
         }), patch("time.sleep"), patch("time.monotonic", return_value=0), self.assertRaises(
-            self.code["subprocess"].CalledProcessError
+            self.code["ApiError"]
         ):
             self.code["main"]()
         self.assertFalse(any(c.args[:2] == ("pr", "merge") for c in mocked.call_args_list))
@@ -2655,14 +2661,14 @@ class MergeAuthorIdentityTests(unittest.TestCase):
             if args[:2] == ("api", "user"):
                 return json.dumps({"id": 123456, "login": "merge-account", "type": "User"})
             if args[:2] == ("pr", "merge"):
-                raise self.code["subprocess"].CalledProcessError(1, ["gh", "pr", "merge"])
+                raise self.code["ApiError"]("gh pr merge failed: HTTP 405: Pull Request is not mergeable")
             return "true" if args[-1] == ".allow_auto_merge" else "main"
         mocked = unittest.mock.Mock(side_effect=transport)
         with patch.dict(os.environ, self.environment | {"REVIEWED_MERGE": "true", "REQUIRED_CHECKS": "CI"}), patch.dict(self.code, {
             "gh": mocked, "snapshot": unittest.mock.Mock(return_value=ReviewedMergeTests.reviewed()),
             "merge_author_email": self.real_merge_author_email,
         }), patch("time.sleep"), patch("time.monotonic", return_value=0), self.assertRaises(
-            self.code["subprocess"].CalledProcessError
+            self.code["ApiError"]
         ):
             self.code["main"]()
         merges = [c.args for c in mocked.call_args_list if c.args[:2] == ("pr", "merge")]
@@ -3068,3 +3074,150 @@ class NativeActorSchemaTests(unittest.TestCase):
                         {"id": "U_bot", "login": None}):
             with self.subTest(creator=creator):
                 self.assertIsNone(identity(request | {"enabledBy": creator}))
+
+
+class ApiTransportTests(unittest.TestCase):
+    """Pace reads, retry a throttled one within a budget, and report what the API said."""
+
+    setUp = AutoMergeTests.setUp
+
+    THROTTLED = ("gh: API rate limit exceeded for user ID 319626568. For more on scraping "
+                 "GitHub contact support and how it may affect your rights (HTTP 403)")
+
+    def failure(self, stderr=None):
+        error = subprocess.CalledProcessError(1, ["gh", "api"])
+        error.stderr = stderr or self.THROTTLED
+        return error
+
+    def run_gh(self, answers, calls, command=("api", "repos/example/repo/pulls?state=open"),
+               pace=0.0, reset=None, budget=120):
+        """Run the real transport with only the process and clock replaced."""
+        self.code["PACE_SECONDS"] = pace if pace is not None else self.code["PACE_SECONDS"]
+        self.code["RETRY_BUDGET_SECONDS"] = budget
+        self.code["PACING"]["last"] = None
+        probes = []
+        self.probes = probes
+
+        def transport(argv, **_kwargs):
+            self.assertEqual(argv[:1], ["gh"])
+            if "rate_limit" in argv:
+                probes.append(argv)
+                if reset is None:
+                    raise subprocess.CalledProcessError(1, argv)
+                return json.dumps({"limit": 5000, "remaining": 0, "reset": reset})
+            calls.append(list(argv))
+            answer = answers[min(len(calls), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.object(self.code["subprocess"], "check_output", side_effect=transport), \
+                patch("time.sleep") as sleep:
+            try:
+                result = self.code["gh"](*command)
+            finally:
+                self.sleeps = [call.args[0] for call in sleep.call_args_list]
+        self.probes = probes
+        return result
+
+    def test_a_throttled_read_is_retried_with_backoff(self):
+        calls = []
+        self.assertEqual(self.run_gh([self.failure(), self.failure(), "[]"], calls), "[]")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(self.sleeps, [1.0, 2.0])
+
+    def test_retries_stop_at_the_attempt_bound_and_name_the_api_answer(self):
+        calls = []
+        with self.assertRaises(self.code["ApiError"]) as raised:
+            self.run_gh([self.failure()] * 9, calls)
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(raised.exception.status, 403)
+        message = str(raised.exception)
+        for expected in ("HTTP 403", "API rate limit exceeded for user ID 319626568",
+                         "after 4 retries"):
+            self.assertIn(expected, message)
+        self.assertNotIn("exit status", message)
+
+    def test_a_primary_limit_is_waited_through_only_when_the_reset_fits(self):
+        calls = []
+        reset = int(time.time()) + 30
+        self.assertEqual(self.run_gh([self.failure(), "[]"], calls, reset=reset), "[]")
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertAlmostEqual(self.sleeps[0], 32, delta=2)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(self.probes), 1)
+
+    def test_a_reset_beyond_the_budget_is_reported_instead_of_waited_for(self):
+        calls = []
+        with self.assertRaises(self.code["ApiError"]) as raised:
+            self.run_gh([self.failure()], calls, reset=int(time.time()) + 3600)
+        self.assertEqual(self.sleeps, [])
+        self.assertIn("more than the 120s this run may wait", str(raised.exception))
+        self.assertIn("API rate limit exceeded", str(raised.exception))
+
+    def test_a_refusal_that_is_not_a_throttle_is_not_retried(self):
+        calls = []
+        with self.assertRaises(self.code["ApiError"]) as raised:
+            self.run_gh([self.failure("gh: Resource not accessible by integration (HTTP 403)")],
+                        calls)
+        self.assertEqual((len(calls), self.sleeps, self.probes), (1, [], []))
+        self.assertEqual(raised.exception.status, 403)
+        self.assertIn("Resource not accessible by integration", str(raised.exception))
+
+    def test_a_server_error_is_retried(self):
+        calls = []
+        self.assertEqual(
+            self.run_gh([self.failure("gh: Server Error (HTTP 502)"), "[]"], calls), "[]")
+        self.assertEqual((len(calls), self.sleeps), (2, [1.0]))
+
+    def test_a_write_is_never_replayed(self):
+        for command in (("pr", "merge", "7", "--repo", "example/repo", "--squash",
+                         "--match-head-commit", "a" * 40),
+                        ("api", "graphql", "-f", "query=mutation($id:ID!){x}"),
+                        ("api", "repos/example/repo/pulls/7", "--method", "PATCH")):
+            with self.subTest(command=command[:2]):
+                calls = []
+                with self.assertRaises(self.code["ApiError"]):
+                    self.run_gh([self.failure()], calls, command=command)
+                self.assertEqual((len(calls), self.sleeps), (1, []))
+
+    def test_pacing_spaces_successive_calls(self):
+        self.code["PACE_SECONDS"] = 0.05
+        self.code["PACING"]["last"] = None
+        transport = unittest.mock.Mock(return_value="ok")
+        with patch.object(self.code["subprocess"], "check_output", side_effect=transport), \
+                patch("time.sleep") as sleep:
+            self.code["gh"]("api", "repos/example/repo")
+            self.code["gh"]("api", "repos/example/repo")
+        self.assertEqual(transport.call_count, 2)
+        waits = [call.args[0] for call in sleep.call_args_list]
+        self.assertEqual(len(waits), 1)
+        self.assertGreater(waits[0], 0)
+        self.assertLessEqual(waits[0], 0.05)
+
+    def test_an_exhausted_budget_names_the_reset_instead_of_spending_it(self):
+        def transport(argv, **_kwargs):
+            self.assertEqual(argv[1:3], ["api", "rate_limit"])
+            return json.dumps({"limit": 5000, "remaining": 40, "reset": 1797885546})
+
+        with patch.object(self.code["subprocess"], "check_output", side_effect=transport), \
+                self.assertRaisesRegex(RuntimeError, r"holds 40 of 5000 requests and this pass "
+                                                    r"needs about 52; GitHub restores its budget at "
+                                                    r"2\d{3}-\d\d-\d\dT"):
+            self.code["require_budget"](1)
+
+    def test_an_ample_budget_lets_the_pass_read(self):
+        transport = unittest.mock.Mock(return_value=json.dumps(
+            {"limit": 5000, "remaining": 4900, "reset": 0}))
+        with patch.object(self.code["subprocess"], "check_output", side_effect=transport):
+            self.code["require_budget"](1)
+        transport.assert_called_once()
+
+    def test_only_reads_are_counted_as_the_receipt(self):
+        self.code["RETRIES"].update(reads=0, waited=0.0)
+        self.code["PACE_SECONDS"] = 0.0
+        transport = unittest.mock.Mock(return_value="ok")
+        with patch.object(self.code["subprocess"], "check_output", side_effect=transport):
+            self.code["gh"]("api", "repos/example/repo")
+            self.code["gh"]("pr", "merge", "7", "--repo", "example/repo", "--squash")
+        self.assertEqual(self.code["RETRIES"]["reads"], 1)

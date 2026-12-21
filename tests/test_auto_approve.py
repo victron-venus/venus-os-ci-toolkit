@@ -6,6 +6,7 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import yaml
@@ -28,7 +29,9 @@ class AutoApproveContract(unittest.TestCase):
         self.workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         self.job = self.workflow["jobs"]["auto-approve"]
         self.code = next(step["run"] for step in self.job["steps"] if "run" in step)
+        # Pacing is exercised directly; these cases assert on decisions, not waits.
         self.environment = {
+            "TOOLKIT_GH_PACE_SECONDS": "0",
             "GITHUB_REPOSITORY": REPOSITORY,
             "PR_NUMBER": "17",
             "TRUSTED_AUTHORS": '["4alvit", "californiantiramisu"]',
@@ -987,3 +990,100 @@ class LastPushApprovalTests(unittest.TestCase):
             self.harness.execute()
         self.assertNotIn("test-actions-token", str(raised.exception))
         self.assertEqual(self.post_tokens(), [])
+
+
+class AutoApproveTransport(unittest.TestCase):
+    """Pace the approval reads and retry a throttled one within the same bounded budget."""
+
+    setUp = AutoApproveContract.setUp
+
+    THROTTLED = ("gh: API rate limit exceeded for user ID 319626568. For more on scraping "
+                 "GitHub contact support (HTTP 403)")
+
+    def load(self, pace="0"):
+        """Execute the real script body without running its entrypoint."""
+        code = {"__name__": "approval_workflow"}
+        with patch.dict(os.environ, {"TOOLKIT_GH_PACE_SECONDS": pace}):
+            # pylint: disable-next=exec-used
+            exec(compile(self.code, str(WORKFLOW), "exec"), code)  # noqa: S102
+        return code
+
+    @staticmethod
+    def throttled(stderr=None):
+        error = subprocess.CalledProcessError(1, ["gh", "api"])
+        error.stderr = stderr or AutoApproveTransport.THROTTLED
+        return error
+
+    @contextmanager
+    def transport(self, answers, pace="0"):
+        """Replace the process boundary; the budget probe reads as unavailable."""
+        self.attempts = []
+        self.probes = []
+
+        def run(argv, **_kwargs):
+            self.assertEqual(argv[:1], ["gh"])
+            if "rate_limit" in argv:
+                self.probes.append(argv)
+                raise subprocess.CalledProcessError(1, argv)
+            self.attempts.append(list(argv))
+            answer = answers[min(len(self.attempts), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.dict(os.environ, {"TOOLKIT_GH_PACE_SECONDS": pace,
+                                     "TOOLKIT_GH_RETRY_ATTEMPTS": "4",
+                                     "TOOLKIT_GH_RETRY_BUDGET_SECONDS": "120"}), \
+                patch("subprocess.run", side_effect=run), patch("time.sleep") as sleep:
+            self.sleeps = lambda: [call.args[0] for call in sleep.call_args_list]
+            yield
+
+    def test_a_throttled_read_is_retried_and_the_answer_is_kept(self):
+        code = self.load()
+        completed = subprocess.CompletedProcess(["gh"], 0, '{"id": 1}', "")
+        with self.transport([self.throttled(), completed]):
+            self.assertEqual(code["api"]("repos/example/project/pulls/17", "t0ken"), {"id": 1})
+            self.assertEqual(self.sleeps(), [1.0])
+        self.assertEqual(len(self.attempts), 2)
+        self.assertEqual(len(self.probes), 1)
+
+    def test_the_failure_names_the_api_answer_and_never_the_exit_code(self):
+        code = self.load()
+        with self.transport([self.throttled()] * 9):
+            with self.assertRaises(RuntimeError) as raised:
+                code["api"]("repos/example/project/pulls/17", "t0ken")
+            self.assertEqual(self.sleeps(), [1.0, 2.0, 4.0, 8.0])
+        message = str(raised.exception)
+        for expected in ("HTTP 403", "API rate limit exceeded for user ID 319626568",
+                         "after 4 retries"):
+            self.assertIn(expected, message)
+        self.assertNotIn("exit status", message)
+
+    def test_a_token_never_reaches_the_message(self):
+        code = self.load()
+        with self.transport([self.throttled(self.THROTTLED.replace("319626568", "t0ken"))]):
+            with self.assertRaises(RuntimeError) as raised:
+                code["api"]("repos/example/project/pulls/17", "t0ken")
+        self.assertNotIn("t0ken", str(raised.exception))
+        self.assertIn("***", str(raised.exception))
+
+    def test_a_write_is_never_replayed(self):
+        code = self.load()
+        with self.transport([self.throttled()]):
+            with self.assertRaises(RuntimeError):
+                code["api"]("repos/example/project/pulls/17/reviews", "t0ken",
+                            payload={"event": "APPROVE"})
+            self.assertEqual(self.sleeps(), [])
+        self.assertEqual((len(self.attempts), len(self.probes)), (1, 0))
+
+    def test_pacing_spaces_successive_reads(self):
+        code = self.load(pace="0.05")
+        completed = subprocess.CompletedProcess(["gh"], 0, "{}", "")
+        with self.transport([completed], pace="0.05"):
+            code["api"]("repos/example/project/pulls/17", "t0ken")
+            code["api"]("repos/example/project/pulls/17", "t0ken")
+            waits = self.sleeps()
+        self.assertEqual(len(self.attempts), 2)
+        self.assertEqual(len(waits), 1)
+        self.assertGreater(waits[0], 0)
+        self.assertLessEqual(waits[0], 0.05)
