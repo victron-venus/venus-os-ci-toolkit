@@ -28,11 +28,18 @@ accounts, never from a list - and for each repository:
 4. computes the number with `scripts/release.py prepare-version --bump next-patch`
    in the checkout, so `prepare_version._bumped_version` remains the only
    implementation of that arithmetic in the estate;
-5. writes the changelog skeleton from the merged commit subjects between the last
+5. re-resolves the lock that bump invalidated - `uv.lock` when the policy's version
+   fields include `pyproject.toml` - with the uv version the tree's own python lane
+   pins, and refuses the cycle naming the lock when it cannot. A lock records the
+   root package's version, so a manifest written without it opens a cycle whose
+   first install command refuses the branch (`The lockfile at uv.lock needs to be
+   updated, but --locked was provided`, `ha-homelab/ha-ottplay#132`), and a bumper
+   that opens a red cycle is worse than one that names the work it could not do;
+6. writes the changelog skeleton from the merged commit subjects between the last
    stable tag and the default branch, and refuses to invent `### Upgrade` and
    `### Security` prose: those read `TODO(release-owner)`, and a stable publish
    refuses the placeholder rather than publishing words this pass made up;
-6. opens one pull request carrying the `automerge` label and nothing else. The
+7. opens one pull request carrying the `automerge` label and nothing else. The
    label does not merge: `auto-merge.yml` merges only when every required context
    on that head is green, binds the merge to the head it read, and holds no admin
    bypass.
@@ -54,11 +61,13 @@ in its body, because the file otherwise reads as "what is released".
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 import json
 import os
 import re
 import shutil
+import subprocess  # nosec B404 - fixed argument vectors, never shell text
 import sys
 import tempfile
 import time
@@ -135,6 +144,18 @@ READ_AUTHORED = (
     "print(version_state.base_version(\".\", policy))\n"
 )
 PREPARE = ("scripts/release.py", "prepare-version", "--bump", "next-patch")
+# A lock records the root package's version, so a bump that moves a manifest and
+# leaves the lock behind opens a cycle whose first install command refuses it. The
+# resolver is the uv the tree's own python lane pins: a lock's revision field is
+# written by the resolver that made it, and another one refuses what it reads.
+UV_ACTION = "astral-sh/setup-uv"
+UV_VERSION = re.compile(r"version:\s*['\"]?(\d+\.\d+\.\d+)['\"]?\s*")
+UV_MANIFEST, UV_LOCK = "pyproject.toml", "uv.lock"
+LOCK_TIMEOUT_SECONDS = 1800
+# One install of the pinned resolver serves every tree in the pass: the version is
+# a property of the estate, and re-creating a virtual environment per checkout would
+# spend the pass's time on its own tooling.
+UV_RESOLVERS: dict[str, list[str]] = {}
 VERSION_SECTION = re.compile(r"^## \[[^\]]+\]", re.MULTILINE)
 ANY_SECTION = re.compile(r"^## ", re.MULTILINE)
 
@@ -504,6 +525,114 @@ def prepared(checkout: Path) -> tuple[str, list[str]]:
     return target, changed
 
 
+def uv_versions(text: str) -> set[str]:
+    """Every version the workflow's `setup-uv` steps pin.
+
+    Read from the text rather than through a YAML document: this decides which
+    resolver writes a lock, so it is deliberately the plainest read that can name
+    the version - a step's own `uses:` line and the `version:` it is given.
+    """
+    versions, step = set(), False
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not stripped:
+            continue
+        if stripped.startswith("- "):
+            step = False
+        elif stripped.startswith("uses:") and UV_ACTION in stripped:
+            step = True
+        elif step and (match := UV_VERSION.fullmatch(stripped)):
+            versions.add(match.group(1))
+    return versions
+
+
+def pinned_uv(checkout: Path) -> str:
+    """The uv that will check this tree's lock, or a refusal naming the lock.
+
+    Two reads, in the order the tree states them: the vendored python lane this
+    checkout carries, which is the very workflow its own CI runs, and then the
+    toolkit's lane - where a tree that calls the toolkit remotely gets the same
+    answer, because that call is what installs the uv its lock is checked with. The
+    version is not a detail: a lock records the revision its own resolver writes, so
+    a lock resolved by another uv is one the lane refuses, and this pass will not
+    open a cycle it cannot complete.
+    """
+    versions: set[str] = set()
+    for lane in sorted((checkout / ".github/workflows").glob("toolkit-python-ci-*.yml")):
+        versions |= uv_versions(lane.read_text(encoding="utf-8"))
+    if not versions:
+        versions = uv_versions(
+            (TOOLKIT_ROOT / ".github/workflows/python-ci.yml").read_text(encoding="utf-8"))
+    if len(versions) != 1:
+        raise Refused(
+            "Cannot tell which uv `" + UV_LOCK + "` must be resolved with: this tree's python"
+            " lane declares " + (", ".join(sorted(versions)) or "no uv version at all") +
+            ", and a lock written by another uv is one that lane refuses. Nothing was opened")
+    return versions.pop()
+
+
+def uv_binary(version: str) -> list[str]:
+    """A uv of exactly that version: the one on PATH, or one install for the pass."""
+    if version in UV_RESOLVERS:
+        return UV_RESOLVERS[version]
+    installed = shutil.which("uv")
+    if installed:
+        completed = subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+            [installed, "--version"], capture_output=True, text=True, check=False)
+        if completed.returncode == 0 and version in completed.stdout.split():
+            UV_RESOLVERS[version] = [installed]
+            return UV_RESOLVERS[version]
+    folder = Path(tempfile.mkdtemp(prefix="uv-pinned-"))
+    venv = folder / "venv"
+    created = subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+        [sys.executable, "-m", "venv", str(venv)], capture_output=True, text=True, check=False)
+    if created.returncode != 0:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise refusal(created, "python -m venv for uv " + version)
+    installed_by_pip = subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+        [str(venv / "bin/python"), "-m", "pip", "install", "--quiet",
+         "--disable-pip-version-check", "uv==" + version],
+        capture_output=True, text=True, check=False,
+    )
+    if installed_by_pip.returncode != 0:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise refusal(installed_by_pip, "pip install uv==" + version)
+    atexit.register(shutil.rmtree, folder, True)
+    UV_RESOLVERS[version] = [str(venv / "bin/uv")]
+    return UV_RESOLVERS[version]
+
+
+def relocked(checkout: Path, moved: list[str]) -> str:
+    """Resolve the lock whose manifest this bump moved, or refuse the cycle.
+
+    `prepare-version` writes the version fields a release policy owns, and a lock
+    records the root package's version as one of them: a manifest written without
+    its lock is a tree whose first install command refuses the whole cycle
+    (`The lockfile at uv.lock needs to be updated, but --locked was provided`,
+    ha-homelab/ha-ottplay#132). A tool that changes a manifest owns its lock, so the
+    lock is re-resolved here and proved by a second read, and a cycle whose lock
+    cannot be resolved is not opened at all.
+    """
+    if UV_MANIFEST not in moved or not (checkout / UV_LOCK).is_file():
+        return ""
+    version = pinned_uv(checkout)
+    uv = uv_binary(version)
+    resolve = subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+        [*uv, "lock"], cwd=str(checkout), capture_output=True, text=True, check=False,
+        timeout=LOCK_TIMEOUT_SECONDS,
+    )
+    if resolve.returncode != 0:
+        raise refusal(resolve, "uv lock (" + UV_MANIFEST + " moved and " + UV_LOCK +
+                      " did not)")
+    verified = subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+        [*uv, "lock", "--check"], cwd=str(checkout), capture_output=True, text=True,
+        check=False, timeout=LOCK_TIMEOUT_SECONDS,
+    )
+    if verified.returncode != 0:
+        raise refusal(verified, "uv lock --check after resolving " + UV_LOCK)
+    return "lock             " + UV_LOCK + " resolved with uv " + version
+
+
 def push(checkout: Path, branch: str, token: str, head: str | None = None) -> None:
     """Publish this cycle's branch, with a lease on the head it replaces.
 
@@ -676,6 +805,7 @@ def bump_checkout(github: converge.Api, checkout: Path, full_name: str, base_bra
                 "detail": "Would open `" + BRANCH_PREFIX + target + "` with " + str(total) +
                           " quoted commit subject(s) and the `" + MERGE_LABEL + "` label"}
     target, files = prepared(checkout)
+    lock = relocked(checkout, files)
     subjects, total = merged_subjects(checkout, "v" + base)
     changelog = checkout / CHANGELOG
     if changelog.is_file():
@@ -687,6 +817,8 @@ def bump_checkout(github: converge.Api, checkout: Path, full_name: str, base_bra
     receipt = ("prepare-version  " + json.dumps({"version": target, "files": files}) +
                "\nchangelog        " + str(total) + " quoted commit subject(s) from v" + base +
                "..HEAD" + ("" if changelog.is_file() else " (this tree has no " + CHANGELOG + ")"))
+    if lock:
+        receipt += "\n" + lock
     if key is None:
         receipt += "\nsigned           with this checkout's own git configuration"
     message = (
