@@ -1,5 +1,6 @@
 """Regression coverage for atomic CI updates and the Dependabot migration."""
 
+import fnmatch
 import importlib.util
 import io
 import json
@@ -13,6 +14,9 @@ from unittest.mock import patch
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# `install_release.py` writes each vendored workflow as `toolkit-<name>-<revision>.yml`
+# beside the caller that invokes it, so the bundle family is matched, not named.
+BUNDLE_FAMILY = ".github/workflows/toolkit-*-*.yml"
 
 
 def load(name):
@@ -298,7 +302,10 @@ class CoupledWorkflowTests(unittest.TestCase):
         }
         source = (ROOT / "scripts/install_release.py").read_text()
         names.update(re.findall(r'WORKFLOWS \+ "/([^"/]+\.ya?ml)"', source))
-        return sorted(".github/workflows/" + name for name in names)
+        # Every vendored workflow is also written under a name that carries the
+        # revision rendering it (`toolkit-<name>-<revision>.yml`), so that family
+        # cannot be enumerated and the preset names it as a pattern.
+        return sorted([".github/workflows/" + name for name in names] + [BUNDLE_FAMILY])
 
     def test_fleet_preset_never_offers_an_update_inside_a_rendered_path(self):
         # The render is the only writer of the files it owns. A bot edit moves a
@@ -322,6 +329,27 @@ class CoupledWorkflowTests(unittest.TestCase):
             rendered,
             "the preset names a workflow the renderer does not emit",
         )
+
+    def test_fleet_preset_disables_the_revision_named_bundle_family(self):
+        # The bundle's name carries the revision that rendered it, so a list of
+        # names can never hold one: a bot branch edited
+        # `toolkit-auto-approve-reusable-cb4d137b….yml` in a consumer while this
+        # preset named only the callers, and `check-4` reported the drift.
+        fleet = json.loads((ROOT / "renovate-fleet.json").read_text())
+        disabled = [
+            path
+            for rule in fleet["packageRules"]
+            if rule.get("enabled") is False
+            for path in rule.get("matchFileNames") or []
+        ]
+        for name in ("toolkit-auto-approve-reusable", "toolkit-runner-ladder",
+                     "toolkit-coderabbit-review-reusable"):
+            bundle = ".github/workflows/%s-%s.yml" % (name, "0" * 39 + "a")
+            with self.subTest(bundle=bundle):
+                self.assertTrue(
+                    any(fnmatch.fnmatchcase(bundle, pattern) for pattern in disabled),
+                    "no disabled rule covers a revision-named vendored bundle",
+                )
 
     def test_fleet_preset_holds_the_rendered_cosign_module_and_base_reads_fixture(self):
         fleet = json.loads((ROOT / "renovate-fleet.json").read_text())
