@@ -363,6 +363,31 @@ class PinnedDigestTableTests(unittest.TestCase):
                               (second, self.digest(repository, second))])
             self.assertEqual(converge.stated_revisions(tree.root), {target})
 
+    def test_the_retargeted_table_keeps_the_invariant_its_guard_reads(self):
+        """One entry per revision, each holding the sha256 of that revision's bytes.
+
+        A key written twice is one entry that silently wins, and a value belonging
+        to another revision is what the guard reports as a changed source - the
+        collapse measured on a consumer's own table. Asserted over the written
+        table, not against an expected list.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, repository, (first, second, target) = Tree(root), *self.toolkit(root)
+            self.table(tree, [(first, self.digest(repository, first)),
+                              (first, self.digest(repository, second)),
+                              (second, "d" * 64)])
+            self.caller(tree, "auto-merge.yml", first)
+            self.caller(tree, "release.yml", second)
+            with patch.object(converge, "TOOLKIT_ROOT", repository):
+                converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
+            entries = self.recorded(tree)
+            keys = [key for key, _value in entries]
+            self.assertEqual(len(keys), len(set(keys)), "one entry per revision")
+            for key, value in entries:
+                self.assertEqual(value, self.digest(repository, key),
+                                 key + " held another revision's digest")
+
     def test_a_revision_it_cannot_read_keeps_the_digest_the_table_recorded(self):
         """Stale is the honest answer for history this checkout cannot check."""
         unreachable = "c" * 40
