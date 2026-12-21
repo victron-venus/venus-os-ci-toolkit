@@ -543,6 +543,9 @@ def pull_body(base: str, target: str, released_on: str, files: list[str],
               subjects: int, receipt: str, run_url: str) -> str:
     """What this pull request is and what it means, so a reader never has to guess."""
     changed = ", ".join("`" + name + "`" for name in files) or "the owned version fields"
+    quoted = ("quoting the " + str(subjects) + " merged commit subject(s)" if subjects else
+              "stating that no commit has merged since `v" + base + "` was published, so this"
+              " cycle carries the owner's notes rather than a quoted list")
     lines = [
         MARKER,
         "",
@@ -559,10 +562,9 @@ def pull_body(base: str, target: str, released_on: str, files: list[str],
         "* `scripts/release.py prepare-version --bump next-patch` wrote " + changed + ",",
         "  so the tree's own arithmetic chose the number: this pass holds no second",
         "  implementation of it.",
-        "* `CHANGELOG.md` opens `## [" + target + "] - Unreleased` quoting the " + str(subjects) +
-        " merged commit subject(s)",
-        "  between `v" + base + "` and the default branch, and dates the released section from",
-        "  the release API's own `published_at`. No published section still reads `Unreleased`.",
+        "* `CHANGELOG.md` opens `## [" + target + "] - Unreleased` " + quoted + ",",
+        "  and dates the released section from the release API's own `published_at`, so no",
+        "  published section still reads `Unreleased`.",
         "",
         "`### Upgrade` and `### Security` read `" + release_control.RELEASE_OWNER_MARKER +
         "` on purpose. Those two are",
@@ -829,6 +831,21 @@ def of(rows: list[dict], *states: str) -> list[dict]:
     return [row for row in rows if row["state"] in states]
 
 
+FAILURE_STATES = ("failed", "unresolved", "unlisted")
+
+
+def blocking_of(rows: list[dict]) -> list[dict]:
+    """The rows that mean this pass did not do its job, as against a verdict it reached.
+
+    A red default branch, a tree off the release model and a repository that is not a
+    versioned product are decisions about that repository, each carried with its own
+    reason and each named in the run summary. Colouring the run red for them would say
+    the pass failed when it succeeded in refusing, so only a repository it could not
+    read or could not carry reddens it.
+    """
+    return [row for row in rows if row["state"] in FAILURE_STATES]
+
+
 def attention_of(rows: list[dict]) -> list[dict]:
     """The rows this pass cannot stand behind: a failure, a refusal, an unread answer.
 
@@ -1037,11 +1054,16 @@ def main(argv: list[str] | None = None) -> int:
               datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + ": " +
               ", ".join(name + " " + str(value)
                         for name, value in sorted(counts(report["repositories"]).items())))
-        attention = attention_of(report["repositories"])
-        if attention and not arguments.record_only:
-            print("::error title=Post-release version bump::" + str(len(attention)) +
+        blocking = blocking_of(report["repositories"])
+        refused = [row for row in attention_of(report["repositories"])
+                   if row not in blocking]
+        if refused:
+            print("Refused, and named in the run summary: " +
+                  ", ".join(row["repository"] + " (" + row["state"] + ")" for row in refused))
+        if blocking and not arguments.record_only:
+            print("::error title=Post-release version bump::" + str(len(blocking)) +
                   " repositor(ies) did not get a bump: " +
-                  ", ".join(row["repository"] for row in attention), file=sys.stderr)
+                  ", ".join(row["repository"] for row in blocking), file=sys.stderr)
             return 1
         return 0
     except Refused as error:
