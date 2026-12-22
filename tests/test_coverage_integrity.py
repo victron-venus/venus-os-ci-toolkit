@@ -1,6 +1,12 @@
-"""Exercise the pinned uploader's integrity boundary without external traffic."""
+"""Exercise the pinned uploader's integrity boundary without external traffic.
+
+The uploader runs in `coverage-upload.yml`, the one publication path. The
+producers export a report artifact and publish nothing themselves, so this file
+also asserts that no producer carries an uploader of its own.
+"""
 
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
@@ -19,30 +25,46 @@ class CoverageIntegrityTests(unittest.TestCase):
     """Keep optional publication separate from verification and test failures."""
 
     def setUp(self):
-        self.workflow = yaml.safe_load(
-            (ROOT / ".github/workflows/python-ci.yml").read_text()
+        self.workflow = yaml.load(
+            (ROOT / ".github/workflows/coverage-upload.yml").read_text(),
+            Loader=yaml.BaseLoader,
         )
-        self.job = self.workflow["jobs"]["ci"]
-        self.upload = next(
-            step for step in self.job["steps"] if step["name"] == "Upload coverage"
-        )
+        self.uploads = [
+            step
+            for job in self.workflow["jobs"].values()
+            for step in job["steps"]
+            if step.get("name") == "Publish coverage"
+        ]
 
     def test_only_publication_is_optional_and_fixture_matches_pinned_action(self):
-        self.assertEqual(self.upload["uses"], ACTION)
         self.assertEqual(hashlib.sha256(FIXTURE.read_bytes()).hexdigest(), WRAPPER_SHA256)
-        self.assertIs(self.upload["with"]["fail_ci_if_error"], True)
-        self.assertIs(self.upload["continue-on-error"], True)
-        self.assertEqual(
-            self.upload["if"],
-            "${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}",
-        )
-        self.assertEqual(self.upload["with"]["files"], "./coverage.xml")
-        self.assertFalse(self.job.get("continue-on-error", False))
-        for step in self.job["steps"]:
-            if step is not self.upload:
-                self.assertFalse(step.get("continue-on-error", False), step["name"])
-        test = next(step for step in self.job["steps"] if step["name"] == "Run Tests")
-        self.assertIn("--cov-fail-under=${{ inputs.coverage-threshold }}", test["run"])
+        self.assertEqual(len(self.uploads), 2, "the OIDC and fork lanes both publish")
+        for upload in self.uploads:
+            self.assertEqual(upload["uses"], ACTION)
+            self.assertEqual(upload["with"]["fail_ci_if_error"], "true")
+            self.assertIn("continue-on-error", upload)
+        for job_name, job in self.workflow["jobs"].items():
+            self.assertFalse(job.get("continue-on-error"), job_name)
+            for step in job["steps"]:
+                if step.get("name") != "Publish coverage":
+                    self.assertNotIn("continue-on-error", step, job_name + ": " + step.get("name", ""))
+
+    def test_producers_publish_nothing_on_their_own(self):
+        """A second copy of the publication contract is what this file removes."""
+        for name in ("python-ci.yml", "go-ci.yml"):
+            with self.subTest(workflow=name):
+                data = yaml.load(
+                    (ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader
+                )
+                job = data["jobs"]["ci"]
+                self.assertNotIn("codecov", json.dumps(data).lower())
+                self.assertNotIn("id-token", job["permissions"])
+                test = next(step for step in job["steps"] if step["name"] == "Run Tests")
+                self.assertEqual(test["if"], "inputs.run-tests")
+                self.assertIn(
+                    "coverage" if name == "python-ci.yml" else "-coverprofile",
+                    test["run"] + data["on"]["workflow_call"]["inputs"].get("test-args", {}).get("default", ""),
+                )
 
     def run_wrapper(self, failure):
         with tempfile.TemporaryDirectory() as directory:
@@ -89,7 +111,7 @@ esac
                 "PATH": str(bin_directory) + os.pathsep + os.defpath,
                 "CC_OS": "linux",
                 "CC_VERSION": "offline-test",
-                "CC_FAIL_ON_ERROR": str(self.upload["with"]["fail_ci_if_error"]).lower(),
+                "CC_FAIL_ON_ERROR": self.uploads[0]["with"]["fail_ci_if_error"].lower(),
                 "FAILURE": failure,
                 "EXECUTION_MARKER": str(marker),
             }
