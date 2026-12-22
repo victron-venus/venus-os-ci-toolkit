@@ -24,10 +24,16 @@ def shipped_tests(declared):
             yield module
 
 
+# A name longer than the strictest filesystem this suite runs on can hold cannot be a
+# file, so a prose constant is not probed for one. The bound is the POSIX minimum
+# PATH_MAX, several times the 1024 bytes a macOS path allows and four times Linux's.
+MAX_NAME = 4096
+
+
 def named_test_data(module):
     """Resolve each string constant to a shipped-under-tests data file it names."""
     for raw in literals(module):
-        if not raw or "\n" in raw:
+        if not raw or "\n" in raw or len(raw) > MAX_NAME:
             continue
         for base in (module.parent, ROOT):
             try:

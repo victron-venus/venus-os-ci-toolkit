@@ -161,6 +161,13 @@ if has 'Cargo.toml' || has 'Cargo.lock' || has '*/Cargo.toml' || has '*/Cargo.lo
       cargo_manifests+=("$manifest")
     done < <(collect 'Cargo.toml'; collect '*/Cargo.toml'; collect 'Cargo.lock'; collect '*/Cargo.lock')
     for manifest in "${cargo_manifests[@]+"${cargo_manifests[@]}"}"; do
+      # A member manifest inherits the workspace's lock, and a fixture manifest is not
+      # a build at all: only a manifest that declares `[workspace]`, or the repository's
+      # own, is a lock a build reads. The rest are named rather than guessed at.
+      if [ "$manifest" != "./Cargo.toml" ] && ! grep -qs '^\[workspace\]' "$manifest"; then
+        skip "Rust lockfile: $manifest declares no [workspace], so it is a member or a fixture rather than a lock a build reads; the build's own --locked check covers it in CI"
+        continue
+      fi
       out=$(cargo metadata --locked --offline --manifest-path "$manifest" --format-version 1 2>/dev/null) || refuse \
         "lockfile: $manifest does not resolve with its own lock" \
         "cargo metadata --locked --offline --manifest-path $manifest" \
@@ -325,21 +332,67 @@ print(1 if owned.intersection(staged) or ".release-policy.json" in staged else 0
   fi
 fi
 
-# 5. Source inventory completeness: a file the package must ship that the
-#    inventory does not list. The contract lives in this tree's own tests, and it
-#    walks every declared file, so it is asked only when the commit adds a file.
-if [ -f source-files.json ] && git diff --cached --name-only --diff-filter=A | grep -q .; then
-  inventory_tests=()
-  for candidate in tests/test_source_inventory_references.py tests/test_source_fixture_inventory.py; do
-    [ -f "$candidate" ] && inventory_tests+=("$candidate")
-  done
-  if [ "${#inventory_tests[@]}" -gt 0 ] && python3 -c 'import pytest' >/dev/null 2>&1; then
-    out=$(python3 -m pytest -q -p no:cacheprovider "${inventory_tests[@]}" 2>&1) || refuse \
-      "source inventory: ${out:-source-files.json is missing a file this tree ships}" \
-      "python3 -m pytest -q ${inventory_tests[*]}" \
-      "add the file to source-files.json in this commit"
+# 5. Source inventory completeness: a file this tree ships that its inventory does
+#    not list. The authoritative contract lives in this tree's own tests and walks
+#    19 MB of declared files and shipped tests in about two seconds, which is a
+#    commit's whole budget, so it is asked here only when the inventory itself
+#    moved. Otherwise the hook decides the one part that needs no walk: when every
+#    file a directory already ships is declared, a new file in that directory must
+#    be declared too. A directory with a mixed inventory is not judged by the hook
+#    and is named as such - the contract in CI judges it.
+if [ -f source-files.json ]; then
+  if has 'source-files.json'; then
+    inventory_tests=()
+    for candidate in tests/test_source_inventory_references.py tests/test_source_fixture_inventory.py; do
+      [ -f "$candidate" ] && inventory_tests+=("$candidate")
+    done
+    if [ "${#inventory_tests[@]}" -gt 0 ] && python3 -c 'import pytest' >/dev/null 2>&1; then
+      out=$(python3 -m pytest -q -p no:cacheprovider "${inventory_tests[@]}" 2>&1) || refuse \
+        "source inventory: ${out:-source-files.json is missing a file this tree ships}" \
+        "python3 -m pytest -q ${inventory_tests[*]}" \
+        "the inventory this commit moves disagrees with the tree; add or remove the file it names"
+    else
+      skip "source inventory: this tree ships source-files.json but no inventory contract this hook can run"
+    fi
   else
-    skip "source inventory: this tree ships source-files.json but no inventory contract this hook can run"
+    added=$(git diff --cached --name-only --diff-filter=A)
+    if [ -n "$added" ]; then
+      out=$(printf '%s\n' "$added" | python3 -c '
+import json, subprocess, sys
+from pathlib import Path
+declared = set(json.loads(Path("source-files.json").read_text(encoding="utf-8")))
+tracked = {name for name in subprocess.run(
+    ["git", "ls-files", "-z"], capture_output=True, check=True
+).stdout.decode().split("\0") if name}
+missing, undecided = [], []
+for name in [line for line in sys.stdin.read().splitlines() if line]:
+    if name in declared:
+        continue
+    directory = name.rsplit("/", 1)[0] + "/" if "/" in name else ""
+    depth = name.count("/")
+    # The file being added is itself in the index, so it is not evidence about
+    # whether the directory ships wholesale: its siblings are.
+    siblings = {other for other in tracked
+                if other.startswith(directory) and other.count("/") == depth}
+    siblings.discard(name)
+    (missing if siblings and siblings <= declared else undecided).append(name)
+for name in missing:
+    directory = name.rsplit("/", 1)[0] + "/" if "/" in name else "the tree root"
+    print(f"{name} sits in {directory}, where every tracked file is declared, "
+          "and source-files.json does not list it")
+if not missing and undecided:
+    print("UNDECIDED:" + " ".join(undecided))
+' 2>&1) || refuse "source inventory: ${out:-the inventory could not be read}" \
+        "python3 -m pytest -q tests/test_source_inventory_references.py tests/test_source_fixture_inventory.py" \
+        "source-files.json must be a readable path array"
+      case "$out" in
+        UNDECIDED:*) skip "source inventory: ${out#UNDECIDED:} added under a directory whose inventory is mixed, so this hook does not judge it; the contract in CI does" ;;
+        "") ;;
+        *) refuse "source inventory: $out" \
+             "python3 -m pytest -q tests/test_source_inventory_references.py tests/test_source_fixture_inventory.py" \
+             "add the file to source-files.json in this commit, where its siblings are declared" ;;
+      esac
+    fi
   fi
 fi
 
