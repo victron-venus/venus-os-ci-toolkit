@@ -101,8 +101,10 @@ release identity, manifest hash, source commit, producer run and every asset
 against both the manifest and `SHA256SUMS`, and then installs and launches that
 exact payload. **One gate remains a person's**: the batch-import and
 authentication/privacy cases still run through `release-qualification.yml` against
-a CI artifact and their `xcresult` needs review. The old runbook stays in the tree
-until the pipeline has published one beta, one rc and one stable through it.
+a CI artifact and their `xcresult` needs review. The old runbook (`docs/github-releases.md`) stays in the tree and **remains the
+emergency path** until this pipeline has published one beta, one rc and one stable
+through it — a hand-cut release is still permitted while the new channel is
+unproven, and only after that may the runbook be deleted in a reviewed change.
 
 The lesson it leaves behind is worth more than the entry: "has no releases" and
 "has a channel nobody has moved" are different states, and only the policy and the
