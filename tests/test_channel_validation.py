@@ -169,7 +169,9 @@ class ChannelValidationTests(unittest.TestCase):
         self.assertEqual(installer.render_coverage(self.root), files)
         jobs = self.workflows()["release-quality-gate.yml"]["jobs"]
         self.assertIn("coverage-unit", jobs["gate"]["needs"])
-        self.assertIn("inputs.channel != 'beta'", jobs["coverage-unit"]["if"])
+        # A release profile adds validators; the tree's own checks, coverage
+        # included, stay owed on every channel.
+        self.assertNotIn("inputs.channel", jobs["coverage-unit"].get("if", ""))
 
     def test_runner_only_keeps_release_validators_on_ci_profile(self):
         self.render()
