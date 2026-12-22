@@ -351,14 +351,11 @@ jobs:
         run: |
           python -m pytest ${{ inputs.test-args }} --cov=. --cov-report=xml --cov-report=term-missing --cov-fail-under=${{ inputs.coverage-threshold }}
 
-      - name: Upload coverage
+      - name: Report unexported coverage
         if: ${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}
-        # Integrity failures must stop the uploader; publication itself is optional.
-        continue-on-error: true
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: ./coverage.xml
-          fail_ci_if_error: true
+        shell: bash
+        run: |
+          echo "::warning::coverage.xml was collected and not exported: coverage-artifact-name is empty. Set it here and call the toolkit's coverage-upload.yml, which is the only publication path (docs/CONSUMER_GUIDE.md, Workflow Inputs Reference)."
 
       - name: Export coverage report
         if: ${{ inputs.run-tests && inputs.coverage-artifact-name != '' }}
