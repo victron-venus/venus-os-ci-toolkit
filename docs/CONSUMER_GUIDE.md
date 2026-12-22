@@ -439,9 +439,18 @@ Plugin versions and signing policy remain the consuming project's responsibility
 | `languages` | string | `'python,javascript,go'` | No |
 | `working-directory` | string | `'.'` | No |
 | `run-codeql` | boolean | `true` | No |
+| `allow-codeql-private` | boolean | `false` | Opt in to CodeQL in a private repository |
 | `run-trivy` | boolean | `true` | No |
 | `run-dependency-review` | boolean | `true` | No |
+| `strict-trivy` | boolean | `false` | No |
 | `trivy-severity` | string | `'HIGH,CRITICAL'` | No |
+
+CodeQL runs in every public repository. In a private one it runs only with
+`allow-codeql-private: true`, because the analysis spends the estate's metered
+runner minutes; a private caller that leaves it false gets a `::warning::`
+annotation naming the repository and the input rather than a silently skipped
+job. Dependency review is GitHub-only on public pull requests and does not run in
+private repositories at all.
 
 #### Scorecard
 
