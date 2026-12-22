@@ -153,6 +153,12 @@ FUZZ_CONTRACT_TEMPLATE_ROOT = 'ROOT = Path(__file__).resolve().parents[2]'
 FUZZ_CONTRACT_CONSUMER_ROOT = 'ROOT = Path(__file__).resolve().parents[1]'
 CONSUMER_WORKFLOW_TEST_PATH = '.github/workflow-tests/test_workflow_yaml_contracts.py'
 WORKFLOW_TEST_PATH = 'tests/test_workflow_yaml_contracts.py'
+# The merger is delivered, so the transport double that proves it answers the
+# calls the merger makes has to be delivered too: a double a tree writes for
+# itself is a hand patch the next render cannot see and cannot keep.
+MERGER_WORKFLOW_PATH = '.github/workflows/auto-merge.yml'
+CONSUMER_MERGER_PAIRING_PATH = '.github/workflow-tests/test_merger_transport_pairing.py'
+MERGER_PAIRING_PATH = 'tests/test_merger_transport_pairing.py'
 TEST_RESOLVED_ROOT = 'ROOT = Path(__file__).resolve().parents[1]'
 CONSUMER_RESOLVED_ROOT = 'ROOT = Path(__file__).resolve().parents[2]'
 RESOLVED_ROOT_EXPRESSION = "Path(__file__).resolve().parents[1]"
@@ -1044,6 +1050,26 @@ def is_consumer(directory, policy=None):
     return not (
         isinstance(policy, dict) and policy.get("repository") == TOOLKIT_REPOSITORY
     )
+
+
+def merger_pairing_files(directory, policy):
+    """The merger's transport pairing test, for a consumer whose tree calls it.
+
+    A tree that renders a merger carries the test that proves its transport
+    answers the calls that merger makes, so the pairing cannot be a per-tree
+    hand patch: the next render rewrites these bytes from the same revision that
+    produced the merger, and the drift gate names the tree that changes them.
+    """
+    if not is_consumer(directory, policy):
+        return {}
+    if not (directory / MERGER_WORKFLOW_PATH).is_file():
+        return {}
+    return {
+        CONSUMER_MERGER_PAIRING_PATH: (ROOT / MERGER_PAIRING_PATH).read_text().replace(
+            TEST_RESOLVED_ROOT,
+            CONSUMER_RESOLVED_ROOT,
+        )
+    }
 
 
 def consumer_path(value, label):
@@ -2943,6 +2969,7 @@ def render_coverage(directory: Path) -> dict[str, str]:
             TEST_RESOLVED_ROOT,
             CONSUMER_RESOLVED_ROOT,
         )
+        files.update(merger_pairing_files(directory, policy))
         for name, source in files.items():
             if name.endswith(".py"):
                 files[name] = consumer_python(source)
@@ -3929,6 +3956,7 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
                 TEST_RESOLVED_ROOT,
                 CONSUMER_RESOLVED_ROOT,
             )
+            files.update(merger_pairing_files(directory, policy))
     files["docs/release-workflow.md"] = operator_guide(policy)
     if not local:
         validate_workflow_adapters(directory, policy)
