@@ -336,12 +336,18 @@ class PythonSystemDependencyTests(unittest.TestCase):
         self.assertIn('test "$ID:$VERSION_CODENAME" = \'ubuntu:noble\'', STEP["run"])
         self.assertIn('test "$(dpkg --print-architecture)" = \'amd64\'', STEP["run"])
 
-    def test_step_is_required_linux_only_and_fits_inside_job_deadline(self):
-        self.assertEqual(STEP["if"], "runner.os == 'Linux'")
+    def test_step_is_opt_in_linux_only_and_fits_inside_job_deadline(self):
+        """The packages cost minutes of apt, so only the tree that compiles against them pays."""
+        self.assertEqual(STEP["if"], "inputs.native-dependencies && runner.os == 'Linux'")
         self.assertEqual(STEP["shell"], "bash")
         self.assertEqual(STEP["timeout-minutes"], "10")
         self.assertLess(int(STEP["timeout-minutes"]), int(JOB["timeout-minutes"]))
         self.assertNotIn("continue-on-error", STEP)
+
+    def test_native_dependencies_are_declared_off(self):
+        declared = WORKFLOW["on"]["workflow_call"]["inputs"]["native-dependencies"]
+        self.assertEqual(declared["type"], "boolean")
+        self.assertEqual(declared["default"], "false")
 
     @unittest.skipUnless(GNU_TIMEOUT, "GNU timeout is required for real deadline probes")
     def test_real_deadlines_stop_stalled_and_continuously_active_downloads(self):
