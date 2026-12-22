@@ -16,6 +16,7 @@ control plane and release process that make up the CI toolkit.
 | cut a release, or check what a release may publish | [Application release operations](APPLICATION_RELEASES.md) |
 | recover an operator secret | [Secret control plane](SECRETS.md), then [Recovery runbook](SECRETS_RECOVERY.md) |
 | change or validate these documents | [Documentation checks](DOCUMENTATION_CHECKS.md) |
+| stop a commit that a push would fail | [Commit hooks](PRE_COMMIT.md) |
 | know whether a repository is a release target at all | [The release set](RELEASE_SET.md) |
 
 ## Get started
@@ -109,6 +110,7 @@ control plane and release process that make up the CI toolkit.
 | [Local nightly checks](LOCAL_NIGHTLY.md) | Running the nightly checks against selected local checkouts. |
 | [RC fuzzing: dated public rollout snapshot](https://github.com/victron-venus/venus-os-ci-toolkit/blob/6a1186393f1b241df547c5df74150c85617ff6bc/docs/rc-fuzzing-results.md) | Historical 2026-10-17 release evidence, retained outside source packages. |
 | [Documentation checks](DOCUMENTATION_CHECKS.md) | The shared `scripts/check_docs.py` checker: links, anchors, SVG, index coverage, fences, mermaid and version agreement. |
+| [Commit hooks](PRE_COMMIT.md) | The rendered `.githooks` pair: `bash scripts/install-hooks.sh` once per clone, the CI checker each hook invokes, and what it names as skipped. |
 
 Shared repository policy: [release-workflow.md](release-workflow.md), [runner-preflight.md](runner-preflight.md), [VERSIONING.md](VERSIONING.md) and [rc-fuzzing.md](rc-fuzzing.md) are generated or shared boilerplate maintained in [victron-venus/venus-os-ci-toolkit](https://github.com/victron-venus/venus-os-ci-toolkit).
 
