@@ -359,6 +359,12 @@ The workflow uses Go 1.26.12 by default and installs its tools from the action's
 isolated, checked-in Go module graphs. Select `golangci-lint-major: '2'` for a
 version 2 configuration; the default preserves version 1 configurations.
 
+The coverage floor defaults to 80 in both language workflows. The two differed
+(80 for Python, 70 for Go) with no recorded reason, and no live consumer relied on
+the Go value: `inverter-dashboard-go` states its own floor. A tree whose suite
+cannot meet the default states its own, and the number it states is the one the
+run is measured against.
+
 | Input | Type | Default | Required |
 |---|---|---|---|
 | `go-version` | string | `'1.26.12'` | No |
@@ -368,7 +374,7 @@ version 2 configuration; the default preserves version 1 configurations.
 | `run-tests` | boolean | `true` | No |
 | `run-vulncheck` | boolean | `true` | No |
 | `test-args` | string | `'-race -coverprofile=coverage.out -covermode=atomic'` | No |
-| `coverage-threshold` | number | `70` | No |
+| `coverage-threshold` | number | `80` | No |
 | `coverage-artifact-name` | string | `''` (legacy inline upload) | No |
 
 No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC.
