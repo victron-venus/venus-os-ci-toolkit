@@ -121,6 +121,43 @@ keeps the digest the table recorded for it, because a stale entry is better than
 an invented one, and two different digests under one revision it cannot check are
 refused rather than reduced to one of them.
 
+### A table the tree names itself, keyed by the files it carries
+
+A consumer can keep a table of a different shape: the sha256 of its own reviewed
+workflow files, keyed by file name, so a byte change to `auto-merge.yml` or
+`auto-approve.yml` stops the tree until a person re-records it
+(`METADATA_CALLERS` in `tools/check_workflows.py` of `ha-homelab/ruview-home-sensing`).
+Both of those files carry the toolkit revision in their `uses:` line, so every pin
+wave invalidated that record by construction: the wave moved the caller and never
+looked at the file that hashes it, so the render could not be green on the strength
+of its own diff.
+
+Such a table declares its name on a line of its own, so the wave reads the name
+from the tree rather than guessing at one literal:
+
+```python
+# toolkit-pin-table: METADATA_CALLERS
+METADATA_CALLERS = {
+    "auto-approve.yml": "3bdb3e05377380c86aa6ec4554395fb76ce6633f251065324acc52f16eedf32f",
+    "auto-merge.yml": "d35edf06cad269ed654df4d6dc5755195156a63e211fa7ae77377b22a0fa1a1f",
+}
+```
+
+A pin wave then writes the two halves in one pass and in that order: every pin
+substitution lands first, and only then is each digest read from the bytes the file
+now carries. A value carried across from before the pin moved would name bytes the
+tree no longer has, which is the defect this exists for. The key is resolved against
+the tree root and then beside its workflows; a key that resolves to no file, or
+climbs out of the repository, is refused by name rather than given a digest nothing
+read.
+
+`tools/` is part of the surface a pin wave rewrites, beside `scripts/`, `tests/` and
+`.github/scripts/`, which is where a tree's own checker lives. A digest table found
+anywhere in those directories and *outside* that surface is refused, never skipped:
+a wave that moves the pin and leaves the record hashing the bytes it moved reddens
+the tree on its next push, and nothing on the pull request that moved the pin would
+say so.
+
 ## A consumer file that names the pin itself
 
 Some consumers keep their own gate: a policy module that decides which bundle a
