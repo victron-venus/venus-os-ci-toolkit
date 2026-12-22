@@ -23,6 +23,7 @@ control plane and release process that make up the CI toolkit.
 | [The stable entry point: pin the pointer, not the payload](STABLE_ENTRY_POINT.md) | One pinned entry point, a verified channel tag and an allow-list, so a toolkit release needs no consumer commit. |
 | [Consumer-local reusable workflow distribution](WORKFLOW_DISTRIBUTION.md) | Distributing callers while keeping runner selection explicit. |
 | [Dependency updates](DEPENDENCY_UPDATES.md) | Centrally scheduled updates of actions and reusable workflows. |
+| [The release set and its named non-targets](RELEASE_SET.md) | Which repositories are release targets, how to recount them, and the evidence behind each permanent exclusion. |
 | [Shared coverage publication](COVERAGE.md) | Collecting coverage once in the test job and publishing it. |
 | [Static-analysis review notes](STATIC_ANALYSIS.md) | Scope and review guidance for static-analysis findings. |
 | [Browser and operating-system acceptance](BROWSER_COMPATIBILITY.md) | Opt-in browser matrix in the TypeScript CI workflow. |
