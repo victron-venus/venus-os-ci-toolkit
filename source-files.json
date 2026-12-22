@@ -612,6 +612,8 @@
   "tests/test_install_release_gh.py",
   "tests/test_local_ci.py",
   "tests/test_merge_oci_archives.py",
+  "tests/test_merger_transport_delivery.py",
+  "tests/test_merger_transport_pairing.py",
   "tests/test_metadata_events.py",
   "tests/test_metadata_runner.py",
   "tests/test_native_docker_cgroups.py",
