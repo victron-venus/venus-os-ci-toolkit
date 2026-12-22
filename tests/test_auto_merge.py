@@ -154,14 +154,21 @@ class AutoMergeTests(unittest.TestCase):
         self.assertEqual(calls[-1].args[0:2], ("pr", "merge"))
 
     def test_failed_check_blocks_mutation(self):
-        """Failed or cancelled checks stop the workflow before a merge request."""
-        for state in ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "ERROR"]:
+        """A published failure stops the workflow before a merge request."""
+        for state in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "ERROR"]:
             pull_request = pr(state=state)
             with (
                 self.subTest(state=state),
                 self.assertRaisesRegex(RuntimeError, "check failed"),
             ):
                 self.run_workflow([pull_request])
+
+    def test_cancelled_check_is_named_as_having_no_verdict(self):
+        """A cancellation stops the merge and is never reported as a failure."""
+        with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
+            self.run_workflow([pr(state="CANCELLED")])
+        self.assertNotRegex(str(raised.exception), "check failed")
+        self.assertIn("CI", str(raised.exception))
 
     def test_changed_head_is_revalidated(self):
         """A concurrent push requires fresh validation and binds merge to the new head."""
@@ -1791,6 +1798,8 @@ class SinglePassReviewedTests(unittest.TestCase):
                 return "main"
             if args[:2] == ("api", "rate_limit"):
                 return json.dumps({"limit": 5000, "remaining": 4999, "reset": 0})
+            if args[:2] == ("run", "rerun"):
+                return ""
             if args[:2] == ("pr", "merge"):
                 if int(args[2]) in rejected_merges:
                     rejected_write_seen = True
@@ -1966,22 +1975,52 @@ class SinglePassReviewedTests(unittest.TestCase):
         ready["statusCheckRollup"][1].update(status="COMPLETED", conclusion="CANCELLED")
         self.assertEqual(len(self.merges(self.run_once([ready] * 3))), 1)
 
-    def test_pending_failed_missing_and_skipped_required_checks_defer_without_sleep(
-        self,
-    ):
+    def test_pending_failed_and_skipped_checks_defer_without_sleep(self):
         """Incomplete and failed validation frees the sole metadata runner normally."""
-        for state in ("PENDING", "FAILURE", "CANCELLED", "SKIPPED", "NEUTRAL"):
+        for state in ("PENDING", "FAILURE", "SKIPPED", "NEUTRAL"):
             with self.subTest(state=state):
                 value = self.ready()
                 value["statusCheckRollup"][0]["conclusion"] = state
                 self.assertFalse(self.merges(self.run_once([value])))
-        self.assertFalse(
-            self.merges(
-                self.run_once(
-                    [self.ready()], environment={"REQUIRED_CHECKS": "Missing"}
-                )
-            )
+
+    def test_cancelled_only_red_never_reaches_a_merge_decision(self):
+        """The one thing that must stay impossible: a cancellation merged green."""
+        value = self.ready()
+        value["statusCheckRollup"] = [dict(SONAR_CANCELLED)] + value["statusCheckRollup"]
+        with self.assertRaisesRegex(RuntimeError, "no verdict"):
+            self.run_once([value] * 3)
+        self.assertEqual(self.merges(self.last_calls), [])
+        self.assertNotIn("check failed", str(self.last_calls))
+
+    def test_rerequested_cancellation_merges_nothing_this_pass(self):
+        """Re-requesting a cancelled job defers; it never stands in for a verdict."""
+        value = self.ready()
+        value["statusCheckRollup"] = [dict(STARVED_TIER_CANCELLED)] + value[
+            "statusCheckRollup"
+        ]
+        calls = self.run_once([value] * 3, runs={STARVED_TIER_RUN: STARVED_TIER_RUN_RECORD})
+        self.assertEqual(self.merges(calls), [])
+        self.assertIn(
+            ("run", "rerun", str(STARVED_TIER_RUN), "--failed"),
+            [call.args for call in calls],
         )
+
+    def test_cancelled_and_missing_checks_are_named_instead_of_silently_deferred(self):
+        """Neither a cancellation nor an absent producer may end a pass quietly green."""
+        cancelled = self.ready()
+        cancelled["statusCheckRollup"][0]["conclusion"] = "CANCELLED"
+        with self.assertRaisesRegex(RuntimeError, "no verdict"):
+            self.run_once([cancelled])
+        self.assertEqual(self.merges(self.last_calls), [])
+        with self.assertRaisesRegex(RuntimeError, "validation context is missing"):
+            self.run_once(
+                [self.ready()],
+                environment={
+                    "REQUIRED_CHECKS": "Missing",
+                    "TOOLKIT_MISSING_CONTEXT_GRACE_SECONDS": "0",
+                },
+            )
+        self.assertEqual(self.merges(self.last_calls), [])
 
     def test_every_candidate_page_is_processed_after_an_unready_pr(self):
         """Events coalesce safely because one failed PR cannot hide a later ready PR."""
@@ -2504,7 +2543,6 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
         for changes, required in (
             ({"statusCheckRollup": []}, ""),
             ({"statusCheckRollup": [own_check()]}, ""),
-            ({}, "Missing"),
             (
                 {
                     "statusCheckRollup": [
@@ -2540,9 +2578,23 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
                 )
                 self.assertEqual(self.merge_calls(), [])
 
+    def test_required_name_no_check_produces_is_named_not_waited_out(self):
+        """A required context with no producer never becomes green, so it is named."""
+        with self.assertRaisesRegex(RuntimeError, "validation context is missing") as raised:
+            self.run_capability(
+                [pr(), ReviewedMergeTests.reviewed(), ReviewedMergeTests.reviewed()],
+                environment={
+                    "REQUIRED_CHECKS": "Missing",
+                    "TOOLKIT_MISSING_CONTEXT_GRACE_SECONDS": "0",
+                },
+            )
+        self.assertIn("'Missing'", str(raised.exception))
+        self.assertIn("'CI'", str(raised.exception))
+        self.assertEqual(self.merge_calls(), [])
+
     def test_failed_or_cancelled_check_stops_fallback(self):
-        """Failure cannot be hidden by the independently approved review."""
-        for state in ("FAILURE", "CANCELLED", "TIMED_OUT", "ERROR"):
+        """Neither a failure nor a cancellation hides behind an approved review."""
+        for state in ("FAILURE", "TIMED_OUT", "ERROR"):
             pull_requests = [pr(), ReviewedMergeTests.reviewed(state=state)]
             with (
                 self.subTest(state=state),
@@ -2550,6 +2602,10 @@ class DisabledNativeCapabilityTests(unittest.TestCase):
             ):
                 self.run_capability(pull_requests)
             self.assertEqual(self.merge_calls(), [])
+        with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
+            self.run_capability([pr(), ReviewedMergeTests.reviewed(state="CANCELLED")])
+        self.assertNotRegex(str(raised.exception), "check failed")
+        self.assertEqual(self.merge_calls(), [])
 
     def test_fork_and_unknown_identity_stop_fallback(self):
         """Only same-repository PRs have a direct-merge fallback."""
@@ -3221,3 +3277,233 @@ class ApiTransportTests(unittest.TestCase):
             self.code["gh"]("api", "repos/example/repo")
             self.code["gh"]("pr", "merge", "7", "--repo", "example/repo", "--squash")
         self.assertEqual(self.code["RETRIES"]["reads"], 1)
+
+
+# The commit statuses behind the defects this guards, read from the GitHub API on
+# 2026-12-22. `4alvit/terraform-synology-alvit#61` was refused for a third-party
+# check that cancelled itself twelve seconds in; `4alvit/k3s-self-healing#826` for
+# a tier job cancelled with no runner; `open-ott-play/ottplay-roku#98` for three
+# required names the gate only ever reports with a `check-N /` prefix.
+SONAR_CANCELLED = {
+    "__typename": "CheckRun",
+    "name": "SonarCloud Code Analysis",
+    "status": "COMPLETED",
+    "conclusion": "CANCELLED",
+    "startedAt": "2026-12-22T01:32:17Z",
+    "completedAt": "2026-12-22T01:32:29Z",
+    "detailsUrl": "https://sonarcloud.io/dashboard?id=4alvit_terraform-synology-alvit&pullRequest=61",
+}
+
+STARVED_TIER_RUN = 50894862706
+STARVED_TIER_JOB = 157100169726
+STARVED_TIER_CANCELLED = {
+    "__typename": "CheckRun",
+    "name": "Dependency validation",
+    "workflowName": "Dependency validation",
+    "status": "COMPLETED",
+    "conclusion": "CANCELLED",
+    "startedAt": "2026-12-21T20:44:09Z",
+    "completedAt": "2026-12-21T20:46:52Z",
+    "detailsUrl": f"https://github.com/4alvit/k3s-self-healing/actions/runs/{STARVED_TIER_RUN}/job/{STARVED_TIER_JOB}",
+}
+STARVED_TIER_RUN_RECORD = {
+    "id": STARVED_TIER_RUN,
+    "workflow_id": 410513315,
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "cancelled",
+    "head_sha": "98ca9320b36f1c54656dad4b819eb030baae3c93",
+    "triggering_actor": {"login": "4alvit"},
+}
+STARVED_TIER_JOB_RECORD = {
+    "id": STARVED_TIER_JOB,
+    "run_id": STARVED_TIER_RUN,
+    "name": "Dependency validation",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "runner_name": "",
+    "steps": [],
+    "started_at": "2026-12-21T20:44:09Z",
+    "completed_at": "2026-12-21T20:46:52Z",
+}
+
+ROKU_REQUIRED = {
+    "BrightScript and package / Node 22.23.4",
+    "scan / CodeQL Analysis",
+    "BrightScript and package / Node 24.22.1",
+}
+ROKU_OBSERVED = [
+    {
+        "__typename": "CheckRun",
+        "name": "check-0 / BrightScript and package / Node 22.23.4",
+        "workflowName": "Quality gate",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "startedAt": "2026-12-22T01:13:11Z",
+        "completedAt": "2026-12-22T01:13:28Z",
+        "detailsUrl": "https://github.com/open-ott-play/ottplay-roku/actions/runs/50942379274/job/157261748145",
+    },
+    {
+        "__typename": "CheckRun",
+        "name": "check-0 / BrightScript and package / Node 24.22.1",
+        "workflowName": "Quality gate",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "startedAt": "2026-12-22T01:13:14Z",
+        "completedAt": "2026-12-22T01:13:31Z",
+        "detailsUrl": "https://github.com/open-ott-play/ottplay-roku/actions/runs/50942379274/job/157261748254",
+    },
+    {
+        "__typename": "CheckRun",
+        "name": "check-1 / scan / CodeQL Analysis",
+        "workflowName": "Quality gate",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "startedAt": "2026-12-22T01:13:22Z",
+        "completedAt": "2026-12-22T01:15:25Z",
+        "detailsUrl": "https://github.com/open-ott-play/ottplay-roku/actions/runs/50942379274/job/157261879600",
+    },
+]
+
+
+class CancelledCheckTests(unittest.TestCase):
+    """A cancellation is the absence of a verdict: re-requested, then named, never green."""
+
+    setUp = AutoMergeTests.setUp
+
+    def rollup(self, *checks):
+        """A head whose repository checks are green beside the check under test."""
+        value = pr()
+        value["statusCheckRollup"] = list(checks) + [own_check()]
+        return value
+
+    def test_real_provider_cancellation_never_reads_as_success_or_failure(self):
+        """terraform-synology-alvit#61: Sonar's own cancellation is not a verdict."""
+        value = self.rollup(dict(SONAR_CANCELLED), pr()["statusCheckRollup"][0])
+        ready, checks = self.code["check_state"](value, set(), "123")
+        self.assertFalse(ready)
+        self.assertIn(
+            ("", "SonarCloud Code Analysis", SONAR_CANCELLED["detailsUrl"]),
+            [identity for identity, _ in checks],
+        )
+        with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
+            self.code["settle_unevaluated"]("example/repo", value, "123")
+        message = str(raised.exception)
+        self.assertNotIn("check failed", message)
+        self.assertIn("SonarCloud Code Analysis", message)
+        self.assertIn("12s after it started at 2026-12-22T01:32:17Z", message)
+        self.assertIn("sonarcloud.io", message)
+
+    def test_real_starved_tier_job_is_rerequested_then_named(self):
+        """A tier job cancelled with no runner is asked to run again, then reported."""
+        value = self.rollup(dict(STARVED_TIER_CANCELLED), pr()["statusCheckRollup"][0])
+        run = dict(STARVED_TIER_RUN_RECORD)
+        calls = []
+
+        def transport(*args):
+            calls.append(args)
+            if args[:1] == ("api",) and "actions/runs/" in args[1]:
+                return json.dumps(run)
+            if args[:1] == ("api",) and "actions/jobs/" in args[1]:
+                return json.dumps(STARVED_TIER_JOB_RECORD)
+            if args[:2] == ("run", "rerun"):
+                return ""
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
+            self.assertTrue(
+                self.code["settle_unevaluated"]("example/repo", value, "123"),
+                "a cancelled check with attempts left must be re-requested, not reported",
+            )
+            self.assertIn(
+                ("run", "rerun", str(STARVED_TIER_RUN), "--failed"),
+                [call for call in calls],
+            )
+            # Inside the backoff window the same run is not asked a second time.
+            self.assertTrue(self.code["settle_unevaluated"]("example/repo", value, "123"))
+            self.assertEqual(
+                sum(1 for call in calls if call[:2] == ("run", "rerun")), 1
+            )
+            # After the bound the check is named: which check, which run, no verdict.
+            run["run_attempt"] = 3
+            with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
+                self.code["settle_unevaluated"]("example/repo", value, "123")
+        message = str(raised.exception)
+        self.assertIn("Dependency validation", message)
+        self.assertIn(f"run {STARVED_TIER_RUN}", message)
+        self.assertIn("attempt 3", message)
+        self.assertIn("no runner was assigned and no step ran", message)
+        self.assertIn("2 time(s)", message)
+        self.assertNotIn("check failed", message)
+
+    def test_rerun_request_is_never_a_check_failure(self):
+        """A refused re-request is named as a refusal, not as a failed check."""
+        value = self.rollup(dict(STARVED_TIER_CANCELLED))
+
+        def transport(*args):
+            if args[:1] == ("api",) and "actions/runs/" in args[1]:
+                return json.dumps(STARVED_TIER_RUN_RECORD)
+            if args[:1] == ("api",) and "actions/jobs/" in args[1]:
+                return json.dumps(STARVED_TIER_JOB_RECORD)
+            if args[:2] == ("run", "rerun"):
+                raise self.code["ApiError"](
+                    "gh run rerun failed: HTTP 403: Resource not accessible by "
+                    "integration", 403)
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
+            with self.assertRaisesRegex(RuntimeError, "run again was refused") as raised:
+                self.code["settle_unevaluated"]("example/repo", value, "123")
+        self.assertIn("HTTP 403", str(raised.exception))
+        self.assertNotIn("check failed", str(raised.exception))
+
+    def test_own_orchestration_job_is_never_a_verdict(self):
+        """This workflow's own cancelled bookkeeping is not a check on the code."""
+        own = dict(STARVED_TIER_CANCELLED) | {"workflowName": "Auto Merge PRs"}
+        value = self.rollup(own, pr()["statusCheckRollup"][0])
+        with patch.dict(os.environ, {"GITHUB_WORKFLOW": "Auto Merge PRs"}):
+            self.assertFalse(
+                self.code["settle_unevaluated"]("example/repo", value, "123")
+            )
+
+
+class MissingContextTests(unittest.TestCase):
+    """A required name no check produces is named with both lists, never waited out."""
+
+    setUp = AutoMergeTests.setUp
+
+    def test_real_prefixed_gate_names_are_reported_as_missing_context(self):
+        """ottplay-roku#98: the caller's names lost the gate's `check-N /` prefix."""
+        value = pr()
+        value["statusCheckRollup"] = [dict(check) for check in ROKU_OBSERVED] + [own_check()]
+        self.assertFalse(self.code["check_state"](value, ROKU_REQUIRED, "123")[0])
+        with self.assertRaisesRegex(RuntimeError, "validation context is missing") as raised:
+            self.code["name_context_gap"]("example/repo", "98", ROKU_REQUIRED, "123", value)
+        message = str(raised.exception)
+        self.assertIn("'scan / CodeQL Analysis'", message)
+        self.assertIn("'check-1 / scan / CodeQL Analysis'", message)
+        self.assertIn("'BrightScript and package / Node 22.23.4'", message)
+        self.assertIn("no check will ever carry the required name", message)
+
+    def test_absent_name_waits_while_a_check_could_still_report_it(self):
+        """A run still in progress is a wait, never a premature blocker."""
+        value = pr()
+        value["statusCheckRollup"] = [
+            {"name": "CI", "status": "IN_PROGRESS"},
+            own_check(),
+        ]
+        self.assertFalse(
+            self.code["name_context_gap"]("example/repo", "98", {"CI gate"}, "123", value)
+        )
+
+    def test_absent_name_is_named_after_one_confirmation_read(self):
+        """A name that is still absent a read later is reported, not slept on."""
+        value = pr()
+        value["statusCheckRollup"] = [dict(check) for check in ROKU_OBSERVED] + [own_check()]
+        snapshot = unittest.mock.Mock(return_value=value)
+        with patch.dict(os.environ, {"TOOLKIT_MISSING_CONTEXT_GRACE_SECONDS": "5"}), patch(
+            "time.sleep"
+        ), patch.dict(self.code, {"snapshot": snapshot}):
+            with self.assertRaisesRegex(RuntimeError, "validation context is missing"):
+                self.code["name_context_gap"]("example/repo", "98", {"CI gate"}, "123", value)
+        snapshot.assert_called_once()
