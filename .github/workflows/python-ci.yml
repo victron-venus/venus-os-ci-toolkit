@@ -337,7 +337,7 @@ jobs:
 
       - name: Install MyPy
         if: inputs.run-type-check
-        uses: victron-venus/venus-os-ci-toolkit/actions/install-mypy@231c9f825ac74e1969c5b651a0e6bf4cdb7fa4de
+        uses: victron-venus/venus-os-ci-toolkit/actions/install-mypy@0b6dcd95995b7cca966e65af6bb15268f05569e8  # first revision that carries this action; the channel pin predates it
         with:
           locked: ${{ inputs.install-dependencies && inputs.use-uv-lock }}
 
