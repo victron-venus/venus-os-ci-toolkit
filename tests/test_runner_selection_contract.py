@@ -11,7 +11,6 @@ These tests read the workflow tree rather than a list of names, so the workflow
 somebody adds next week is covered the moment it carries an expression.
 """
 
-import json
 import shutil
 import sys
 import tempfile
