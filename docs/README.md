@@ -3,6 +3,21 @@
 These documents describe the reusable workflows, actions, runner images, secret
 control plane and release process that make up the CI toolkit.
 
+## Which document to read
+
+| If you are here to… | Read |
+| --- | --- |
+| adopt the toolkit in a repository, or move its pin | [Consumer guide](CONSUMER_GUIDE.md) |
+| understand which checks a diff selects | [Checks selected by changed files](CHANGE_SCOPE.md) |
+| publish coverage for a repository | [Shared coverage publication](COVERAGE.md) |
+| find out why a job landed on a particular runner | [Optional self-hosted routing](RUNNERS.md), then [which shapes the ladder serves](RUNNER_LADDER_SHAPES.md) |
+| read or set the hosted allowance | [Runner budget](RUNNER_BUDGET.md) |
+| decide whose red an open check is | [The red audit](RED_AUDIT.md) |
+| cut a release, or check what a release may publish | [Application release operations](APPLICATION_RELEASES.md) |
+| recover an operator secret | [Secret control plane](SECRETS.md), then [Recovery runbook](SECRETS_RECOVERY.md) |
+| change or validate these documents | [Documentation checks](DOCUMENTATION_CHECKS.md) |
+| know whether a repository is a release target at all | [The release set](RELEASE_SET.md) |
+
 ## Get started
 
 | Document | Description |
@@ -36,6 +51,7 @@ control plane and release process that make up the CI toolkit.
 | [Optional self-hosted routing](RUNNERS.md) | Routing jobs to self-hosted runners; points to the recovery index for reinstalls. |
 | [ARC recovery and reuse](ARC_RECOVERY.md) | Entry point for restoring or preparing the runner control plane. |
 | [Synthetic ARC recovery examples](examples/arc-recovery/README.md) | Invented owners and nodes that grant no access and contain no secrets. |
+| [Runner budget](RUNNER_BUDGET.md) | The hosted allowance, its levers and how a spent month stands a tier down. |
 | [Which CI shapes the runner ladder serves](RUNNER_LADDER_SHAPES.md) | Per-repository verdicts for matrix, multi-job and platform CI, with the cost of each mechanism. |
 | [Proving which pool a smoke run landed on](RUNNER_SMOKE.md) | The reusable smoke workflow: label shapes, per-pool contracts, the Docker requirement and the dispatcher a consumer keeps. |
 | [Private ephemeral runners](PRIVATE_EPHEMERAL_RUNNERS.md) | Private ephemeral runner setup and its base toolchain. |
@@ -95,3 +111,18 @@ control plane and release process that make up the CI toolkit.
 | [Documentation checks](DOCUMENTATION_CHECKS.md) | The shared `scripts/check_docs.py` checker: links, anchors, SVG, index coverage, fences, mermaid and version agreement. |
 
 Shared repository policy: [release-workflow.md](release-workflow.md), [runner-preflight.md](runner-preflight.md), [VERSIONING.md](VERSIONING.md) and [rc-fuzzing.md](rc-fuzzing.md) are generated or shared boilerplate maintained in [victron-venus/venus-os-ci-toolkit](https://github.com/victron-venus/venus-os-ci-toolkit).
+
+## Evidence and archive
+
+The `RUNNER_ADVISORY_REVIEW_*.json` records beside this index are the reviewed
+per-image advisory evidence the runner image acceptance test asserts, and
+`RUNNER_SCAN_APPLICABILITY.json` is the scope note that reads with them. They are
+dated evidence, not current guidance: nothing in them is edited after the build
+that produced it, so a search hit on one of these names is a record of what was
+accepted on that date.
+
+[archive/legacy-workflows](archive/legacy-workflows) holds the retired
+publisher and dispatcher implementations (`release.yml.txt`,
+`docker-build.yml.txt`, `nightly.yml.txt`). The entry points that replaced them
+fail with a migration message and point at these files, so the history is kept
+out of the working set without being lost.

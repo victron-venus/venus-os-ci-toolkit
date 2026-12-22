@@ -1,0 +1,2 @@
+# Preserve the binary-only policy when regenerating the fallback type checker.
+--only-binary :all:

@@ -29,6 +29,16 @@ a published schedule rather than without notice. The chain keeps it overridable
 per repository (`CI_RUNNER_PIN_<ROLE>`, `CI_RUNNER_<ROLE>_LABELS`), for a suite
 that needs a newer toolchain.
 
+One exception is still spelled the other way: `change-scope.yml` declares its
+`runner` input default as `ubuntu-latest`, and its routing expression compares a
+caller's value against that same literal, so the default and the comparison move
+together or not at all. Both labels select the same image today — `ubuntu-latest`
+is Ubuntu 24.04 — so a classifier that takes the default and the CI job it gates
+land on one image. Changing the literal means changing the input default, the
+comparison, and the matching default in `scripts/runner_selection.py` in one
+commit, and re-rendering every consumer's caller; that is a fleet-wide render for
+a rename, and it is not done here.
+
 
 ## Provider priority
 

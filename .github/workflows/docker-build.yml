@@ -1,4 +1,4 @@
-# Retired publisher/dispatcher. Historical implementation: docs/legacy-workflows/docker-build.yml.txt
+# Retired publisher/dispatcher. Historical implementation: docs/archive/legacy-workflows/docker-build.yml.txt
 name: Retired legacy docker-build
 'on':
   workflow_call:
