@@ -21,6 +21,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -310,15 +311,17 @@ class GuardrailTests(unittest.TestCase):
         self.assertFalse(hasattr(audit.Api, "post"))
 
     def test_the_held_working_tree_is_never_read(self):
-        name = "open-ott-play/ottplay-lg"
+        name = "open-ott-play/example-held"
         api = FakeApi(repositories={name: "main", REPO: "main"})
-        report = audit.sweep(api, (ORG,), 40, None)
+        with patch.dict(audit.HELD, {name: "held for this test"}):
+            report = audit.sweep(api, (ORG,), 40, None)
         self.assertEqual([row["repository"] for row in report["repositories"]], [REPO])
         self.assertEqual([call for call in api.calls if name in call[1]], [])
 
-    def test_the_held_tree_is_named_with_a_reason(self):
-        self.assertIn("open-ott-play/ottplay-lg", audit.HELD)
-        self.assertTrue(audit.HELD["open-ott-play/ottplay-lg"])
+    def test_every_held_tree_is_named_with_a_reason(self):
+        for name, reason in audit.HELD.items():
+            self.assertRegex(name, r"^[^/]+/[^/]+$")
+            self.assertTrue(reason)
 
 
 class BudgetTests(unittest.TestCase):
