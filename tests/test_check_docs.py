@@ -352,6 +352,22 @@ class CheckDocsTests(unittest.TestCase):
         subprocess.run(['git', 'tag', 'v0.4.1-beta.3'], cwd=self.repo.root, check=True)
         self.assertEqual(self.repo.run('version'), [])
 
+    def test_declared_links_is_the_one_extraction_every_rule_reads(self):
+        """A code span is an example, a template renders elsewhere, rustdoc is not a path."""
+        self.repo.write('docs/a.md',
+                        'See [b](b.md) and `[c](c.md)` and [d](struct@D).\n'
+                        '```sh\n[e](e.md)\n```\n')
+        self.repo.write('docs/b.md', '# B\n')
+        self.repo.write('templates/t.md', 'See [f](f.md).\n')
+        self.repo.write('vendor/v.md', 'See [g](g.md).\n')
+        declared = check_docs.declared_links(self.repo.root, self.repo.root / 'docs/a.md')
+        self.assertEqual(declared, ['b.md'])
+        self.assertEqual(
+            check_docs.declared_links(self.repo.root, self.repo.root / 'templates/t.md'), [])
+        self.assertEqual(
+            check_docs.declared_links(self.repo.root, self.repo.root / 'vendor/v.md'), [])
+
+
 
 if __name__ == '__main__':
     unittest.main()
