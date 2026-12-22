@@ -26,6 +26,20 @@ The declared local commands are:
 
 @LOCAL_COMMANDS@
 
+## Commit hooks
+
+This policy renders no hosted gate, so the commit hook is the only thing between a
+commit and a broken default branch. `.githooks/pre-commit` and
+`.githooks/commit-msg` are rendered with the rest of this tree; install them once
+per clone, from the tree root:
+
+```bash
+bash scripts/install-hooks.sh
+```
+
+git reads `core.hooksPath` from the clone's own configuration, so no workflow can
+install them for you: a clone that never ran this commits unguarded.
+
 For local nightlies, use the toolkit's
 [local runner and scheduler instructions](https://github.com/victron-venus/venus-os-ci-toolkit/blob/main/docs/LOCAL_NIGHTLY.md).
 The runner records the checked SHA and durable logs. It does not fetch/update code,

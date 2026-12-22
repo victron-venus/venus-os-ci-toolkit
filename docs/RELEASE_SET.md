@@ -196,6 +196,15 @@ before reading their workflows: the pipeline is proved, and the lever is missing
 A live repository with no `.release-policy.json` is outside the toolkit by
 construction — an organisation profile, a guide, a private operations repository or
 a recovery archive. It publishes nothing because it is not an application, and it
-needs no channel. The distinction that matters for a sweep is between that state
+needs no channel.
+
+It also receives no rendered commit hook: the hooks in
+the toolkit's `docs/PRE_COMMIT.md` are written by `install_release.py`, which only
+renders a tree with a policy, so eleven of the sixty-three trees checked out in the
+estate workspace have none — `robinhood`, `speeddial`, `epg-voice-gateway`,
+`document-sanitizer-ios`, `gh-traffic-archive` and `cisco-home-telephony` among
+them, all of which are application code and would benefit. A hook there has to
+arrive with a policy; nothing else may write the file without becoming the second
+writer of a contract the render owns. The distinction that matters for a sweep is between that state
 and a repository whose policy *does* select release mode while nothing publishes:
 the second is a defect, and this register is not where it goes.

@@ -173,6 +173,22 @@ LADDER_REFERENCE = re.compile(
     re.escape(TOOLKIT) + r"/\.github/workflows/runner-ladder\.yml@[0-9a-f]{40}"
 )
 RELEASE_VALIDATION_PATH = "scripts/release_validation.py"
+# What a commit is refused for, delivered to the tree rather than to CI, because
+# the checks that redden a push cost a round trip, a review and a re-run while
+# the same answer at commit time costs two hundred milliseconds. Both hooks and
+# their installer are rendered like every other generated file, so a tree cannot
+# carry a hand-written hook that drifts from the one its siblings run.
+PRE_COMMIT_PATH = ".githooks/pre-commit"
+COMMIT_MSG_PATH = ".githooks/commit-msg"
+INSTALL_HOOKS_PATH = "scripts/install-hooks.sh"
+HOOK_TEMPLATES = {
+    PRE_COMMIT_PATH: "templates/pre-commit.sh",
+    COMMIT_MSG_PATH: "templates/commit-msg.sh",
+    INSTALL_HOOKS_PATH: "templates/install-hooks.sh",
+}
+# The rendered paths a clone has to be able to execute: git runs a hook itself,
+# and the installer is the one command a person types from the tree root.
+EXECUTABLE_RENDERED = frozenset(HOOK_TEMPLATES)
 
 
 class WorkflowLoader(yaml.SafeLoader):
@@ -3983,6 +3999,9 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
     if policy.get("mode", "release") == "release":
         files.update(release_files(directory, policy))
     files.update(coverage_adapters(directory, policy))
+    # A commit hook is delivered in every mode: it is the cheapest place to catch
+    # what the push would reject, and a `local` tree has no gate behind it.
+    files.update(hook_files())
     if is_consumer(directory, policy):
         files.update(sonar_configuration(directory, files))
     # A toolkit render writes into the toolkit's own checkout, where every module
@@ -4199,6 +4218,25 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
     return {name: "\n".join(merged) + "\n"}
 
 
+def hook_files() -> dict[str, str]:
+    """Return the commit hooks and their installer, exactly as the toolkit states them.
+
+    The hooks are text, not a generated workflow, so nothing in this render formats
+    them: a consumer gets the bytes the toolkit tested. They are written for every
+    policy, including `local`, where a tree has no CI gate at all and the hook is
+    the only thing standing between a commit and a broken default branch.
+    """
+    files = {}
+    for relative, template in sorted(HOOK_TEMPLATES.items()):
+        path = ROOT / template
+        if not path.is_file():
+            raise ValueError(
+                f"The hooks cannot be rendered: {template} is missing from the toolkit"
+            )
+        files[relative] = path.read_text()
+    return files
+
+
 def prepare_consumer_files(directory: Path, files: dict[str, str]) -> dict[str, str]:
     """Apply the Python compatibility conversion to copied consumer sources."""
     if is_consumer(directory):
@@ -4289,6 +4327,26 @@ The scripts fail on missing dependencies and do not publish anything during chec
 ```bash
 python3 scripts/release.py check
 python3 scripts/release.py status
+```
+
+## Commit hooks
+
+`.githooks/pre-commit` and `.githooks/commit-msg` are rendered with the rest of
+this tree and refuse a commit for the first thing a push would reject: workflow
+and action contracts, lockfile sync, formatting and lint on changed files,
+rendered-file drift and the source inventory, plus a `Co-authored-by:` trailer or
+a tool attribution line in the message. Each check invokes a checker this tree
+already runs in CI and names every check it could not run.
+
+Install them once per clone, from the tree root:
+
+```bash
+bash scripts/install-hooks.sh
+```
+
+git reads `core.hooksPath` from the clone's own configuration, so no workflow can
+install them for you: a clone that never ran this commits unguarded.
+
 ```
 
 Callable validation workflows:
@@ -4829,8 +4887,10 @@ def compare_or_write(directory: Path, files: dict[str, str], check: bool) -> lis
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode("utf-8"))
         # A rendered consumer script is executable; the toolkit's own tree keeps
-        # the modes its canonical manifest pins.
-        if path.suffix == ".py" and is_consumer(directory):
+        # the modes its canonical manifest pins. The hooks are executable in both:
+        # git will not run a hook it cannot execute, and a source tree runs its
+        # own hooks before it renders anything.
+        if (path.suffix == ".py" and is_consumer(directory)) or relative in EXECUTABLE_RENDERED:
             path.chmod(0o755)
     retired = retired_fixtures(directory, files)
     if check:
