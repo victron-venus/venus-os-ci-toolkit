@@ -205,8 +205,13 @@ class SelfHostedGateTests(unittest.TestCase):
     def test_the_declared_gate_is_rendered_and_stays_rendered(self):
         files = installer.render(self.root)
         self.assertIn(GATE, files, "self-hosted mode renders no gate to call it")
+        # A push is not a duplicate of the pull request: this tree has no gate and
+        # no release pipeline to ask the branch question later, so the drift check
+        # is the only place `main` can be answered at all.
         self.assertIn(
-            "on:\n  pull_request:\n    branches: [main]\n  workflow_dispatch:\n", files[GATE]
+            "on:\n  pull_request:\n    branches: [main]\n"
+            "  push:\n    branches: [main]\n  workflow_dispatch:\n",
+            files[GATE],
         )
         self.assertNotIn("\n  workflow_call:", files[GATE], "nothing generated calls it here")
         for name, content in files.items():
