@@ -85,22 +85,28 @@ diff <(gh api repos/k3s-io/k3s/contents/.github/workflows --jq '.[].name' | sort
 gh api 'repos/4alvit/k3s/releases?per_page=1' --jq length                            # 0
 ```
 
-### `4alvit/travel-documents-ios` — a hand-run channel, outside the toolkit
+### `4alvit/travel-documents-ios` — was hand-cut, now on the pipeline
 
-No `.release-policy.json`, no rendered pipeline: its channel is the procedure in
-`docs/github-releases.md`, executed by hand, and it is gated on evidence that no
-rendered pipeline produces. Beta requires a recorded launch smoke of the exact
-downloaded Release ZIP; RC requires the real Files batch-import scenario and six
-simulated authentication/privacy cases on the exact candidate source; a final
-release reuses the accepted RC payload. Its last movement was `v0.1.1` on
-2026-11-07, beneath `v0.1.1-rc.1` and `v0.1.1-beta.1`.
+Until 2026-12-22 this repository had no `.release-policy.json` and no publisher: its
+`v0.1.0` and `v0.1.1` releases were cut by hand through its own
+`docs/github-releases.md`, whose gates made the channel depend on a person — a beta
+needed a recorded launch smoke of the exact downloaded ZIP, and an RC needed the
+real Files batch import plus six simulated authentication/privacy cases on the
+exact candidate source.
 
-It is a release target whose next candidate is a decision, not a repair, and the
-pipeline cannot supply its gates: while this repository stays outside the toolkit,
-no rendered workflow may be described as qualifying it. Moving the channel means
-either running that procedure for the next base version or migrating the
-repository to the toolkit's iOS adapter — `4alvit/room-inventory-ios` — as a
-reviewed change of its own.
+It is now migrated to the estate's iOS adapter (`4alvit/room-inventory-ios` as the
+reference, `4alvit/travel-documents-ios#109`) and needs no exception: the launch
+smoke became an automated acceptance that downloads the published RC, verifies the
+release identity, manifest hash, source commit, producer run and every asset
+against both the manifest and `SHA256SUMS`, and then installs and launches that
+exact payload. **One gate remains a person's**: the batch-import and
+authentication/privacy cases still run through `release-qualification.yml` against
+a CI artifact and their `xcresult` needs review. The old runbook stays in the tree
+until the pipeline has published one beta, one rc and one stable through it.
+
+The lesson it leaves behind is worth more than the entry: "has no releases" and
+"has a channel nobody has moved" are different states, and only the policy and the
+releases API tell them apart.
 
 ### The `terraform-*` governance repositories — validation-only by class
 
