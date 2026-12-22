@@ -111,7 +111,12 @@ class CoverageProducerTests(unittest.TestCase):
             "-race -coverprofile=coverage.out -covermode=atomic",
         )
         self.assertEqual(
-            go["on"]["workflow_call"]["inputs"]["coverage-threshold"]["default"], "70"
+            go["on"]["workflow_call"]["inputs"]["coverage-threshold"]["default"], "80"
+        )
+        self.assertEqual(
+            python["on"]["workflow_call"]["inputs"]["coverage-threshold"]["default"],
+            go["on"]["workflow_call"]["inputs"]["coverage-threshold"]["default"],
+            "one coverage floor across the language workflows",
         )
         threshold = step(job, "Check coverage threshold")
         self.assertEqual(threshold["if"], "inputs.run-tests")
