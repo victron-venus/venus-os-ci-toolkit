@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
-"""Render opt-in runner routing without a hosted selector/bootstrap job."""
+"""Render opt-in runner routing without a hosted selector/bootstrap job.
+
+Every workflow in this repository selects its runner from one registry,
+`SELECTIONS` below, and a job that carries a selection is listed in the table
+that names it — `ACTIVE_WORKFLOWS` for the profiles, `LANE_SELECTIONS` for the
+lanes the ladder's own jobs stand on. Nothing writes a selection expression by
+hand: `render_workflows()` writes each declared value into the job that declares
+it, `--check` refuses a workflow that does not match its declaration, and
+`undeclared()` refuses an expression that no declaration produces.
+
+That is what keeps the ladder in one place. A template copied into a workflow is
+a second copy of the contract, and a second copy goes stale in silence: the
+`esp-web-installer` jobs still carried the pre-`#892` chain, which names a
+hosted label instead of reading the allowance. `tests/test_runner_selection_contract.py`
+is the guard — it reads the workflow tree rather than a list of names, so a
+workflow added tomorrow is covered the moment it carries an expression.
+"""
 
 from __future__ import annotations
 
@@ -226,6 +242,104 @@ def metadata_labels():
     )
 
 
+def lane_selection(variable):
+    """The labels one lane variable names, with the measured hosted image as the floor.
+
+    A lane variable is a repository's answer for one kind of job — its control
+    lane, its budget publisher, its pin — and the floor is the same image every
+    other expression ends on. This is the smallest form a selection takes and it
+    is declared here rather than written into each workflow, so a change to the
+    floor changes every lane that does not name one.
+    """
+    return "${{ fromJSON(vars.%s || '%s') }}" % (variable, json.dumps(runner_tiers.DEFAULT))
+
+
+def automation_pin_selection():
+    """The automation lane as its small workflows carried it: pin, role, floor.
+
+    This is not `runner_labels("automation")`. It reads no repository pool and no
+    allowance, so in a private repository it never takes `CI_RUNNER_LABELS` and it
+    spends hosted minutes when the allowance is spent. It is declared, not
+    reproduced, so that the four workflows carrying it stop being copies that can
+    drift from each other; whether they should take the automation profile instead
+    is a behaviour change and is recorded rather than taken here.
+    """
+    return ("${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || "
+            "vars.CI_RUNNER_AUTOMATION_LABELS || '%s') }}" % json.dumps(runner_tiers.DEFAULT))
+
+
+def hosted_then_control_selection():
+    """Hosted while the allowance lasts, then the control lane, then hosted.
+
+    The ladder's own gate and closer wait rather than work, so they stand where a
+    gate stands: hosted compute first because the wait is what a merge pays for,
+    the control lane for the private repository whose month is spent. Unlike
+    `metadata_labels()` the chain ends on the hosted image rather than on the
+    refusal, because these jobs are the ones that resolve a refusal: a gate that
+    cannot start says so and falls back, it does not queue on a dead label.
+    """
+    return ("${{ fromJSON(" + hosted_while_allowed() + " || vars.CI_RUNNER_CONTROL_LABELS"
+            " || '%s') }}" % json.dumps(runner_tiers.DEFAULT))
+
+
+def pool_refusal_selection():
+    """The private pool, or the label that names a repository with none configured."""
+    return ('${{ fromJSON(vars.CI_RUNNER_LABELS || \'["private-runner-not-configured"]\') }}')
+
+
+def closer_selection():
+    """The stuck-queue closer, which must stand somewhere the queue does not.
+
+    It keeps its own labels and the run.cloud tier because it is the job that
+    unsticks every other one, and it reads the private pool directly rather than
+    through the trusted-event boundary: a closer resolves refusals, so it must be
+    able to reach the lane a refused job was kept off.
+    """
+    return ("${{ fromJSON(vars.CI_CLOSER_LABELS || vars.CI_RUNNER_CLOUD_LABELS || "
+            "(github.event.repository.private && (vars.CI_RUNNER_LABELS || "
+            "'[\"private-runner-not-configured\"]') || '[\"ubuntu-latest\"]')) }}")
+
+
+def preflight_lane_selection():
+    """The one lane the resolver cannot reach: a preflight that every tier waits on.
+
+    A private repository keeps the control lane, then its own lane, then its
+    automation lane, and only then hosted compute; a public one goes straight to
+    its standard runners, because `ha-homelab/scripts` read `jit-control-scripts`
+    there for twelve seconds a run on the only machine that always answers.
+    """
+    return ("${{ fromJSON((github.event.repository.private != true) && "
+            "(vars.CI_RUNNER_HOSTED_LABELS || '%s') || vars.CI_RUNNER_CONTROL_LABELS "
+            "|| vars.CI_RUNNER_LABELS || vars.CI_RUNNER_AUTOMATION_LABELS || '%s') }}"
+            % (json.dumps(runner_tiers.DEFAULT), json.dumps(runner_tiers.DEFAULT)))
+
+
+def ladder_rung_selection(tier):
+    """One rung of the ladder, selected by the labels that tier's runner carries."""
+    return "${{ fromJSON(vars.CI_RUNNER_%s_LABELS) }}" % tier.upper()
+
+
+def release_probe_selection():
+    """The chain the ESP installer carried before `#892`, declared where it can be seen.
+
+    It is kept byte for byte rather than quietly replaced: it names
+    `["ubuntu-latest"]` as its terminal, so a private repository whose allowance is
+    spent bills hosted minutes instead of reading `hosted-budget-exhausted`, and its
+    refusal term reports `private-runner-not-configured` for a private repository
+    that has no pool at all. Adopting `runner_labels("release")` here is a
+    behaviour change on the billing path and belongs to the operator.
+    """
+    default_branch = DEFAULT_BRANCH_EVENT
+    return ("${{ fromJSON((" + default_branch + " && (vars.CI_RUNNER_PIN_RELEASE != '' "
+            "&& vars.CI_RUNNER_PIN_RELEASE)) || (" + default_branch + " && "
+            "(vars.CI_RUNNER_RELEASE_LABELS != '' && vars.CI_RUNNER_RELEASE_LABELS)) || ("
+            + default_branch + " && (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)) "
+            "|| (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS) || "
+            "(github.event.repository.private == true && (vars.CI_RUNNER_LABELS == '' && "
+            "'[\"private-runner-not-configured\"]' || '[\"untrusted-event-refused\"]')) || "
+            "'[\"ubuntu-latest\"]') }}")
+
+
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
                   hosted_budget=False):
     """Keep hosted defaults and legacy explicit inputs, with no implicit pool reuse."""
@@ -397,10 +511,149 @@ def render_shared_workflow(filename, profile):
     return output.getvalue() if changed else source
 
 
+# The one declaration of every dispatch expression this repository may carry. A
+# workflow never writes one by hand: it names a key here (through the profile
+# table or the lane table below) and `render_workflows()` writes the value. The
+# contract test refuses an expression that no key produces, in a workflow it has
+# never heard of, because it reads the tree rather than a list of names.
+SELECTIONS = {
+    "ci": runner_labels("ci"),
+    "ci-budget": runner_labels("ci", hosted_budget=True),
+    "ci-input-runner-budget": runner_labels(explicit_input="runner", scalar=True,
+                                            hosted_budget=True),
+    "ci-input-runner-labels": runner_labels(explicit_input="runner-labels"),
+    "automation": runner_labels("automation"),
+    "automation-input-runner-labels": runner_labels("automation",
+                                                    explicit_input="runner-labels"),
+    "release": runner_labels("release"),
+    "metadata": metadata_labels(),
+    "browser-budget": runner_labels(browser_matrix=True, hosted_budget=True),
+    "automation-pin": automation_pin_selection(),
+    "control-lane": lane_selection("CI_RUNNER_CONTROL_LABELS"),
+    "budget-lane": lane_selection("CI_RUNNER_BUDGET_LABELS"),
+    "hosted-then-control": hosted_then_control_selection(),
+    "preflight-lane": preflight_lane_selection(),
+    "pool-refusal": pool_refusal_selection(),
+    "closer": closer_selection(),
+    "release-probe": release_probe_selection(),
+}
+# Each rung names the tier it stands for, in the order the ladder tries them. The
+# declaration is per tier so a rung cannot read another tier's variable, and a
+# rung added to the workflow without one is an undeclared selection.
+LADDER_TIERS = ("blacksmith", "sengi", "ubicloud", "cloud")
+for _tier in LADDER_TIERS:
+    SELECTIONS["rung-" + _tier] = ladder_rung_selection(_tier)
+del _tier
+
+# A rung is selected only after its own `if:` nominated that tier, so its labels
+# may be unset: the job is stood down before `runs-on` is read, and an unset rung
+# is never a job standing on nothing. Every other selection is read unconditionally
+# and must resolve to a label whatever the levers say.
+CONDITIONAL_SELECTIONS = frozenset("rung-" + tier for tier in LADDER_TIERS)
+
+# The lanes the ladder's own jobs and the toolkit's maintenance workflows stand
+# on, named job by job. A job is listed only once it carries a selection, so a
+# job left on a platform label stays where it is: the renderer writes the jobs it
+# is told about and nothing else.
+LANE_SELECTIONS = {
+    "behind-head-updater.yml": {"update": "automation-pin"},
+    "docs-check.yml": {"docs": "ci"},
+    "cache-prune.yml": {"prune": "control-lane"},
+    "esp-web-installer.yml": {"build": "release-probe", "deploy": "release-probe"},
+    "post-release-version-bump.yml": {"bump": "automation-pin"},
+    "red-audit.yml": {"audit": "automation-pin"},
+    "runner-budget.yml": {"reach": "budget-lane", "measure": "budget-lane",
+                          "reset": "budget-lane"},
+    "runner-ladder.yml": {"ladder-blacksmith": "rung-blacksmith",
+                          "ladder-gate": "hosted-then-control",
+                          "ladder-preflight": "preflight-lane",
+                          "ladder-run-closer": "hosted-then-control",
+                          "ladder-runcloud": "rung-cloud",
+                          "ladder-self-hosted": "pool-refusal",
+                          "ladder-self-hosted-admission": "hosted-then-control",
+                          "ladder-sengi": "rung-sengi",
+                          "ladder-ubicloud": "rung-ubicloud"},
+    "stuck-queue-closer.yml": {"closer": "closer"},
+    "toolkit-drift.yml": {"release-distribution": "control-lane"},
+    "toolkit-pin-converge.yml": {"converge": "automation-pin", "summary": "automation-pin"},
+}
+
+# An expression that only forwards a caller's own choice is plumbing, not a
+# selection: the entry point passes the input through and a matrix row names its
+# own image. They are recognized by shape so the guard covers a workflow that
+# adds one without an entry here.
+# A pass-through names one value the caller or the matrix already chose and adds
+# no condition of its own. It is matched as a whole expression rather than by
+# prefix, because the browser row is a real selection that begins with `matrix.os`.
+PASS_THROUGH = re.compile(r"^\$\{\{ (?:fromJSON\()?(?:inputs|matrix)\.[A-Za-z0-9_-]+\)? \}\}$")
+
+
+def _collapsed(value):
+    """An expression without its layout: a folded value is the same contract.
+
+    `ladder-preflight` writes its selection as a folded block scalar with its own
+    continuation indent. The layout is the author's, the expression is the
+    contract, and whitespace inside `${{ }}` is not significant, so declarations
+    are compared with their whitespace collapsed and a workflow that already
+    agrees keeps the lines it was written on.
+    """
+    return " ".join(value.split())
+
+
+def selection_key(value):
+    """The declared key that produces this expression, or "" when none does."""
+    collapsed = _collapsed(value)
+    return next((key for key, declared in SELECTIONS.items()
+                 if _collapsed(declared) == collapsed), "")
+
+
+def undeclared(directory=ROOT):
+    """Every runner selection in the tree that no declaration produces.
+
+    Reads the workflows themselves. A selection is an expression on a job, so a
+    platform label, a matrix row and an input pass-through are not selections and
+    are not reported; anything else has to be one of `SELECTIONS`, and a workflow
+    that carries one without being rendered from its key is the copy this guard
+    exists to refuse.
+    """
+    missing = []
+    for path in sorted((Path(directory) / WORKFLOWS).glob("*.yml")):
+        workflow = yaml_editor().load(path.read_text())
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            runner = job.get("runs-on")
+            if not isinstance(runner, str) or not runner.startswith("${{"):
+                continue
+            if PASS_THROUGH.match(runner) or selection_key(runner):
+                continue
+            missing.append("%s:%s %s" % (path.name, job_name, runner))
+    return missing
+
+
+def render_lane_workflow(filename):
+    """Write each declared lane selection into the job that declares it."""
+    editor = yaml_editor()
+    path = ROOT / WORKFLOWS / filename
+    source = path.read_text()
+    workflow = editor.load(source)
+    changed = False
+    for job_name, key in LANE_SELECTIONS[filename].items():
+        job = workflow["jobs"][job_name]
+        if _collapsed(job.get("runs-on") or "") != _collapsed(SELECTIONS[key]):
+            job["runs-on"] = SELECTIONS[key]
+            changed = True
+    output = io.StringIO()
+    if changed:
+        editor.dump(workflow, output)
+    return output.getvalue() if changed else source
+
+
 def render_workflows():
     """Update job routing only, preserving repository commands, comments and pins."""
-    return {ROOT / WORKFLOWS / name: render_shared_workflow(name, profile)
-            for name, profile in ACTIVE_WORKFLOWS.items()}
+    rendered = {ROOT / WORKFLOWS / name: render_shared_workflow(name, profile)
+                for name, profile in ACTIVE_WORKFLOWS.items()}
+    rendered.update({ROOT / WORKFLOWS / name: render_lane_workflow(name)
+                     for name in LANE_SELECTIONS})
+    return rendered
 
 
 def main():
@@ -410,8 +663,11 @@ def main():
     args = parser.parse_args()
     files = render_workflows()
     drift = [path.name for path, text in files.items() if path.read_text() != text]
+    copies = undeclared()
     if args.check and drift:
         parser.exit(1, "Runner selection drift: " + ", ".join(drift) + "\n")
+    if args.check and copies:
+        parser.exit(1, "Undeclared runner selection: " + "; ".join(copies) + "\n")
     if not args.check:
         for path, text in files.items():
             path.write_text(text)
