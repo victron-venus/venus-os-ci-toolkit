@@ -135,6 +135,42 @@ for repo in terraform-github-4alvit terraform-github-open-ott-play \
 done
 ```
 
+## Wired, gated and building — waiting on channel activation
+
+These three repositories carry the versioned pipeline and have proved it end to
+end on their own default branch. They are not release targets yet, and the reason
+is not in the repository: **channel activation has not been applied**.
+
+| repository | pipeline evidence |
+| --- | --- |
+| `4alvit/github-deploy-webhook` | run 50970736324 at `74b9edf3` — `Proven quality gate` and `build / package` succeeded, `stable` skipped |
+| `victron-venus/esphome-jbd-bms-mqtt` | run 50970753403 at `424be523` — `Proven quality gate` and `build / package` succeeded, `fuzz` and `stable` skipped |
+| `4alvit/travel-documents-ios` | first run 50975706815 at `f1d68598` failed on its tracked Xcode project and a committed `release-dist/`; fixed in that repository's `#111`, so its evidence run is the first green pipeline on `main` after it |
+
+Each run stopped where activation has not been applied: they build, gate and
+retain artifacts, and publish nothing.
+
+**The state that blocks them, exactly.** `RELEASE_CHANNELS_ENABLED` and the
+`release` environment for each repository are created by
+`release-standards.tf` in `terraform-github-4alvit` and
+`terraform-github-victron` from the checked-in
+`release-activation.auto.tfvars.json`. The activation changes are merged
+(`terraform-github-4alvit#216`, `#217`, `#218`; `terraform-github-victron#191`),
+but **the apply cannot run**: those workspaces live in the HCP Terraform
+organisation `alvit-infrastructure`, which is unreachable from the authoring
+device, whose only HCP credential reads `victron-venus` and `open-ott-play` and
+answers `404` for the third organisation. The token request for it was declined.
+
+**Why nothing was switched on by hand.** `RELEASE_CHANNELS_ENABLED` has exactly
+one writer. A value set through the API or the UI would be reverted the next time
+anyone applies that workspace, and the channel would disarm silently — no red
+run, no failed check, only a pipeline that stops publishing one day. A channel
+that waits, with a named reason, is a smaller defect than a lever with two
+writers.
+
+So a sweep that finds these three without a stable release should read this page
+before reading their workflows: the pipeline is proved, and the lever is missing.
+
 ## Repositories with no policy are not silent failures
 
 A live repository with no `.release-policy.json` is outside the toolkit by
