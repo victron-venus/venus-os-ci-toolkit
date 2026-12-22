@@ -70,6 +70,18 @@ PR/push validation can explicitly set it to false and supply the two path
 inputs. Generated Quality gate decides scope before invoking validators, whose
 full-validation defaults remain intact.
 
+A forced call already knows its answer: the classifier's `--force` path always
+reports `run=true`, `reason=forced` before it reads any git object. The language
+reusable workflows therefore do not start their classifier job at all when
+`force-full` is true, so a caller with several language legs pays one
+classification rather than one per leg. Their dependent jobs run on the constant
+in that case and otherwise still require a classifier that ran and succeeded; a
+failed or unexpectedly skipped classifier cannot be turned into validation. The
+TypeScript browser verdict accepts the absent classifier only under `force-full`,
+where the documentation-only route is unreachable by construction. Security scan
+is rendered into each consumer and picks the same shortcut up with the render
+wave.
+
 Do not use workflow-level `paths-ignore` for required checks: a workflow that
 never starts cannot produce the gate result. Keep job names and existing review,
 security and release requirements unchanged.

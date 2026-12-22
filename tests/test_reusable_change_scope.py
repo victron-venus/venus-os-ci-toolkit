@@ -24,9 +24,19 @@ WORKFLOWS = (
     "terraform-ci.yml",
     "security-scan.yml",
 )
+# Security scan is rendered into each consumer by install_release.py, so its
+# classifier shortcut ships with the render wave rather than the pinned pin.
+LANGUAGE_WORKFLOWS = WORKFLOWS[:5]
 GUARD = (
     "needs.change-scope.outputs.run != 'false' || "
     "needs.change-scope.outputs.reason != 'documentation-only'"
+)
+# A forced call already knows its verdict: `--force` always answers run=true.
+# The classifier job is skipped for exactly that case, so a dependent leg runs on
+# the constant, and otherwise still needs a classifier that actually succeeded.
+SWEEP = (
+    "!cancelled() && (inputs.force-full || "
+    "(needs.change-scope.result == 'success' && (" + GUARD + ")))"
 )
 
 
@@ -111,6 +121,12 @@ class ReusableScopeContracts(unittest.TestCase):
                         self.assertIn("process.env.CHANGE_RESULT !== 'success'", admission["run"])
                         self.assertIn("process.env.CHANGE_RUN === 'false' && process.env.CHANGE_REASON === 'documentation-only'", admission["run"])
                         self.assertIn("process.env.PLAN_RESULT !== 'success' || process.env.BROWSER_RESULT !== 'success'", admission["run"])
+                        # A forced call skips the classifier, so its absent verdict
+                        # is accepted only there; every other call still needs a
+                        # classifier that succeeded before the gate reports.
+                        self.assertEqual(admission["env"]["FORCE_FULL"], "${{ inputs.force-full }}")
+                        self.assertIn("const forced = process.env.FORCE_FULL === 'true';", admission["run"])
+                        self.assertIn("if (!forced && process.env.CHANGE_RESULT !== 'success') fail('Change-scope check did not succeed');", admission["run"])
                         continue
                     if name == "typescript-ci.yml" and key == "browser-verdict":
                         # Release evidence must fail when planning/targets were
@@ -132,7 +148,7 @@ class ReusableScopeContracts(unittest.TestCase):
         frontend = workflow("rust-ci.yml")["jobs"]["frontend"]
         self.assertEqual(frontend["needs"], ["change-scope", "rust-ci"])
         self.assertEqual(
-            frontend["if"], "${{ inputs.enable-frontend && (" + GUARD + ") }}"
+            frontend["if"], "${{ inputs.enable-frontend && (" + SWEEP + ") }}"
         )
         original = {
             "codeql": "inputs.run-codeql && github.event.repository.private == false",
@@ -153,26 +169,57 @@ class ReusableScopeContracts(unittest.TestCase):
         self.assertIn("exit 1", next(step["run"] for step in retired["migration-required"]["steps"] if "run" in step))
 
     def test_missing_or_inconsistent_scope_outputs_cannot_skip(self):
-        """Only a consistent documentation-only decision may suppress work."""
+        """Only a consistent documentation-only decision may suppress work.
+
+        A forced call bypasses the classifier because its verdict is a constant, so
+        the table also pins that no other route to a skip exists: a classifier that
+        failed, or one that never ran, still stops the dependent leg.
+        """
         expression = workflow("python-ci.yml")["jobs"]["ci"]["if"]
-        self.assertEqual(expression, "${{ " + GUARD + " }}")
-        for run, reason, expected in (
-            ("false", "documentation-only", False),
-            ("true", "documentation-only", True),
-            ("false", "git-error", True),
-            ("", "documentation-only", True),
-            ("false", "", True),
-            ("", "", True),
-        ):
-            with self.subTest(run=run, reason=reason):
-                condition = GUARD.replace("needs.change-scope.outputs.run", repr(run))
+        self.assertEqual(expression, "${{ " + SWEEP + " }}")
+        cases = (
+            # forced, classifier result, run, reason, cancelled, expected
+            (True, "skipped", "", "", False, True),
+            (True, "success", "true", "forced", False, True),
+            (False, "success", "false", "documentation-only", False, False),
+            (False, "success", "true", "documentation-only", False, True),
+            (False, "success", "false", "git-error", False, True),
+            (False, "success", "", "documentation-only", False, True),
+            (False, "success", "false", "", False, True),
+            (False, "success", "", "", False, True),
+            (False, "failure", "", "", False, False),
+            (False, "skipped", "", "", False, False),
+            (True, "skipped", "", "", True, False),
+        )
+        for forced, result, run, reason, cancelled, expected in cases:
+            with self.subTest(forced=forced, result=result, run=run, reason=reason):
+                condition = SWEEP.replace("needs.change-scope.outputs.run", repr(run))
                 condition = condition.replace(
                     "needs.change-scope.outputs.reason", repr(reason)
                 )
+                condition = condition.replace(
+                    "needs.change-scope.result", repr(result)
+                )
+                condition = condition.replace("inputs.force-full", repr(forced))
+                condition = condition.replace("!cancelled()", repr(not cancelled))
                 # This expression is a repository-owned workflow constant.
                 # pylint: disable-next=eval-used
-                actual = eval(condition.replace("||", "or"), {"__builtins__": {}})
+                actual = eval(
+                    condition.replace("&&", "and").replace("||", "or"),
+                    {"__builtins__": {}},
+                )
                 self.assertEqual(actual, expected)
+
+    def test_forced_calls_do_not_start_a_classifier_job(self):
+        """Skip the tautological job, and keep the guarantee when it is not forced."""
+        for name in LANGUAGE_WORKFLOWS:
+            with self.subTest(workflow=name):
+                scope = workflow(name)["jobs"]["change-scope"]
+                self.assertEqual(scope["if"], "${{ !inputs.force-full }}")
+                self.assertEqual(scope["uses"], "./.github/workflows/change-scope.yml")
+                self.assertEqual(
+                    set(scope["with"]), {"force-full", "documentation-paths", "required-paths"}
+                )
 
 
 class ReusableScopeExecution(unittest.TestCase):

@@ -125,6 +125,7 @@ permissions:
 
 jobs:
   change-scope:
+    if: ${{ !inputs.force-full }}
     uses: ./.github/workflows/change-scope.yml
     with:
       force-full: ${{ inputs.force-full }}
@@ -132,7 +133,7 @@ jobs:
       required-paths: ${{ inputs.required-paths }}
   ci:
     needs: change-scope
-    if: ${{ inputs.run-node-ci && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only') }}
+    if: ${{ inputs.run-node-ci && (!cancelled() && (inputs.force-full || (needs.change-scope.result == 'success' && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only')))) }}
     name: CI
     timeout-minutes: 30
     runs-on: ${{ fromJSON(((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (github.event.repository.private == true && (vars.CI_RUNNER_PIN_CI != '' && vars.CI_RUNNER_PIN_CI))) || ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_CI_LABELS != '' && vars.CI_RUNNER_CI_LABELS)) || ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (github.event.repository.private == true && (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS))) || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)) || (github.event.repository.private == true && !((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'))) && '["untrusted-event-refused"]') || (!(github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && github.event.repository.private == true && (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '["hosted-runners-disabled"]' || '["hosted-budget-exhausted"]') || '["ubuntu-latest"]')) }}
@@ -176,7 +177,7 @@ jobs:
         run: ${{ inputs.test-command }}
   browser-plan:
     needs: change-scope
-    if: ${{ (inputs.browser-matrix != '[]' || inputs.browser-matrix-file != '') && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only') }}
+    if: ${{ (inputs.browser-matrix != '[]' || inputs.browser-matrix-file != '') && (!cancelled() && (inputs.force-full || (needs.change-scope.result == 'success' && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only')))) }}
     name: Validate browser compatibility targets
     runs-on: ${{ fromJSON(((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (github.event.repository.private == true && (vars.CI_RUNNER_PIN_CI != '' && vars.CI_RUNNER_PIN_CI))) || ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (vars.CI_RUNNER_CI_LABELS != '' && vars.CI_RUNNER_CI_LABELS)) || ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch')) && (github.event.repository.private == true && (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS))) || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)) || (github.event.repository.private == true && !((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) || (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'))) && '["untrusted-event-refused"]') || (!(github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && github.event.repository.private == true && (vars.CI_HOSTED_RUNNERS_ENABLED == 'false' && '["hosted-runners-disabled"]' || '["hosted-budget-exhausted"]') || '["ubuntu-latest"]')) }}
     timeout-minutes: 15
@@ -317,7 +318,7 @@ jobs:
   browser:
     name: Browser (${{ matrix.id }})
     needs: [change-scope, browser-plan]
-    if: ${{ needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only' }}
+    if: ${{ !cancelled() && (inputs.force-full || (needs.change-scope.result == 'success' && (needs.change-scope.outputs.run != 'false' || needs.change-scope.outputs.reason != 'documentation-only'))) }}
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -1024,6 +1025,7 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.browser-plan.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
+          FORCE_FULL: ${{ inputs.force-full }}
           CHANGE_RESULT: ${{ needs.change-scope.result }}
           CHANGE_RUN: ${{ needs.change-scope.outputs.run }}
           CHANGE_REASON: ${{ needs.change-scope.outputs.reason }}
@@ -1033,7 +1035,8 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const fail = message => { throw new Error(message); };
-          if (process.env.CHANGE_RESULT !== 'success') fail('Change-scope check did not succeed');
+          const forced = process.env.FORCE_FULL === 'true';
+          if (!forced && process.env.CHANGE_RESULT !== 'success') fail('Change-scope check did not succeed');
           let coverage;
           if (process.env.CHANGE_RUN === 'false' && process.env.CHANGE_REASON === 'documentation-only') {
             coverage = {schema: 1, status: 'documentation-only', selectedTargetIds: [], skippedTargets: []};
