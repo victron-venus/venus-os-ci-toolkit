@@ -56,11 +56,9 @@ API = "https://api.github.com"
 # own workflows commit as. `4alvit` is deliberately absent - that is the owner, and a
 # human's branch is advanced by the human.
 BOT_AUTHORS = ("californiantiramisu", "dependabot[bot]", "renovate[bot]")
-# The owner's own working tree, deliberately held one revision behind. Named, so its
-# absence from every pass is a decision this program states rather than a silence.
-HELD = {
-    "open-ott-play/ottplay-lg": "the owner's working tree, deliberately one revision behind",
-}
+# Repositories this pass must never touch, named with the reason so an absence
+# from the report is a stated decision rather than a silence.
+HELD = {}
 OPT_IN_LABEL = "automerge"
 # The one merge state this pass acts on. Everything else - CLEAN, BLOCKED, DIRTY,
 # DRAFT, UNSTABLE, UNKNOWN, HAS_HOOKS - is an answer that is not an update.
