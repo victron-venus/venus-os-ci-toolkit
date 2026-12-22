@@ -31,11 +31,62 @@ are installed by the same command.
 
 | hook | refuses |
 | --- | --- |
-| `commit-msg` | a `Co-authored-by:`, `Co-developed-by:`, `Generated-by:`, `Assisted-by:` or `Tool-authored-by:` trailer; a `Generated with …` line; a `Claude:`, `Copilot:` and similar tool-session line; a `written by an AI` line |
+| `commit-msg` | a `Co-authored-by:` or `Co-developed-by:` trailer naming an identity outside the allowlist below; a `Generated-by:`, `Assisted-by:` or `Tool-authored-by:` trailer; a `Generated with …` line; a `Claude:`, `Copilot:`, `Codebuff:` and similar tool-session line; a `written by an AI` line |
 | `pre-commit` | everything below |
 
+### Who may be a co-author
+
+The rule is an **allowlist, not a ban on automation**: this estate's own bot
+accounts and its maintainer may carry a co-author trailer, and a trailer naming
+anyone else is refused without compromise — an unrecognised co-author is a stranger
+on the commit, whether it is another team's agent, an unknown human or a tool that
+signs itself `freebuff-team`. Attribution trailers and attribution lines are refused
+whatever else the message says: an allowed bot co-author is not a licence to claim a
+model wrote the change.
+
+The list is **data, and lives in one place**: `scripts/attribution-allowlist.txt`,
+rendered with this tree. The hook reads it and so does `scripts/check_attribution.py`,
+which judges pull-request titles, bodies and every commit in a range — one list, two
+readers, so the surfaces cannot disagree. It was derived from `git log --all` over
+this estate's own repositories and never from their upstream forks, where a trailer
+belongs to another project's history; the table below is the same list spelled out
+for a reader, and a test refuses a tree where it and the file disagree.
+
+<!-- allowlist:start -->
+| identity | what it is |
+| --- | --- |
+| `capy-ai[bot]` | the agent that works in these repositories |
+| `renovate[bot]`, `renovate-bot`, `Renovate CI` | the shared dependency-update automation |
+| `dependabot[bot]`, `dependabot-preview[bot]` | GitHub's dependency updates |
+| `github-actions[bot]`, `github-actions` | GitHub's own automation |
+| `pre-commit-ci[bot]`, `codecov[bot]`, `sonarcloud[bot]`, `step-security-bot` | the CI services this estate runs |
+| `alvit`, `4alvit` | the maintainer |
+| `Toolkit pin render`, `4alvit (toolkit pin render)` | the pin waves, signing with his account |
+
+Addresses accepted by themselves, because a bot's display name varies by
+installation: `230910855+capy-ai[bot]@users.noreply.github.com`,
+`29139614+renovate[bot]@users.noreply.github.com`,
+`49699333+dependabot[bot]@users.noreply.github.com`,
+`41898282+github-actions[bot]@users.noreply.github.com`,
+`272257197+4alvit@users.noreply.github.com`, `4alvit@users.noreply.github.com`,
+`alvit.work+4alvit@gmail.com`.
+<!-- allowlist:end -->
+
+To add an identity, derive it from history the same way — `git log --all` in the
+estate's own repositories, never from a fork — and add it to
+`templates/attribution-allowlist.txt` in the toolkit; the render delivers it, and
+this table follows in the same commit because the test compares them. Trailer keys
+are the same set on every surface: `co-authored-by`, `co-authored`,
+`co-developed-by` and `co-developed` are judged against the allowlist;
+`generated-by`, `generated-with`, `assisted-by`, `authored-by`, `written-by`,
+`created-by` and `tool-authored-by` are refused outright. `Signed-off-by` is not
+judged at all — it certifies provenance, not authorship.
+
 Comment lines are ignored, so a commit body that *discusses* those trailers is not
-refused — a refusal over prose would block the commit that removes one.
+refused — a refusal over prose would block the commit that removes one. A commit
+whose co-author is allowed passes: Capy's own commits on a machine that appends a
+`Co-authored-by: capy-ai[bot]` trailer go through, which is the intended state, and
+`templates/commit-msg.sh` says so in the installer's own output.
 
 ## What `pre-commit` runs, in the order CI rejects it
 
