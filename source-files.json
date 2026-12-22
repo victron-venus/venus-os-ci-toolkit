@@ -719,6 +719,7 @@
   "tests/test_runner_qualification.py",
   "tests/test_runner_scan_policy.py",
   "tests/test_runner_selection.py",
+  "tests/test_runner_selection_contract.py",
   "tests/test_runner_smoke.py",
   "tests/test_runner_tiers.py",
   "tests/test_sandbox_docker.py",

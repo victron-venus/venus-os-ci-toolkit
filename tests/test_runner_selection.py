@@ -15,7 +15,14 @@ HARDEN_RUNNER = "step-security/harden-runner@" + next(
     if pin["packageName"] == "step-security/harden-runner"
 )
 sys.path.insert(0, str(ROOT / "scripts"))
-from runner_selection import ACTIVE_WORKFLOWS, render_consumer, render_workflows, runner_labels  # noqa: E402 - Import the source scripts after adding their directory.
+from runner_selection import (  # noqa: E402 - Import the source scripts after adding their directory.
+    ACTIVE_WORKFLOWS,
+    CONDITIONAL_SELECTIONS,
+    render_consumer,
+    render_workflows,
+    runner_labels,
+    selection_key,
+)
 
 
 class RunnerSelectionTests(unittest.TestCase):
@@ -170,6 +177,11 @@ console.log(JSON.stringify(evaluate(p.runner)));
                 runner = job.get("runs-on")
                 if not isinstance(runner, str) or not runner.startswith("${{ fromJSON("):
                     continue
+                if selection_key(runner) in CONDITIONAL_SELECTIONS:
+                    # A rung is read only after its own `if:` nominated that tier,
+                    # so an unset rung variable is a stood-down job, not an empty
+                    # selection. `test_a_rung_names_only_its_own_tier` holds them.
+                    continue
                 expression = runner.removeprefix("${{ ").removesuffix(" }}")[len("fromJSON("):-1]
                 for variables, event, options in combinations:
                     github = {
@@ -195,6 +207,10 @@ console.log(JSON.stringify(evaluate(p.runner)));
 
     def test_shared_workflows_and_nested_classifier_use_canonical_routing(self):
         for path, expected in render_workflows().items():
+            if path.name not in ACTIVE_WORKFLOWS:
+                # A lane carries its own declaration, asserted job by job in
+                # tests/test_runner_selection_contract.py.
+                continue
             self.assertEqual(path.read_text(), expected, path.name)
             workflow = yaml.load(expected, Loader=yaml.BaseLoader)
             for job in workflow["jobs"].values():
