@@ -14,9 +14,10 @@ import tempfile
 from pathlib import Path
 
 if __package__:
-    from . import source_revision
+    from . import check_docs, source_revision
     from .release_version_adapter import checked_version
 else:
+    import check_docs
     import source_revision
     from release_version_adapter import checked_version
 
@@ -54,8 +55,41 @@ def source_path(root, name):
     return path
 
 
+def shipped_links(root, names):
+    """Every relative link out of a shipped document names a shipped file.
+
+    The archive carries exactly what `source-files.json` names, so a document
+    that links a file by relative path promises the package a file it may not
+    contain: `docs/README.md` linked `docs/RELEASE_SET.md` and the archive's own
+    documentation check failed inside the extracted package, on the default
+    branch, after the pull request that added the document was already green.
+    An absolute link is the declared exception, and it is how a document is kept
+    out of the package on purpose (`docs/rc-fuzzing-results.md`), so only a
+    relative link is a promise to this archive. A link that resolves nowhere is
+    the documentation link check's finding, not this one, and a link the
+    extractor skips (a rendered template, a code span) is not a link.
+    """
+    shipped = set(names)
+    resolve = check_docs.link_resolver(root)
+    errors = []
+    for name in names:
+        if not name.endswith(".md"):
+            continue
+        path = root / name
+        for link in check_docs.declared_links(root, path):
+            target = resolve(path, link)
+            if target is None or not check_docs.regular_document(root, target):
+                continue
+            relative = target.resolve().relative_to(root.resolve()).as_posix()
+            if relative not in shipped:
+                errors.append(
+                    f"{name}: link {link} names {relative}, which source-files.json "
+                    "does not ship")
+    return errors
+
+
 def inventory(root):
-    """Require unique, explicit regular-file paths with no symlink components."""
+    """Require unique, explicit regular-file paths whose links it also ships."""
     names = json.loads((root / "source-files.json").read_text())
     if not isinstance(names, list) or not names or any(not isinstance(n, str) for n in names):
         raise ValueError("Source inventory must be a nonempty path array")
@@ -69,6 +103,11 @@ def inventory(root):
         total += path.stat().st_size
     if total > MAX_TOTAL:
         raise ValueError("Source inventory exceeds size limit")
+    unreachable = shipped_links(root, names)
+    if unreachable:
+        raise ValueError(
+            "A shipped document links a file this inventory does not ship: "
+            + "; ".join(unreachable))
     return names
 
 

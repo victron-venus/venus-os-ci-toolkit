@@ -337,5 +337,82 @@ class ToolkitSourceTests(unittest.TestCase):
                     toolkit_source.extract_verified(self.root, target, self.root / mutation)
 
 
+
+class SourceInventoryLinkTests(unittest.TestCase):
+    """A shipped document must ship the files it links by relative path.
+
+    The archive carries exactly `source-files.json`, so a relative link out of a
+    shipped document is a promise the inventory has to keep. `docs/README.md`
+    linked `docs/RELEASE_SET.md` without the entry that ships it, and the
+    archive's own documentation check failed on the default branch instead.
+    """
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "docs").mkdir()
+
+    def manifest(self, *names):
+        (self.root / "source-files.json").write_text(json.dumps(sorted(names)))
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_a_shipped_document_must_ship_what_it_links_relatively(self):
+        self.write("docs/README.md", "# Index\n\n| [Register](RELEASE_SET.md) |\n")
+        self.write("docs/RELEASE_SET.md", "# Release set\n")
+        self.manifest("docs/README.md")
+        with self.assertRaisesRegex(
+            ValueError, r"docs/README\.md: link RELEASE_SET\.md names docs/RELEASE_SET\.md"
+        ):
+            toolkit_source.inventory(self.root)
+
+    def test_a_shipped_document_may_keep_a_file_out_of_the_package_absolutely(self):
+        """An absolute link is the declared exception, and how a document stays out."""
+        self.write(
+            "docs/README.md",
+            "# Index\n\n| [Snapshot](https://github.com/o/r/blob/main/docs/results.md) |\n",
+        )
+        self.write("docs/results.md", "# Kept outside the package\n")
+        self.manifest("docs/README.md")
+        self.assertEqual(toolkit_source.inventory(self.root), ["docs/README.md"])
+
+    def test_the_release_set_that_landed_without_its_entry_is_refused(self):
+        """One bad row among shipped rows, which is how #939 happened."""
+        rows = "".join(
+            f"| [Shipped {index}](SHIPPED_{index}.md) |\n" for index in range(3)
+        )
+        self.write("docs/README.md", "# Index\n\n| | |\n|---|---|\n" + rows
+                   + "| [The release set](RELEASE_SET.md) | |\n")
+        for index in range(3):
+            self.write(f"docs/SHIPPED_{index}.md", f"# Shipped {index}\n")
+        self.write("docs/RELEASE_SET.md", "# Release set\n")
+        shipped = ["docs/README.md", *(f"docs/SHIPPED_{index}.md" for index in range(3))]
+        self.manifest(*shipped)
+        unreachable = toolkit_source.shipped_links(self.root, shipped)
+        self.assertEqual(len(unreachable), 1, unreachable)
+        self.assertIn("RELEASE_SET.md", unreachable[0])
+        with self.assertRaisesRegex(ValueError, "docs/README.md: link RELEASE_SET.md"):
+            toolkit_source.inventory(self.root)
+
+    def test_a_link_that_resolves_nowhere_is_the_link_checks_finding(self):
+        """A missing target is a broken link, not a promise this archive can keep."""
+        self.write("docs/README.md", "# Index\n\n[Gone](ABSENT.md)\n")
+        self.manifest("docs/README.md")
+        self.assertEqual(toolkit_source.inventory(self.root), ["docs/README.md"])
+
+    def test_the_shipped_documents_are_all_reachable_by_relative_links(self):
+        """The real inventory: no shipped document may promise an unshipped file."""
+        root = Path(__file__).resolve().parents[1]
+        names = toolkit_source.inventory(root)
+        self.assertEqual(toolkit_source.shipped_links(root, names), [])
+        # Not vacuous: the index alone declares the rows this rule walks.
+        self.assertGreater(
+            len(toolkit_source.check_docs.declared_links(root, root / "docs/README.md")), 10)
+
+
 if __name__ == "__main__":
     unittest.main()

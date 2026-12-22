@@ -503,18 +503,28 @@ def immutable_self_links(root: Path, documents: dict[Path, str]) -> dict[str, Pa
         return {}
 
 
+def declared_links(root: Path, path: Path) -> list[str]:
+    """Every repository link one document declares, as the link check reads them.
+
+    One extraction, because a second rule about these links must not drift from
+    the one that checks them: a link inside a code span is an example, a link in
+    a rendered template resolves in the consumer, and a rustdoc intra-doc link is
+    not a repository path. Whoever asks about a document's links asks here.
+    """
+    if path.suffix != '.md' or not path.is_file():
+        return []
+    if (TEMPLATE_DIRS | VENDOR_DIRS) & set(path.relative_to(root).parts[:-1]):
+        return []
+    body = linkable(path.read_text(encoding='utf-8'))
+    return [link for link in LINK.findall(body) + HTML_HREF.findall(body)
+            if not RUSTDOC_LINK.match(link)]
+
+
 def check_links(root: Path, files: list[Path]) -> list[str]:
     errors: list[str] = []
     resolve = link_resolver(root)
     for path in files:
-        if path.suffix != '.md' or not path.is_file():
-            continue
-        if (TEMPLATE_DIRS | VENDOR_DIRS) & set(path.relative_to(root).parts[:-1]):
-            continue
-        body = linkable(path.read_text(encoding='utf-8'))
-        targets = [link for link in LINK.findall(body) + HTML_HREF.findall(body)
-                   if not RUSTDOC_LINK.match(link)]
-        for link in targets:
+        for link in declared_links(root, path):
             target = resolve(path, link)
             if target is not None and (not inside(root, target) or not target.exists()):
                 errors.append(f'{path.relative_to(root)}: broken link {link}')
