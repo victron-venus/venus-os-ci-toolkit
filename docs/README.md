@@ -63,6 +63,7 @@ control plane and release process that make up the CI toolkit.
 | Document | Description |
 | --- | --- |
 | [Application release operations](APPLICATION_RELEASES.md) | Runbook for public repositories with a `.release-policy.json`. |
+| [Release detail: 0.1.20](changelog-details/0.1.20.md) | Long-form record behind the 0.1.20 release notes: measurements, rejected designs and the tests that hold each decision. |
 | [Fleet rollout: gated CI and release channels](FLEET_ROLLOUT.md) | Shared rollout procedure for CI gates and channels. |
 | [Closed builds in the public release workflow](closed-builds.md) | Opt-in local worker for a reviewed closed build. |
 | [Verify a signed release](release-signatures.md) | Signature verification for repositories that enable release signing. |
