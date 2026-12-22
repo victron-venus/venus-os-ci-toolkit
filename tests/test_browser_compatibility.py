@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -1691,6 +1692,32 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
             self.assertNotIn("continue-on-error", step)
         self.assertEqual(WORKFLOW["jobs"]["browser"]["timeout-minutes"], "35")
 
+    def assert_native_install_gate(self, condition):
+        """Assert what the install gate means, not one spelling of it.
+
+        The gate has to keep two facts: the native packages stay behind the
+        `native-dependencies` input, so a caller that does not opt in never installs
+        them, and they stay Linux-only. Any further term is evaluated as met, so
+        adding a condition to the same gate is not a red — pinning the literal
+        expression made a second copy of the contract that went stale in #954.
+        """
+        self.assertIn("inputs.native-dependencies", condition)
+        self.assertIn("runner.os == 'Linux'", condition)
+
+        def runs(native, linux):
+            expression = condition.replace("inputs.native-dependencies", repr(native))
+            expression = expression.replace("runner.os == 'Linux'", repr(linux))
+            expression = re.sub(r"vars\.[A-Za-z0-9_]+", "''", expression)
+            expression = expression.replace("&&", " and ").replace("||", " or ")
+            expression = re.sub(r"!(?!=)", " not ", expression)
+            # Repository-owned workflow constant; no caller-supplied source.
+            # pylint: disable-next=eval-used
+            return bool(eval(expression, {"__builtins__": {}}))
+
+        self.assertFalse(runs(native=False, linux=True))
+        self.assertFalse(runs(native=True, linux=False))
+        self.assertTrue(runs(native=True, linux=True))
+
     def test_python_ci_does_not_force_the_browser_mirror_workaround(self):
         workflow = yaml.load(
             (ROOT / ".github/workflows/python-ci.yml").read_text(),
@@ -1701,8 +1728,8 @@ class HostedUbuntuMirrorTests(unittest.TestCase):
         self.assertEqual(matches, [])
         install = next(step for step in steps
                        if step.get("name") == "Install system dependencies")
-        self.assertEqual(install["if"], "runner.os == 'Linux'")
         self.assertNotIn("continue-on-error", install)
+        self.assert_native_install_gate(install["if"])
 
 
 if __name__ == "__main__":
