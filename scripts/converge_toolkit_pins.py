@@ -60,12 +60,9 @@ API = "https://api.github.com"
 TOOLKIT_ROOT = Path(__file__).resolve().parents[1]
 TOOLKIT = install_release.TOOLKIT_REPOSITORY
 ACCOUNTS = ("4alvit", "ha-homelab", "victron-venus", "open-ott-play")
-# The one repository this wave must never touch: the owner's own working tree,
-# deliberately one revision behind. Named, so its absence from every run is a
-# decision the report states rather than a silence.
-HELD = {
-    "open-ott-play/ottplay-lg": "the owner's working tree, deliberately one revision behind",
-}
+# Repositories this wave must never touch, named with the reason so an absence
+# from the report is a stated decision rather than a silence.
+HELD = {}
 ROSTER = "renovate-repositories.json"
 WORKFLOWS = install_release.WORKFLOWS
 POLICY = install_release.POLICY_FILE
