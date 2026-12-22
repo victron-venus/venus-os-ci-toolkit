@@ -290,6 +290,63 @@ class RetargetTests(unittest.TestCase):
             converge.retarget(tree.root, TARGET, {OLD})
             self.assertIn(TARGET, tree.read("scripts/pins.py"))
 
+    def test_a_retargeted_pin_moves_its_version_comment_with_it(self):
+        """The comment beside a pin is read by a machine, so it names the new revision.
+
+        Substituting the SHA alone left `# v0.1.20-beta.187` beside a newer commit:
+        a comment claiming a release the pin is not, which is `#957`'s branch defect
+        arriving one wave later with a version instead.
+        """
+        caller = ("jobs:\n  approve:\n    uses: victron-venus/venus-os-ci-toolkit/"
+                  ".github/workflows/auto-approve-reusable.yml@" + OLD
+                  + "  # v0.1.19\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", caller)
+            converge.retarget(tree.root, TARGET, {OLD})
+            text = tree.read(".github/workflows/ci.yml")
+            self.assertIn("@" + TARGET + "  # v" + converge.source_revision.version_string(
+                converge.TOOLKIT_ROOT), text)
+            self.assertNotIn("v0.1.19", text)
+
+    def test_a_retargeted_pin_names_the_release_its_target_is_tagged_with(self):
+        tagged = subprocess.run(
+            ["git", "-C", str(converge.TOOLKIT_ROOT), "rev-parse", "v0.1.20-beta.187^{commit}"],
+            capture_output=True, text=True, check=False)
+        if tagged.returncode != 0:
+            self.skipTest("this checkout does not carry the v0.1.20-beta.187 tag")
+        release = tagged.stdout.strip()
+        caller = ("jobs:\n  approve:\n    uses: victron-venus/venus-os-ci-toolkit/"
+                  ".github/workflows/auto-approve-reusable.yml@" + OLD + " # v0.1.20\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", caller)
+            converge.retarget(tree.root, release, {OLD})
+            self.assertIn("@" + release + " # v0.1.20-beta.187",
+                          tree.read(".github/workflows/ci.yml"))
+
+    def test_a_pin_comment_that_cannot_be_derived_refuses_the_line_by_name(self):
+        """A refusal at wave time is visible; a plausible comment is not."""
+        caller = ("jobs:\n  approve:\n    uses: victron-venus/venus-os-ci-toolkit/"
+                  ".github/workflows/auto-approve-reusable.yml@" + OLD + "  # v0.1.19\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", caller)
+            with patch.object(converge.source_revision, "comment", return_value=None):
+                with self.assertRaisesRegex(ValueError, r"\.github/workflows/ci\.yml: a pin"
+                                            r" at line 3 carries a version comment"):
+                    converge.retarget(tree.root, TARGET, {OLD})
+            self.assertEqual(tree.read(".github/workflows/ci.yml"), caller)
+
+    def test_a_pin_with_no_comment_is_not_given_one(self):
+        """The pass moves what a tree states; it does not invent a comment for it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/ci.yml", CALLER)
+            converge.retarget(tree.root, TARGET, {OLD})
+            self.assertEqual(tree.read(".github/workflows/ci.yml"),
+                             CALLER.replace(OLD, TARGET))
+
 
 class PinnedDigestTableTests(unittest.TestCase):
     """A table records bytes, so a pin moves through it by being derived again.
