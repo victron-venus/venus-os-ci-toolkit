@@ -11,8 +11,9 @@ it, `--check` refuses a workflow that does not match its declaration, and
 
 That is what keeps the ladder in one place. A template copied into a workflow is
 a second copy of the contract, and a second copy goes stale in silence: the
-`esp-web-installer` jobs still carried the pre-`#892` chain, which names a
-hosted label instead of reading the allowance. `tests/test_runner_selection_contract.py`
+`esp-web-installer` jobs carried the pre-`#892` chain, which names a hosted label
+instead of reading the allowance, until they were rendered from the `release`
+profile. `tests/test_runner_selection_contract.py`
 is the guard — it reads the workflow tree rather than a list of names, so a
 workflow added tomorrow is covered the moment it carries an expression.
 """
@@ -260,9 +261,12 @@ def automation_pin_selection():
     This is not `runner_labels("automation")`. It reads no repository pool and no
     allowance, so in a private repository it never takes `CI_RUNNER_LABELS` and it
     spends hosted minutes when the allowance is spent. It is declared, not
-    reproduced, so that the four workflows carrying it stop being copies that can
-    drift from each other; whether they should take the automation profile instead
-    is a behaviour change and is recorded rather than taken here.
+    reproduced, so that the workflows still carrying it — the behind-head updater
+    and the version bump — stop being copies that can drift from each other.
+    Whether those two should take the automation profile instead is a behaviour
+    change and is recorded rather than taken here: both must run whatever the
+    allowance says, so a refusal label there may cost more than the minutes it
+    saves.
     """
     return ("${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || "
             "vars.CI_RUNNER_AUTOMATION_LABELS || '%s') }}" % json.dumps(runner_tiers.DEFAULT))
@@ -317,27 +321,6 @@ def preflight_lane_selection():
 def ladder_rung_selection(tier):
     """One rung of the ladder, selected by the labels that tier's runner carries."""
     return "${{ fromJSON(vars.CI_RUNNER_%s_LABELS) }}" % tier.upper()
-
-
-def release_probe_selection():
-    """The chain the ESP installer carried before `#892`, declared where it can be seen.
-
-    It is kept byte for byte rather than quietly replaced: it names
-    `["ubuntu-latest"]` as its terminal, so a private repository whose allowance is
-    spent bills hosted minutes instead of reading `hosted-budget-exhausted`, and its
-    refusal term reports `private-runner-not-configured` for a private repository
-    that has no pool at all. Adopting `runner_labels("release")` here is a
-    behaviour change on the billing path and belongs to the operator.
-    """
-    default_branch = DEFAULT_BRANCH_EVENT
-    return ("${{ fromJSON((" + default_branch + " && (vars.CI_RUNNER_PIN_RELEASE != '' "
-            "&& vars.CI_RUNNER_PIN_RELEASE)) || (" + default_branch + " && "
-            "(vars.CI_RUNNER_RELEASE_LABELS != '' && vars.CI_RUNNER_RELEASE_LABELS)) || ("
-            + default_branch + " && (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS)) "
-            "|| (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS) || "
-            "(github.event.repository.private == true && (vars.CI_RUNNER_LABELS == '' && "
-            "'[\"private-runner-not-configured\"]' || '[\"untrusted-event-refused\"]')) || "
-            "'[\"ubuntu-latest\"]') }}")
 
 
 def runner_labels(profile="ci", *, explicit_input=None, scalar=False, browser_matrix=False,
@@ -535,7 +518,6 @@ SELECTIONS = {
     "preflight-lane": preflight_lane_selection(),
     "pool-refusal": pool_refusal_selection(),
     "closer": closer_selection(),
-    "release-probe": release_probe_selection(),
 }
 # Each rung names the tier it stands for, in the order the ladder tries them. The
 # declaration is per tier so a rung cannot read another tier's variable, and a
@@ -559,9 +541,9 @@ LANE_SELECTIONS = {
     "behind-head-updater.yml": {"update": "automation-pin"},
     "docs-check.yml": {"docs": "ci"},
     "cache-prune.yml": {"prune": "control-lane"},
-    "esp-web-installer.yml": {"build": "release-probe", "deploy": "release-probe"},
+    "esp-web-installer.yml": {"build": "release", "deploy": "release"},
     "post-release-version-bump.yml": {"bump": "automation-pin"},
-    "red-audit.yml": {"audit": "automation-pin"},
+    "red-audit.yml": {"audit": "automation"},
     "runner-budget.yml": {"reach": "budget-lane", "measure": "budget-lane",
                           "reset": "budget-lane"},
     "runner-ladder.yml": {"ladder-blacksmith": "rung-blacksmith",
@@ -575,7 +557,7 @@ LANE_SELECTIONS = {
                           "ladder-ubicloud": "rung-ubicloud"},
     "stuck-queue-closer.yml": {"closer": "closer"},
     "toolkit-drift.yml": {"release-distribution": "control-lane"},
-    "toolkit-pin-converge.yml": {"converge": "automation-pin", "summary": "automation-pin"},
+    "toolkit-pin-converge.yml": {"converge": "automation", "summary": "automation"},
 }
 
 # An expression that only forwards a caller's own choice is plumbing, not a
