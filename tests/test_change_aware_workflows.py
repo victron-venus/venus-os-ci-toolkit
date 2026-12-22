@@ -461,7 +461,9 @@ class GeneratedGateExecution(unittest.TestCase):
 
     def results(self, full=False):
         """Build the complete expected job inventory for full or docs-only CI."""
-        always = {"scope", "check-1", "workflow-contracts"}
+        # The no-attribution check runs on a documentation-only change too: a
+        # quoted trailer is only told apart from a written one by reading the body.
+        always = {"scope", "attribution", "check-1", "workflow-contracts"}
         values = {
             name: {
                 "result": "success" if full or name in always else "skipped",
@@ -1123,7 +1125,13 @@ class ToolkitValidationPolicy(unittest.TestCase):
 
     def results(self, full=False):
         """Model the expected real toolkit jobs for one scope decision."""
-        always = {"scope", "workflow-contracts", self.codeql, self.security_job()}
+        always = {
+            "scope",
+            "attribution",
+            "workflow-contracts",
+            self.codeql,
+            self.security_job(),
+        }
         values = {
             name: {"result": "success" if full or name in always else "skipped"}
             for name in self.jobs

@@ -120,6 +120,7 @@ jobs:
             "scripts/change_scope.py", "scripts/workflow_contracts.py",
             ".github/requirements-workflow-contracts.txt",
             ".github/workflow-tests/test_workflow_yaml_contracts.py",
+            "scripts/check_attribution.py",
         })
         result = self.cli("--coverage-only")
         self.assertEqual(result.returncode, 0, result.stderr)
