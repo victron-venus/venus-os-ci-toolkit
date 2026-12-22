@@ -110,6 +110,14 @@ being dropped silently by GitHub. Omit the field to keep callers input-free.
 
 ### Central Codecov publication
 
+`coverage-upload.yml` is the only publication path. The producers export a report
+artifact and upload nothing themselves: `python-ci.yml` and `go-ci.yml` carried an
+inline `codecov/codecov-action` step until 22 December 2026, which no private
+consumer could authenticate (a reusable workflow receives no `CODECOV_TOKEN`) and
+which `continue-on-error` made silent, so two paths appeared to exist and only one
+did. An empty `coverage-artifact-name` now collects the report and emits a
+`::warning::` naming this section instead of uploading.
+
 Use the [coverage policy](COVERAGE.md) to connect an existing report to the shared
 `coverage-upload.yml`. `install_release.py --coverage-only` exports the report and adds the upload
 caller to Quality gate. Only that caller receives OIDC; test validators need no
@@ -328,12 +336,12 @@ keeps the existing all-extras behavior. Use a comma-separated list of existing
 extra names to limit optional integrations, or an empty string for none. See
 [locked dependency and build-backend setup](../README.md#validation).
 
-Pytest and its minimum coverage threshold remain mandatory. Codecov publication
-is optional at the upload step only. The uploader itself uses
-`fail_ci_if_error: true` so failed signature or checksum validation stops it
-before the downloaded CLI can run; `continue-on-error: true` preserves
-the existing optional publication policy. A green CI job does not by itself
-prove that the report reached Codecov; inspect the upload step outcome.
+Pytest and its minimum coverage threshold remain mandatory. This workflow
+publishes nothing: it exports the report as an artifact when
+`coverage-artifact-name` is set, and `coverage-upload.yml` is the only path that
+reaches Codecov, under OIDC, with `fail_ci_if_error: true` on both of its lanes. A
+green CI job does not by itself prove that the report reached Codecov; inspect the
+publication outcome the uploader records.
 
 | Input | Type | Default | Required |
 |---|---|---|---|
@@ -348,10 +356,11 @@ prove that the report reached Codecov; inspect the upload step outcome.
 | `run-tests` | boolean | `true` | No |
 | `test-args` | string | `''` | No |
 | `coverage-threshold` | number | `80` | No |
-| `coverage-artifact-name` | string | `''` (legacy inline upload) | No |
+| `coverage-artifact-name` | string | `''` (warns; exports nothing) | No |
 
-No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC;
-`GITHUB_TOKEN` and `BOT_PAT` are not Codecov upload tokens.
+No Codecov secret is forwarded and this workflow publishes nothing. Publication
+is `coverage-upload.yml` alone, authenticated by GitHub OIDC; `GITHUB_TOKEN` and
+`BOT_PAT` are not Codecov upload tokens.
 
 #### `go-ci.yml`
 
@@ -369,9 +378,10 @@ version 2 configuration; the default preserves version 1 configurations.
 | `run-vulncheck` | boolean | `true` | No |
 | `test-args` | string | `'-race -coverprofile=coverage.out -covermode=atomic'` | No |
 | `coverage-threshold` | number | `70` | No |
-| `coverage-artifact-name` | string | `''` (legacy inline upload) | No |
+| `coverage-artifact-name` | string | `''` (warns; exports nothing) | No |
 
-No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC.
+No Codecov secret is forwarded and this workflow publishes nothing; publication
+is `coverage-upload.yml` alone, authenticated by GitHub OIDC.
 
 #### `rust-ci.yml`
 

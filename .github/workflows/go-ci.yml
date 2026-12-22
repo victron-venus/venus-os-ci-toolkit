@@ -116,12 +116,11 @@ jobs:
             exit 1
           fi
 
-      - name: Upload coverage
+      - name: Report unexported coverage
         if: ${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: ./coverage.out
-          fail_ci_if_error: false
+        shell: bash
+        run: |
+          echo "::warning::coverage.out was collected and not exported: coverage-artifact-name is empty. Set it here and call the toolkit's coverage-upload.yml, which is the only publication path (docs/CONSUMER_GUIDE.md, Workflow Inputs Reference)."
 
       - name: Export coverage report
         if: ${{ inputs.run-tests && inputs.coverage-artifact-name != '' }}

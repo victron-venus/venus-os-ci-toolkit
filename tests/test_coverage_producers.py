@@ -14,7 +14,7 @@ SCOPE = (
     "needs.change-scope.outputs.reason != 'documentation-only' }}"
 )
 EXPORT = "${{ inputs.run-tests && inputs.coverage-artifact-name != '' }}"
-LEGACY = "${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}"
+UNEXPORTED = "${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}"
 
 
 def workflow(name):
@@ -47,10 +47,10 @@ class CoverageProducerTests(unittest.TestCase):
         self.assertEqual(job["needs"], "change-scope")
         self.assertNotIn("continue-on-error", job)
         export = step(job, "Export coverage report")
-        legacy = step(job, "Upload coverage")
+        unexported = step(job, "Report unexported coverage")
         tests = step(job, "Run Tests")
         self.assertEqual(export["if"], EXPORT)
-        self.assertEqual(legacy["if"], LEGACY)
+        self.assertEqual(unexported["if"], UNEXPORTED)
         self.assertEqual(tests["if"], "inputs.run-tests")
         self.assertNotIn("continue-on-error", tests)
         self.assertNotIn("continue-on-error", export)
@@ -67,27 +67,27 @@ class CoverageProducerTests(unittest.TestCase):
             },
         )
         self.assertLess(job["steps"].index(tests), job["steps"].index(export))
-        return job, export, legacy
+        return job, export, unexported
 
     def test_both_producers_export_existing_attempt_bound_reports(self):
         for name, report in WORKFLOWS.items():
             with self.subTest(workflow=name):
                 self.assert_export_contract(workflow(name), report)
 
-    def test_empty_input_retains_legacy_upload_behavior_without_oidc(self):
+    def test_empty_input_names_the_canonical_path_and_publishes_nothing(self):
+        """One publication path: an unset artifact name warns instead of uploading."""
         for name, report in WORKFLOWS.items():
             with self.subTest(workflow=name):
                 data = workflow(name)
-                _, _, legacy = self.assert_export_contract(data, report)
-                self.assertEqual(legacy["with"]["files"], "./" + report)
-                if name == "python-ci.yml":
-                    self.assertEqual(legacy["continue-on-error"], "true")
-                    self.assertEqual(legacy["with"]["fail_ci_if_error"], "true")
-                else:
-                    self.assertNotIn("continue-on-error", legacy)
-                    self.assertEqual(legacy["with"]["fail_ci_if_error"], "false")
+                _, _, unexported = self.assert_export_contract(data, report)
+                self.assertNotIn("uses", unexported)
+                self.assertNotIn("continue-on-error", unexported)
+                self.assertIn("::warning::", unexported["run"])
+                self.assertIn("coverage-upload.yml", unexported["run"])
+                self.assertIn(report, unexported["run"])
                 self.assertNotIn("id-token", json.dumps(data))
                 self.assertNotIn("use_oidc", json.dumps(data))
+                self.assertNotIn("codecov", json.dumps(data).lower())
 
     def test_no_duplicate_test_execution_and_original_thresholds_remain(self):
         python = workflow("python-ci.yml")
