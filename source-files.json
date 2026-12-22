@@ -595,6 +595,7 @@
   "tests/test_coverage_policy.py",
   "tests/test_coverage_producers.py",
   "tests/test_coverage_reports.py",
+  "tests/test_default_branch_validation.py",
   "tests/test_delivery_signing.py",
   "tests/test_docs_workflow.py",
   "tests/test_entry_resolve.py",

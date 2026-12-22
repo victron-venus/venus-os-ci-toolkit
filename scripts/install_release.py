@@ -1769,6 +1769,17 @@ def publication_token_env(policy):
     }
 
 
+# The one clause that says when a release pipeline owes the validators. It is a
+# named value because the recorded-proof adapter rewrites this condition and a
+# restated copy of it silently stopped matching once, which turned every versioned
+# consumer's render into a refusal.
+RELEASE_CHECKS_DUE = (
+    "(needs.prepare.outputs.build == 'true' || "
+    "needs.prepare.outputs.status == 'version-required' || "
+    "github.event_name == 'push')"
+)
+
+
 def configure_fuzzing(workflow, policy):
     """Only public RC dispatches allocate a fuzz runner; release publication fails closed."""
     config = release_fuzz.configuration(policy)
@@ -1861,10 +1872,15 @@ def release(policy):
         f"github.repository == '{policy['repository']}' && "
         f"github.ref == 'refs/heads/{policy.get('default_branch', 'main')}'"
     )
+    # A push to the default branch is validated whether or not it is due to
+    # release. Preparation answers "is there a release to make", and a closed
+    # cycle answers no, which used to skip the validators outright: a merge that
+    # landed while a cycle was closed published no verdict on the tree it landed
+    # in, so `main` could read green with drift in it. Scope still decides what
+    # is owed, so a documentation-only push renders nothing.
     jobs["checks"]["if"] = (
         "${{ !cancelled() && ((needs.prepare.result == 'success' && "
-        "(needs.prepare.outputs.build == 'true' || "
-        "needs.prepare.outputs.status == 'version-required')) || "
+        + RELEASE_CHECKS_DUE + ") || "
         "(needs.prepare.result == 'failure' && " + checks_trusted + ")) }}"
     )
     jobs["build"]["if"] = build_condition
@@ -1935,6 +1951,7 @@ def release(policy):
             upload=UPLOAD,
             checkout=CHECKOUT,
             token=GITHUB_TOKEN,
+            due=RELEASE_CHECKS_DUE,
         )
     return workflow
 
@@ -4077,9 +4094,18 @@ def standalone_drift_workflow(source: str, policy: dict) -> str:
     A hosted consumer's gate is `workflow_call` only, called by the quality gate
     the same render writes. `self-hosted` mode renders neither that gate nor a
     caller, so the check arrives with the triggers a declared validator may have:
-    a pull request against the default branch and a manual run. Every job, step,
-    timeout, permission and the runner line stay canonical; only the triggers
-    differ, so the two variants can no longer disagree about the lane.
+    a pull request against the default branch, a push to it, and a manual run.
+    Every job, step, timeout, permission and the runner line stay canonical; only
+    the triggers differ, so the two variants can no longer disagree about the lane.
+
+    The push trigger is the whole point of a drift check and not a duplicate of
+    the pull-request one: "is this change acceptable" and "is what is on the
+    branch right now acceptable" are different questions, and a check that only
+    answers the first lets a default branch publish no verdict at all. A pin
+    render, a re-record, or a bot push can put a tree out of step with its own
+    record without any pull request in between, and `main` then reads green
+    because nothing asked. A `self-hosted` consumer has no gate and no release
+    pipeline to ask later, so the answer has to start here.
     """
     if STANDALONE_TRIGGER_SOURCE not in source:
         raise ValueError("The canonical drift workflow changed shape; update standalone_drift_workflow")
@@ -4089,6 +4115,8 @@ def standalone_drift_workflow(source: str, policy: dict) -> str:
     triggers = (
         "on:\n"
         "  pull_request:\n"
+        f"    branches: [{branch}]\n"
+        "  push:\n"
         f"    branches: [{branch}]\n"
         "  workflow_dispatch:\n"
     )
