@@ -145,10 +145,16 @@ is not in the repository: **channel activation has not been applied**.
 | --- | --- |
 | `4alvit/github-deploy-webhook` | run 50970736324 at `74b9edf3` — `Proven quality gate` and `build / package` succeeded, `stable` skipped |
 | `victron-venus/esphome-jbd-bms-mqtt` | run 50970753403 at `424be523` — `Proven quality gate` and `build / package` succeeded, `fuzz` and `stable` skipped |
-| `4alvit/travel-documents-ios` | first run 50975706815 at `f1d68598` failed on its tracked Xcode project and a committed `release-dist/`; fixed in that repository's `#111`, so its evidence run is the first green pipeline on `main` after it |
+| `4alvit/travel-documents-ios` | first run 50975706815 at `f1d68598` failed on its tracked Xcode project and a committed `release-dist/` (fixed in that repository's `#111`); run 51016936038 at `116cecd1` then passed `Proven quality gate` — the whole iOS suite, CodeQL, recovery, accessibility and iPad privacy — and its build leg never started: `build / Source and Simulator preview` is `cancelled` with `runner_name: ""` and `steps: 0`, a starved job, so the run's `failure` is the queue's and not the pipeline's |
 
 Each run stopped where activation has not been applied: they build, gate and
 retain artifacts, and publish nothing.
+
+A `cancelled` job is not always a verdict. `travel-documents-ios`'s build leg
+carries `runner_name: ""` and an empty step list, which is the signature of a job
+that never reached a runner — and a macOS leg in a pipeline has no ladder tier to
+fall over to, so a hosted-minute shortage parks it rather than failing it. Read
+those two fields before reading the run's conclusion.
 
 **The state that blocks them, exactly.** `RELEASE_CHANNELS_ENABLED` and the
 `release` environment for each repository are created by
