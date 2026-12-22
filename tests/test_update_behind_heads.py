@@ -15,6 +15,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -238,11 +239,13 @@ class RefusalTests(unittest.TestCase):
         self.assertIn("could not be read", report["refused"][0]["reason"])
 
     def test_the_held_repository_is_never_read_for_writing(self):
+        name = "open-ott-play/example-held"
         api = FakeApi(
-            repositories={"open-ott-play/ottplay-lg": {"default_branch": "main",
-                                                       "permissions": {"push": True}}},
-            pulls={"open-ott-play/ottplay-lg": [pull_request()]})
-        report = updater.sweep(api, ("open-ott-play",), 10, False, 0.0)
+            repositories={name: {"default_branch": "main",
+                                 "permissions": {"push": True}}},
+            pulls={name: [pull_request()]})
+        with patch.dict(updater.HELD, {name: "held for this test"}):
+            report = updater.sweep(api, ("open-ott-play",), 10, False, 0.0)
         self.assertEqual(api.writes(), [])
         self.assertIn("held", report["refused"][0]["reason"])
 

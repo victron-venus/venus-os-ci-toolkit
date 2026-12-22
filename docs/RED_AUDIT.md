@@ -60,8 +60,6 @@ a fact about protection and it is not a pass.
   is the one error this pass must not make.
 * **A truncated listing.** A repository reporting 100 open pull requests on one branch is
   refused rather than called a sweep.
-* **The owner's held working tree** (`open-ott-play/ottplay-lg`). It is named in the
-  script and never read at all - not the rules, not the pull requests.
 
 ## What a word is, and is not
 
