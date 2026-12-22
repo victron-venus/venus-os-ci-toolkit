@@ -1398,10 +1398,11 @@ def release_quality(policy, directory=None):
             "run": 'python3 scripts/release_validation.py select --channel "$RELEASE_CHANNEL"',
         },
     )
-    for name, job in jobs.items():
-        if name.startswith(("check-", "coverage-")):
-            previous = job.get("if", "${{ success() }}")[3:-3].strip()
-            job["if"] = "${{ inputs.channel != 'beta' && (" + previous + ") }}"
+    # Beta adds its own validators; it does not replace the tree's. A release
+    # that skipped the default checks could ship something the default branch
+    # would have refused, and a selected subset is a second copy of the gate's
+    # contract with no way to notice it went stale. A beta run is slower and
+    # stricter for it, deliberately.
     for index, filename in enumerate(beta):
         jobs[f"beta-check-{index}"] = {
             **validation_job(policy, directory, filename, set()),

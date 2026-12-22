@@ -46,6 +46,7 @@ Each entry is one line; the measurements, run ids and designs behind them are in
 
 ### Fixed
 
+- release: a channel profile adds validators, it does not replace them. `release-quality-gate.yml` no longer wraps the default `check-*`/`coverage-*` jobs in `inputs.channel != 'beta'`, `release_validation.expected_results` requires them on every channel, `validate_release_baseline` refuses a profile that alters one, and beta therefore proves at least what the mainline proves.
 - gate: a validator answers the branch, not only the change. A `release` pipeline runs its validators on every scoped-in push, not only when preparation found a release to cut, so a merge that lands while a cycle is closed publishes a verdict on the tree it landed in instead of nothing.
 - drift: a `self-hosted` consumer's rendered vendor drift check runs on a push to its default branch as well as on a pull request. That mode renders no gate and no release pipeline to ask the branch question later, so the check was the only place `main` could be answered and it never was. `tests/test_default_branch_validation.py` derives every rendered reporting workflow from what it does and asserts each one is reachable from a default-branch push.
 - converge: a file that names the digest table is not a digest table. The classifier is now the assignment at line start (`DIGEST_TABLE_ASSIGNMENT`), so the renderer's own module that names the map inside a string is moved by substitution while a file that assigns the map but whose block does not read is still refused by name.
