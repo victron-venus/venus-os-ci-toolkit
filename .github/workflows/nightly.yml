@@ -1,4 +1,4 @@
-# Retired publisher/dispatcher. Historical implementation: docs/legacy-workflows/nightly.yml.txt
+# Retired publisher/dispatcher. Historical implementation: docs/archive/legacy-workflows/nightly.yml.txt
 name: Retired legacy nightly
 'on':
   workflow_call:
