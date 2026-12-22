@@ -112,7 +112,8 @@ class RunnerLadderTests(unittest.TestCase):
         # matrix leg and per validation entry. A suffix lookup therefore binds
         # to whichever ladder the API lists first, so the gate must resolve its
         # own caller chain from its own job before it reads any tier.
-        for job in ("ladder-gate", "ladder-run-closer", *TIERS[1:]):
+        for job in ("ladder-gate", "ladder-run-closer",
+                    "ladder-self-hosted-admission", *TIERS[1:-1]):
             steps = self.workflow["jobs"][job]["steps"]
             script = "\n".join(step.get("run", "") for step in steps)
             envs = [step.get("env", {}) for step in steps if step.get("run")]
@@ -152,12 +153,26 @@ class RunnerLadderTests(unittest.TestCase):
         jobs = self.workflow["jobs"]
         self.assertIsNone(jobs["ladder-preflight"].get("needs"))
         self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-preflight"])
-        for tier in TIERS:
+        for tier in TIERS[:-1]:
             self.assertEqual(jobs[tier]["needs"], ["ladder-preflight"], tier)
-            self.assertNotIn("needs.ladder-", str(jobs[tier].get("if", "")).replace(
-                "needs.ladder-preflight.", "").replace("needs.ladder-preflight ", ""), tier)
+        # The private pool is the last resort: it waits for the admission job,
+        # which stands on the control lane and is bounded, never for a work tier
+        # that can stay queued forever.
+        self.assertEqual(jobs["ladder-self-hosted"]["needs"],
+                         ["ladder-preflight", "ladder-self-hosted-admission"])
+        self.assertEqual(jobs["ladder-self-hosted-admission"]["needs"],
+                         ["ladder-preflight"])
+        admission_runner = str(jobs["ladder-self-hosted-admission"]["runs-on"])
+        self.assertIn("CI_RUNNER_CONTROL_LABELS", admission_runner)
+        self.assertNotIn("CI_RUNNER_LABELS", admission_runner)
+        for tier in TIERS:
+            condition = str(jobs[tier].get("if", ""))
+            self.assertNotIn("needs.ladder-", condition.replace(
+                "needs.ladder-preflight.", "").replace("needs.ladder-preflight ", "").replace(
+                "needs.ladder-self-hosted-admission.", "").replace(
+                "needs.ladder-self-hosted-admission ", ""), tier)
         self.assertNotIn("needs.ladder-gate", str(jobs["ladder-gate"].get("if", "")))
-        for name in TIERS + ["ladder-gate"]:
+        for name in TIERS + ["ladder-gate", "ladder-self-hosted-admission"]:
             references = [other for other in TIERS
                           if other != name
                           and "needs.%s." % other in str(jobs[name].get("if", ""))]
@@ -303,9 +318,9 @@ class RunnerLadderTests(unittest.TestCase):
                                 "ladder-sengi"],
             "ladder-runcloud": ["ladder-github-hosted", "ladder-blacksmith",
                                 "ladder-sengi", "ladder-ubicloud"],
-            "ladder-self-hosted": ["ladder-github-hosted", "ladder-blacksmith",
-                                   "ladder-sengi", "ladder-ubicloud",
-                                   "ladder-runcloud"],
+            "ladder-self-hosted-admission": ["ladder-github-hosted", "ladder-blacksmith",
+                                             "ladder-sengi", "ladder-ubicloud",
+                                             "ladder-runcloud"],
         }
         for tier, ahead in expected.items():
             step = self._priority_step(tier)
@@ -314,6 +329,9 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertEqual(names, [TIER_NAMES[name] for name in ahead], tier)
         self.assertNotIn("priority", [step.get("id") for step in
                                       self.workflow["jobs"]["ladder-github-hosted"]["steps"]])
+        # Self-hosted no longer reads the tiers itself: the admission job does.
+        self.assertNotIn("priority", [step.get("id") for step in
+                                      self.workflow["jobs"]["ladder-self-hosted"]["steps"]])
 
     def test_each_tier_still_starts_when_the_tier_ahead_was_skipped(self):
         """A skipped `needs` job silently skips the job behind it.
@@ -350,11 +368,14 @@ class RunnerLadderTests(unittest.TestCase):
         tier that trusted `needs` would hang on a refused provider.
         """
         bodies = {}
-        for tier in TIERS[1:]:
+        for tier in [*TIERS[1:-1], "ladder-self-hosted-admission"]:
             step = self._priority_step(tier)
             env = step["env"]
             self.assertIn("AHEAD_NAMES", env, tier)
-            self.assertEqual(env["OWN_NAME"], TIER_NAMES[tier], tier)
+            expected_name = ("Runner ladder (self-hosted admission)"
+                             if tier == "ladder-self-hosted-admission"
+                             else TIER_NAMES[tier])
+            self.assertEqual(env["OWN_NAME"], expected_name, tier)
             self.assertEqual(env["JOB_CHECK_RUN_ID"], "${{ job.check_run_id }}", tier)
             self.assertEqual(env["WAIT_MINUTES"], "${{ inputs.hosted-priority-minutes }}", tier)
             self.assertEqual(env["QUEUE_GRACE_MINUTES"], "10", tier)
@@ -394,7 +415,7 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertIn('"${SUITE_OUTCOME:-skipped}" != success', recorder["run"], tier)
 
     def test_a_deferred_tier_runs_nothing_and_publishes_nothing(self):
-        for tier in TIERS[1:]:
+        for tier in TIERS[1:-1]:
             job = self.workflow["jobs"][tier]
             self.assertEqual(job["outputs"]["deferred"],
                              "${{ steps.priority.outputs.deferred }}", tier)
@@ -437,7 +458,7 @@ class RunnerLadderTests(unittest.TestCase):
         outcome and it is green; the gate names the tier that ran the suite, so
         this green is never read as a pass.
         """
-        for tier in TIERS[1:]:
+        for tier in TIERS[1:-1]:
             result = self._run_record_step(tier, "true", "")
             self.assertEqual(result.returncode, 0, (tier, result.stdout, result.stderr))
             self.assertIn("tier=%s outcome=deferred" % tier.replace("ladder-", ""),
@@ -572,11 +593,12 @@ class RunnerLadderTests(unittest.TestCase):
         """This is the hang the chain had: a refused provider must cost minutes.
 
         run.cloud refuses a job before its first step when its credit is spent,
-        and a refused job stays `queued` forever. With `needs` the tier behind it
-        never started; here it waits out the grace and runs the suite itself.
+        and a refused job stays `queued` forever. The self-hosted admission job
+        waits out the grace and then admits the private pool as the last resort.
         """
+        admission_name = "Runner ladder (self-hosted admission)"
         payload = {"jobs": [
-            {"name": "Lint / " + TIER_NAMES["ladder-self-hosted"], "status": "queued",
+            {"name": "Lint / " + admission_name, "status": "in_progress",
              "conclusion": None, "steps": [],
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
             {"name": "Lint / " + TIER_NAMES["ladder-github-hosted"], "status": "completed",
@@ -585,15 +607,37 @@ class RunnerLadderTests(unittest.TestCase):
              "conclusion": None, "steps": []},
         ]}
         result = self._run_embedded_script(
-            "ladder-self-hosted", "PY_PRIORITY", payload,
+            "ladder-self-hosted-admission", "PY_PRIORITY", payload,
             extra_env={"AHEAD_NAMES": "\n".join([TIER_NAMES["ladder-github-hosted"],
                                                  TIER_NAMES["ladder-runcloud"]]),
-                       "OWN_NAME": TIER_NAMES["ladder-self-hosted"],
+                       "OWN_NAME": admission_name,
                        "WAIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "0"})
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertEqual(result.outputs.get("deferred"), "false")
         self.assertIn("no runner picked up", result.stdout)
         self.assertIn(TIER_NAMES["ladder-runcloud"], result.stdout)
+
+    def test_the_admission_job_withholds_self_hosted_when_a_tier_ahead_passed(self):
+        """The broker must never create a private runner for a job hosted won."""
+        admission_name = "Runner ladder (self-hosted admission)"
+        payload = {"jobs": [
+            {"name": "Lint / " + admission_name, "status": "in_progress",
+             "conclusion": None, "steps": [],
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+            {"name": "Lint / " + TIER_NAMES["ladder-github-hosted"], "status": "completed",
+             "conclusion": "success",
+             "steps": [{"name": "Run suite (github-hosted)", "conclusion": "success",
+                        "started_at": "2026-12-14T00:00:00Z"}]},
+        ]}
+        result = self._run_embedded_script(
+            "ladder-self-hosted-admission", "PY_PRIORITY", payload,
+            extra_env={"AHEAD_NAMES": "\n".join([TIER_NAMES["ladder-github-hosted"],
+                                                 TIER_NAMES["ladder-runcloud"]]),
+                       "OWN_NAME": admission_name,
+                       "WAIT_MINUTES": "1", "QUEUE_GRACE_MINUTES": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertEqual(result.outputs.get("deferred"), "true")
+        self.assertIn("tier succeeded", result.stdout)
 
     def test_a_tier_takes_over_when_the_run_cannot_be_read(self):
         # The tier that holds the suite must never dead-end on an unreadable run.
@@ -1418,7 +1462,7 @@ class RunnerLadderTests(unittest.TestCase):
             # Every tier behind hosted stands down on its verdict, and a tier
             # that runs nothing scans nothing.
             scan_if = scans[0].get("if")
-            if tier == "ladder-github-hosted":
+            if tier in ("ladder-github-hosted", "ladder-self-hosted"):
                 self.assertEqual(scan_if, "inputs.trivy-scan", tier)
             else:
                 self.assertEqual(scan_if, "%s && inputs.trivy-scan" % INSTANT, tier)
