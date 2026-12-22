@@ -12,6 +12,34 @@ It then issues an ordinary protected merge with `--match-head-commit`, never
 Unknown, missing or denied capability metadata fails closed; verify repository
 visibility and token access to [merge settings](https://docs.github.com/en/rest/repos/repos#get-a-repository).
 
+## Three states, not two
+
+A conclusion is not always a verdict. `success`, `failure` and `skipped` keep their
+meaning, and a check that concluded `cancelled` - or a job that was queued, given no
+runner and closed with no step recorded - is a fourth thing: it evaluated nothing.
+Reading it as a pass is the same lie as skipping a test, so it can never make a head
+ready; reading it as a failure names a verdict the provider never published, so it is
+never reported as a failed check either.
+
+The gate handles it in three steps. It asks the owning run to run its failed jobs
+again, `gh run rerun --failed`, at most two attempts twenty seconds apart and never
+for this workflow's own job. A fresh attempt either reports - and the ordinary rules
+apply to it - or it is cancelled again. Then the gate stops waiting and reports a
+named blocker: which check, its run and attempt, the account that triggered it, how
+many seconds it lived, whether a runner was ever assigned, and that no verdict exists.
+A third-party check with no Actions run behind it is named at once, because there is
+nothing to re-request. Re-requesting is bounded on purpose: a tier that never assigns
+a runner will not assign one on the third try, and a person has to see that.
+
+The other half of the same defect is a required name that no check produces. The
+rendered gate names its jobs `check-0 / ...`, so a caller that kept the short spelling
+from an older gate waits for a name nothing will ever report, and a pass that ends
+green having merged nothing looks exactly like a pass with nothing to merge. A
+required name that only exists as the tail of a longer observed name is stale by
+construction and is reported as missing context naming both lists; an absent name
+that no observed spelling explains gets one confirmation read and is then reported the
+same way. A check that is still running is always a wait, never a report.
+
 The fallback does not create branch protections or infer a project's required CI
 from check names. Keep the repository's existing required checks and review rules;
 use explicit `required-status-checks` to strengthen the default observed-check gate.
