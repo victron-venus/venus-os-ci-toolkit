@@ -26,10 +26,17 @@ installer = load("install_release")
 # What a local or self-hosted consumer render emits: the client, the runbook, the
 # Sonar settings and the record of the bytes the render delivered. Named rather
 # than counted, so a file nobody reviewed cannot arrive unnoticed.
+# A local-mode render delivers no gate, so the message rule arrives as the hook it
+# shares with every other mode: the two hooks, their installer and the list they
+# judge against, beside the release engine.
 LOCAL_RENDER = {
     ".github/toolkit-render.json",
     ".sonarcloud.properties",
+    ".githooks/commit-msg",
+    ".githooks/pre-commit",
     "docs/release-workflow.md",
+    "scripts/attribution-allowlist.txt",
+    "scripts/install-hooks.sh",
     "scripts/release.py",
 }
 
