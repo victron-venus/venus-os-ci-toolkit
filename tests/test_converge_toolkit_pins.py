@@ -1740,3 +1740,104 @@ class CloneRetryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeclaredDigestTableTests(unittest.TestCase):
+    """A tree's own checker is part of the pin, and the wave moves it in the same pass.
+
+    `ha-homelab/ruview-home-sensing` pins `auto-approve.yml` and `auto-merge.yml` by
+    exact bytes in `tools/check_workflows.py`. Both files carry the toolkit revision in
+    their `uses:` line, so every pin wave invalidated that record by construction and
+    the render could never be green on the strength of its own diff: the wave rewrote
+    the pin and never looked at the file that hashes it. These hold the repair on a
+    tree shaped like it - a declared table under `tools/`, keyed by file name - and the
+    refusals that keep the surface a boundary rather than a waiver.
+    """
+
+    TABLE = "tools/check_workflows.py"
+    CALLERS = ("auto-approve.yml", "auto-merge.yml")
+
+    def digest(self, path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def review(self, tree: Tree, revisions: dict[str, str]) -> None:
+        """The consumer's own checker: a declared table of reviewed caller bytes."""
+        body = "".join(f'    "{name}": "{revisions[name]}",\n' for name in self.CALLERS)
+        tree.write(self.TABLE,
+                   '"""Reviewed metadata callers, byte for byte."""\n\n'
+                   "# toolkit-pin-table: METADATA_CALLERS\n"
+                   f"METADATA_CALLERS = {{\n{body}}}\n\n\n"
+                   "def reviewed(name):\n    return METADATA_CALLERS[name]\n")
+        for name in self.CALLERS:
+            tree.write(".github/workflows/" + name,
+                       "on: pull_request_target\njobs:\n  gate:\n    uses: victron-venus/"
+                       "venus-os-ci-toolkit/.github/workflows/auto-merge.yml@"
+                       + revisions[name] + "\n")
+
+    def reviewed_bytes(self, tree: Tree) -> dict[str, str]:
+        return {name: self.digest(tree.root / ".github/workflows" / name) for name in self.CALLERS}
+
+    def test_a_caller_pin_and_the_table_that_hashes_it_move_together(self):
+        """The recorded digest is read from the bytes the pass just wrote."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            before, target = "a" * 40, "b" * 40
+            self.review(tree, {name: before for name in self.CALLERS})
+            changed = converge.retarget(tree.root, target, converge.stated_revisions(tree.root))
+            self.assertIn(self.TABLE, changed)
+            self.assertEqual(converge.stated_revisions(tree.root), {target})
+            for name in self.CALLERS:
+                self.assertIn("@" + target, tree.read(".github/workflows/" + name))
+            recorded = converge.vendor_workflows.table_block(tree.read(self.TABLE))[1]
+            written = {match.group("key"): match.group("value")
+                       for match in converge.vendor_workflows.TABLE_FILE_ENTRY.finditer(
+                           recorded.group(0))}
+            self.assertEqual(written, self.reviewed_bytes(tree),
+                             "the record must hash the bytes the pass wrote")
+
+    def test_a_caller_pin_with_no_table_still_moves(self):
+        """A tree that keeps no record of the bytes is the shape before this repair."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/auto-merge.yml",
+                       "on: pull_request_target\njobs:\n  gate:\n    uses: victron-venus/"
+                       "venus-os-ci-toolkit/.github/workflows/auto-merge.yml@" + "a" * 40 + "\n")
+            changed = converge.retarget(tree.root, "b" * 40,
+                                        converge.stated_revisions(tree.root))
+            self.assertEqual(changed, [".github/workflows/auto-merge.yml"])
+            self.assertEqual(converge.stated_revisions(tree.root), {"b" * 40})
+
+    def test_a_table_outside_the_marked_surface_is_refused_by_name(self):
+        """A record this pass cannot rewrite is named, never skipped quietly."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            before = "a" * 40
+            self.review(tree, {name: before for name in self.CALLERS})
+            (tree.root / "tools/nested").mkdir(parents=True)
+            (tree.root / self.TABLE).rename(tree.root / "tools/nested/check.py")
+            with self.assertRaisesRegex(ValueError, "outside the surface this pass rewrites"):
+                converge.retarget(tree.root, "b" * 40, converge.stated_revisions(tree.root))
+            self.assertEqual(converge.stated_revisions(tree.root), {before},
+                             "a refused tree keeps the pin it stated")
+
+    def test_a_table_naming_a_file_the_tree_lacks_fails_closed(self):
+        """An entry whose bytes are absent is refused, never carried across."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            before = "a" * 40
+            self.review(tree, {name: before for name in self.CALLERS})
+            (tree.root / ".github/workflows/auto-merge.yml").unlink()
+            with self.assertRaisesRegex(ValueError, "does not carry"):
+                converge.retarget(tree.root, "b" * 40, converge.stated_revisions(tree.root))
+
+    def test_a_declared_table_it_cannot_read_is_refused_by_name(self):
+        """A declaration with no readable block names the file instead of passing."""
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            self.review(tree, {name: "a" * 40 for name in self.CALLERS})
+            tree.write(self.TABLE,
+                       "# toolkit-pin-table: METADATA_CALLERS\n"
+                       'METADATA_CALLERS = {\n    "auto-approve.yml": "'
+                       + "d" * 64 + '"\n')
+            with self.assertRaisesRegex(ValueError, self.TABLE):
+                converge.retarget(tree.root, "b" * 40, converge.stated_revisions(tree.root))

@@ -49,6 +49,15 @@ DIGEST_DIRECTORY = ".github/scripts/"
 DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", "SOURCE_PATH"
 TABLE_BLOCK = re.compile(r"(?m)^PINNED_SOURCE_HASHES = \{\n(.*?)^\}\n", re.DOTALL)
 TABLE_ENTRY = re.compile(r'(?m)^    "([0-9a-f]{40})": \(\n        "([0-9a-f]{64})"\n    \),\n')
+# A tree that keeps its digest table under another name declares that name in a marker
+# at the top of the file, so a pin wave reads the name from the tree instead of guessing
+# it, and a table nothing rendered can still be found. The rendered default stays.
+TABLE_MARKER = re.compile(r"(?m)^#\s*toolkit-pin-table:[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*$")
+# A table entry that keys a file the tree carries rather than a revision the toolkit
+# published: the reviewed caller whose bytes the consumer's own guard hash-compares.
+TABLE_FILE_ENTRY = re.compile(
+    r'(?m)^(?P<head>[ \t]*"(?P<key>[^"\n]+)"[ \t]*:[ \t]*)'
+    r'(?P<quote>["\'])(?P<value>[^"\'\n]*)(?P=quote)(?P<tail>[^\n]*)$')
 TABLE_SOURCE = re.compile(r'(?m)^SOURCE_PATH = "([^"]+)"$')
 # The one shape a table's source may take: a workflow this toolkit publishes, which
 # is also the path its own guard fetches from the pinned revision.
@@ -345,10 +354,38 @@ def require_recorded_revision(repository, metadata):
     )
 
 
+def table_name(text):
+    """The name this text gives its digest table: declared by the tree, else the default."""
+    match = TABLE_MARKER.search(text)
+    return match.group(1) if match else DIGEST_TABLE
+
+
+def table_assignment(text):
+    """Where this text assigns its digest table, or None when it holds none.
+
+    The name comes from a marker or is the rendered default and is matched literally,
+    so a module that merely names the table inside a string is not one: the renderer's
+    own `DIGEST_TABLE, DIGEST_SOURCE = "PINNED_SOURCE_HASHES", ...` is a statement
+    about the name, not a table.
+    """
+    return re.search(r"(?m)^" + re.escape(table_name(text)) + r"\s*=", text)
+
+
+def table_block(text):
+    """The block of a digest table, under whatever name this text declares it.
+
+    Returns `(name, match)`: the name the tree gave the table and the body of its
+    assignment, or `(name, None)` when the text holds no readable block.
+    """
+    name = table_name(text)
+    pattern = re.compile(r"(?m)^" + re.escape(name) + r" = \{\n(.*?)^\}\n", re.DOTALL)
+    return name, pattern.search(text)
+
+
 def digest_tables(repository):
     """The consumer modules whose own suite enforces pinned-source digests.
 
-    Found by the marker rather than by file name: the table is a consumer's
+    Found by the assignment rather than by file name: the table is a consumer's
     record of the pin, and a repository that keeps it in another module still has
     a table this render has to write. A repository without one renders as before.
     """
@@ -357,8 +394,57 @@ def digest_tables(repository):
         return []
     return [
         path for path in sorted(directory.glob("*.py"))
-        if DIGEST_TABLE in path.read_text()
+        if table_assignment(path.read_text())
     ]
+
+
+def file_digest(path):
+    """The sha256 of the bytes a file carries now."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def local_table_update(text, relative, resolve):
+    """Rewrite the file-keyed digests of a declared table, from the bytes each names.
+
+    A table can keep two kinds of key. A revision this toolkit published has the
+    sha256 of the pinned source at that revision, which Git can reproduce and the
+    revision path writes. Every other key names a file the tree itself carries - a
+    reviewed caller, here - and its value is the sha256 of that file's own bytes. A
+    pin wave has just rewritten those bytes, so a value carried across from before
+    the pin moved names a file the tree no longer has: that is the whole defect. Each
+    value is therefore read from the file as it stands, and a key that resolves to
+    nothing is refused by name rather than left describing bytes nobody read.
+    """
+    _name, match = table_block(text)
+    if match is None:
+        raise ValueError("A pinned digest table this pass cannot read is one it must not"
+                         " rewrite: " + relative)
+    block = match.group(0)
+    rewritten = block
+    missing = []
+    for entry in TABLE_FILE_ENTRY.finditer(block):
+        key = entry.group("key")
+        if SHA.fullmatch(key):
+            continue
+        path = resolve(key)
+        if path is None:
+            missing.append(key)
+            continue
+        value = file_digest(path)
+        if entry.group("value") == value:
+            continue
+        rewritten = rewritten.replace(
+            entry.group(0),
+            entry.group("head") + entry.group("quote") + value + entry.group("quote")
+            + entry.group("tail"),
+            1,
+        )
+    if missing:
+        raise ValueError(
+            "A pinned digest table names a file this tree does not carry: "
+            + ", ".join(sorted(missing)) + " in " + relative
+            + ". A digest of bytes nothing read is not a record of the pin.")
+    return text[:match.start()] + rewritten + text[match.end():]
 
 
 def table_source(text, relative):
@@ -822,7 +908,7 @@ def drift_report(repository, changed, stale, files):
         lines.append("  changed " + name)
         if name not in tables:
             continue
-        block = TABLE_BLOCK.search(files[name])
+        block = table_block(files[name])[1]
         recorded = dict(table_entries(block.group(1), name)) if block else {}
         for revision, value in sorted(recorded.items()):
             lines.append(f"    must record {revision} -> {value}")
