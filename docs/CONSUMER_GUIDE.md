@@ -328,6 +328,20 @@ keeps the existing all-extras behavior. Use a comma-separated list of existing
 extra names to limit optional integrations, or an empty string for none. See
 [locked dependency and build-backend setup](../README.md#validation).
 
+`native-dependencies: true` installs `libdbus-1-dev`, `libglib2.0-dev`,
+`libcairo2-dev` and the gobject-introspection development packages on Linux and
+verifies them through `pkg-config`. It is off by default because the install
+costs two to four minutes of apt on every run; a tree whose tests import `dbus`
+or `gi` needs it only when it compiles those bindings rather than stubbing them.
+The opt-in also pins the hosted image to Ubuntu 24.04 for that job.
+
+The fallback type checker is hash-locked in
+`actions/install-mypy/requirements.txt`, which
+[actions/install-mypy](../actions/install-mypy/action.yml) reads. A consumer that
+already provides `mypy` keeps its own, and a `use-uv-lock: true` consumer must
+have it in the lock: the action then asserts `mypy --version` instead of
+installing anything.
+
 Pytest and its minimum coverage threshold remain mandatory. Codecov publication
 is optional at the upload step only. The uploader itself uses
 `fail_ci_if_error: true` so failed signature or checksum validation stops it
@@ -340,6 +354,7 @@ prove that the report reached Codecov; inspect the upload step outcome.
 | `python-version` | string | `'3.12'` | No |
 | `working-directory` | string | `'.'` | No |
 | `install-dependencies` | boolean | `true` | No |
+| `native-dependencies` | boolean | `false` | Only for a tree that compiles dbus-python or PyGObject |
 | `use-uv-lock` | boolean | `false` | Required for packaged projects |
 | `dependency-extras` | string | `'*'` (all extras) | No |
 | `build-dependency-group` | string | `''` | Required when the project needs a locked native-build environment |

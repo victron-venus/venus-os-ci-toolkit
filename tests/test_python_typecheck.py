@@ -33,12 +33,29 @@ class PythonTypeCheckContract(unittest.TestCase):
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/python-ci.yml").read_text()
         )
-        self.steps = [
+        declared = [
             step
             for step in workflow["jobs"]["ci"]["steps"]
             if "MyPy" in step.get("name", "")
         ]
-        self.assertEqual(len(self.steps), 2)
+        self.assertEqual(len(declared), 2)
+        install, check = declared
+        # The install is a composite action: the workflow declares the call, and the
+        # action owns the shell and the lock the shell reads. Both are exercised here,
+        # and the gate asserted for each step is the workflow's own declaration.
+        self.gates = [install["if"], check["if"]]
+        reference = install["uses"].split("@")[-1]
+        self.assertRegex(reference, r"^[0-9a-f]{40}$")
+        self.assertTrue(install["uses"].startswith(
+            "victron-venus/venus-os-ci-toolkit/actions/install-mypy@"))
+        self.action = ROOT / "actions/install-mypy"
+        self.action_path = self.directory / "install-mypy"
+        shutil.copytree(self.action, self.action_path)
+        self.environment["GITHUB_ACTION_PATH"] = str(self.action_path)
+        self.steps = [
+            yaml.safe_load((self.action / "action.yml").read_text())["runs"]["steps"][0],
+            check,
+        ]
         self.project = self.directory / "project"
         self.project.mkdir()
         self.assertNotEqual(self.run_python("-m", "mypy", "--version").returncode, 0)
@@ -52,8 +69,8 @@ class PythonTypeCheckContract(unittest.TestCase):
     def run_steps(self, enabled):
         """Apply the exact boolean input condition and execute the workflow shell."""
         results = []
-        for step in self.steps:
-            self.assertEqual(step["if"], "inputs.run-type-check")
+        for gate, step in zip(self.gates, self.steps):
+            self.assertEqual(gate, "inputs.run-type-check")
             self.assertEqual(step["shell"], "bash")
             if enabled:
                 result = subprocess.run(
@@ -106,10 +123,11 @@ class PythonTypeCheckContract(unittest.TestCase):
 
     def test_fallback_rejects_tampered_wheel_hashes(self):
         """Pip must enforce the committed checksums during the real bootstrap."""
-        self.steps[0]["run"] = re.sub(
-            r"sha256:[0-9a-f]{64}", "sha256:" + "0" * 64,
-            self.steps[0]["run"],
-        )
+        requirements = self.action_path / "requirements.txt"
+        tampered = re.sub(r"sha256:[0-9a-f]{64}", "sha256:" + "0" * 64,
+                          requirements.read_text())
+        self.assertNotEqual(tampered, requirements.read_text())
+        requirements.write_text(tampered)
         self.environment["PIP_NO_CACHE_DIR"] = "1"
         results = self.run_steps(True)
         self.assertEqual(len(results), 1)
