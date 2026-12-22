@@ -1,0 +1,22 @@
+name: 'Install MyPy'
+description: 'Assert a locked environment supplies mypy, or install the hash-locked universal fallback'
+inputs:
+  locked:
+    description: 'The caller installed its dependencies from a lock file, so mypy must already be present'
+    required: false
+    default: 'false'
+runs:
+  using: 'composite'
+  steps:
+    - name: Provide MyPy
+      shell: bash
+      env:
+        LOCKED_DEPENDENCIES: ${{ inputs.locked }}
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        if [[ "$LOCKED_DEPENDENCIES" == true ]]; then
+          python -m mypy --version
+        elif ! python -m mypy --version; then
+          # Universal wheel-only fallback; preserve an existing consumer tool.
+          python -m pip install --require-hashes --only-binary=:all: -r "$GITHUB_ACTION_PATH/requirements.txt"
+        fi
