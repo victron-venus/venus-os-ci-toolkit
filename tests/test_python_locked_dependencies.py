@@ -49,6 +49,13 @@ class LockedPythonDependencies(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/python-ci.yml").read_text())
         self.steps = {s["name"]: s for s in workflow["jobs"]["ci"]["steps"]}
         self.install = self.steps["Install locked dependencies"]
+        # The fallback mypy lock lives in the action the workflow calls, so the
+        # assertion it makes is executed from the action's own bytes.
+        self.mypy_action_path = ROOT / "actions/install-mypy"
+        self.mypy_action = yaml.safe_load(
+            (self.mypy_action_path / "action.yml").read_text()
+        )["runs"]["steps"][0]
+        self.assertIn("install-mypy@", self.steps["Install MyPy"]["uses"])
         self.assertEqual(
             self.install["if"], "inputs.install-dependencies && inputs.use-uv-lock"
         )
@@ -298,7 +305,8 @@ class LockedPythonDependencies(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.environment["PATH"] = self.path_file.read_text().strip() + ":" + self.environment["PATH"]
         self.environment["LOCKED_DEPENDENCIES"] = "true"
-        result = self.run_command("bash", "-e", "-c", self.steps["Install MyPy"]["run"])
+        self.environment["GITHUB_ACTION_PATH"] = str(self.mypy_action_path)
+        result = self.run_command("bash", "-e", "-c", self.mypy_action["run"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No module named mypy", result.stderr)
 

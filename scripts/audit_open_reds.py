@@ -88,11 +88,9 @@ API = (os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
 TOKEN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN")
 PAGE = 100
 
-# The owner's own working tree, deliberately held one revision behind. Named, so its
-# absence from every pass is a decision this program states rather than a silence.
-HELD = {
-    "open-ott-play/ottplay-lg": "the owner's working tree, deliberately one revision behind",
-}
+# Repositories this pass must never touch, named with the reason so an absence
+# from the report is a stated decision rather than a silence.
+HELD = {}
 
 # A conclusion that clears a required context. `skipped` is what a change-scope guard
 # reports for work the commit did not need, and `neutral` is a passing check with

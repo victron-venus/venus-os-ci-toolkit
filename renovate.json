@@ -41,7 +41,8 @@
         "pip_requirements"
       ],
       "matchFileNames": [
-        "actions/setup-python/requirements.txt"
+        "actions/setup-python/requirements.txt",
+        "actions/install-mypy/requirements.txt"
       ],
       "enabled": false
     },
@@ -95,12 +96,14 @@
       "actions/setup-go/tools/**",
       "tools/scorecard-scan/**",
       "tools/secret_control/**",
-      "actions/setup-python/requirements.txt"
+      "actions/setup-python/requirements.txt",
+      "actions/install-mypy/requirements.txt"
     ]
   },
   "pip-compile": {
     "managerFilePatterns": [
-      "/^actions/setup-python/requirements\\.txt$/"
+      "/^actions/setup-python/requirements\\.txt$/",
+      "/^actions/install-mypy/requirements\\.txt$/"
     ]
   }
 }

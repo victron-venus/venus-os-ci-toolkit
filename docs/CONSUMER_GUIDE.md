@@ -328,6 +328,20 @@ keeps the existing all-extras behavior. Use a comma-separated list of existing
 extra names to limit optional integrations, or an empty string for none. See
 [locked dependency and build-backend setup](../README.md#validation).
 
+`native-dependencies: true` installs `libdbus-1-dev`, `libglib2.0-dev`,
+`libcairo2-dev` and the gobject-introspection development packages on Linux and
+verifies them through `pkg-config`. It is off by default because the install
+costs two to four minutes of apt on every run; a tree whose tests import `dbus`
+or `gi` needs it only when it compiles those bindings rather than stubbing them.
+The opt-in also pins the hosted image to Ubuntu 24.04 for that job.
+
+The fallback type checker is hash-locked in
+`actions/install-mypy/requirements.txt`, which
+[actions/install-mypy](../actions/install-mypy/action.yml) reads. A consumer that
+already provides `mypy` keeps its own, and a `use-uv-lock: true` consumer must
+have it in the lock: the action then asserts `mypy --version` instead of
+installing anything.
+
 Pytest and its minimum coverage threshold remain mandatory. Codecov publication
 is optional at the upload step only. The uploader itself uses
 `fail_ci_if_error: true` so failed signature or checksum validation stops it
@@ -340,6 +354,7 @@ prove that the report reached Codecov; inspect the upload step outcome.
 | `python-version` | string | `'3.12'` | No |
 | `working-directory` | string | `'.'` | No |
 | `install-dependencies` | boolean | `true` | No |
+| `native-dependencies` | boolean | `false` | Only for a tree that compiles dbus-python or PyGObject |
 | `use-uv-lock` | boolean | `false` | Required for packaged projects |
 | `dependency-extras` | string | `'*'` (all extras) | No |
 | `build-dependency-group` | string | `''` | Required when the project needs a locked native-build environment |
@@ -359,6 +374,12 @@ The workflow uses Go 1.26.12 by default and installs its tools from the action's
 isolated, checked-in Go module graphs. Select `golangci-lint-major: '2'` for a
 version 2 configuration; the default preserves version 1 configurations.
 
+The coverage floor defaults to 80 in both language workflows. The two differed
+(80 for Python, 70 for Go) with no recorded reason, and no live consumer relied on
+the Go value: `inverter-dashboard-go` states its own floor. A tree whose suite
+cannot meet the default states its own, and the number it states is the one the
+run is measured against.
+
 | Input | Type | Default | Required |
 |---|---|---|---|
 | `go-version` | string | `'1.26.12'` | No |
@@ -368,7 +389,7 @@ version 2 configuration; the default preserves version 1 configurations.
 | `run-tests` | boolean | `true` | No |
 | `run-vulncheck` | boolean | `true` | No |
 | `test-args` | string | `'-race -coverprofile=coverage.out -covermode=atomic'` | No |
-| `coverage-threshold` | number | `70` | No |
+| `coverage-threshold` | number | `80` | No |
 | `coverage-artifact-name` | string | `''` (legacy inline upload) | No |
 
 No Codecov secret is forwarded. Opt-in central publication uses GitHub OIDC.
@@ -424,9 +445,18 @@ Plugin versions and signing policy remain the consuming project's responsibility
 | `languages` | string | `'python,javascript,go'` | No |
 | `working-directory` | string | `'.'` | No |
 | `run-codeql` | boolean | `true` | No |
+| `allow-codeql-private` | boolean | `false` | Opt in to CodeQL in a private repository |
 | `run-trivy` | boolean | `true` | No |
 | `run-dependency-review` | boolean | `true` | No |
+| `strict-trivy` | boolean | `false` | No |
 | `trivy-severity` | string | `'HIGH,CRITICAL'` | No |
+
+CodeQL runs in every public repository. In a private one it runs only with
+`allow-codeql-private: true`, because the analysis spends the estate's metered
+runner minutes; a private caller that leaves it false gets a `::warning::`
+annotation naming the repository and the input rather than a silently skipped
+job. Dependency review is GitHub-only on public pull requests and does not run in
+private repositories at all.
 
 #### Scorecard
 

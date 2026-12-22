@@ -135,7 +135,10 @@ class ReusableScopeContracts(unittest.TestCase):
             frontend["if"], "${{ inputs.enable-frontend && (" + GUARD + ") }}"
         )
         original = {
-            "codeql": "inputs.run-codeql && github.event.repository.private == false",
+            "codeql": (
+                "inputs.run-codeql && (github.event.repository.private == false "
+                "|| inputs.allow-codeql-private)"
+            ),
             "trivy": "inputs.run-trivy || github.event.repository.private == true",
             "dependency-review": (
                 "inputs.run-dependency-review && github.event.repository.private == false "
@@ -147,6 +150,18 @@ class ReusableScopeContracts(unittest.TestCase):
             self.assertEqual(
                 jobs[name]["if"], "${{ (" + condition + ") && (" + GUARD + ") }}"
             )
+        codeql_job = jobs["codeql"]
+        warning = next(step for step in jobs["trivy"]["steps"]
+                       if step.get("name") == "Explain skipped CodeQL")
+        self.assertEqual(
+            warning["if"],
+            "${{ inputs.run-codeql && github.event.repository.private "
+            "&& !inputs.allow-codeql-private }}",
+        )
+        self.assertIn("::warning::", warning["run"])
+        self.assertIn("allow-codeql-private", workflow("security-scan.yml")
+                      ["on"]["workflow_call"]["inputs"])
+        self.assertEqual(codeql_job["permissions"]["security-events"], "write")
         # Retired publishing entrypoints must still fail even for a docs-only PR.
         retired = workflow("docker-build.yml")["jobs"]
         self.assertEqual(set(retired), {"migration-required"})
