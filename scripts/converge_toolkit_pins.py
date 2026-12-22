@@ -74,6 +74,10 @@ POLICY_PIN_KEYS = ("toolkit_ref", "toolkit_revision")
 # A composite action the toolkit publishes is a pin too: a consumer's job runs
 # the action at that commit, and no scan of a reusable-workflow `uses:` reads it.
 COMPOSITE_PIN = re.compile(re.escape(TOOLKIT) + r"/actions/[\w.-]+@([0-9a-f]{40})")
+# A pin that states which release it is: `@<sha>  # v0.1.20`. The comment is the
+# half Renovate reads and the half a substitution of the revision alone leaves
+# behind, naming a release the pin no longer is.
+PIN_COMMENT = re.compile(r"(@[0-9a-f]{40})([ \t]+)(#[^\r\n]*)")
 # The literal a consumer's own suite pins the toolkit with, marked for the
 # dependency bot that used to move it. The marker stays: it says what the value
 # is, and this command is now what moves it.
@@ -397,14 +401,42 @@ def table_file_resolver(directory: Path):
     return resolve
 
 
-def substitute_revisions(text: str, stale: set[str], target: str) -> str:
+def retarget_comment(text: str, stale: set[str], comment: str | None) -> str:
+    """Move the version comment beside each retargeted pin, or refuse the line.
+
+    The comment beside a pin says which release the revision is, and a machine reads
+    it: Renovate treats a digest with no version comment as `unversioned-reference`
+    and refuses the tree. Substituting the SHA alone leaves the comment naming the
+    release the pin no longer is, which is the defect `#957` removed for branches —
+    a comment that claims a branch the pin is not — arriving one wave later with a
+    version instead. So the comment moves with the SHA, and a line whose comment
+    cannot be derived for the target is refused by name rather than given a
+    plausible string: a refusal at wave time is visible, a wrong comment is not.
+    """
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        match = PIN_COMMENT.search(line)
+        if not match or match.group(1)[1:] not in stale:
+            continue
+        if comment is None:
+            raise ValueError(
+                "a pin at line %d carries a version comment this pass cannot derive"
+                " for the target revision: %s" % (index + 1, line.strip()))
+        lines[index] = line[:match.start(3)] + comment + line[match.end(3):]
+    return "".join(lines)
+
+
+def substitute_revisions(text: str, stale: set[str], target: str,
+                         comment: str | None = None) -> str:
     """State the target revision wherever this text states a stale one."""
+    text = retarget_comment(text, stale, comment)
     for revision in sorted(stale):
         text = text.replace(revision, target)
     return text
 
 
-def without_table_history(text: str, stale: set[str], target: str) -> str:
+def without_table_history(text: str, stale: set[str], target: str,
+                          comment: str | None = None) -> str:
     """Substitute a pin around a digest table, never inside the history it keeps.
 
     A table's keys are the revisions its source was published at, so moving them
@@ -414,10 +446,10 @@ def without_table_history(text: str, stale: set[str], target: str) -> str:
     """
     _name, block = vendor_workflows.table_block(text)
     if block is None:
-        return substitute_revisions(text, stale, target)
-    return (substitute_revisions(text[:block.start()], stale, target)
+        return substitute_revisions(text, stale, target, comment)
+    return (substitute_revisions(text[:block.start()], stale, target, comment)
             + block.group(0)
-            + substitute_revisions(text[block.end():], stale, target))
+            + substitute_revisions(text[block.end():], stale, target, comment))
 
 
 def records_revisions(text: str) -> bool:
@@ -475,14 +507,21 @@ def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
             + ". Move that file into the marked surface (scripts, tests, tools,"
             " .github/scripts), because a wave that moves the pin and leaves the record"
             " hashing the bytes it moved reddens this tree on its next push.")
+    # Every pin this pass writes runs from this checkout, which the wave has already
+    # checked out at the target: the comment beside a pin is derived from that
+    # revision rather than carried over from the one it replaces.
+    comment = source_revision.comment(TOOLKIT_ROOT, target)
     changed = []
     for path in text_pin_files(directory):
         text = path.read_text(encoding="utf-8")
         relative = str(path.relative_to(directory))
-        if path in tables:
-            new = without_table_history(text, stale, target)
-        else:
-            new = substitute_revisions(text, stale, target)
+        try:
+            if path in tables:
+                new = without_table_history(text, stale, target, comment)
+            else:
+                new = substitute_revisions(text, stale, target, comment)
+        except ValueError as error:
+            raise ValueError(relative + ": " + str(error)) from error
         if new != text:
             path.write_text(new, encoding="utf-8")
             changed.append(relative)
