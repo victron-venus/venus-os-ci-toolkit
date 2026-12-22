@@ -198,15 +198,18 @@ Versioned applications using hosted single-entry CI may declare:
 ```
 
 The listed local workflows must be callable and have no independent PR trigger.
-Only beta can override the default `validation_workflows`. Omit the option to
+Only beta may add validators, and it adds them to the default set rather than
+replacing it: a release proves at least what the mainline proves, so a beta
+cannot ship something the default branch would have refused, and a selected
+subset cannot drift from the gate's contract unnoticed. Omit the option to
 retain the existing release pipeline. Empty lists, duplicate or recursive names,
 unknown channels, local-only CI and unversioned releases are rejected.
 
 The generated `release-quality-gate.yml` uses the channel from the frozen release
 preparation and checks it against the original event. Beta runs its explicit
-validators and the workflow/release tooling contracts. PR and merge-queue checks
-remain unchanged; nightly, RC and final-build validation use the complete default
-set. Its aggregate gate requires every selected job to succeed and accepts only
+validators and the workflow/release tooling contracts *in addition to* the
+complete default set, which every channel owes. PR and merge-queue checks remain
+unchanged. Its aggregate gate requires every selected job to succeed and accepts only
 the exact unselected skips. Do not edit generated workflows to skip failures.
 
 This option changes validation before packaging, not the platform build matrix or

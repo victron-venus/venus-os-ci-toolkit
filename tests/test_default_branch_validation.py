@@ -37,6 +37,7 @@ installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
 
 GATE = "quality-gate.yml"
+PROFILE = "release-quality-gate.yml"
 PIPELINE = "release-pipeline.yml"
 DRIFT = "toolkit-drift.yml"
 ADAPTER = """name: CI
@@ -146,12 +147,14 @@ def validators(workflows):
 
 
 def push_context(policy, branch):
+    """A push is a beta run: the renderer freezes the channel as beta on push."""
     return {
         "github": {
             "event_name": "push",
             "ref": "refs/heads/" + branch,
             "repository": policy["repository"],
-        }
+        },
+        "inputs": {"channel": "beta"},
     }
 
 
@@ -176,6 +179,14 @@ def answers_push(name, workflows, policy, branch, seen=frozenset()):
         return False
     workflow = workflows[name]
     if push_of(workflow, branch):
+        return True
+    # A gate reports what the checks it composes report: a channel profile that
+    # runs the tree's own validators answers the branch through them, even when
+    # this file's own check name is produced only on a pull request.
+    composed = set(calls(workflow)) & set(workflows)
+    if composed and all(
+        answers_push(child, workflows, policy, branch, seen | {name}) for child in composed
+    ):
         return True
     for caller, calling in workflows.items():
         for key, job in (calling.get("jobs") or {}).items():
@@ -278,6 +289,26 @@ class RenderedTrees(unittest.TestCase):
         self.assertIn(GATE, derived, "a gate composes validators; it reports, it does not publish")
         self.assertIn(DRIFT, derived)
         self.assertNotIn(PIPELINE, derived, "a publisher is a caller of validators, not one")
+
+    def test_a_channel_profile_asks_the_default_checks_on_every_channel(self):
+        """Beta adds validators; it may not stand the tree's own checks down."""
+        policy = self.release_policy(
+            channel_validation_workflows={"beta": ["beta-checks.yml"]}
+        )
+        workflows = self.tree(policy)
+        workflows[PROFILE] = yaml.safe_load(installer.dump(installer.release_quality(policy)))
+        for name, text in (("ci.yml", ADAPTER), ("beta-checks.yml", ADAPTER)):
+            workflows[name] = yaml.safe_load(text)
+        profile = workflows[PROFILE]
+        self.assertTrue(push_of(workflows[PIPELINE], "main"))
+        for job_name, job in profile["jobs"].items():
+            if job_name.startswith(("check-", "coverage-")):
+                self.assertNotIn(
+                    "inputs.channel", str(job.get("if")),
+                    "a release profile must not switch a default check off",
+                )
+        self.assertTrue(any(name.startswith("beta-check-") for name in profile["jobs"]))
+        self.assertEqual(audit(workflows, policy), [])
 
     def test_a_drift_check_that_skips_the_branch_is_caught(self):
         """The defect this rule replaces, re-rendered: the audit must bite."""
