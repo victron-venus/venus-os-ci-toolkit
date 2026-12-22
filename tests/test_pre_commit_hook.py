@@ -77,14 +77,39 @@ class MessageHookTests(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
 
-    def test_a_co_author_trailer_is_refused(self):
+    def test_a_co_author_outside_the_estate_is_refused_and_named(self):
         result = self.run_hook(
             "ci: render the pin\n\nRendered at 231c9f82.\n\n"
-            "Co-authored-by: Toolkit pin render <bot@example.invalid>\n"
+            "Co-authored-by: freebuff-team <noreply@freebuff.dev>\n"
         )
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Co-authored-by:", result.stderr)
-        self.assertIn("credits someone else", result.stderr)
+        self.assertIn("freebuff-team", result.stderr)
+        self.assertIn("identity this estate does not know", result.stderr)
+
+    def test_the_estates_own_agent_may_be_a_co_author(self):
+        """Capy's own commits pass: the allowlist is not a ban on automation."""
+        result = self.run_hook(
+            "ci: render the pin\n\nRendered at 231c9f82.\n\n"
+            "Co-authored-by: capy-ai[bot] <230910855+capy-ai[bot]@users.noreply.github.com>\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_dependency_automation_may_be_a_co_author(self):
+        result = self.run_hook(
+            "deps: move ruff to 0.17.8\n\n"
+            "Co-authored-by: renovate[bot] <29139614+renovate[bot]@users.noreply.github.com>\n"
+            "Co-authored-by: Renovate CI <272257197+4alvit@users.noreply.github.com>\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_allowed_co_author_is_not_a_licence_for_an_attribution_line(self):
+        result = self.run_hook(
+            "ci: render the pin\n\n"
+            "Co-authored-by: capy-ai[bot] <230910855+capy-ai[bot]@users.noreply.github.com>\n"
+            "\nGenerated with Tool 1.2\n"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Generated with Tool 1.2", result.stderr)
 
     def test_a_generated_with_line_is_refused(self):
         result = self.run_hook("fix: keep the lock in sync\n\nGenerated with Tool 1.2\n")
@@ -111,6 +136,28 @@ class MessageHookTests(unittest.TestCase):
 
     def test_an_empty_message_is_left_to_git(self):
         self.assertEqual(self.run_hook("").returncode, 0)
+
+
+class AllowlistTests(unittest.TestCase):
+    def test_the_documented_allowlist_is_the_one_the_hook_reads(self):
+        """One list, two readers: the document states what the data file delivers."""
+        entries = [
+            line.strip().lower()
+            for line in (ROOT / install_release.HOOK_TEMPLATES[
+                install_release.ATTRIBUTION_ALLOWLIST_PATH]).read_text().splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+        documented = (ROOT / "docs/PRE_COMMIT.md").read_text().lower()
+        for entry in entries:
+            self.assertIn(entry, documented, f"{entry} is accepted but not documented")
+
+    def test_the_allowlist_is_rendered_as_data_the_hook_can_read(self):
+        files = install_release.render(ROOT)
+        self.assertIn(install_release.ATTRIBUTION_ALLOWLIST_PATH, files)
+        self.assertEqual(
+            files[install_release.ATTRIBUTION_ALLOWLIST_PATH],
+            (ROOT / install_release.HOOK_TEMPLATES[
+                install_release.ATTRIBUTION_ALLOWLIST_PATH]).read_text())
 
 
 class PreCommitHookTests(unittest.TestCase):

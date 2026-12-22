@@ -181,14 +181,21 @@ RELEASE_VALIDATION_PATH = "scripts/release_validation.py"
 PRE_COMMIT_PATH = ".githooks/pre-commit"
 COMMIT_MSG_PATH = ".githooks/commit-msg"
 INSTALL_HOOKS_PATH = "scripts/install-hooks.sh"
+# The co-author identities one message rule reads, delivered as data rather than
+# written into either reader: the hook reads it and so does the attribution checker
+# that judges pull-request titles, bodies and every commit in a range, so the
+# surfaces cannot disagree about who may be a co-author.
+ATTRIBUTION_ALLOWLIST_PATH = "scripts/attribution-allowlist.txt"
 HOOK_TEMPLATES = {
     PRE_COMMIT_PATH: "templates/pre-commit.sh",
     COMMIT_MSG_PATH: "templates/commit-msg.sh",
     INSTALL_HOOKS_PATH: "templates/install-hooks.sh",
+    ATTRIBUTION_ALLOWLIST_PATH: "templates/attribution-allowlist.txt",
 }
 # The rendered paths a clone has to be able to execute: git runs a hook itself,
-# and the installer is the one command a person types from the tree root.
-EXECUTABLE_RENDERED = frozenset(HOOK_TEMPLATES)
+# and the installer is the one command a person types from the tree root. The
+# allowlist is data and keeps the mode it is written with.
+EXECUTABLE_RENDERED = frozenset({PRE_COMMIT_PATH, COMMIT_MSG_PATH, INSTALL_HOOKS_PATH})
 
 
 class WorkflowLoader(yaml.SafeLoader):
