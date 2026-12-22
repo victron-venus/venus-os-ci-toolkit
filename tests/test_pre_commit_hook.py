@@ -11,6 +11,7 @@ these tests also pin the invocation: every check names the checker the tree
 already owns, and the message hook is the only place a message rule lives.
 """
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -171,6 +172,40 @@ class PreCommitHookTests(unittest.TestCase):
         result = self.run_hook(self.repository())
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stderr, "")
+
+    def inventory_repository(self, declared, tracked):
+        """A tree whose inventory declares some of its files and not others."""
+        directory = self.repository()
+        (directory / "source-files.json").write_text(json.dumps(sorted(declared)) + "\n")
+        for name in tracked:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("VALUE = 1\n")
+        subprocess.run(["git", "add", "-A"], cwd=directory, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=directory, check=True)
+        return directory
+
+    def test_a_new_file_beside_declared_siblings_must_be_declared(self):
+        """A directory that ships wholesale is the part of the contract a commit decides."""
+        directory = self.inventory_repository(
+            declared=["shipped/one.py", "shipped/two.py"],
+            tracked=["shipped/one.py", "shipped/two.py"])
+        (directory / "shipped/three.py").write_text("VALUE = 2\n")
+        subprocess.run(["git", "add", "shipped/three.py"], cwd=directory, check=True)
+        result = self.run_hook(directory)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("shipped/three.py sits in shipped/", result.stderr)
+        self.assertIn("does not list it", result.stderr)
+
+    def test_a_directory_with_a_mixed_inventory_is_named_rather_than_judged(self):
+        directory = self.inventory_repository(
+            declared=["mixed/one.py"], tracked=["mixed/one.py", "mixed/kept-out.py"])
+        (directory / "mixed/two.py").write_text("VALUE = 2\n")
+        subprocess.run(["git", "add", "mixed/two.py"], cwd=directory, check=True)
+        result = self.run_hook(directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mixed/two.py", result.stderr)
+        self.assertIn("inventory is mixed", result.stderr)
 
     def test_a_tree_without_a_policy_still_asks_the_contract_reader(self):
         """`workflow_contracts.py` is invoked, not re-implemented, policy or not."""
