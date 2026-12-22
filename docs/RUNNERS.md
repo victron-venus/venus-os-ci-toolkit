@@ -663,7 +663,10 @@ CI is ready. Every report says `qualification: "not-assessed"`: registration,
 listener health and idle capacity cannot prove toolchain compatibility, isolation,
 job execution or cleanup. Those still require the trusted smoke checks above.
 
-`scripts/runner_selection.py --check` verifies the shared declarations.
+`scripts/runner_selection.py --check` verifies the shared declarations: every
+runner selection in `.github/workflows/` is written from one registry, a
+workflow that differs from the value declared for it is named, and an
+expression no declaration produces is refused.
 `tools/runner-expressions/test.mjs` evaluates dispatch using the pinned official
 `@actions/expressions` parser/evaluator, including defaults, profile separation,
 fork exclusion, malformed configuration and private-input compatibility.
