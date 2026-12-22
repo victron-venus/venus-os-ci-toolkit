@@ -9,6 +9,7 @@ control plane and release process that make up the CI toolkit.
 | --- | --- |
 | adopt the toolkit in a repository, or move its pin | [Consumer guide](CONSUMER_GUIDE.md) |
 | understand which checks a diff selects | [Checks selected by changed files](CHANGE_SCOPE.md) |
+| know what a commit or pull request may not say | [No co-authors, no AI attribution](ATTRIBUTION.md) |
 | publish coverage for a repository | [Shared coverage publication](COVERAGE.md) |
 | find out why a job landed on a particular runner | [Optional self-hosted routing](RUNNERS.md), then [which shapes the ladder serves](RUNNER_LADDER_SHAPES.md) |
 | read or set the hosted allowance | [Runner budget](RUNNER_BUDGET.md) |
@@ -32,6 +33,7 @@ control plane and release process that make up the CI toolkit.
 | Document | Description |
 | --- | --- |
 | [Checks selected by changed files](CHANGE_SCOPE.md) | The single change classifier and the jobs it selects. |
+| [No co-authors, no AI attribution](ATTRIBUTION.md) | The trailer and AI-credit prohibition, the gate job that refuses it, and the quoted forms that must pass. |
 | [Native auto-merge for protected CI gates](AUTO_MERGE.md) | Reusable `auto-merge.yml` behaviour and its stability requirements. |
 | [The red audit: whose red is this?](RED_AUDIT.md) | Re-reading every open red and naming it as the tree's or the environment's, from the rules, the jobs and the base commit. |
 | [CodeRabbit review requests](CODERABBIT.md) | Advisory CodeRabbit review integration and its pinned caller. |

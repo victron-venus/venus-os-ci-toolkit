@@ -121,6 +121,13 @@ DRIFT_RUNNER_SOURCE = (
 )
 RELEASE_BUILD_PATH = ".github/workflows/release-build.yml"
 CHANGE_SCOPE_PATH = "scripts/change_scope.py"
+# The no-attribution check travels as a vendored script rather than as a second
+# workflow: the gate already runs on every pull request and merge group, so a
+# consumer that renders its policy is covered without adding a caller. A commit
+# made through an API never passes a local hook, which is why the same check also
+# reads every commit message in the range. The identities it accepts are the data
+# file the commit hook reads, delivered beside it.
+ATTRIBUTION_PATH = "scripts/check_attribution.py"
 WORKFLOW_CONTRACTS_PATH = "scripts/workflow_contracts.py"
 RELEASE_CONTROL_PATH = "scripts/release_control.py"
 RELEASE_PUSH_SCOPE_PATH = "scripts/release_push_scope.py"
@@ -684,6 +691,33 @@ def scope_job(policy, *, force_input=False):
                     '--required-paths-json "$REQUIRED_PATHS" '
                     '--platform-paths-json "$PLATFORM_PATHS"\n'
                 ),
+            },
+        ],
+    }
+
+
+def attribution_job():
+    """Refuse an unknown co-author or an AI attribution in a change's own words.
+
+    The job reads the event file, so it needs history and nothing from the
+    caller: the title and body of a pull request, and every commit message in the
+    range. It is in the gate's always-run set because a documentation-only pull
+    request is exactly where a quoted trailer must still be told apart from a
+    written one.
+    """
+    return {
+        "name": "No attribution",
+        "runs-on": metadata_labels(),
+        "timeout-minutes": 5,
+        "steps": [
+            {
+                "uses": CHECKOUT,
+                "with": {"persist-credentials": False, "fetch-depth": 0},
+            },
+            {
+                "name": "Refuse an unknown co-author or AI attribution",
+                "env": {"EVENT_NAME": "${{ github.event_name }}"},
+                "run": 'python3 scripts/check_attribution.py --event-name "$EVENT_NAME"\n',
             },
         ],
     }
@@ -1269,8 +1303,13 @@ def consumer_release_cli_retries(job, directory, config):
     ])
 
 
-def quality(policy, directory=None):
-    """Compose callable validators and a gate that rejects every non-success result."""
+def quality(policy, directory=None, *, attribution=True):
+    """Compose callable validators and a gate that rejects every non-success result.
+
+    `attribution` is off only for the narrow change-scope migration, which edits a
+    graph it was given and must reproduce that graph exactly: a job it cannot add
+    cannot appear in the proof command it writes over the old one.
+    """
     validators = policy.get("validation_workflows", [])
     if not validators:
         raise ValueError("At least one real validation workflow is required")
@@ -1278,11 +1317,21 @@ def quality(policy, directory=None):
     config = scope_policy(policy)
     oidc = validation_oidc_workflows(policy)
     jobs = {"scope": scope_job(policy, force_input=True)}
+    # `always` names the jobs a documentation-only change still runs. The
+    # no-attribution check is one of them, because a body is where a written
+    # trailer and a quoted one are told apart. Workflow contracts join it only
+    # when the tree's own policy always validates a validator; keeping that
+    # decision on the validators means the new job does not silently change it.
     always = {"scope"}
+    always_validators = []
+    if attribution:
+        jobs["attribution"] = attribution_job()
+        always.add("attribution")
     for i, filename in enumerate(validators):
         jobs[f"check-{i}"] = validation_job(policy, directory, filename, oidc)
         if filename in config["always_validate_workflows"]:
             always.add(f"check-{i}")
+            always_validators.append(filename)
     ladder = runner_ladder_policy(policy)
     if ladder is not None:
         # The gate composes local validators; the suite itself runs on whichever
@@ -1300,7 +1349,7 @@ def quality(policy, directory=None):
         }
     if policy.get("single_entry_ci"):
         jobs["workflow-contracts"] = workflow_contract_job(directory, policy)
-        if len(always) > 1:
+        if always_validators:
             always.add("workflow-contracts")
     if policy.get("mode", "release") == "release":
         jobs["release-contracts"] = release_contract_job(policy, directory)
@@ -2994,6 +3043,7 @@ def render_coverage(directory: Path) -> dict[str, str]:
     files = {
         WORKFLOWS + "/quality-gate.yml": dump_gate(quality(policy, directory)),
         CHANGE_SCOPE_PATH: (ROOT / CHANGE_SCOPE_PATH).read_text(),
+        ATTRIBUTION_PATH: (ROOT / ATTRIBUTION_PATH).read_text(),
         WORKFLOW_CONTRACTS_PATH: (ROOT / WORKFLOW_CONTRACTS_PATH).read_text(),
         CONTRACT_REQUIREMENTS: (ROOT / CONTRACT_REQUIREMENTS).read_text(),
     }
@@ -3963,6 +4013,7 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
         files[CHANGE_SCOPE_PATH] = (
             ROOT / CHANGE_SCOPE_PATH
         ).read_text()
+        files[ATTRIBUTION_PATH] = (ROOT / ATTRIBUTION_PATH).read_text()
         # actionlint rejects the reviewed concurrency queue before any other
         # check. Ship the wrapper that validates and blanks only that field so
         # a consumer linter stays on the pinned version without ignoring more.

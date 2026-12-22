@@ -323,10 +323,15 @@ def compare_graph(actual, expected, *, release=False):
 
 
 def migrate_quality(editor, policy, generator):
-    desired = normalized(generator.quality(policy))
+    # A graph that predates the no-attribution job is reproduced without it: this
+    # migration rewrites the scope values and the proof command of a graph it was
+    # given, so it must describe exactly that graph. The next full render adds the
+    # job and the proof that requires it.
+    attribution = "attribution" in editor.data["jobs"]
+    desired = normalized(generator.quality(policy, attribution=attribution))
     index, env = scope_step(editor.data, normalized(generator.scope_job(policy, force_input=True)))
     previous = old_policy(policy, editor.data["jobs"], env, generator)
-    expected = normalized(generator.quality(previous))
+    expected = normalized(generator.quality(previous, attribution=attribution))
     compare_graph(editor.data, expected)
     jobs = editor.data["jobs"]
     gate = jobs["gate"]
