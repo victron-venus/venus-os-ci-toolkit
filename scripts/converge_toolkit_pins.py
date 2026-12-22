@@ -90,7 +90,14 @@ MARKED_LITERAL = re.compile(
 DIGEST_TABLE_ASSIGNMENT = re.compile(r"(?m)^" + vendor_workflows.DIGEST_TABLE + r"\s*=")
 MARKED_SURFACE = ("scripts/*.py", "scripts/*.mjs", "scripts/*.cjs", "scripts/*.js",
                   "tests/*.py", "tests/*.mjs", "tests/*.cjs", "tests/*.js",
+                  "tools/*.py", "tools/*.mjs", "tools/*.cjs", "tools/*.js",
                   ".github/scripts/**/*.py", ".github/scripts/**/*.mjs")
+# The directories a tree keeps its own checker in, which is where a digest table a
+# pin invalidates by construction lives. Discovery reads them all and then refuses a
+# table it cannot rewrite: a wave that moves the pin and leaves the record hashing the
+# bytes it moved reddens the tree on its next push, and nothing on the pull request
+# that moved the pin says so.
+TABLE_DIRECTORIES = ("scripts", "tests", "tools", ".github/scripts")
 # A vendored bundle is this generator's own output and its name carries the
 # revision it was rendered from. It is never edited by hand - the render retires
 # the old file and writes the new one - so a pin wave rewrites the caller that
@@ -332,6 +339,14 @@ def stated_revisions(directory: Path) -> set[str]:
     return revisions
 
 
+def marked_files(directory: Path) -> set[Path]:
+    """Every file the marked surface names, and so every file a pin wave may rewrite."""
+    found = set()
+    for pattern in MARKED_SURFACE:
+        found.update(path for path in directory.glob(pattern) if path.is_file())
+    return found
+
+
 def text_pin_files(directory: Path) -> list[Path]:
     """The hand-written files a pin wave moves: the policy, its workflows, marked literals."""
     files = []
@@ -341,9 +356,77 @@ def text_pin_files(directory: Path) -> list[Path]:
     if workflows.is_dir():
         files.extend(path for path in sorted(workflows.glob("*.y*ml"))
                      if not BUNDLE_NAME.match(path.name))
-    for pattern in MARKED_SURFACE:
-        files.extend(sorted(path for path in directory.glob(pattern) if path.is_file()))
+    files.extend(sorted(marked_files(directory)))
     return sorted(set(files))
+
+
+def digest_tables(directory: Path) -> dict[Path, str]:
+    """Every digest table this tree declares, by the name it gives the table.
+
+    A table is found by its assignment, under the name a marker declares or the
+    rendered default, so a tree that keeps it under another name is read as the record
+    it is instead of being guessed at from one literal.
+    """
+    found: dict[Path, str] = {}
+    for name in TABLE_DIRECTORIES:
+        base = directory / name
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.py")):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if vendor_workflows.table_assignment(text):
+                found[path] = vendor_workflows.table_name(text)
+    return found
+
+
+def table_file_resolver(directory: Path):
+    """Resolve a digest table's file key to the bytes it names, or to nothing.
+
+    A key names the tree's own file - a reviewed caller beside its workflows - so it is
+    read as given and then beside the workflows. Nothing above the tree is resolved: a
+    key that climbs out of the repository names bytes this pass has no business hashing.
+    """
+
+    def resolve(key: str):
+        if not key or key.startswith(("/", "\\")) or ".." in Path(key).parts:
+            return None
+        for candidate in (directory / key, directory / WORKFLOWS / key):
+            if candidate.is_file():
+                return candidate
+        return None
+
+    return resolve
+
+
+def substitute_revisions(text: str, stale: set[str], target: str) -> str:
+    """State the target revision wherever this text states a stale one."""
+    for revision in sorted(stale):
+        text = text.replace(revision, target)
+    return text
+
+
+def without_table_history(text: str, stale: set[str], target: str) -> str:
+    """Substitute a pin around a digest table, never inside the history it keeps.
+
+    A table's keys are the revisions its source was published at, so moving them
+    would rewrite the record of what those revisions published: the entries are left
+    exactly as they are and the revision this pass renders from is recorded beside
+    them, from the bytes Git has for it.
+    """
+    _name, block = vendor_workflows.table_block(text)
+    if block is None:
+        return substitute_revisions(text, stale, target)
+    return (substitute_revisions(text[:block.start()], stale, target)
+            + block.group(0)
+            + substitute_revisions(text[block.end():], stale, target))
+
+
+def records_revisions(text: str) -> bool:
+    """Whether a digest table keys revisions this toolkit published, not files."""
+    _name, block = vendor_workflows.table_block(text)
+    return bool(block) and bool(vendor_workflows.TABLE_ENTRY.search(block.group(0)))
 
 
 def retarget_table(toolkit: Path, path: Path, relative: str, target: str,
@@ -385,16 +468,38 @@ def retarget(directory: Path, target: str, revisions: set[str]) -> list[str]:
     stale = {revision for revision in revisions if revision != target}
     if not stale:
         return []
+    tables = digest_tables(directory)
+    marked = marked_files(directory)
+    unmarked = sorted(str(path.relative_to(directory)) for path in tables if path not in marked)
+    if unmarked:
+        raise ValueError(
+            "A pinned digest table records this tree's pin and is outside the surface"
+            " this pass rewrites: " + ", ".join(unmarked)
+            + ". Move that file into the marked surface (scripts, tests, tools,"
+            " .github/scripts), because a wave that moves the pin and leaves the record"
+            " hashing the bytes it moved reddens this tree on its next push.")
     changed = []
     for path in text_pin_files(directory):
         text = path.read_text(encoding="utf-8")
         relative = str(path.relative_to(directory))
-        if DIGEST_TABLE_ASSIGNMENT.search(text):
+        if path in tables:
+            new = without_table_history(text, stale, target)
+        else:
+            new = substitute_revisions(text, stale, target)
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+            changed.append(relative)
+    # A digest table is written after every pin has moved, never during the walk: its
+    # file-keyed entries hash the very files this pass has just rewritten, so the bytes
+    # are read once every substitution has landed.
+    resolve = table_file_resolver(directory)
+    for path in sorted(tables):
+        relative = str(path.relative_to(directory))
+        text = path.read_text(encoding="utf-8")
+        if records_revisions(text):
             new = retarget_table(TOOLKIT_ROOT, path, relative, target, stale)
         else:
-            new = text
-            for revision in sorted(stale):
-                new = new.replace(revision, target)
+            new = vendor_workflows.local_table_update(text, relative, resolve)
         if new != text:
             path.write_text(new, encoding="utf-8")
             changed.append(relative)
