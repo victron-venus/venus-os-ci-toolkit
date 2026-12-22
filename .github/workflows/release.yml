@@ -1,4 +1,4 @@
-# Retired publisher/dispatcher. Historical implementation: docs/legacy-workflows/release.yml.txt
+# Retired publisher/dispatcher. Historical implementation: docs/archive/legacy-workflows/release.yml.txt
 name: Retired legacy release
 'on':
   workflow_call:
