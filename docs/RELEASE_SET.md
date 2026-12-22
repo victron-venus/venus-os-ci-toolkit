@@ -145,10 +145,24 @@ is not in the repository: **channel activation has not been applied**.
 | --- | --- |
 | `4alvit/github-deploy-webhook` | run 50970736324 at `74b9edf3` — `Proven quality gate` and `build / package` succeeded, `stable` skipped |
 | `victron-venus/esphome-jbd-bms-mqtt` | run 50970753403 at `424be523` — `Proven quality gate` and `build / package` succeeded, `fuzz` and `stable` skipped |
-| `4alvit/travel-documents-ios` | first run 50975706815 at `f1d68598` failed on its tracked Xcode project and a committed `release-dist/` (fixed in that repository's `#111`); run 51016936038 at `116cecd1` then passed `Proven quality gate` — the whole iOS suite, CodeQL, recovery, accessibility and iPad privacy — and its build leg never started: `build / Source and Simulator preview` is `cancelled` with `runner_name: ""` and `steps: 0`, a starved job, so the run's `failure` is the queue's and not the pipeline's |
+| `4alvit/travel-documents-ios` | first run 50975706815 at `f1d68598` failed on its tracked Xcode project and a committed `release-dist/` (repaired in that repository's `#111`); run 51016936038 at `116cecd1` passed `Proven quality gate` — the whole iOS suite, CodeQL, recovery, accessibility and iPad privacy — with its build leg starved (`cancelled`, `runner_name: ""`, `steps: 0`), so that run's failure was the queue's; nightly 51028092890 at the same commit passed the gate again and **failed in `Build committed preview assets` with exit code 1**, so the packaging path is proved locally on Xcode 27.2 twice end to end and **unproven on hosted macOS with Xcode 26.2** |
 
 Each run stopped where activation has not been applied: they build, gate and
 retain artifacts, and publish nothing.
+
+The failure's mechanism is reproducible off CI, and it is not a 26.2 difference
+after all: stamping the frozen plan writes `MARKETING_VERSION` and
+`CURRENT_PROJECT_VERSION` into `project.yml`, XcodeGen bakes those settings into
+`Tripfolio.xcodeproj/project.pbxproj`, and the release adapter's clean-checkout
+rule then refuses the project it has just regenerated. Verified by hand: change
+the two settings, regenerate, and `project.pbxproj` appears as modified. That is
+why the reference repository ignores its generated project, and it means the fix
+is to stop tracking this one **and** generate it in the four jobs that read it
+(CodeQL's Swift build, the recovery adapter's scheme check, the accessibility and
+iPad jobs), not to widen what the payload scan permits. The log for that job is
+not retrievable — `actions/jobs/<id>/logs` returns nothing and the check carries
+only the exit code — so the run itself could not be read; the mechanism was
+reproduced locally instead.
 
 A `cancelled` job is not always a verdict. `travel-documents-ios`'s build leg
 carries `runner_name: ""` and an empty step list, which is the signature of a job
