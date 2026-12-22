@@ -10,8 +10,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = {"python-ci.yml": "coverage.xml", "go-ci.yml": "coverage.out"}
 SCOPE = (
-    "${{ needs.change-scope.outputs.run != 'false' || "
-    "needs.change-scope.outputs.reason != 'documentation-only' }}"
+    "${{ !cancelled() && (inputs.force-full || "
+    "(needs.change-scope.result == 'success' && "
+    "(needs.change-scope.outputs.run != 'false' || "
+    "needs.change-scope.outputs.reason != 'documentation-only'))) }}"
 )
 EXPORT = "${{ inputs.run-tests && inputs.coverage-artifact-name != '' }}"
 UNEXPORTED = "${{ inputs.run-tests && inputs.coverage-artifact-name == '' }}"
@@ -145,17 +147,25 @@ class CoverageProducerTests(unittest.TestCase):
             job, export, legacy = self.assert_export_contract(workflow(name), report)
             for run_tests in (True, False):
                 for artifact in ("", "coverage-python"):
-                    for run, reason, expected_job in (
-                        ("false", "documentation-only", False),
-                        ("true", "full", True),
-                        ("false", "git-error", True),
-                        ("", "", True),
+                    for forced, result, run, reason, expected_job in (
+                        (False, "success", "false", "documentation-only", False),
+                        (False, "success", "true", "full", True),
+                        (False, "success", "false", "git-error", True),
+                        (False, "success", "", "", True),
+                        # A forced call skips the classifier and runs on the
+                        # constant, so no absent verdict can hide the export.
+                        (True, "skipped", "", "", True),
+                        # A classifier that did not succeed never runs the job.
+                        (False, "failure", "", "", False),
                     ):
                         values = {
                             "inputs.run-tests": run_tests,
                             "inputs.coverage-artifact-name": artifact,
+                            "inputs.force-full": forced,
+                            "needs.change-scope.result": result,
                             "needs.change-scope.outputs.run": run,
                             "needs.change-scope.outputs.reason": reason,
+                            "!cancelled()": True,
                         }
 
                         def enabled(expression, bindings=values):
