@@ -30,11 +30,14 @@ class InvokedFileTests(unittest.TestCase):
     def test_every_file_a_packaged_file_invokes_is_declared(self):
         """An invocation the archive cannot resolve is a test the archive cannot run."""
         declared = set(toolkit_source.inventory(ROOT))
-        missing = sorted(named for named in invoked(declared) if named not in declared)
+        # One walk answers both the verdict and the message that explains it; asking
+        # twice was two passes over 800 files for the same answer.
+        found = invoked(declared)
+        missing = sorted(named for named in found if named not in declared)
         self.assertEqual(
             missing, [],
             "Files invoked by the package but missing from source-files.json: " + ", ".join(
-                named + " (invoked by " + ", ".join(invoked(declared)[named]) + ")"
+                named + " (invoked by " + ", ".join(found[named]) + ")"
                 for named in missing))
 
     def test_the_walk_reaches_the_cache_key_the_archive_once_dropped(self):

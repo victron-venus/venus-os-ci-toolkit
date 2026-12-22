@@ -1,6 +1,7 @@
 """Build and verify the explicitly inventoried toolkit source distribution."""
 
 import argparse
+import functools
 import gzip
 import hashlib
 import io
@@ -111,41 +112,88 @@ def inventory(root):
     return names
 
 
+# Resolving one token against one base is a stat and a realpath, and every declared
+# file names the same handful of paths - `scripts/release.py` appears in dozens. The
+# answer is a pure function of the filesystem during one run, so it is remembered for
+# the run: the inventory contract walks the whole inventory, and its cost is dominated
+# by these lookups rather than by the match itself.
+_RESOLVED: dict[tuple[str, str], str | None] = {}
+
+
+def _resolve(base, token, root):
+    """Return the packaged-tree path a token names from a base, or None."""
+    key = (str(base), token)
+    if key in _RESOLVED:
+        return _RESOLVED[key]
+    answer = None
+    target = base / token
+    try:
+        if target.is_file():
+            relative = target.resolve().relative_to(root.resolve()).as_posix()
+            if relative.split("/", 1)[0] in INVOKED_TREES:
+                answer = relative
+    except (OSError, ValueError):
+        answer = None
+    _RESOLVED[key] = answer
+    return answer
+
+
 def invoked_paths(root, name):
     """The packaged-tree paths one declared file names, resolved from that file.
 
     A path token resolves against the declaring file's own directory first, because a
     composite action and a test both name their payload relative to themselves, and
     then against the root, because a workflow names the repository's own scripts.
+
+    The answer is remembered for the run (`_invoked_paths`) so the walk can be asked
+    twice - by the contract and by the message that explains it - without reading the
+    inventory again. Both callers see the same answer, because nothing in this package
+    writes to the tree it is checking.
     """
+    return list(_invoked_paths(str(root), name))
+
+
+@functools.lru_cache(maxsize=None)
+def _invoked_paths(root_text, name):
+    """`invoked_paths` for one root, computed once."""
+    root = Path(root_text)
     declaring = root / name
     try:
         text = declaring.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
         # A binary payload names nothing it invokes.
-        return []
+        return ()
+    # Every reference this walk keeps carries a separator - a composite action's
+    # `github.action_path/` and a root-relative script both do - so a file with no
+    # separator anywhere cannot name one, and the two passes over its text are skipped.
+    if "/" not in text:
+        return ()
     references = [
         (next(group for group in match.groups() if group), (declaring.parent,))
         for match in ACTION_PATH_TOKEN.finditer(text)
     ]
-    references.extend(
-        (match.group(1), (declaring.parent, root))
-        for match in PATH_TOKEN.finditer(ACTION_PATH_MARKER.sub("", text))
-        if "/" in match.group(1)
-    )
+    # Blanking the marker copies the whole text, so it is only done for a file that
+    # states one; a file that names no action path is scanned as it is.
+    scanned = ACTION_PATH_MARKER.sub("", text) if ACTION_PATH_MARKER.search(text) else text
+    # A kept reference carries a separator, and a token cannot span a newline, so only
+    # a line with a separator in it can hold one. Scanning those lines is the same
+    # answer as scanning 19 MB of prose for the 1.4 million tokens it does not keep,
+    # and it is a quarter of the cost.
+    for line in scanned.split("\n"):
+        if "/" not in line:
+            continue
+        references.extend(
+            (match.group(1), (declaring.parent, root))
+            for match in PATH_TOKEN.finditer(line)
+            if "/" in match.group(1)
+        )
     named = []
     for token, bases in references:
         for base in bases:
-            target = base / token
-            try:
-                if not target.is_file():
-                    continue
-                relative = target.resolve().relative_to(root.resolve()).as_posix()
-            except (OSError, ValueError):
-                continue
-            if relative.split("/", 1)[0] in INVOKED_TREES and relative not in named:
+            relative = _resolve(base, token, root)
+            if relative is not None and relative not in named:
                 named.append(relative)
-    return named
+    return tuple(named)
 
 
 def build(root, output, base, channel):

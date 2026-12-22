@@ -47,14 +47,15 @@ belong in a commit, the hook says which check it skipped and exits 0 having said
 | --- | --- | --- | --- |
 | 1 | workflow, action and pin-comment contracts | `scripts/workflow_contracts.py` | the gate's `CI configuration contracts` job |
 | 2 | workflow syntax | `scripts/actionlint_compat.py`, else `actionlint` | the same job's lint step |
-| 3 | lockfile sync | `scripts/check_locked_dependencies.py`; `cargo metadata --locked --offline` for every changed Cargo workspace | `uv sync --locked`, then the language build |
+| 3 | lockfile sync | `scripts/check_locked_dependencies.py`; `cargo metadata --locked --offline` for every changed Cargo workspace root (a manifest that declares `[workspace]`, or the repository's own) | `uv sync --locked`, then the language build |
 | 4 | formatting and lint on changed files only | the tree's `.venv` ruff, else `ruff`; `gofmt -l`; `cargo fmt --check`; `terraform fmt -check`; `biome check` | the language job |
 | 5 | rendered-file drift | `scripts/install_release.py --check`, or the toolkit checkout at the revision the tree records | the `Toolkit vendor drift` job |
-| 6 | source inventory completeness | the tree's own inventory contract tests, on `source-files.json` trees, when the commit adds a file | the release-tooling job |
+| 6 | source inventory completeness | the tree's own inventory: a new file in a directory the tree ships wholesale must be declared; the full contract tests run when `source-files.json` itself moves | the release-tooling job |
 
-Measured on a warm macOS checkout: the whole hook is ~0.2 s on a commit that
-touches a Python file, and ~1.5 s when a rendered file changed, because check 5
-renders the tree.
+Measured on a warm macOS checkout: the whole hook is 0.45-0.55 s on a commit that
+touches a Python file, ~1.2 s when it adds a file under a wholesale-shipped
+directory, and ~1.5 s when a rendered file changed, because check 5 renders the
+tree.
 
 Checks 1, 2, 4 and 6 read the **working tree**, not the staged bytes: a partially
 staged file can be refused for a line the commit does not carry. Stage the file
@@ -67,6 +68,14 @@ whole, or commit the rest.
   runs the whole-tree form.
 - **It does not run `mypy`.** A whole-tree type check is seconds, not milliseconds;
   the gate runs it.
+- **It does not run the whole inventory contract.** That contract walks every
+  declared file and parses every shipped test — 19 MB, about two seconds — which is
+  a commit's entire budget. What the hook decides is the part that needs no walk:
+  when every tracked file in a directory is already declared, a new file there must
+  be declared too. A directory whose inventory is *mixed* (some files deliberately
+  kept out of the archive) is not judged by the hook and is named as such; the
+  contract in CI judges it. The contract does run in full when `source-files.json`
+  itself changes, which is the commit where it is most likely to be wrong.
 - **It does not run the Renovate extractor.** The `# vX` family is judged by
   `tests/renovate_grouping.mjs`, which needs a full Renovate package installed in
   `RUNNER_TEMP`; that cannot run in a commit. What the hook does check is the
