@@ -586,6 +586,7 @@
   "tests/test_build_release_signer.py",
   "tests/test_builder_release_transport.py",
   "tests/test_cache_lifecycle.py",
+  "tests/test_caller_lanes.py",
   "tests/test_canonical_toolkit_layout.py",
   "tests/test_change_aware_workflows.py",
   "tests/test_change_scope.py",

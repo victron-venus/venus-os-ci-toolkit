@@ -570,6 +570,55 @@ def retarget_lock(directory: Path, target: str, stale: set[str]) -> list[str]:
     return [LOCK]
 
 
+VISIBILITY_FIELD = re.compile(r'("visibility"\s*:\s*")(public|private)(")')
+
+
+def actual_visibility(row: dict | None) -> str | None:
+    """The visibility this pass read for a tree, or None when it read none."""
+    if not row or "private" not in row:
+        return None
+    return "private" if row["private"] else "public"
+
+
+def reconcile_visibility(directory: Path, row: dict | None) -> str | None:
+    """Write the repository's own visibility into the policy every render reads.
+
+    `.release-policy.json`'s `visibility` chooses the profile a tree is rendered
+    with, and it is a copy of a fact GitHub owns. Four trees went public on
+    2026-12-15 and kept the private copy: their bot callers kept a job `if:`
+    that requires `github.event.repository.private` and a `runner-labels` input
+    that ends on `private-runner-not-configured`, so their approval and merge
+    lanes could not start - `4alvit/claude-harness` and
+    `4alvit/house-fiber-atlas` as `startup_failure`, `ha-homelab/scripts` and
+    `ha-homelab/automations` as `skipped` - and no rollup showed anything,
+    because a lane that never starts publishes no verdict. The census already
+    reads the truth for every tree in the pass, so the render takes the profile
+    from there instead of from whoever last edited the file.
+
+    A policy that names no field is left to the renderer's own default, which is
+    `public`; a private repository cannot rely on a default, so it is refused
+    rather than rendered with the public profile.
+    """
+    visibility = actual_visibility(row)
+    policy = directory / POLICY
+    if visibility is None or not policy.is_file():
+        return None
+    text = policy.read_text(encoding="utf-8")
+    if not VISIBILITY_FIELD.search(text):
+        if visibility == "public":
+            return None
+        raise Refused("This repository is private and " + POLICY + " names no visibility,"
+                      " so the render would take the public profile: declare"
+                      ' "visibility": "private" and re-render')
+    current = VISIBILITY_FIELD.search(text).group(2)
+    if current == visibility:
+        return None
+    policy.write_text(VISIBILITY_FIELD.sub(r"\g<1>" + visibility + r"\g<3>", text, count=1),
+                      encoding="utf-8")
+    return ("Reconciled " + POLICY + " visibility " + current + " -> " + visibility +
+            " from this repository's own visibility")
+
+
 def render_tree(directory: Path, channel: str) -> dict[str, str]:
     """Render a retargeted tree at the target, prove it twice, and keep the receipts.
 
@@ -1088,7 +1137,7 @@ def converge_tree(github: Api, full_name: str, row: dict, target: str, channel: 
     try:
         clone(full_name, checkout, base, token)
         return converge_checkout(github, checkout, full_name, base, target, channel, token,
-                                 identity, key, verify, publish_allowed, run_url)
+                                 identity, key, verify, publish_allowed, run_url, row)
     except Refused as error:
         return {"repository": full_name, "state": "failed", "detail": str(error)}
     except (ValueError, OSError) as error:
@@ -1099,17 +1148,22 @@ def converge_tree(github: Api, full_name: str, row: dict, target: str, channel: 
 
 def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, target: str,
                       channel: str, token: str, identity: tuple[str, str], key: Path | None,
-                      verify: bool, publish_allowed: bool, run_url: str) -> dict:
+                      verify: bool, publish_allowed: bool, run_url: str,
+                      row: dict | None = None) -> dict:
     """Make one checkout whole at the target, or leave it exactly as it is and say why."""
     branch = BRANCH_PREFIX + target
     try:
+        reconciled = reconcile_visibility(checkout, row)
         revisions = stated_revisions(checkout)
         record = install_release.recorded_revision(checkout)
         if not revisions:
             return {"repository": full_name, "state": "no-toolkit-pin",
                     "detail": "Nothing in this tree names the toolkit"}
         repaired: list[str] = []
-        if revisions == {target}:
+        # A reconciled policy is a change this tree now carries, so it is rendered
+        # and published even when every pin already names the target: taking the
+        # verify-only path would discard the scratch tree the correction is in.
+        if revisions == {target} and not reconciled:
             if not verify:
                 return {"repository": full_name, "state": "at-target",
                         "detail": "States one revision, and it is the target"}
@@ -1144,6 +1198,8 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         detail = ("Rendered at the target over record " + str(record) if not repaired
                   else "Repaired at the target over record " + str(record) +
                   ": this tree never carried " + ", ".join(repaired))
+        if reconciled:
+            detail += ". " + reconciled
         if not publish_allowed:
             return {"repository": full_name, "state": "would-render",
                     "detail": detail,

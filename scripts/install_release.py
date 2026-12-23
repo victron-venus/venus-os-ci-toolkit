@@ -2226,6 +2226,7 @@ def validate_policy(directory: Path, policy: dict) -> None:
     validate_compact_distribution(policy)
     validate_policy_sources(directory, policy)
     validate_execution_policy(directory, policy, mode)
+    require_callers_can_start(directory, policy)
 
 
 def validate_local_policy(directory: Path, policy: dict) -> None:
@@ -3445,6 +3446,121 @@ def require_record_matches_workflows(directory: Path) -> None:
         ", but the policy records " + recorded +
         "; re-record it with --record-revision"
     )
+
+
+CALLER_LANES = ("auto-approve.yml", "auto-merge.yml")
+PRIVATE_GATE = re.compile(r"^github\.event\.repository\.private\s*&&")
+PRIVATE_LABEL = "private-runner-not-configured"
+REPOSITORY_PRIVATE = "github.event.repository.private"
+
+
+def _caller_workflows(directory: Path):
+    """Every bot caller this tree carries, loaded as the workflow GitHub reads."""
+    for name in CALLER_LANES:
+        path = directory / WORKFLOWS / name
+        if not path.is_file():
+            continue
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(workflow, dict):
+            continue
+        yield name, workflow
+
+
+def _trigger_names(workflow: dict) -> set[str]:
+    """The events a workflow declares, whichever way YAML spelled `on:`."""
+    triggers = workflow.get("on", workflow.get(True))
+    if isinstance(triggers, str):
+        return {triggers}
+    if isinstance(triggers, list):
+        return {str(name) for name in triggers}
+    if isinstance(triggers, dict):
+        return {str(name) for name in triggers}
+    return set()
+
+
+def caller_lane_problems(directory: Path, visibility: str) -> list[str]:
+    """Every bot lane this tree carries that cannot start in this repository.
+
+    A caller copied out of a private tree keeps two private assumptions, and
+    neither of them is a red check. Its job `if:` requires
+    `github.event.repository.private`, so in a public repository the job is
+    skipped on every event; and its `runner-labels` input ends on
+    `private-runner-not-configured`, a label no runner carries, whatever the
+    repository is. Either one leaves the lane absent rather than failed, and a
+    rollup has nothing to show for an absent lane: `4alvit/claude-harness`,
+    `4alvit/house-fiber-atlas`, `ha-homelab/scripts` and `ha-homelab/automations`
+    were rendered this way on the day they became public and ran no approval or
+    merge for a week while every surface read normal.
+
+    The profile is read from the policy, which the estate's writer reconciles
+    with the repository's own visibility, so a lane that contradicts it is a
+    fact this render can refuse rather than a defect someone has to notice.
+    """
+    problems = []
+    for name, workflow in _caller_workflows(directory):
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            if not isinstance(job, dict):
+                continue
+            gate = job.get("if")
+            if (visibility == "public" and isinstance(gate, str)
+                    and PRIVATE_GATE.match(gate.strip())):
+                problems.append(
+                    name + ":" + job_name + " requires " + REPOSITORY_PRIVATE +
+                    ", so a public repository skips it on every event it declares")
+            labels = (job.get("with") or {}).get("runner-labels")
+            if (visibility == "public" and isinstance(labels, str)
+                    and PRIVATE_LABEL in labels and REPOSITORY_PRIVATE not in labels):
+                problems.append(
+                    name + ":" + job_name + " resolves runner-labels to '" + PRIVATE_LABEL +
+                    "' in a public repository, a label no runner carries")
+    return problems
+
+
+def require_callers_can_start(directory: Path, policy: dict) -> None:
+    """Refuse a tree whose bot lanes are rendered for another visibility."""
+    problems = caller_lane_problems(directory, policy.get("visibility", "public"))
+    if not problems:
+        return
+    raise ValueError(
+        "Bot lane cannot start in a " + policy.get("visibility", "public") +
+        " repository: " + "; ".join(problems) +
+        ". Render the caller for this repository's visibility, or correct "
+        + POLICY_FILE + " if this repository's visibility changed"
+    )
+
+
+def _policy_of(directory: Path) -> dict:
+    """The tree's policy, or nothing to say about a tree that carries none."""
+    path = Path(directory) / POLICY_FILE
+    if not path.is_file():
+        return {}
+    policy = json.loads(path.read_text(encoding="utf-8"))
+    return policy if isinstance(policy, dict) else {}
+
+
+def caller_lane_notes(directory: Path, policy: dict) -> list[str]:
+    """Name the lanes whose start depends on a setting outside this tree.
+
+    Since 2026-12-02 GitHub blocks `pull_request_target` in public repositories
+    unless an Actions event policy allows it, and a blocked run is a
+    `startup_failure` with no jobs and no log - the one shape no check in the
+    tree can report on, because the workflow never loads. Nothing in a
+    repository's own files can prove the policy exists, so this render says the
+    assumption out loud instead of leaving it to someone noticing the absence of
+    a check.
+    """
+    if policy.get("visibility", "public") != "public":
+        return []
+    notes = []
+    for name, workflow in _caller_workflows(directory):
+        if "pull_request_target" not in _trigger_names(workflow):
+            continue
+        notes.append(
+            name + " triggers pull_request_target in a public repository: it starts only "
+            "where an Actions event policy allows that event (GitHub blocks it by default "
+            "since 2026-12-02, and a blocked run has no job to report on)"
+        )
+    return notes
 
 
 def _git(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -4989,6 +5105,9 @@ def main():
         drift = compare_or_write(args.directory, files, args.check)
         if drift:
             raise ValueError("Generated files drifted: " + ", ".join(drift))
+        for note in caller_lane_notes(args.directory,
+                                     _policy_of(args.directory)):
+            print("Lane: " + note)
         print(
             f"{'Verified' if args.check else 'Rendered'} {len(files)} files in {args.directory}"
         )
