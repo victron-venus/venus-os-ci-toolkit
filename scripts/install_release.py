@@ -4342,11 +4342,10 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
         and path.endswith(".py")
     )
     path = directory / name
-    lines = (
-        path.read_text(encoding="utf-8").splitlines()
-        if path.is_file()
-        else [f"{SONAR_ORGANIZATION}={owner}"]
-    )
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = [f"{SONAR_ORGANIZATION}={owner}"]
     lines = corrected_sonar_organization(lines, owner)
     analysed = sorted(set(declared_sonar_exclusions(lines, SONAR_EXCLUSIONS)) | set(vendored))
     excluded = sorted(set(declared_sonar_exclusions(lines, SONAR_CPD_EXCLUSIONS)) | set(generated))

@@ -215,6 +215,69 @@ def exceptions(path):
     return declared
 
 
+def declared_verdict(relative, declared_entry, today):
+    """Judge one name the tree declares an exception for."""
+    if declared_entry["until"] < today:
+        return "violation", {
+            "rule": "exception-expired",
+            "path": relative,
+            "line": declared_entry["line"],
+            "detail": f"its exception ended on {declared_entry['until'].isoformat()}",
+        }
+    return "excepted", (relative, declared_entry)
+
+
+def inherited_verdict(relative, today):
+    """Judge one name the tree tracked before this change."""
+    if today > GRACE_UNTIL:
+        return "violation", {
+            "rule": "inherited",
+            "path": relative,
+            "detail": (
+                "it was tracked before this change, and the grace ended on "
+                + GRACE_UNTIL.isoformat()
+            ),
+        }
+    return "warning", (
+        relative,
+        f"tracked before this change; refused after {GRACE_UNTIL.isoformat()}",
+    )
+
+
+def verdict(relative, declared, in_base, today):
+    """Classify one tracked name: an exception, an inherited name, or an addition.
+
+    Neither a declaration nor the base of the change can excuse a name this change
+    introduced, so an addition is the fall-through rather than a case: whatever the
+    other two answer, the tree is what it is.
+    """
+    if relative in declared:
+        return declared_verdict(relative, declared[relative], today)
+    if in_base is not None and relative in in_base:
+        return inherited_verdict(relative, today)
+    return "violation", {
+        "rule": "added",
+        "path": relative,
+        "detail": "this change tracks it"
+        if in_base is not None
+        else "the base of this change could not be read, so it is judged as new",
+    }
+
+
+def stale_exceptions(declared, present):
+    """An exception for a file the tree no longer tracks has to be removed."""
+    return [
+        {
+            "rule": "exception-stale",
+            "path": relative,
+            "line": declared_entry["line"],
+            "detail": "the exception outlived the file; delete the line",
+        }
+        for relative, declared_entry in sorted(declared.items())
+        if relative not in present
+    ]
+
+
 def check(repo, event_name, event, entries, today=None):
     """Judge the resulting tree and report every name it still tracks."""
     today = today or datetime.date.today()
@@ -233,56 +296,13 @@ def check(repo, event_name, event, entries, today=None):
     for relative in sorted(present):
         if not refused(relative, entries):
             continue
-        declared_entry = declared.get(relative)
-        if declared_entry is not None:
-            if declared_entry["until"] < today:
-                result["violations"].append(
-                    {
-                        "rule": "exception-expired",
-                        "path": relative,
-                        "line": declared_entry["line"],
-                        "detail": f"its exception ended on {declared_entry['until'].isoformat()}",
-                    }
-                )
-            else:
-                result["excepted"].append((relative, declared_entry))
-            continue
-        if in_base is not None and relative in in_base:
-            if today > GRACE_UNTIL:
-                result["violations"].append(
-                    {
-                        "rule": "inherited",
-                        "path": relative,
-                        "detail": f"it was tracked before this change, and the grace ended on {GRACE_UNTIL.isoformat()}",
-                    }
-                )
-                continue
-            result["warnings"].append(
-                (
-                    relative,
-                    f"tracked before this change; refused after {GRACE_UNTIL.isoformat()}",
-                )
-            )
-            continue
-        result["violations"].append(
-            {
-                "rule": "added",
-                "path": relative,
-                "detail": "this change tracks it"
-                if in_base is not None
-                else "the base of this change could not be read, so it is judged as new",
-            }
-        )
-    for relative, declared_entry in sorted(declared.items()):
-        if relative not in present:
-            result["violations"].append(
-                {
-                    "rule": "exception-stale",
-                    "path": relative,
-                    "line": declared_entry["line"],
-                    "detail": "the exception outlived the file; delete the line",
-                }
-            )
+        kind, detail = verdict(relative, declared, in_base, today)
+        {
+            "violation": result["violations"],
+            "warning": result["warnings"],
+            "excepted": result["excepted"],
+        }[kind].append(detail)
+    result["violations"].extend(stale_exceptions(declared, present))
     return result
 
 
@@ -346,7 +366,6 @@ def report(result):
 def main(argv=None):
     """Read the event that woke this check and exit non-zero on a refusal."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default=".")
     parser.add_argument("--event-name", default=os.environ.get("GITHUB_EVENT_NAME", ""))
     args = parser.parse_args(argv)
     try:
@@ -357,7 +376,7 @@ def main(argv=None):
             if not isinstance(event, dict):
                 raise ValueError("Expected an event object")
         entries = names(Path(__file__).resolve().with_name(LIST_NAME))
-        result = check(args.repo, args.event_name, event, entries)
+        result = check(Path.cwd(), args.event_name, event, entries)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print("agent-config: cannot judge this tree: " + str(error), file=sys.stderr)
         return 1
