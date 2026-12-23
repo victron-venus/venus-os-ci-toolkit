@@ -196,6 +196,12 @@ class PreCommitHookTests(unittest.TestCase):
 
     def test_a_tree_with_nothing_to_check_says_nothing(self):
         directory = self.repository()
+        # A rendered tree always carries the agent-name list, and a hook without it
+        # names the check it could not run - which is the point of the test below.
+        (directory / "scripts").mkdir()
+        (directory / "scripts/agent-config-paths.txt").write_text(
+            (ROOT / install_release.HOOK_TEMPLATES[
+                install_release.AGENT_CONFIG_PATHS_PATH]).read_text())
         (directory / "notes.md").write_text("a change with no checker behind it\n")
         subprocess.run(["git", "add", "notes.md"], cwd=directory, check=True)
         result = self.run_hook(directory)
