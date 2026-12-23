@@ -791,6 +791,140 @@ def automatic_push_admission(policy, prepare):
         prepare["steps"].append(release_push_scope.receipt_step(UPLOAD))
 
 
+QUALITY_GATE_SCRIPT = """python3 - <<'PY'
+import json, os, urllib.error, urllib.request
+
+results = json.loads(os.environ['RESULTS'])
+expected = __EXPECTED__
+always = __ALWAYS__
+prerequisites = __PREREQUISITES__
+if set(results) != set(expected) or set(prerequisites) != set(expected):
+    raise SystemExit('Validation job inventory differs')
+scope = results['scope']
+outputs = scope.get('outputs', {})
+run = outputs.get('run')
+if scope['result'] != 'success' or run not in {'true', 'false'}:
+    # A starved scope is refused here and never counted as unevaluated: without its
+    # answer no validator's expected result is known, so a pass would publish
+    # "everything passed" for a run in which nothing was judged.
+    print('Change scope result: ' + str(scope['result']))
+    raise SystemExit('Change scope did not succeed')
+if run == 'false' and outputs.get('reason') != 'documentation-only':
+    raise SystemExit('Unproven documentation-only scope')
+
+
+def read_jobs():
+    \"\"\"Every job this attempt recorded: the only record of whether one ever ran.
+
+    A validator no runner was placed on settles `cancelled` with `runner_name: ""`
+    and an empty step list, which is the absence of a verdict on the tree rather
+    than a verdict against it. The `needs` context carries the result alone, so the
+    run's own jobs are what tells the two apart; a read that fails returns None and
+    the reason, never an empty list, because a list nobody read is not evidence.
+    \"\"\"
+    base = (os.environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/')
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT') or '1'
+    path = ('/repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' +
+            os.environ['GITHUB_RUN_ID'] + '/attempts/' + attempt + '/jobs?per_page=100')
+    request = urllib.request.Request(base + path, headers={
+        'Authorization': 'Bearer ' + (os.environ.get('GH_TOKEN') or ''),
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'venus-os-ci-toolkit-quality-gate'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response).get('jobs') or [], ''
+    except (urllib.error.HTTPError, OSError, ValueError) as error:
+        return None, str(error)
+
+
+read = {}
+
+
+def legs(name):
+    \"\"\"This run's jobs under one `needs` key, matched by the job's name segments.
+
+    A called workflow's job is named after the caller's key, so `check-2` is a
+    segment of `check-2 / Secret recovery (macos-26, 3.12)` and of the deeper
+    `checks / check-2 / ...` a caller one level up records. Matching the segment
+    rather than the string keeps `check-2` from matching `check-20`.
+    \"\"\"
+    if 'answer' not in read:
+        read['answer'] = read_jobs()
+    jobs, why = read['answer']
+    if jobs is None:
+        return None, 'this run\\'s jobs could not be read: ' + why
+    return [job for job in jobs
+            if name in [part.strip() for part in str(job.get('name') or '').split(' / ')]], ''
+
+
+def unevaluated(name):
+    \"\"\"Whether every job behind this validator settled with no runner and no step.\"\"\"
+    matched, why = legs(name)
+    if matched is None:
+        return False, why
+    if not matched:
+        return False, ('no job of this run is named ' + name +
+                       ', so what it evaluated cannot be told')
+    for job in matched:
+        if str(job.get('status') or '') != 'completed':
+            return False, ('it has not settled: the job is ' + str(job.get('status') or
+                                                                  'unknown'))
+        runner = str(job.get('runner_name') or '').strip()
+        steps = job.get('steps') or []
+        if steps or runner:
+            return False, ('it settled ' + str(job.get('conclusion') or 'unknown') +
+                           ' after ' + str(len(steps)) + ' step(s) on ' +
+                           (runner or 'no runner'))
+    return True, ''
+
+
+failed, not_started, never_ran = {}, {}, {}
+for name, waited_on in prerequisites.items():
+    result = results[name]['result']
+    wanted = 'success' if run == 'true' or name in always else 'skipped'
+    if result == wanted:
+        continue
+    if result in ('cancelled', 'abandoned', 'timed_out') and wanted == 'success':
+        never, evidence = unevaluated(name)
+        if never:
+            never_ran[name] = result
+            continue
+        failed[name] = {'actual': result, 'expected': wanted, 'evidence': evidence}
+        continue
+    blockers = [job for job in waited_on if results[job]['result'] != 'success']
+    if result == 'skipped' and blockers:
+        not_started[name] = blockers[0]
+    else:
+        failed[name] = {'actual': result, 'expected': wanted}
+declared = 'unevaluated: ' + str(len(never_ran)) + (
+    ' (' + ', '.join(os.environ['GITHUB_REPOSITORY'] + '#' + name
+                     for name in sorted(never_ran)) + ')' if never_ran else '')
+summary = os.environ.get('GITHUB_STEP_SUMMARY')
+if summary:
+    try:
+        with open(summary, 'a', encoding='utf-8') as handle:
+            handle.write('\\n' + declared + '\\n')
+    except OSError:
+        pass
+for name in sorted(never_ran):
+    print('unevaluated leg: ' + name + ' settled ' + str(never_ran[name]) +
+          ' with no runner assigned and no step run')
+print(declared)
+if failed:
+    message = f'Validation did not pass: {failed}'
+    if not_started:
+        message += (f'; never started behind a prerequisite that did not succeed: {not_started}')
+    raise SystemExit(message)
+if never_ran:
+    print('A leg no runner was placed on evaluated nothing; it is recorded as '
+          'unevaluated above, not as passed.')
+print('Documentation-only: required checks passed; build checks skipped.' if run == 'false'
+      else 'All validation workflows passed.')
+PY
+"""
+
+
 def quality_gate_script(jobs, always):
     """Accept only the exact intentional skips authorized by a successful scope job.
 
@@ -799,6 +933,12 @@ def quality_gate_script(jobs, always):
     skipped: with only the results table, one failed prerequisite is reported as a
     failure of every job behind it. The table lets the gate count that skip
     against the job that stopped it and leave an unexplained skip a failure.
+
+    A validator that ends `cancelled` because no runner was ever placed is neither a
+    pass nor a failure: the job behind it has `runner_name: ""` and no step, which is
+    the absence of a verdict on the tree. That one shape is recorded as `unevaluated`
+    and named in the summary, and a `cancelled` job that took a step, a `failure`, a
+    skip nobody authorized and an evidence the gate could not read all still fail.
     """
     prerequisites = {
         name: (job["needs"],)
@@ -807,36 +947,9 @@ def quality_gate_script(jobs, always):
         for name, job in sorted(jobs.items())
     }
     return (
-        "python3 - <<'PY'\nimport json, os\n"
-        "results = json.loads(os.environ['RESULTS'])\n"
-        f"expected = {sorted(jobs)!r}\nalways = {sorted(always)!r}\n"
-        f"prerequisites = {prerequisites!r}\n"
-        "if set(results) != set(expected) or set(prerequisites) != set(expected):\n"
-        "    raise SystemExit('Validation job inventory differs')\n"
-        "scope = results['scope']\noutputs = scope.get('outputs', {})\n"
-        "run = outputs.get('run')\n"
-        "if scope['result'] != 'success' or run not in {'true', 'false'}:\n"
-        "    raise SystemExit('Change scope did not succeed')\n"
-        "if run == 'false' and outputs.get('reason') != 'documentation-only':\n"
-        "    raise SystemExit('Unproven documentation-only scope')\n"
-        "failed, not_started = {}, {}\n"
-        "for name, waited_on in prerequisites.items():\n"
-        "    result = results[name]['result']\n"
-        "    wanted = 'success' if run == 'true' or name in always else 'skipped'\n"
-        "    if result == wanted:\n        continue\n"
-        "    blockers = [job for job in waited_on if results[job]['result'] != 'success']\n"
-        "    if result == 'skipped' and blockers:\n"
-        "        not_started[name] = blockers[0]\n"
-        "    else:\n"
-        "        failed[name] = {'actual': result, 'expected': wanted}\n"
-        "if failed:\n"
-        "    message = f'Validation did not pass: {failed}'\n"
-        "    if not_started:\n"
-        "        message += (f'; never started behind a prerequisite that did not "
-        "succeed: {not_started}')\n"
-        "    raise SystemExit(message)\n"
-        "print('Documentation-only: required checks passed; build checks skipped.' "
-        "if run == 'false' else 'All validation workflows passed.')\nPY\n"
+        QUALITY_GATE_SCRIPT.replace("__EXPECTED__", repr(sorted(jobs)))
+        .replace("__ALWAYS__", repr(sorted(always)))
+        .replace("__PREREQUISITES__", repr(prerequisites))
     )
 
 
@@ -1477,7 +1590,10 @@ def quality(policy, directory=None, *, attribution=True):
         "steps": [
             {
                 "name": "Require every validation workflow",
-                "env": {"RESULTS": NEEDS_JSON},
+                # The run's own jobs are where a validator that never got a runner
+                # is told apart from one that ran and failed, so the gate reads them
+                # with the token the containing run already has.
+                "env": {"RESULTS": NEEDS_JSON, "GH_TOKEN": GITHUB_TOKEN},
                 "run": quality_gate_script(jobs, always),
             }
         ],

@@ -1436,7 +1436,8 @@ def wave(github: Api, accounts: tuple[str, ...], target: str, channel: str, work
         rows.append(outcome)
     rows.extend(roster_problems(github, found, accounts))
     return {"channel": channel, "target": target, "accounts": list(accounts),
-            "reading": reading, "trees": rows}
+            "reading": reading, "trees": rows,
+            "unevaluated": recorded_unevaluated(github, channel)}
 
 
 def counts(trees: list[dict]) -> dict[str, int]:
@@ -1502,6 +1503,15 @@ def report_markdown(report: dict, run_url: str) -> str:
         lines += ["Held to `" + CHANNEL_PREFIX + channel + "` = `" + report["target"] +
                   "`, resolved at the start of this run. A wave opens when the channel"
                   " moves; a tree already at that revision is a no-op.", ""]
+        recorded = report.get("unevaluated") or ""
+        if recorded:
+            # The count is the promotion's, quoted: this pass judges renders, not checks,
+            # and a leg nobody ran is unknown rather than passed.
+            lines += ["The promotion recorded `" + recorded + "` on its own tag: those "
+                      "legs were never evaluated, and no verdict about them exists.", ""]
+        else:
+            lines += ["The promotion's tag records no unevaluated count, so what it moved "
+                      "past is not stated here.", ""]
     lines.append(", ".join("**" + key + "** " + str(value)
                            for key, value in sorted(counts(trees).items())) or "nothing read")
     lines.append("")
@@ -1698,6 +1708,34 @@ def resolve_channel(github: Api, channel: str) -> str:
     return target
 
 
+UNELEVALUATED_PREFIX = "unevaluated: "
+
+
+def recorded_unevaluated(github: Api, channel: str) -> str:
+    """What the promotion's own annotation says it moved past without evaluating.
+
+    The wave renders trees and never judges a check, so the only honest number it can
+    publish is the one the promotion wrote onto the tag it followed. A tag that carries
+    no such line is reported as not recorded, never as zero: an older promotion did not
+    state it, which is a different fact from having nothing to state.
+    """
+    name = CHANNEL_PREFIX + channel_name(channel)
+    status, body, _headers = github.call(
+        "GET", REPOSITORIES + TOOLKIT + "/git/ref/tags/" + name)
+    if status != 200 or not isinstance(body, dict):
+        return ""
+    if (body.get("object") or {}).get("type") != "tag":
+        return ""
+    status, annotation, _headers = github.call(
+        "GET", REPOSITORIES + TOOLKIT + GIT_TAGS + str((body.get("object") or {}).get("sha")))
+    if status != 200 or not isinstance(annotation, dict):
+        return ""
+    for line in str(annotation.get("message") or "").splitlines():
+        if line.strip().startswith(UNELEVALUATED_PREFIX):
+            return line.strip()
+    return ""
+
+
 def resolve_target(github: Api, channel: str, requested: str | None = None) -> str:
     """The revision the channel names at run time, refusing a target this tree is not.
 
@@ -1847,7 +1885,8 @@ def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
     channel, target = held.pop()
     trees = join_trees(reports)
     reading = [row for report in reports for row in report.get("reading") or []]
-    report = {"channel": channel, "target": target, "trees": trees, "reading": reading}
+    report = {"channel": channel, "target": target, "trees": trees, "reading": reading,
+              "unevaluated": recorded_unevaluated(github, channel) if channel else ""}
     markdown = report_markdown(report, run_url)
     published = sync_issue(github, repository, report, run_url) if repository else ""
     if published:
