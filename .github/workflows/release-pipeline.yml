@@ -76,6 +76,7 @@ jobs:
       build: ${{ steps.metadata.outputs.build }}
       status: ${{ steps.metadata.outputs.status }}
       plan_artifact: ${{ steps.metadata.outputs.plan_artifact }}
+      source_unevaluated: ${{ steps.metadata.outputs.source_unevaluated }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -374,6 +375,7 @@ jobs:
           CHANNEL: ${{ needs.prepare.outputs.channel }}
           VERSION: ${{ needs.prepare.outputs.version }}
           UNELEVALUATED_LEGS: ${{ needs.gate.outputs.unevaluated }}
+          SOURCE_UNEVALUATED_JOBS: ${{ needs.prepare.outputs.source_unevaluated }}
         run: python3 scripts/release_versioned.py publish --repo "$GITHUB_REPOSITORY" --assets .release-assets
       - name: Store immutable promotion evidence
         if: ${{ steps.publication.outputs.status != 'superseded' && steps.publication.outputs.status != 'reused' }}
@@ -478,6 +480,7 @@ jobs:
           CHANNEL: ${{ needs.prepare.outputs.channel }}
           VERSION: ${{ needs.prepare.outputs.version }}
           UNELEVALUATED_LEGS: ${{ needs.gate.outputs.unevaluated }}
+          SOURCE_UNEVALUATED_JOBS: ${{ needs.prepare.outputs.source_unevaluated }}
         run: python3 scripts/release_versioned.py publish --repo "$GITHUB_REPOSITORY" --assets .release-assets
       - name: Store immutable promotion evidence
         if: ${{ steps.publication.outputs.status != 'superseded' && steps.publication.outputs.status != 'reused' }}
