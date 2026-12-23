@@ -190,5 +190,55 @@ class RenderChannelTests(unittest.TestCase):
         self.assertEqual(record["channel"], "stable")
 
 
+class SourceInventoryTests(unittest.TestCase):
+    def tree(self, declared=None):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        if declared is not None:
+            (directory / installer.SOURCE_INVENTORY_PATH).write_text(json.dumps(declared) + "\n")  # type: ignore[attr-defined]
+        return directory
+
+    def test_a_render_declares_the_maintained_paths_it_writes(self):
+        directory = self.tree(["source-files.json", "scripts/own.py", "tests/test_own.py"])
+        merged = installer.merged_source_inventory(directory, {  # type: ignore[attr-defined]
+            "scripts/own.py": "",
+            "scripts/rendered.py": "",
+            ".github/release-tests/test_rendered.py": "",
+            ".github/release-tests/fixtures/base_reads/x.json": "",
+            ".github/workflow-tests/test_contracts.py": "",
+            ".github/fuzz.json": "{}",
+            "docs/release-workflow.md": "",
+        })
+        self.assertEqual(json.loads(merged), [
+            ".github/fuzz.json",
+            ".github/release-tests/fixtures/base_reads/x.json",
+            ".github/release-tests/test_rendered.py",
+            ".github/workflow-tests/test_contracts.py",
+            "scripts/own.py",
+            "scripts/rendered.py",
+            "source-files.json",
+            "tests/test_own.py",
+        ])
+
+    def test_a_tree_without_an_inventory_is_left_alone(self):
+        directory = self.tree()
+        self.assertIsNone(installer.merged_source_inventory(directory, {"scripts/a.py": ""}))  # type: ignore[attr-defined]
+
+    def test_the_check_reports_an_undeclared_rendered_path(self):
+        directory = self.tree(["source-files.json"])
+        (directory / "scripts").mkdir()
+        (directory / "scripts/rendered.py").write_text("")
+        files = {"scripts/rendered.py": ""}
+        self.assertEqual(
+            installer.compare_or_write(directory, files, check=True),  # type: ignore[attr-defined]
+            [installer.SOURCE_INVENTORY_PATH],  # type: ignore[attr-defined]
+        )
+        installer.compare_or_write(directory, files, check=False)  # type: ignore[attr-defined]
+        self.assertEqual(installer.compare_or_write(directory, files, check=True), [])  # type: ignore[attr-defined]
+        self.assertEqual(
+            json.loads((directory / installer.SOURCE_INVENTORY_PATH).read_text()),  # type: ignore[attr-defined]
+            ["scripts/rendered.py", "source-files.json"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
