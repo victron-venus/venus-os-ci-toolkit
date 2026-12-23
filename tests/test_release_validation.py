@@ -226,6 +226,16 @@ class ReleaseValidationTests(unittest.TestCase):
             validation.check_results(policy(), "beta", rows, jobs),
             ("check-0:Core and iOS tests",))
 
+    def test_a_starved_validator_on_any_other_channel_is_refused(self):
+        """Only beta may publish past a leg no runner was placed on."""
+        jobs = [{"name": "check-0 / Core and iOS tests", "status": "completed",
+                 "conclusion": "cancelled", "runner_name": "", "steps": []}]
+        for channel in ("rc", "stable", "nightly"):
+            rows = self.results(channel)
+            rows["check-0"]["result"] = "cancelled"
+            with self.subTest(channel=channel), self.assertRaises(ValueError):
+                validation.check_results(policy(), channel, rows, jobs)
+
     def test_a_starved_job_of_a_landed_validator_is_named_by_its_own_name(self):
         """A validator is a container: one worker without a runner is not all of them.
 
@@ -299,14 +309,33 @@ class ReleaseValidationTests(unittest.TestCase):
             with patch.dict(os.environ, {**paths, "GITHUB_REPOSITORY": "owner/repo"}):
                 validation.publish(("check-0", "beta-check-0"))
                 validation.publish(())
-            for name in ("GITHUB_OUTPUT", "GITHUB_ENV"):
-                with open(paths[name], encoding="utf-8") as handle:
+            for env_name, key in (("GITHUB_OUTPUT", "unevaluated"),
+                                  ("GITHUB_ENV", "UNELEVALUATED_LEGS")):
+                with open(paths[env_name], encoding="utf-8") as handle:
                     written = handle.read()
-                self.assertIn("unevaluated: 2 (owner/repo#check-0, "
-                              "owner/repo#beta-check-0)", written)
-                self.assertIn("unevaluated: 0\n", written)
+                self.assertIn(key + "=unevaluated: 2 (owner/repo#check-0, "
+                              "owner/repo#beta-check-0)\n", written)
+                self.assertIn(key + "=\n", written)
+                self.assertNotIn("unevaluated: 0", written)
             with open(paths["GITHUB_STEP_SUMMARY"], encoding="utf-8") as handle:
                 self.assertIn("unevaluated: 2 (owner/repo#check-0", handle.read())
+
+    def test_a_gate_output_that_cannot_be_written_fails(self):
+        with tempfile.TemporaryDirectory() as area:
+            missing = os.path.join(area, "missing", "output")
+            with patch.dict(
+                os.environ,
+                {"GITHUB_OUTPUT": missing, "GITHUB_ENV": "",
+                 "GITHUB_STEP_SUMMARY": missing},
+            ):
+                with self.assertRaises(OSError):
+                    validation.publish(())
+            with patch.dict(
+                os.environ,
+                {"GITHUB_OUTPUT": "", "GITHUB_ENV": "",
+                 "GITHUB_STEP_SUMMARY": missing},
+            ):
+                validation.publish(())
 
     @GENERATOR_ONLY
     def test_the_rendered_profile_carries_the_token_and_its_output(self):
