@@ -130,11 +130,13 @@ class RenderedGateTests(unittest.TestCase):
              job("check-1 / Recovery journey", runner="GitHub Actions 1", steps=8,
                  conclusion="success")])
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-0)", completed.stdout)
+        self.assertIn("unevaluated: 1 (" + REPOSITORY +
+                      "#check-0:Core and iOS tests)", completed.stdout)
         self.assertIn("unevaluated leg: check-0 settled cancelled with no runner assigned "
-                      "and no step run", completed.stdout)
+                      "and no step run on Core and iOS tests", completed.stdout)
         self.assertIn("recorded as unevaluated above, not as passed", completed.stdout)
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-0)", self.summary_text())
+        self.assertIn("unevaluated: 1 (" + REPOSITORY +
+                      "#check-0:Core and iOS tests)", self.summary_text())
 
     def test_the_word_the_needs_context_uses_is_abandoned_and_it_promotes_too(self):
         """`room-inventory-ios` recorded `abandoned`, not `cancelled`, for its leg.
@@ -147,7 +149,38 @@ class RenderedGateTests(unittest.TestCase):
             results(check_0="abandoned"),
             [job("check-0 / Core and iOS tests", runner="", steps=0)])
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-0)", completed.stdout)
+        self.assertIn("unevaluated: 1 (" + REPOSITORY +
+                      "#check-0:Core and iOS tests)", completed.stdout)
+
+    def test_one_starved_worker_of_a_landed_validator_promotes_and_is_named(self):
+        """`venus-os-ci-toolkit`'s `check-2` was `abandoned` with 38 of 40 jobs placed.
+
+        Two hosted `macos-26` workers sat in the queue for fifteen minutes with
+        `runner_name: ""` and no step, and the aggregate concluded `abandoned`. The
+        gate judged the validator and refused the release; the absence belonged to two
+        jobs, and those are the two it names.
+        """
+        completed = self.run_gate(
+            results(check_0="abandoned"),
+            [job("check-0 / Core and iOS tests", runner="GitHub Actions 1", steps=8,
+                 conclusion="success"),
+             job("check-0 / Secret recovery (macos-26, 3.14)", runner="", steps=0),
+             job("check-0 / Secret recovery (macos-26, 3.12)", runner="", steps=0)])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("unevaluated: 2 (" + REPOSITORY +
+                      "#check-0:Secret recovery (macos-26, 3.14), " + REPOSITORY +
+                      "#check-0:Secret recovery (macos-26, 3.12))", completed.stdout)
+
+    def test_a_worker_that_ran_and_failed_fails_its_validator_beside_a_starved_one(self):
+        """`room-inventory-ios`: a sibling took eight steps before it was cancelled."""
+        completed = self.run_gate(
+            results(check_0="cancelled"),
+            [job("check-0 / Core and iOS tests", runner="", steps=0),
+             job("check-0 / Recovery journey", runner="GitHub Actions 1000196433",
+                 steps=8, conclusion="cancelled")])
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("'evidence': 'it settled cancelled after 8 step(s) on "
+                      "GitHub Actions 1000196433 as Recovery journey'", completed.stderr)
 
     def test_a_leg_that_failed_still_refuses(self):
         completed = self.run_gate(
@@ -166,7 +199,7 @@ class RenderedGateTests(unittest.TestCase):
                  steps=8, conclusion="cancelled")])
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("'evidence': 'it settled cancelled after 8 step(s) on "
-                      "GitHub Actions 1000196433'", completed.stderr)
+                      "GitHub Actions 1000196433 as Recovery journey'", completed.stderr)
 
     def test_a_runner_assigned_with_no_step_refuses_as_undistinguishable(self):
         completed = self.run_gate(
