@@ -230,8 +230,9 @@ class EventPolicyTests(unittest.TestCase):
 
     def test_a_tree_with_no_policy_gets_one_declared(self):
         api = FakeApi()
-        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        note, lane = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
         self.assertIn("Declared Actions event policy 4242", note)
+        self.assertIsNone(lane)
         self.assertIn("pull_request_target", note)
         posted = [call for call in api.calls if call[0] == "POST"]
         self.assertEqual(len(posted), 1)
@@ -247,7 +248,8 @@ class EventPolicyTests(unittest.TestCase):
             "workflow_path": {"include": self.CALLERS}}, "rules": [{
                 "type": "restrict_action_events",
                 "parameters": {"allowed_events": ["pull_request_target"]}}]}])
-        self.assertIsNone(converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True))
+        self.assertEqual(
+            converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True), (None, None))
         self.assertEqual([call[0] for call in api.calls], ["GET"])
 
     def test_a_policy_missing_a_caller_is_extended_and_keeps_its_other_paths(self):
@@ -256,8 +258,9 @@ class EventPolicyTests(unittest.TestCase):
                                      "include": ["./auto-approve.yml", "./other.yml"]}},
                                  "rules": [{"type": "restrict_action_events",
                                             "parameters": {"allowed_events": ["pull_request_target"]}}]}])
-        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        note, lane = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
         self.assertIn("Extended Actions event policy 7", note)
+        self.assertIsNone(lane)
         patched = [call for call in api.calls if call[0] == "PATCH"]
         self.assertEqual(len(patched), 1)
         self.assertEqual(patched[0][1], "/repos/owner/repo/actions/policies/7")
@@ -270,18 +273,20 @@ class EventPolicyTests(unittest.TestCase):
             "workflow_path": {"include": self.CALLERS}}, "rules": [{
                 "type": "restrict_action_events",
                 "parameters": {"allowed_events": ["workflow_run"]}}]}])
-        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        note, lane = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
         self.assertIn("Declared Actions event policy", note)
+        self.assertIsNone(lane)
 
     def test_a_dry_run_names_what_it_would_declare_and_writes_nothing(self):
         api = FakeApi()
-        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, False)
+        note, lane = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, False)
         self.assertIn("Would declare", note)
+        self.assertIsNone(lane)
         self.assertEqual([call[0] for call in api.calls], ["GET"])
 
     def test_a_tree_with_no_caller_declares_nothing(self):
         api = FakeApi()
-        self.assertIsNone(converge.ensure_event_policy(api, "owner/repo", [], True))
+        self.assertEqual(converge.ensure_event_policy(api, "owner/repo", [], True), (None, None))
         self.assertEqual(api.calls, [])
 
     def test_a_refused_call_names_the_repository_and_the_status(self):
