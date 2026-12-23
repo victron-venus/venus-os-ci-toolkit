@@ -48,6 +48,7 @@ Each entry is one line; the measurements, run ids and designs behind them are in
 
 ### Fixed
 
+- oci: the pinned scanner database moves to the 2026-12-23 dump and its review deadline moves with it. The 2026-12-20 lock's deadline arrived at 2026-12-23T13:09Z and `build_oci_tools.py validate` refused every tree that carried it, regardless of what the change touched; the new pin is scanned by both native lanes with `--skip-db-update`, it reports no HIGH or CRITICAL the 987 reviewed records do not already cover, and the next deadline is 2026-12-31T13:12Z.
 - gate: a validator is a container of jobs, and the absence of a runner belongs to the job that had none. `quality-gate.yml`'s rendered aggregate and `scripts/unevaluated_legs.py` judge every job behind a validator on its own, so two hosted `macos-26` workers left in the queue no longer fail a validator whose other thirty-eight were placed and passed, and a job that took a step and did not succeed still fails its validator.
 - release: the beta validation profile reads the absence of a runner as the absence of a
   runner, on the same three conditions as the channel gate. `scripts/unevaluated_legs.py`

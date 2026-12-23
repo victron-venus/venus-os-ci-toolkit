@@ -681,6 +681,35 @@ to take rather than a finding to exempt.
 The fourth refresh also dropped `CVE-2026-98890` from the observed set; this dump
 removes nothing: every advisory the previous database reported is still reported.
 
+## Sixth scanner database refresh: 2026-12-23
+
+The review deadline of the 2026-12-20 dump — `NextUpdate` plus the seven-day horizon,
+with the five-day lead — fell on 2026-12-28T13:09Z, so `build_oci_tools.py validate`
+began refusing **every** tree carrying that lock at 2026-12-23T13:09Z. A red that
+trips on a calendar rather than on a change stops every pull request in the repository,
+including ones that never touch this lane, which is why the refresh is staged as its
+own change: pin first, then let the lane measure what the new dump reports.
+
+The pinned dump moved to
+`sha256:6739084145db81dc3cdaafe58ffabaa4792f7e1db6e5c21f58c65111c6c50664`
+(downloaded `trivy.db` `c3bc8083e725762978768d10ad632162ddec673b77f76b210dc241a851835e57`,
+published 2026-12-23T13:12:32Z, next update 2026-12-24T13:12:32Z), and both native
+lanes scanned with it: OCI native qualification
+[`51365948245`](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/51365948245),
+`Native source and security (amd64)` and `(arm64)`, each downloading that digest and
+running with `--skip-db-update`.
+
+Neither architecture reported a HIGH or CRITICAL advisory the reviewed set does not
+already cover for the unchanged packages, so this refresh adds **no new dispositions,
+no waiver and no batch**: the 987 reviewed CNA records across eleven batches stand
+unchanged, and nothing is suppressed that was not dispositioned before. The two
+`golang.org/x/net` advisories the 2026-12-17 dump promoted remain a dependency update
+to take, not a finding to exempt, and are untouched by this database.
+
+The next review deadline is 2026-12-31T13:12Z, and the warning band opens on
+2026-12-26T13:12Z.
+
+
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
 The `ubuntu-24.04-arm` image built on 2026-12-07 began preinstalling
