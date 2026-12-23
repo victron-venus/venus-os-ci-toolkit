@@ -193,11 +193,27 @@ INSTALL_HOOKS_PATH = "scripts/install-hooks.sh"
 # that judges pull-request titles, bodies and every commit in a range, so the
 # surfaces cannot disagree about who may be a co-author.
 ATTRIBUTION_ALLOWLIST_PATH = "scripts/attribution-allowlist.txt"
+# The names an agent reads as its own instructions travel as one data file too, for
+# the same reason and with three readers: the commit hook refuses the staging of a
+# new one, `scripts/check_agent_config.py` refuses one a tree still tracks, and the
+# `.gitignore` block this render writes is composed from the same lines. A hook is
+# per clone and optional, and a commit made through an API never reaches one, so the
+# tree is judged where the change lands as well.
+AGENT_CONFIG_PATH = "scripts/check_agent_config.py"
+AGENT_CONFIG_PATHS_PATH = "scripts/agent-config-paths.txt"
+# A repository's own ignore file is where a shared guarantee belongs: the global
+# excludes file protects the machine it is set on, and this block protects a
+# contributor who has never seen it. The block is merged into the tree's file rather
+# than delivered whole, because every tree already ignores something of its own.
+GITIGNORE_PATH = ".gitignore"
+AGENT_CONFIG_IGNORE_BEGIN = "# BEGIN toolkit agent configuration (rendered)"
+AGENT_CONFIG_IGNORE_END = "# END toolkit agent configuration"
 HOOK_TEMPLATES = {
     PRE_COMMIT_PATH: "templates/pre-commit.sh",
     COMMIT_MSG_PATH: "templates/commit-msg.sh",
     INSTALL_HOOKS_PATH: "templates/install-hooks.sh",
     ATTRIBUTION_ALLOWLIST_PATH: "templates/attribution-allowlist.txt",
+    AGENT_CONFIG_PATHS_PATH: "templates/agent-config-paths.txt",
 }
 # The rendered paths a clone has to be able to execute: git runs a hook itself,
 # and the installer is the one command a person types from the tree root. The
@@ -721,6 +737,52 @@ def attribution_job():
             },
         ],
     }
+
+
+def agent_config_job():
+    """Refuse a tree that still tracks an agent instruction file, wherever it came from.
+
+    The hook refuses the staging of a new one, but it is per clone and optional, and
+    a commit made through the API never reaches it. So the job judges the tree the
+    change results in rather than the lines it moves: a file that was already
+    tracked and untouched by a pull request is still a file the repository
+    publishes, and a diff-shaped check would call that clean. It names the file and
+    the commit, and separates a name this change introduced from one it inherited.
+    History is fetched because the base tree is what tells the two apart.
+    """
+    return {
+        "name": "No agent configuration",
+        "runs-on": metadata_labels(),
+        "timeout-minutes": 5,
+        "steps": [
+            {
+                "uses": CHECKOUT,
+                "with": {"persist-credentials": False, "fetch-depth": 0},
+            },
+            {
+                "name": "Refuse a tracked agent instruction file",
+                "env": {"EVENT_NAME": "${{ github.event_name }}"},
+                "run": 'python3 scripts/check_agent_config.py --event-name "$EVENT_NAME"\n',
+            },
+        ],
+    }
+
+
+def agent_config_step_workflow(job):
+    """Render one job as the YAML a hand-rendered workflow can append.
+
+    `standalone_drift_workflow` edits the canonical drift file in place, so a second
+    check has to arrive as YAML rather than as a second file: a tree that renders no
+    gate would otherwise need a new automatic workflow declared in its own policy
+    before the render would even pass, and the file it already declares is triggered
+    on exactly the events this check needs. The job is serialized through `dump`, so
+    it carries the same hardening step and the same pin comments as every other
+    generated job - a pin comment is a contract a consumer's linter reads.
+    """
+    text = dump({"jobs": {"agent-config": job}})
+    lines = text.splitlines(True)
+    start = next(index for index, line in enumerate(lines) if line.startswith("  agent-config:"))
+    return "".join(lines[start:])
 
 
 def automatic_push_admission(policy, prepare):
@@ -1308,7 +1370,9 @@ def quality(policy, directory=None, *, attribution=True):
 
     `attribution` is off only for the narrow change-scope migration, which edits a
     graph it was given and must reproduce that graph exactly: a job it cannot add
-    cannot appear in the proof command it writes over the old one.
+    cannot appear in the proof command it writes over the old one. The always-run
+    arms it composes - no attribution, no agent configuration - are added and
+    removed together for that reason.
     """
     validators = policy.get("validation_workflows", [])
     if not validators:
@@ -1327,6 +1391,11 @@ def quality(policy, directory=None, *, attribution=True):
     if attribution:
         jobs["attribution"] = attribution_job()
         always.add("attribution")
+        # The agent-configuration check is in the always-run set for a sharper
+        # reason: it reads the tree, and an instruction file is a document, so a
+        # documentation-only scope would skip the one job that can see it.
+        jobs["agent-config"] = agent_config_job()
+        always.add("agent-config")
     for i, filename in enumerate(validators):
         jobs[f"check-{i}"] = validation_job(policy, directory, filename, oidc)
         if filename in config["always_validate_workflows"]:
@@ -4020,6 +4089,11 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
         files["scripts/actionlint_compat.py"] = (
             ROOT / "scripts/actionlint_compat.py"
         ).read_text()
+    # The agent-configuration check travels in every mode, because a hook cannot
+    # reach a contributor who never installed one and an API commit skips it: the
+    # gate calls the checker where a gate exists, and a mode that renders none gets
+    # the same check with its own triggers instead of being left without it.
+    files[AGENT_CONFIG_PATH] = (ROOT / AGENT_CONFIG_PATH).read_text()
     # A consumer declares the check and the render writes it, in every mode: the
     # hosted gate calls it, while `self-hosted` renders no gate to call anything
     # and gets the same job with its own triggers instead. `local` mode lets a
@@ -4060,6 +4134,10 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
     # A commit hook is delivered in every mode: it is the cheapest place to catch
     # what the push would reject, and a `local` tree has no gate behind it.
     files.update(hook_files())
+    # The ignore block is the same rule where no hook and no check can reach: a
+    # contributor who never installed a hook and never opened a pull request still
+    # has this repository's own `.gitignore` in front of `git add`.
+    files[GITIGNORE_PATH] = agent_config_ignore(directory)
     if is_consumer(directory, policy):
         files.update(sonar_configuration(directory, files))
     # A toolkit render writes into the toolkit's own checkout, where every module
@@ -4198,7 +4276,14 @@ def standalone_drift_workflow(source: str, policy: dict) -> str:
         f"    branches: [{branch}]\n"
         "  workflow_dispatch:\n"
     )
-    return source.replace(STANDALONE_TRIGGER_SOURCE, triggers, 1)
+    text = source.replace(STANDALONE_TRIGGER_SOURCE, triggers, 1)
+    # The same run answers the agent-configuration rule: this mode renders no gate,
+    # and a check nothing starts is the defect that reads green because nothing
+    # asked. The job is appended rather than delivered as its own workflow, because
+    # an automatic workflow this mode did not declare would fail the render.
+    if not text.endswith("\n"):
+        text += "\n"
+    return text + agent_config_step_workflow(agent_config_job())
 
 
 def corrected_sonar_organization(lines, owner):
@@ -4248,7 +4333,9 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
          if (directory / candidate).is_file()),
         SONAR_CONFIG_FILES[0],
     )
-    vendored = sorted(files)
+    # `.gitignore` is a file the tree already had and this render merged into, not a
+    # copy of a toolkit source: excluding it from analysis would say the opposite.
+    vendored = sorted(path for path in files if path != GITIGNORE_PATH)
     generated = sorted(
         path for path in files
         if path.startswith(("scripts/", ".github/release-tests/", ".github/workflow-tests/"))
@@ -4274,6 +4361,60 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
     merged.append(SONAR_EXCLUSIONS + ",".join(analysed))
     merged.append(SONAR_CPD_EXCLUSIONS + ",".join(excluded))
     return {name: "\n".join(merged) + "\n"}
+
+
+def agent_config_ignore(directory: Path) -> str:
+    """Return this tree's `.gitignore` with the agent-configuration block in it.
+
+    The mechanism that makes the rule stick cannot be the global excludes file: that
+    is set on one machine, and a contributor who has never seen this one would add an
+    instruction file by accident and find out from CI. A repository's own ignore file
+    is where a shared guarantee belongs, so the render merges a block into it - and
+    merges rather than delivers, because every tree already ignores something of its
+    own and a delivered file would delete it.
+
+    The block is stripped and re-appended, so a second render is byte-identical and
+    the drift check stays honest. Everything outside the markers is kept exactly as
+    the tree wrote it. Markers that do not balance are refused rather than repaired:
+    a hand-edited marker is the one case where re-appending would delete lines.
+    """
+    template = ROOT / HOOK_TEMPLATES[AGENT_CONFIG_PATHS_PATH]
+    names = [
+        line.split("#", 1)[0].strip()
+        for line in template.read_text(encoding="utf-8").splitlines()
+    ]
+    names = [name for name in names if name]
+    block = [
+        AGENT_CONFIG_IGNORE_BEGIN,
+        "# An agent instruction file is local configuration, linked to the one file",
+        "# outside every tree, and is never committed. The commit hook refuses a new one",
+        "# and `scripts/check_agent_config.py` refuses a tracked one; this block is what",
+        "# keeps one from being added by accident. Edit the toolkit template, not this.",
+        *names,
+        AGENT_CONFIG_IGNORE_END,
+    ]
+    path = directory / GITIGNORE_PATH
+    kept, inside = [], False
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+        marker = line.strip()
+        if marker == AGENT_CONFIG_IGNORE_BEGIN:
+            if inside:
+                raise ValueError(f"{GITIGNORE_PATH} opens the agent block twice")
+            inside = True
+            continue
+        if marker == AGENT_CONFIG_IGNORE_END:
+            if not inside:
+                raise ValueError(f"{GITIGNORE_PATH} closes the agent block it never opened")
+            inside = False
+            continue
+        if inside:
+            continue
+        kept.append(line)
+    if inside:
+        raise ValueError(f"{GITIGNORE_PATH} opens the agent block and never closes it")
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return "\n".join(kept + ([""] if kept else []) + block) + "\n"
 
 
 def hook_files() -> dict[str, str]:
