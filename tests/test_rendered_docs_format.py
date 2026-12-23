@@ -4,9 +4,18 @@ Consumers run `ruff format --check` over their whole checkout, so a fenced
 Python sample in documentation the installer writes into a consumer repository
 is source they format. A sample that is not format-clean therefore fails the
 consumer's lint job, not the toolkit's.
+
+A fence that is opened and never closed has the same shape: markdown reads
+everything after it as a code block, so a consumer's documentation contract
+stops seeing the headings it links to. `## Commit hooks` ended with one and
+every heading after it disappeared from the anchor index of every consumer
+that adopted the document (ha-homelab/ha-echo-show-5, `check-3 / Documentation
+and diagram contracts`: "docs/release-github-cli.md:116: missing heading:
+release-workflow.md#stable-promotion").
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,7 +60,67 @@ def ruff_command():
     return None
 
 
+FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+
+
+def unclosed_fences(text):
+    """One line number per fence a reader never sees closed, in document order.
+
+    A closing fence is the same character as the one that opened it and no
+    shorter, which is what lets a documented sample contain a shorter fence of
+    its own. Anything else is content inside the block.
+    """
+    opened = []
+    for number, line in enumerate(text.splitlines(), 1):
+        match = FENCE.match(line.strip())
+        if not match:
+            continue
+        marker = match.group(1)
+        if not opened:
+            opened.append((marker, number))
+            continue
+        outer, _ = opened[-1]
+        if marker[0] == outer[0] and len(marker) >= len(outer):
+            opened.pop()
+    return [number for _marker, number in opened]
+
+
+def toolkit_policy():
+    """The repository's own policy: the document a consumer receives is this one."""
+    import json
+
+    return json.loads((ROOT / ".release-policy.json").read_text(encoding="utf-8"))
+
+
 class RenderedDocsFormatTest(unittest.TestCase):
+    def test_the_generated_operator_guide_closes_its_fences(self):
+        """The document a consumer receives is generated, not this tree's copy.
+
+        Reading only `docs/release-workflow.md` would pass while every consumer
+        still got the stray fence: the text is a template inside the installer.
+        """
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "install_release", ROOT / "scripts" / "install_release.py"
+        )
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        self.assertEqual(
+            unclosed_fences(installer.operator_guide(toolkit_policy())), []
+        )
+
+    def test_every_rendered_document_closes_its_fences(self):
+        for path in TARGETS:
+            with self.subTest(document=path.relative_to(ROOT)):
+                self.assertEqual(
+                    unclosed_fences(path.read_text(encoding="utf-8")),
+                    [],
+                    "a fence no line closes makes every later heading part of the "
+                    "code block, so a consumer's documentation contract cannot "
+                    "reach the anchors it links to",
+                )
+
     def test_the_interpreter_formatter_is_found_without_a_path_binary(self):
         if interpreter_ruff() is None:
             self.skipTest("this interpreter does not carry the hash-locked ruff")
