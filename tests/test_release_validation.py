@@ -16,6 +16,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import release_control as rc  # noqa: E402
 import release_validation as validation  # noqa: E402
 
+# The profile generator lives here and is not part of what a consumer is rendered.
+INSTALLER = ROOT / "scripts" / "install_release.py"
+GENERATOR_ONLY = unittest.skipUnless(
+    INSTALLER.exists(),
+    "the profile generator is toolkit-only; a rendered consumer ships its output, not itself")
+
 
 def policy():
     return {
@@ -213,10 +219,47 @@ class ReleaseValidationTests(unittest.TestCase):
         jobs = [{"name": "check-0 / Core and iOS tests", "status": "completed",
                  "conclusion": "cancelled", "runner_name": "", "steps": []}]
         self.assertEqual(
-            validation.check_results(policy(), "beta", rows, jobs), ("check-0",))
+            validation.check_results(policy(), "beta", rows, jobs),
+            ("check-0:Core and iOS tests",))
         rows["check-0"]["result"] = "abandoned"
         self.assertEqual(
-            validation.check_results(policy(), "beta", rows, jobs), ("check-0",))
+            validation.check_results(policy(), "beta", rows, jobs),
+            ("check-0:Core and iOS tests",))
+
+    def test_a_starved_job_of_a_landed_validator_is_named_by_its_own_name(self):
+        """A validator is a container: one worker without a runner is not all of them.
+
+        `victron-venus/venus-os-ci-toolkit`'s `check-2` settled `abandoned` while
+        thirty-eight of its forty jobs were placed and passed, because two hosted
+        `macos-26` workers were never given a machine. Judging the validator as a
+        whole published that as a failed leg.
+        """
+        rows = self.results("beta")
+        rows["check-0"]["result"] = "abandoned"
+        jobs = [
+            {"name": "check-0 / Core and iOS tests", "status": "completed",
+             "conclusion": "success", "runner_name": "GitHub Actions 1",
+             "steps": [{"name": "run"}]},
+            {"name": "check-0 / Secret recovery (macos-26, 3.14)", "status": "completed",
+             "conclusion": "cancelled", "runner_name": "", "steps": []},
+        ]
+        self.assertEqual(
+            validation.check_results(policy(), "beta", rows, jobs),
+            ("check-0:Secret recovery (macos-26, 3.14)",))
+
+    def test_a_job_that_ran_and_failed_refuses_beside_a_starved_sibling(self):
+        """`room-inventory-ios`'s sibling took eight steps: that is a verdict, not an absence."""
+        rows = self.results("beta")
+        rows["check-0"]["result"] = "cancelled"
+        jobs = [
+            {"name": "check-0 / Core and iOS tests", "status": "completed",
+             "conclusion": "cancelled", "runner_name": "", "steps": []},
+            {"name": "check-0 / Recovery journey", "status": "completed",
+             "conclusion": "cancelled", "runner_name": "GitHub Actions 1000196433",
+             "steps": [{"name": "run"}] * 8},
+        ]
+        with self.assertRaisesRegex(ValueError, "after 8 step"):
+            validation.check_results(policy(), "beta", rows, jobs)
 
     def test_every_other_unsettled_validator_still_refuses(self):
         for actual in ("failure", "cancelled", "timed_out", "skipped"):
@@ -265,12 +308,11 @@ class ReleaseValidationTests(unittest.TestCase):
             with open(paths["GITHUB_STEP_SUMMARY"], encoding="utf-8") as handle:
                 self.assertIn("unevaluated: 2 (owner/repo#check-0", handle.read())
 
+    @GENERATOR_ONLY
     def test_the_rendered_profile_carries_the_token_and_its_output(self):
         import importlib.util
 
-        root = ROOT
-        spec = importlib.util.spec_from_file_location(
-            "install_release", root / "scripts" / "install_release.py")
+        spec = importlib.util.spec_from_file_location("install_release", INSTALLER)
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
         gate = generator.release_quality(policy())["jobs"]["gate"]
@@ -294,12 +336,12 @@ class ReleaseValidationTests(unittest.TestCase):
                                     "channel_validation_workflows": {}, "versioning": None})
         self.assertNotIn("outputs", legacy["jobs"]["gate"])
 
+    @GENERATOR_ONLY
     def test_the_runtime_ships_the_evidence_reader_the_gate_imports(self):
         """A consumer runs `release_validation.py`, which imports its sibling module."""
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "install_release", ROOT / "scripts" / "install_release.py")
+        spec = importlib.util.spec_from_file_location("install_release", INSTALLER)
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
         shipped = generator.runtime_release_files(ROOT, policy())
