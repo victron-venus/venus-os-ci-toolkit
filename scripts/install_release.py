@@ -1908,18 +1908,102 @@ PY
             ),
             "runs-on": runner_labels("release"),
             "timeout-minutes": 5,
+            # A called workflow whose matrix workers were never placed reports the
+            # call as abandoned, so the gate reads the run's own jobs to tell that
+            # absence from a failure.
+            "permissions": {"contents": "read", "actions": "read"},
             "steps": [
                 {
-                    "env": {"RESULTS": NEEDS_JSON},
+                    "id": "profile",
+                    "env": {
+                        "RESULTS": NEEDS_JSON,
+                        "GH_TOKEN": "${{ github.token }}",
+                    },
                     "run": (
-                        "python3 - <<'PY'\nimport json, os\nresults = "
-                        "json.loads(os.environ['RESULTS'])\n"
+                        "python3 - <<'PY'\nimport json, os, urllib.error, urllib.request\n"
+                        "results = json.loads(os.environ['RESULTS'])\n"
                         "expected = dict.fromkeys(('prepare', 'checks', 'build'), 'success')\n"
                         "if results.get('prepare', {}).get('outputs', {}).get('status') == 'version-required':\n"
                         "    expected['build'] = 'skipped'\n"
-                        "failed = {name: results.get(name, {}).get('result') "
-                        "for name, result in expected.items() "
-                        "if results.get(name, {}).get('result') != result}\n"
+                        "absent = []\n\n\n"
+                        "def segments(job):\n"
+                        "    return [part.strip() for part in str(job.get('name') or '').split(' / ')]\n\n\n"
+                        "def label(job):\n"
+                        "    parts = segments(job)\n"
+                        "    if not parts:\n"
+                        "        return str(job.get('name') or 'unknown')\n"
+                        "    return (parts[1] + ':' + parts[-1]) if len(parts) > 2 else parts[-1]\n\n\n"
+                        "def jobs():\n"
+                        "    \"\"\"Every job this attempt recorded: the only record of whether one ever ran.\"\"\"\n"
+                        "    base = (os.environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/')\n"
+                        "    path = ('/repos/' + os.environ.get('GITHUB_REPOSITORY', '') + '/actions/runs/' +\n"
+                        "            os.environ.get('GITHUB_RUN_ID', '') + '/attempts/' +\n"
+                        "            (os.environ.get('GITHUB_RUN_ATTEMPT') or '1') + '/jobs?per_page=100')\n"
+                        "    request = urllib.request.Request(base + path, headers={\n"
+                        "        'Authorization': 'Bearer ' + (os.environ.get('GH_TOKEN') or ''),\n"
+                        "        'Accept': 'application/vnd.github+json',\n"
+                        "        'X-GitHub-Api-Version': '2022-11-28',\n"
+                        "        'User-Agent': 'venus-os-ci-toolkit-release-gate'})\n"
+                        "    try:\n"
+                        "        with urllib.request.urlopen(request, timeout=30) as response:\n"
+                        "            return json.load(response).get('jobs') or [], ''\n"
+                        "    except (urllib.error.HTTPError, OSError, ValueError) as error:\n"
+                        "        return None, str(error)\n\n\n"
+                        "def explained_by_its_aggregate():\n"
+                        "    \"\"\"Whether a cancelled call is the aggregate that passed over absent workers.\n\n"
+                        "    A call's outputs do not survive its cancellation, so the verdict is read\n"
+                        "    from its own CI gate job, and the workers nobody placed are named.\n"
+                        "    \"\"\"\n"
+                        "    recorded, why = jobs()\n"
+                        "    if recorded is None:\n"
+                        "        return 'this run\\'s jobs could not be read: ' + why\n"
+                        "    gates = [job for job in recorded if 'CI gate' in segments(job)]\n"
+                        "    if len(gates) != 1:\n"
+                        "        return ('no single CI gate job of this run carries the verdict, '\n"
+                        "                'so the cancellation cannot be told')\n"
+                        "    gate = gates[0]\n"
+                        "    if str(gate.get('status') or '') != 'completed':\n"
+                        "        return 'the CI gate job has not settled: ' + str(gate.get('status') or 'unknown')\n"
+                        "    if str(gate.get('conclusion') or '') != 'success':\n"
+                        "        return ('the CI gate job settled ' + str(gate.get('conclusion') or 'unknown') +\n"
+                        "                ', so the validation did not pass')\n"
+                        "    for job in recorded:\n"
+                        "        if str(job.get('status') or '') != 'completed':\n"
+                        "            continue\n"
+                        "        if str(job.get('runner_name') or '').strip() or (job.get('steps') or []):\n"
+                        "            continue\n"
+                        "        absent.append(label(job))\n"
+                        "    return ''\n\n\n"
+                        "failed = {}\n"
+                        "for name, result in expected.items():\n"
+                        "    actual = results.get(name, {}).get('result')\n"
+                        "    if actual == result:\n"
+                        "        continue\n"
+                        "    if name == 'checks' and actual in ('cancelled', 'abandoned', 'timed_out'):\n"
+                        "        why = explained_by_its_aggregate()\n"
+                        "        if not why:\n"
+                        "            continue\n"
+                        "        failed[name] = {'actual': actual, 'expected': result, 'evidence': why}\n"
+                        "        continue\n"
+                        "    failed[name] = actual\n"
+                        "line = 'unevaluated: ' + str(len(absent)) + (\n"
+                        "    ' (' + ', '.join(os.environ.get('GITHUB_REPOSITORY', '') + '#' + name\n"
+                        "                     for name in absent) + ')' if absent else '')\n"
+                        "summary = os.environ.get('GITHUB_STEP_SUMMARY')\n"
+                        "if summary:\n"
+                        "    try:\n"
+                        "        with open(summary, 'a', encoding='utf-8') as handle:\n"
+                        "            handle.write('\\n' + line + '\\n')\n"
+                        "    except OSError:\n"
+                        "        pass\n"
+                        "output = os.environ.get('GITHUB_OUTPUT')\n"
+                        "if output:\n"
+                        "    try:\n"
+                        "        with open(output, 'a', encoding='utf-8') as handle:\n"
+                        "            handle.write('unevaluated=' + line + '\\n')\n"
+                        "    except OSError:\n"
+                        "        pass\n"
+                        "print(line)\n"
                         "if failed:\n    "
                         "raise SystemExit(f'Release blocked: {failed}')\nPY\n"
                     ),
@@ -2152,7 +2236,7 @@ def configure_fuzzing(workflow, policy):
     gate = jobs["gate"]
     gate["needs"].append("fuzz")
     gate["steps"][0]["env"]["FUZZ_REQUIRED"] = "${{ " + condition + " }}"
-    original = "failed = {name: results.get(name, {}).get('result') "
+    original = "failed = {}\n"
     source = gate["steps"][0]["run"]
     if source.count(original) != 1:
         raise ValueError("Release gate changed; review the fuzz gate")
@@ -2198,7 +2282,10 @@ def release(policy):
     jobs["gate"]["steps"].append({
         "name": "Record what validation did not evaluate",
         "id": "unevaluated",
-        "env": {"LEGS": "${{ needs.checks.outputs.unevaluated }}"},
+        # A cancelled call drops its outputs, so the gate's own reading of the run
+        # stands in when the checks call it waited on was abandoned.
+        "env": {"LEGS": "${{ needs.checks.outputs.unevaluated || "
+                        "steps.profile.outputs.unevaluated }}"},
         "run": 'printf \'unevaluated=%s\\n\' "$LEGS" >> "$GITHUB_OUTPUT"\n',
     })
     prepare = jobs["prepare"]
