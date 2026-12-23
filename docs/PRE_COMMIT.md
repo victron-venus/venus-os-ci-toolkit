@@ -169,5 +169,10 @@ machine; the list is meant to get shorter, not to be ignored.
 
 The render writes both hooks and the installer into every tree with a
 `.release-policy.json` — release targets and validation-only trees alike, in every
-`ci_execution` mode. A repository with no policy receives nothing from the render,
-so it has no hook until it gains a policy; `docs/RELEASE_SET.md` names that gap.
+`ci_execution` mode. A repository with no policy renders nothing else at all, but it
+is still a tree an agent commits to, so the hooks and the agent-configuration checker
+are rendered there on their own (`install_release.py <directory> --agent-guard-only`)
+and re-proved on every wave. One case is left alone: a tree that already tracks a
+`.githooks/pre-commit` it wrote itself keeps that hook, and the render says so by name
+instead of replacing a check it does not carry — [the guard](AGENT_CONFIG.md) explains
+why.

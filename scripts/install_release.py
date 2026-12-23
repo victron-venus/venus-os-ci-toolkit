@@ -4307,18 +4307,20 @@ def check_vendored(directory: Path, channel: str | None = None) -> dict[str, str
     only from that revision; the toolkit's own checkout is the source that
     revision names, so it is compared with its own renderer instead.
 
-    A repository that vendors the toolkit's workflows without a release policy has
-    no render to compare. That is a stated outcome, not a pass by omission: the
-    gate's bundle comparison is the whole check for such a tree, and it runs
-    either way.
+    A repository that vendors the toolkit's workflows without a release policy has no
+    gate to render and no record to compare, but it is still a tree an agent commits
+    to: the guard is compared there, and nothing else is. That is a stated outcome, not
+    a pass by omission - the verdict names which part of the tree was judged - and the
+    gate's bundle comparison runs either way.
     """
     if not (directory / POLICY_FILE).is_file():
         print(
-            "No .release-policy.json: this repository vendors the toolkit without a "
-            "release policy, so this renderer has nothing to compare. The vendored "
-            "bundles are still verified against the revision they record."
+            "No .release-policy.json: this repository is outside the release standard, so "
+            "this renderer judges the agent guard alone - the commit hooks it delivers, the "
+            "checker, the name list and the `.gitignore` block. The vendored bundles are "
+            "still verified against the revision they record."
         )
-        return {}
+        return render_agent_guard(directory)
     require_record_matches_workflows(directory)
     if is_consumer(directory):
         require_recorded_revision(directory)
@@ -4533,11 +4535,13 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
         files["scripts/actionlint_compat.py"] = (
             ROOT / "scripts/actionlint_compat.py"
         ).read_text()
-    # The agent-configuration check travels in every mode, because a hook cannot
+    # The agent-configuration guard travels in every mode, because a hook cannot
     # reach a contributor who never installed one and an API commit skips it: the
     # gate calls the checker where a gate exists, and a mode that renders none gets
-    # the same check with its own triggers instead of being left without it.
-    files[AGENT_CONFIG_PATH] = (ROOT / AGENT_CONFIG_PATH).read_text()
+    # the same check with its own triggers instead of being left without it. It is
+    # assembled in one function, which is also the whole of what a tree outside the
+    # release standard receives - one assembly, so the two paths cannot disagree.
+    files.update(agent_guard_files(directory))
     # A consumer declares the check and the render writes it, in every mode: the
     # hosted gate calls it, while `self-hosted` renders no gate to call anything
     # and gets the same job with its own triggers instead. `local` mode lets a
@@ -4577,11 +4581,6 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
     files.update(coverage_adapters(directory, policy))
     # A commit hook is delivered in every mode: it is the cheapest place to catch
     # what the push would reject, and a `local` tree has no gate behind it.
-    files.update(hook_files())
-    # The ignore block is the same rule where no hook and no check can reach: a
-    # contributor who never installed a hook and never opened a pull request still
-    # has this repository's own `.gitignore` in front of `git add`.
-    files[GITIGNORE_PATH] = agent_config_ignore(directory)
     if is_consumer(directory, policy):
         files.update(sonar_configuration(directory, files))
     # A toolkit render writes into the toolkit's own checkout, where every module
@@ -4877,6 +4876,94 @@ def hook_files() -> dict[str, str]:
                 f"The hooks cannot be rendered: {template} is missing from the toolkit"
             )
         files[relative] = path.read_text()
+    return files
+
+
+def agent_guard_files(directory: Path) -> dict[str, str]:
+    """The agent-configuration guard's whole file set: hooks, checker, names, ignore block.
+
+    A commit hook is delivered in every mode, because it is the cheapest place to
+    catch what the push would reject and a `local` tree has no gate behind it. The
+    ignore block is the same rule where neither a hook nor a check can reach: a
+    contributor who never installed a hook and never opened a pull request still has
+    this repository's own `.gitignore` in front of `git add`.
+
+    Nothing here reads a policy. The hooks are copies of the toolkit's templates, the
+    checker and the name list are copies of the toolkit's sources, and the ignore block
+    is composed from those names plus this tree's own `.gitignore`. That is what makes
+    the guard deliverable to a tree with no `.release-policy.json` without becoming a
+    second writer of anything: `render_agent_guard` calls this same function, and the
+    test suite proves the guard set is exactly the subset of a policy render's set.
+    """
+    files = hook_files()
+    files[AGENT_CONFIG_PATH] = (ROOT / AGENT_CONFIG_PATH).read_text()
+    files[GITIGNORE_PATH] = agent_config_ignore(directory)
+    return prepare_consumer_files(directory, files)
+
+
+# The guard's hook files, as distinct from its data: a tree can own a commit hook and
+# still have no business owning the rest.
+GUARD_HOOK_PATHS = frozenset(
+    {PRE_COMMIT_PATH, COMMIT_MSG_PATH, INSTALL_HOOKS_PATH, ATTRIBUTION_ALLOWLIST_PATH}
+)
+
+
+def _tracked_guard_hooks(directory: Path) -> set[str]:
+    """Which guard hook paths this tree already tracks, read from its own repository.
+
+    `git ls-files` answers for the repository it finds, which is not this tree when the
+    render was pointed at a directory inside another checkout: a render would then read
+    a stranger's `tracked set` and withhold a hook on that basis. So the top level is
+    read first and has to be this directory, and a directory that is no repository at
+    all has nothing tracked and nothing to protect.
+    """
+    top = _git(directory, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return set()
+    if Path(top.stdout.strip()).resolve() != directory.resolve():
+        raise ValueError(
+            "The agent guard cannot be rendered into " + str(directory) + ": git resolves"
+            " it inside " + top.stdout.strip() + " instead, so whether this tree tracks a"
+            " commit hook cannot be read."
+        )
+    completed = _git(directory, "ls-files", "-z", "--", *sorted(GUARD_HOOK_PATHS))
+    if completed.returncode != 0:
+        raise ValueError(
+            "Cannot read the commit hooks " + str(directory) + " already tracks: " +
+            (completed.stderr or "").strip()
+        )
+    return {name for name in completed.stdout.split("\0") if name}
+
+
+def render_agent_guard(directory: Path) -> dict[str, str]:
+    """Render the guard alone, into a tree that carries no `.release-policy.json`.
+
+    A tree with no policy renders no gate, no release client and no record, and this
+    renderer refuses to start without a policy at all - so the trees the wave reaches
+    only through their pins have had no hook, no checker and no ignore block. The guard
+    is the one part of the render that a policy cannot change, so it is addressed
+    directly rather than by inventing a policy for a tree that publishes nothing.
+
+    A commit hook this tree wrote itself is left alone and named. The toolkit's hook
+    refuses what a tree's own gate does not carry - a secrets scan is the shape of it -
+    and a render that deletes another repository's check to install its own is the
+    weakening this estate does not allow. So each guard hook file the tree already
+    tracks is withheld, the rest are delivered, and the absence is printed rather than
+    passed over: a silent skip is indistinguishable from a render that never ran.
+    """
+    files = agent_guard_files(directory)
+    tracked = _tracked_guard_hooks(directory)
+    withheld = sorted(tracked & GUARD_HOOK_PATHS)
+    if withheld:
+        files = {path: text for path, text in files.items() if path not in withheld}
+        print(
+            "Guard: this tree tracks " + ", ".join(withheld) + ", which it wrote itself."
+            " The guard does not deliver over a commit hook the toolkit did not write -"
+            " the toolkit's hook refuses what a tree's own gate does not carry, and"
+            " replacing that gate is a weakened check. The checker, the name list and"
+            " the ignore block are delivered; the hook still needs this tree's own"
+            " agent-configuration stage."
+        )
     return files
 
 
@@ -5477,6 +5564,10 @@ def argument_parser() -> argparse.ArgumentParser:
     modes.add_argument(
         "--vendored-check", action="store_const", dest="renderer", const=check_vendored,
         help="compare a consumer with its pin through the renderer its policy selects; read-only",
+    )
+    modes.add_argument(
+        "--agent-guard-only", action="store_const", dest="renderer", const=render_agent_guard,
+        help="deliver the agent-configuration guard alone, to a tree with no release policy",
     )
     modes.add_argument(
         "--release-push-admission-only", action="store_const", dest="renderer", const=render_release_push_admission,
