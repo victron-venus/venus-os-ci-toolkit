@@ -858,28 +858,48 @@ def legs(name):
             if name in [part.strip() for part in str(job.get('name') or '').split(' / ')]], ''
 
 
+def title(job, name):
+    \"\"\"The job's own name below its caller, so a matrix worker is named as it is.\"\"\"
+    segments = [part.strip() for part in str(job.get('name') or '').split(' / ')]
+    return (segments[-1] if segments[-1] else name) if segments else name
+
+
 def unevaluated(name):
-    \"\"\"Whether every job behind this validator settled with no runner and no step.\"\"\"
+    \"\"\"The jobs behind this validator that never got a runner, or why none was read.
+
+    Each job is judged on its own, because a validator is a container of them: one
+    that took a step ran, and a job that ran and did not succeed fails the
+    validator; one with no runner and no step evaluated nothing and is named. A
+    validator where all forty jobs starved and one where two of forty did are the
+    same absence told with a different count, and neither is a verdict on the tree.
+    \"\"\"
     matched, why = legs(name)
     if matched is None:
-        return False, why
+        return None, why
     if not matched:
-        return False, ('no job of this run is named ' + name +
-                       ', so what it evaluated cannot be told')
+        return None, ('no job of this run is named ' + name +
+                      ', so what it evaluated cannot be told')
+    starved = []
     for job in matched:
         if str(job.get('status') or '') != 'completed':
-            return False, ('it has not settled: the job is ' + str(job.get('status') or
-                                                                  'unknown'))
+            return None, ('it has not settled: the job is ' + str(job.get('status') or
+                                                                 'unknown'))
         runner = str(job.get('runner_name') or '').strip()
         steps = job.get('steps') or []
-        if steps:
-            return False, ('it settled ' + str(job.get('conclusion') or 'unknown') +
-                           ' after ' + str(len(steps)) + ' step(s) on ' +
-                           (runner or 'no runner'))
-        if runner:
-            return False, ('runner ' + runner + ' was assigned and no step is recorded, so '
-                           'whether anything was evaluated cannot be told')
-    return True, ''
+        if not steps:
+            if runner:
+                return None, ('runner ' + runner + ' was assigned and no step is recorded, so '
+                              'whether anything was evaluated cannot be told')
+            starved.append(title(job, name))
+            continue
+        if str(job.get('conclusion') or '') not in ('success', 'skipped'):
+            return None, ('it settled ' + str(job.get('conclusion') or 'unknown') +
+                          ' after ' + str(len(steps)) + ' step(s) on ' +
+                          (runner or 'no runner') + ' as ' + title(job, name))
+    if not starved:
+        return None, ('every job behind it settled without a failure, so what it did '
+                      'not evaluate cannot be told')
+    return starved, ''
 
 
 failed, not_started, never_ran = {}, {}, {}
@@ -889,9 +909,9 @@ for name, waited_on in prerequisites.items():
     if result == wanted:
         continue
     if result in ('cancelled', 'abandoned', 'timed_out') and wanted == 'success':
-        never, evidence = unevaluated(name)
-        if never:
-            never_ran[name] = result
+        starved, evidence = unevaluated(name)
+        if starved:
+            never_ran[name] = starved
             continue
         failed[name] = {'actual': result, 'expected': wanted, 'evidence': evidence}
         continue
@@ -900,9 +920,10 @@ for name, waited_on in prerequisites.items():
         not_started[name] = blockers[0]
     else:
         failed[name] = {'actual': result, 'expected': wanted}
-declared = 'unevaluated: ' + str(len(never_ran)) + (
-    ' (' + ', '.join(os.environ['GITHUB_REPOSITORY'] + '#' + name
-                     for name in sorted(never_ran)) + ')' if never_ran else '')
+declared = 'unevaluated: ' + str(sum(len(labels) for labels in never_ran.values())) + (
+    ' (' + ', '.join(os.environ['GITHUB_REPOSITORY'] + '#' + name + ':' + label
+                     for name in sorted(never_ran) for label in never_ran[name]) + ')'
+    if never_ran else '')
 summary = os.environ.get('GITHUB_STEP_SUMMARY')
 if summary:
     try:
@@ -918,8 +939,8 @@ if output:
     except OSError:
         pass
 for name in sorted(never_ran):
-    print('unevaluated leg: ' + name + ' settled ' + str(never_ran[name]) +
-          ' with no runner assigned and no step run')
+    print('unevaluated leg: ' + name + ' settled ' + str(results[name]['result']) +
+          ' with no runner assigned and no step run on ' + ', '.join(never_ran[name]))
 print(declared)
 if failed:
     message = f'Validation did not pass: {failed}'
@@ -946,9 +967,12 @@ def quality_gate_script(jobs, always):
 
     A validator that ends `cancelled` because no runner was ever placed is neither a
     pass nor a failure: the job behind it has `runner_name: ""` and no step, which is
-    the absence of a verdict on the tree. That one shape is recorded as `unevaluated`
-    and named in the summary, and a `cancelled` job that took a step, a `failure`, a
-    skip nobody authorized and an evidence the gate could not read all still fail.
+    the absence of a verdict on the tree. That judgement is per job, because a
+    validator is a container of them - the matrix worker nobody placed and the
+    thirty-nine that ran are not one fact - and each absent job is recorded as
+    `unevaluated` with its own name in the summary. A `cancelled` job that took a
+    step, a `failure`, a skip nobody authorized and an evidence the gate could not
+    read all still fail.
     """
     prerequisites = {
         name: (job["needs"],)

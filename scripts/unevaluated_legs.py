@@ -72,23 +72,44 @@ def matched(jobs, key: str) -> list:
             if key in [part.strip() for part in str(job.get("name") or "").split(" / ")]]
 
 
-def verdict(jobs_for_key: list) -> tuple[bool, str]:
-    """Whether every job behind one validator settled with no runner and no step."""
+def title(job: dict, key: str) -> str:
+    """The job's own name below its caller, so a matrix worker is named as it is."""
+    segments = [part.strip() for part in str(job.get("name") or "").split(" / ")]
+    return (segments[-1] if segments[-1] else key) if segments else key
+
+
+def verdict(jobs_for_key: list, key: str = "") -> tuple[list[str] | None, str]:
+    """The jobs behind one validator that never got a runner, or why none was read.
+
+    Each job is judged on its own, because a validator is a container of them: a job
+    that took a step ran, and one that ran and did not succeed fails the validator; a
+    job with no runner and no step evaluated nothing and is named. A validator where
+    all forty jobs starved and one where two of forty did are the same absence told
+    with a different count, and neither is a verdict on the tree.
+    """
     if not jobs_for_key:
-        return False, "no job of this run carries this name, so what ran cannot be told"
+        return None, "no job of this run carries this name, so what ran cannot be told"
+    starved: list[str] = []
     for job in jobs_for_key:
         if str(job.get("status") or "") != "completed":
-            return False, "it has not settled: the job is " + str(job.get("status") or "unknown")
+            return None, ("it has not settled: the job is " +
+                          str(job.get("status") or "unknown"))
         runner = str(job.get("runner_name") or "").strip()
         steps = job.get("steps") or []
-        if steps:
-            return False, ("it settled " + str(job.get("conclusion") or "unknown") +
-                           " after " + str(len(steps)) + " step(s) on " +
-                           (runner or "no runner"))
-        if runner:
-            return False, ("runner " + runner + " was assigned and no step is recorded, so "
-                           "whether anything was evaluated cannot be told")
-    return True, ""
+        if not steps:
+            if runner:
+                return None, ("runner " + runner + " was assigned and no step is recorded, so "
+                              "whether anything was evaluated cannot be told")
+            starved.append(title(job, key))
+            continue
+        if str(job.get("conclusion") or "") not in ("success", "skipped"):
+            return None, ("it settled " + str(job.get("conclusion") or "unknown") +
+                          " after " + str(len(steps)) + " step(s) on " +
+                          (runner or "no runner") + " as " + title(job, key))
+    if not starved:
+        return None, ("every job behind it settled without a failure, so what it did "
+                      "not evaluate cannot be told")
+    return starved, ""
 
 
 def declared_line(repository: str, names) -> str:
