@@ -463,7 +463,10 @@ class GeneratedGateExecution(unittest.TestCase):
         """Build the complete expected job inventory for full or docs-only CI."""
         # The no-attribution check runs on a documentation-only change too: a
         # quoted trailer is only told apart from a written one by reading the body.
-        always = {"scope", "attribution", "check-1", "workflow-contracts"}
+        # The agent-configuration check runs for a second reason: it reads the tree,
+        # and an instruction file is a document, so a docs-only scope would be the
+        # one change that adds one and skips the only job that can see it.
+        always = {"scope", "attribution", "agent-config", "check-1", "workflow-contracts"}
         values = {
             name: {
                 "result": "success" if full or name in always else "skipped",
@@ -1128,6 +1131,7 @@ class ToolkitValidationPolicy(unittest.TestCase):
         always = {
             "scope",
             "attribution",
+            "agent-config",
             "workflow-contracts",
             self.codeql,
             self.security_job(),

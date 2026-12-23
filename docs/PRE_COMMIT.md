@@ -96,6 +96,7 @@ belong in a commit, the hook says which check it skipped and exits 0 having said
 
 | # | check | the existing checker it invokes | what CI runs it as |
 | --- | --- | --- | --- |
+| 0 | agent configuration files | `scripts/agent-config-paths.txt`, the names read rather than listed again here | the gate's `No agent configuration` job, which runs `scripts/check_agent_config.py`; a `self-hosted` tree, which renders no gate, carries the same job in its drift run |
 | 1 | workflow, action and pin-comment contracts | `scripts/workflow_contracts.py` | the gate's `CI configuration contracts` job |
 | 2 | workflow syntax | `scripts/actionlint_compat.py`, else `actionlint` | the same job's lint step |
 | 3 | lockfile sync | `scripts/check_locked_dependencies.py`; `cargo metadata --locked --offline` for every changed Cargo workspace root (a manifest that declares `[workspace]`, or the repository's own) | `uv sync --locked`, then the language build |
@@ -106,11 +107,26 @@ belong in a commit, the hook says which check it skipped and exits 0 having said
 Measured on a warm macOS checkout: the whole hook is 0.45-0.55 s on a commit that
 touches a Python file, ~1.2 s when it adds a file under a wholesale-shipped
 directory, and ~1.5 s when a rendered file changed, because check 5 renders the
-tree.
+tree. Check 0 adds 2.8 ms to that (median of 120 paired runs on 2026-12-22, on an
+index with nothing else to check).
 
 Checks 1, 2, 4 and 6 read the **working tree**, not the staged bytes: a partially
 staged file can be refused for a line the commit does not carry. Stage the file
 whole, or commit the rest.
+
+### Agent configuration
+
+Check 0 is the one that reads **data** rather than a checker, and it is first because
+it is the cheapest and because a push cannot survive it: an agent instruction file is
+local configuration and none of its names is ever committed. The names live in
+`scripts/agent-config-paths.txt`, rendered from `templates/agent-config-paths.txt`,
+and the same file is read by the CI check and composed into the `.gitignore` block
+the render merges into every tree. A new one is refused and named, with the global
+excludes file to add it to; a name the repository **already** tracks is not silently
+ignored — it is named as inherited, because a copy being removed is not a copy to
+keep editing. [No agent instruction file in a repository](AGENT_CONFIG.md) has the
+rule in full, the exception file a tree uses for a vendored copy, and the grace
+window an inherited one gets.
 
 ## What it deliberately does not do
 
