@@ -635,6 +635,7 @@
   "tests/test_go_tool_installation.py",
   "tests/test_install_release_gh.py",
   "tests/test_local_ci.py",
+  "tests/test_macos_acceptance_lane.py",
   "tests/test_merge_oci_archives.py",
   "tests/test_merger_transport_delivery.py",
   "tests/test_merger_transport_pairing.py",

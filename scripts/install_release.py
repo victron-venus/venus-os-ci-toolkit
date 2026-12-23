@@ -1365,6 +1365,28 @@ def consumer_release_cli_retries(job, directory, config):
     ])
 
 
+MACOS_IMAGE = re.compile(r"\bmacos(?:-latest|-large|-\d[\w.]*)", re.ASCII | re.IGNORECASE)
+
+
+def macos_acceptance_lane(policy, directory):
+    """Report whether a composed validator can claim a hosted macOS runner.
+
+    The image is read from the validator's own bytes. `runs-on`, a matrix value,
+    a `fromJSON` image table and a script-built label are all places a tree names
+    the image, and a gate that missed one would cancel the queue position of a
+    leg that waits for it; a false positive only costs the cancellation the gate
+    no longer performs. Reading the whole file, rather than one path through its
+    parsed graph, is what keeps that direction of error.
+    """
+    if directory is None:
+        return False
+    for filename in policy.get("validation_workflows", []):
+        path = directory / WORKFLOWS / filename
+        if path.is_file() and MACOS_IMAGE.search(path.read_text()):
+            return True
+    return False
+
+
 def quality(policy, directory=None, *, attribution=True):
     """Compose callable validators and a gate that rejects every non-success result.
 
@@ -1491,17 +1513,28 @@ def quality(policy, directory=None, *, attribution=True):
                 "workflow_dispatch": {},
             }
         )
+    # Include event identity: the gate may also be called by Release pipeline.
+    # Cancel stale PRs only; publication and nightly work retain their own policy.
+    concurrency = {
+        "group": (
+            "quality-${{ github.event_name }}-"
+            "${{ github.event.pull_request.number || github.ref }}"
+        ),
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+    if macos_acceptance_lane(policy, directory):
+        # A macOS leg has no ladder tier to fall back to and can spend an hour in
+        # the image queue before it starts, so superseding it spends the only
+        # asset it holds - its place in that queue - and a re-request after the
+        # cancellation puts the same work behind everyone again. Such a gate
+        # never cancels in progress. That cannot hide a regression: the gate job
+        # runs `always()` and requires each validator's own conclusion, every
+        # head runs its own gate, and GitHub keeps a single pending run per
+        # group, so the cost is bounded to one queued predecessor.
+        concurrency["cancel-in-progress"] = False
     return {
         "name": "Quality gate",
-        # Include event identity: the gate may also be called by Release pipeline.
-        # Cancel stale PRs only; publication and nightly work retain their own policy.
-        "concurrency": {
-            "group": (
-                "quality-${{ github.event_name }}-"
-                "${{ github.event.pull_request.number || github.ref }}"
-            ),
-            "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-        },
+        "concurrency": concurrency,
         "on": triggers,
         # A job can only narrow this block, never widen it. Validators that run
         # the shared runner ladder need `actions: write` there: its gate reads
