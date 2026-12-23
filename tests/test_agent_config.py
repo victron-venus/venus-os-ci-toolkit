@@ -424,6 +424,89 @@ class RenderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install_release.agent_config_ignore(directory)
 
+    def test_the_guard_set_is_exactly_what_a_policy_render_writes_for_it(self):
+        # Two entry points into one file set: the policy render and the policy-less
+        # render. A test that compares them is what stops the second one drifting from
+        # the first - the guard is the same bytes wherever it lands, or it is a
+        # different rule in a tree that publishes nothing.
+        guard = install_release.agent_guard_files(ROOT)
+        rendered = install_release.render(ROOT)
+        self.assertEqual({path: rendered[path] for path in guard}, guard)
+        self.assertEqual(
+            set(guard),
+            {
+                install_release.PRE_COMMIT_PATH,
+                install_release.COMMIT_MSG_PATH,
+                install_release.INSTALL_HOOKS_PATH,
+                install_release.ATTRIBUTION_ALLOWLIST_PATH,
+                install_release.AGENT_CONFIG_PATHS_PATH,
+                install_release.AGENT_CONFIG_PATH,
+                install_release.GITIGNORE_PATH,
+            },
+        )
+
+    def test_a_tree_without_a_policy_renders_the_guard_and_nothing_else(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(directory)], check=True,
+                       capture_output=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            files = install_release.render_agent_guard(directory)
+        self.assertEqual(files, install_release.agent_guard_files(directory))
+        # No gate, no release client, no record: there is no policy for them to
+        # describe, and a workflow rendered into a tree no policy declares is the
+        # rule the renderer refuses everywhere else.
+        self.assertFalse([path for path in files if path.startswith(".github/workflows/")])
+        self.assertFalse([path for path in files if path.endswith(".release-policy.json")])
+        self.assertNotIn(install_release.RENDER_RECORD_PATH, files)
+
+    def test_a_commit_hook_the_tree_wrote_itself_is_withheld_and_named(self):
+        # The toolkit's hook does not run gitleaks, and a tree whose own hook does is
+        # not made safer by deleting its gate to install this one.
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(directory)], check=True,
+                       capture_output=True)
+        # A runner has no global git identity, and a commit that needs one is a test
+        # that passes on a developer machine and fails in CI.
+        git(directory, "config", "user.email", "render@example.invalid")
+        git(directory, "config", "user.name", "Render test")
+        (directory / ".githooks").mkdir()
+        (directory / ".githooks/pre-commit").write_text(
+            "#!/bin/sh\ngitleaks git --pre-commit --staged\n")
+        git(directory, "add", "-A")
+        git(directory, "commit", "-q", "-m", "the tree's own hook")
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            files = install_release.render_agent_guard(directory)
+        self.assertNotIn(install_release.PRE_COMMIT_PATH, files)
+        # The rest of the guard still arrives, so the tree loses no surface but the one
+        # it already covers.
+        for path in (install_release.COMMIT_MSG_PATH, install_release.INSTALL_HOOKS_PATH,
+                     install_release.AGENT_CONFIG_PATH,
+                     install_release.AGENT_CONFIG_PATHS_PATH,
+                     install_release.GITIGNORE_PATH):
+            self.assertIn(path, files)
+        self.assertIn(".githooks/pre-commit", captured.getvalue())
+        self.assertIn("wrote itself", captured.getvalue())
+
+    def test_the_vendored_check_judges_the_guard_in_a_tree_without_a_policy(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(directory)], check=True,
+                       capture_output=True)
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            files = install_release.check_vendored(directory)
+        self.assertEqual(files, install_release.agent_guard_files(directory))
+        self.assertIn("agent guard", captured.getvalue())
+        # A check that reported nothing to compare would read as a pass while the tree
+        # carries no hook at all.
+        install_release.compare_or_write(directory, files, check=False)
+        self.assertEqual(install_release.compare_or_write(directory, files, check=True), [])
+        (directory / install_release.PRE_COMMIT_PATH).unlink()
+        self.assertEqual(
+            install_release.compare_or_write(directory, files, check=True),
+            [install_release.PRE_COMMIT_PATH],
+        )
+
     def test_the_gate_runs_the_check_even_for_a_documentation_only_change(self):
         policy = json.loads((ROOT / install_release.POLICY_FILE).read_text())
         gate = install_release.quality(policy, ROOT)

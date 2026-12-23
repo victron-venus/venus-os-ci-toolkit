@@ -326,21 +326,23 @@ class GateRevisionTests(unittest.TestCase):
 
 
 class PolicyLessVendorTests(unittest.TestCase):
-    """A repository that vendors the toolkit without a policy is told so."""
+    """A repository that vendors the toolkit without a policy is judged by its guard."""
 
-    def test_the_renderer_step_states_why_there_is_nothing_to_compare(self):
+    def test_the_renderer_step_states_what_it_compares(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         (root / ".github/workflows").mkdir(parents=True)
         (root / ".github/ci-toolkit-workflows.lock.json").write_text(json.dumps(
-            {"schema": 1, "calls": {}, "local": {}, "files": {}}
-        ))
+            {"schema": 1, "calls": {}, "local": {}, "files": {}}))
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             files = installer.check_vendored(root)
-        self.assertEqual(files, {}, "there is no render to compare")
-        self.assertIn("vendors the toolkit without a release policy", printed.getvalue())
+        # No gate, no record and no release client - and something to compare all the
+        # same: a tree with no policy is still a tree an agent commits to.
+        self.assertEqual(files, installer.agent_guard_files(root))
+        self.assertIn("outside the release standard", printed.getvalue())
+        self.assertIn("agent guard", printed.getvalue())
 
 
 class VendoredBundleGateTests(fixtures.Fixture, unittest.TestCase):

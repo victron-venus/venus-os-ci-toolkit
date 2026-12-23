@@ -198,32 +198,38 @@ construction — an organisation profile, a guide, a private operations reposito
 a recovery archive. It publishes nothing because it is not an application, and it
 needs no channel.
 
-It also receives no rendered commit hook: the hooks in
-the toolkit's `docs/PRE_COMMIT.md` are written by `install_release.py`, which only
-renders a tree with a policy, so eleven of the sixty-three trees checked out in the
-estate workspace have none — `robinhood`, `speeddial`, `epg-voice-gateway`,
-`document-sanitizer-ios`, `gh-traffic-archive` and `cisco-home-telephony` among
-them, all of which are application code and would benefit. A hook there has to
-arrive with a policy; nothing else may write the file without becoming the second
-writer of a contract the render owns. The distinction that matters for a sweep is between that state
-and a repository whose policy *does* select release mode while nothing publishes:
-the second is a defect, and this register is not where it goes.
+It does receive the agent-configuration guard: the commit hook, the installer,
+`scripts/check_agent_config.py`, the name list it reads and the managed `.gitignore`
+block. Those are the part of a render no policy changes, so they are rendered for a
+tree without one (`install_release.py <directory> --agent-guard-only`) and re-proved
+on every wave by the same `--vendored-check --check` that verifies every other tree.
+What such a tree does not receive is the gate: with no policy there is no automatic
+workflow to declare, so the checker is in the tree for that tree's own CI to call.
+[The guard](AGENT_CONFIG.md) says all of this, including which trees keep a commit
+hook they wrote themselves.
 
-### The two carriers that will stay outside the rule, and why each has none
+The distinction that matters for a sweep is between that state and a repository whose
+policy *does* select release mode while nothing publishes: the second is a defect, and
+this register is not where it goes.
 
-Both are rendered by no wave and receive no hook, no agent-configuration check and
-no ignore fragment, because `install_release.py` renders only a tree that carries a
-`.release-policy.json`. A gap that is only described in one file is a gap nobody
-closes, so they are counted here by name:
+### The two carriers that will stay outside the release standard, and why each has no policy
+
+Neither publishes an artifact, which is why neither will adopt a `.release-policy.json`:
+a policy is the declaration of a release channel and of the gate that guards it, and
+one written here would describe a pipeline the repository does not have. They are
+still trees an agent commits to, so both receive the
+[agent-configuration guard](AGENT_CONFIG.md) — the hook, the checker, the name list
+and the ignore block — and neither receives a gate. A gap that is only described in
+one file is a gap nobody closes, so they are counted here by name:
 
 | repository | what it is | why it has no policy |
 | --- | --- | --- |
 | `4alvit/terraform-github-ha-homelab` | Terraform configuration for the `ha-homelab` organisation's repository settings, executed in HCP Terraform | it publishes no artifact and runs no build of its own; the plan runs in HCP, so a release channel and a rendered gate would describe a pipeline it does not have. It still carries the toolkit's workflows as pinned callers, which is why every wave retargets its bundles. |
 | `ha-homelab/home-assistant-private` | Home Assistant configuration, deployment guidance and integration contracts for a private installation | it is configuration deployed into a running Home Assistant container, not an application artifact: there is nothing to version, publish or attest. Its tests run from `tests/`, not from a gate the toolkit renders. |
 
-Between the two, `4alvit/robinhood` was on this list as well — application code whose
-bundle every wave retargeted and whose tree no render reached — and it is being
-adopted onto a policy so that the commit hook and the
-[agent-configuration check](AGENT_CONFIG.md) become enforceable there. The remaining
-trees named above are application code in the same position and are the next
-candidates, in that order.
+`4alvit/robinhood` was on this list as well — application code whose bundle every wave
+retargeted and whose tree no render reached — and it has adopted a policy, so the
+commit hook and a gate that runs the
+[agent-configuration check](AGENT_CONFIG.md) are both enforceable there. The rest of
+the policy-less trees are application code in the same position and are the next
+candidates for a policy, in the order of what they would gain from a gate.

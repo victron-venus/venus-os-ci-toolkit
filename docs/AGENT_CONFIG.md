@@ -18,6 +18,12 @@ one alone has a gap.
 | the `No agent configuration` gate job — and, in a `self-hosted` tree that renders no gate, the same job inside its drift run | any listed name **tracked in the tree the change results in**, naming the file and the commit | a clone that never ran `scripts/install-hooks.sh`, and an agent that commits through the API |
 | the rendered `.gitignore` block | nothing directly — it hides all nine names plus `.github/copilot-instructions.md`, so `git add` never sees them | a contributor who has never seen this machine, and has no global excludes file |
 
+The middle row needs a gate to run in. A tree with no `.release-policy.json` renders
+none, so its guard is the other two rows — the hook and the ignore block — plus the
+checker for that tree's own CI to call.
+[A tree with no `.release-policy.json`](#a-tree-with-no-release-policyjson) is the whole of
+that case.
+
 ## One list, four readers
 
 The names are **data**: `templates/agent-config-paths.txt` in the toolkit, rendered to
@@ -34,6 +40,43 @@ judge rather than passing everything.
 Matching is case-insensitive: a filesystem that ignores case treats `Agents.md` and
 `AGENTS.md` as one file, so a case-sensitive list would be a rule the machine does
 not have.
+
+## A tree with no `.release-policy.json`
+
+Most of the estate is on the release standard and renders the guard with everything
+else. Some trees are not: an organisation profile, a guide, a private operations or
+recovery repository, a governance repository that applies Terraform in HCP. They call
+the toolkit's workflows with pins the wave keeps current, and until now that was all
+they got — no hook, no checker, no ignore block — because `install_release.py` renders
+only a tree carrying a `.release-policy.json`.
+
+The guard is the one part of that render a policy cannot change: the hooks are copies
+of the toolkit's templates, the checker and the name list are copies of its sources,
+and the ignore block is composed from those names plus the tree's own `.gitignore`.
+So it is rendered for such a tree directly, by
+`install_release.py <directory> --agent-guard-only`, and the wave that keeps the pin
+current runs it and verifies it with the same `--vendored-check --check` it runs on
+every other tree. Both paths call one function, `agent_guard_files`, and a test asserts
+the guard-only set is byte for byte the subset a policy render writes — a second
+assembly would be a second rule, and the point of one list with four readers is that
+there is only ever one.
+
+What arrives there is the hook, the installer, the checker, the name list and the
+ignore block. What does not arrive is the CI job: a policy-less tree renders no gate
+for it to run in, and an automatic workflow a policy does not declare fails the render
+everywhere else. The checker sits in the tree for that tree's own CI to name, and the
+hook refuses the commit either way.
+
+### A commit hook the tree wrote itself
+
+A commit hook the toolkit did not write is **not replaced**. `ha-homelab`'s scenario
+repositories, `zac93-esp32` and `outpace-acestream` each carry a `.githooks/pre-commit`
+of their own, and five of the six run a secrets scan the toolkit's hook does not have.
+Deleting that gate to install this one is a weakened check, whatever it buys. So each
+guard hook file the tree already tracks is withheld and named on the render's own
+output, the rest of the guard is delivered, and the hook still needs the tree's own
+agent-configuration stage — a stage the tree can copy from the rendered hook's first
+check, which reads the same `scripts/agent-config-paths.txt` the render just delivered.
 
 ## It is a rule about paths, never about text
 
@@ -147,8 +190,13 @@ the whole ladder it is the 0.45–0.55 s `docs/PRE_COMMIT.md` already states.
 
 ## What this does not cover
 
-- A repository with no `.release-policy.json` receives no hook, no checker and no
-  ignore block from the render; `docs/RELEASE_SET.md` names that gap.
+- A repository with no `.release-policy.json` receives the hook, the installer, the
+  checker, the name list and the ignore block, and **no CI job**: it renders no gate
+  for the job to run in, so the checker is there for that tree's own CI to call and
+  nothing calls it until the tree does. `docs/RELEASE_SET.md` records that state.
+- A tree that carries a `.githooks/pre-commit` of its own keeps it, and with it the
+  task of adding the agent-configuration stage: the render withholds the hook rather
+  than replace a gate the toolkit's hook does not carry.
 - A clone that never ran `scripts/install-hooks.sh` is not protected at commit time.
   The CI job is, which is why it exists.
 - A `local` tree (which renders no GitHub workflow and runs its checks from
