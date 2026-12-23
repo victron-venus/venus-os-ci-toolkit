@@ -3,32 +3,32 @@
     "2026-12": {
       "accounts": {
         "4alvit": {
-          "api_calls": 4912,
+          "api_calls": 4923,
           "applied": true,
           "complete": false,
           "coverage": {
             "bounds": {
-              "github-hosted": 27361
+              "github-hosted": 27945
             },
             "complete": false,
             "cursor": {
               "after": [
-                "2026-12-04T12:54:42Z",
-                "4alvit/terraform-github-4alvit",
-                "47338653671"
+                "2026-12-05T01:31:19Z",
+                "4alvit/alvit-meet",
+                "47461870548"
               ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 27360
+              "unread_runs": 27944
             },
-            "in_flight_runs": 20,
+            "in_flight_runs": 18,
             "read_runs": 952,
             "read_this_pass": 952,
             "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 27360,
+            "unread_runs": 27944,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-22T21:35:20Z"
+              "until": "2026-12-23T10:34:11Z"
             }
           },
           "cross_check": [
@@ -50,7 +50,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "upper": null
             },
             {
@@ -71,8 +71,8 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
-              "upper": 27361
+              "unread_runs": 27944,
+              "upper": 27945
             },
             {
               "agreement": "unverified",
@@ -92,7 +92,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "upper": null
             },
             {
@@ -113,7 +113,7 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "upper": null
             },
             {
@@ -134,7 +134,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "upper": null
             }
           ],
@@ -154,7 +154,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 27360,
+                "unread_runs": 27944,
                 "upper": null,
                 "value": 0
               },
@@ -180,7 +180,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -198,8 +198,8 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 27360,
-                "upper": 27361,
+                "unread_runs": 27944,
+                "upper": 27945,
                 "value": 1
               },
               "jobs": 1,
@@ -224,9 +224,9 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "unweighted_minutes": 1,
-              "upper": 27361,
+              "upper": 27945,
               "used": 1
             },
             "runcloud": {
@@ -242,7 +242,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 27360,
+                "unread_runs": 27944,
                 "upper": null,
                 "value": 0
               },
@@ -268,7 +268,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -286,7 +286,7 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 27360,
+                "unread_runs": 27944,
                 "upper": null,
                 "value": 0
               },
@@ -312,7 +312,7 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -330,7 +330,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 27360,
+                "unread_runs": 27944,
                 "upper": null,
                 "value": 0
               },
@@ -356,7 +356,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 27360,
+              "unread_runs": 27944,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -387,22 +387,6 @@
               "run": "46645578437"
             },
             {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-562022016361-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-portainer-synology",
-              "run": "46646076200"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-portainer-synology",
-              "run": "46645594973"
-            },
-            {
               "job": "proposal",
               "labels": [
                 "private-b7e98cac28a0-automation"
@@ -410,6 +394,13 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/home-assistant-k3s",
               "run": "46594759315"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-portainer-synology",
+              "run": "46645594973"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -428,6 +419,15 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/speeddial-private",
               "run": "46765789409"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-562022016361-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-portainer-synology",
+              "run": "46646076200"
             },
             {
               "job": "build / Source and Simulator preview",
@@ -450,20 +450,20 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-015b933e02c1-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/github-deploy-webhook",
-              "run": "46772252570"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
                 "private-9f95fd05bbfc-automation"
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/ruview-home-sensing",
               "run": "46768076388"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-015b933e02c1-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/github-deploy-webhook",
+              "run": "46772252570"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -522,15 +522,6 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-bc1dcf6ba232-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-oracle-oci",
-              "run": "46777144365"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
                 "private-562022016361-automation"
               ],
               "reason": "label names no budgeted provider",
@@ -545,6 +536,15 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/house-fiber-atlas",
               "run": "46774883844"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-bc1dcf6ba232-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-oracle-oci",
+              "run": "46777144365"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -610,15 +610,6 @@
               "run": "46787181594"
             },
             {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-f3f27176b1cf-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/speeddial-private",
-              "run": "46802746308"
-            },
-            {
               "job": "Terraform configuration (offline)",
               "labels": [
                 "private-f3f27176b1cf-ci"
@@ -665,13 +656,6 @@
             },
             {
               "job": "auto-merge / Auto Merge",
-              "labels": [],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-cloudflare-alvit",
-              "run": "46804623240"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
               "labels": [
                 "private-d932a0586525-automation"
               ],
@@ -682,20 +666,18 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-d932a0586525-automation"
+                "private-f3f27176b1cf-automation"
               ],
               "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-cloudflare-alvit",
-              "run": "46805071141"
+              "repository": "4alvit/speeddial-private",
+              "run": "46802746308"
             },
             {
               "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-d932a0586525-automation"
-              ],
+              "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-cloudflare-alvit",
-              "run": "46805361844"
+              "run": "46804623240"
             },
             {
               "job": "Dependency validation",
@@ -708,10 +690,28 @@
             },
             {
               "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-d932a0586525-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-cloudflare-alvit",
+              "run": "46805071141"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
               "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-cloudflare-alvit",
               "run": "46805355376"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-d932a0586525-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-cloudflare-alvit",
+              "run": "46805361844"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -747,7 +747,7 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-cloudflare-alvit",
-              "run": "46813849936"
+              "run": "46812338019"
             },
             {
               "job": "Dependency validation",
@@ -765,7 +765,7 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-cloudflare-alvit",
-              "run": "46812338019"
+              "run": "46813849936"
             },
             {
               "job": "check-0 / Compile the standalone RC runner",
@@ -795,16 +795,16 @@
               "run": "47001204887"
             },
             {
-              "job": "auto-merge / Auto Merge",
+              "job": "validate",
               "labels": [
-                "private-9f95fd05bbfc-automation"
+                "private-9f95fd05bbfc-ci"
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/ruview-home-sensing",
-              "run": "47009843891"
+              "run": "47008626289"
             },
             {
-              "job": "validate",
+              "job": "Private CI gate",
               "labels": [
                 "private-9f95fd05bbfc-ci"
               ],
@@ -814,10 +814,10 @@
             }
           ],
           "unread_levers": [],
-          "unread_runs": 27360
+          "unread_runs": 27944
         },
         "ha-homelab": {
-          "api_calls": 2566,
+          "api_calls": 2569,
           "applied": true,
           "complete": false,
           "coverage": {
@@ -825,22 +825,22 @@
             "complete": false,
             "cursor": {
               "after": [
-                "2026-12-08T17:56:05Z",
-                "ha-homelab/autel-ev-ocpp-proxy",
-                "48124173715"
+                "2026-12-08T21:38:30Z",
+                "ha-homelab/asterisk-telephony",
+                "48167496712"
               ],
               "since": "2026-12-01T00:00:00Z",
-              "unread_runs": 30929
+              "unread_runs": 31233
             },
-            "in_flight_runs": 19,
+            "in_flight_runs": 3,
             "read_runs": 952,
             "read_this_pass": 952,
             "stopped": null,
             "truncated_repositories": [],
-            "unread_runs": 30929,
+            "unread_runs": 31233,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-22T21:17:51Z"
+              "until": "2026-12-23T10:17:54Z"
             }
           },
           "cross_check": [
@@ -862,7 +862,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "upper": null
             },
             {
@@ -883,7 +883,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "upper": null
             },
             {
@@ -904,7 +904,7 @@
               "status": "unverified",
               "unit": "credits",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "upper": null
             },
             {
@@ -925,7 +925,7 @@
               "status": "unverified",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "upper": null
             },
             {
@@ -935,18 +935,18 @@
               "delta": 59.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 135787.0,
+              "free_minutes_excluded": 138219.0,
               "free_repositories_excluded": 33,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 59.0,
-              "read_at": "2026-12-22T21:05:15Z",
+              "read_at": "2026-12-23T10:06:42Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "upper": null
             }
           ],
@@ -993,7 +993,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 30929,
+                "unread_runs": 31233,
                 "upper": null,
                 "value": 0
               },
@@ -1019,7 +1019,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1046,7 +1046,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 135787.0,
+                  "free_minutes_excluded": 138219.0,
                   "free_repositories_excluded": 33,
                   "period": "2026-12",
                   "private_repositories": 2,
@@ -1058,7 +1058,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-22T21:05:15Z",
+                  "at": "2026-12-23T10:06:42Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -1072,7 +1072,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1090,7 +1090,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 30929,
+                "unread_runs": 31233,
                 "upper": null,
                 "value": 0
               },
@@ -1116,7 +1116,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1134,7 +1134,7 @@
                 "complete": false,
                 "unit": "credits",
                 "unread": true,
-                "unread_runs": 30929,
+                "unread_runs": 31233,
                 "upper": null,
                 "value": 0
               },
@@ -1160,7 +1160,7 @@
               "threshold_percent": 90.0,
               "unit": "credits",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1178,7 +1178,7 @@
                 "complete": false,
                 "unit": "minutes",
                 "unread": true,
-                "unread_runs": 30929,
+                "unread_runs": 31233,
                 "upper": null,
                 "value": 0
               },
@@ -1204,7 +1204,7 @@
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": true,
-              "unread_runs": 30929,
+              "unread_runs": 31233,
               "unweighted_minutes": 0,
               "upper": null,
               "used": 0
@@ -1224,6 +1224,15 @@
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/automations",
               "run": "46767851888"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-4cfa7ed48c14-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/home-floorplan-3d",
+              "run": "46767067349"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1250,30 +1259,7 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/home-floorplan-3d",
-              "run": "46767067349"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/ruview-home-sensing",
-              "run": "46831465959"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/ruview-home-sensing",
-              "run": "46831468422"
-            },
-            {
-              "job": "auto-approve / Auto Approve",
-              "labels": [
-                "private-4cfa7ed48c14-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/home-floorplan-3d",
-              "run": "47001219375"
+              "run": "47001225189"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1285,22 +1271,13 @@
               "run": "47001219836"
             },
             {
-              "job": "auto-merge / Auto Merge",
+              "job": "auto-approve / Auto Approve",
               "labels": [
                 "private-4cfa7ed48c14-automation"
               ],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/home-floorplan-3d",
-              "run": "47001225189"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-4cfa7ed48c14-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/home-floorplan-3d",
-              "run": "47007766661"
+              "run": "47001219375"
             },
             {
               "job": "plan",
@@ -1341,6 +1318,15 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
+                "private-f5f7c883a073-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/automations",
+              "run": "47034807347"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
                 "private-92c31bcbae6c-automation"
               ],
               "reason": "label names no budgeted provider",
@@ -1350,11 +1336,11 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-d18df3a22e08-automation"
+                "private-4cfa7ed48c14-automation"
               ],
               "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/home-assistant-private",
-              "run": "47030759053"
+              "repository": "ha-homelab/home-floorplan-3d",
+              "run": "47007766661"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1368,11 +1354,11 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-f5f7c883a073-automation"
+                "private-d18df3a22e08-automation"
               ],
               "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/automations",
-              "run": "47034807347"
+              "repository": "ha-homelab/home-assistant-private",
+              "run": "47030759053"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1436,20 +1422,20 @@
             {
               "job": "auto-merge / Auto Merge",
               "labels": [
-                "private-4cfa7ed48c14-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/home-floorplan-3d",
-              "run": "47274781231"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
                 "private-f5f7c883a073-automation"
               ],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/automations",
               "run": "47275119584"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-4cfa7ed48c14-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/home-floorplan-3d",
+              "run": "47274781231"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1461,15 +1447,6 @@
               "run": "47272328518"
             },
             {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-92c31bcbae6c-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/scripts",
-              "run": "47432197121"
-            },
-            {
               "job": "Validate YAML and behavior contracts",
               "labels": [
                 "private-92c31bcbae6c-ci"
@@ -1477,6 +1454,33 @@
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/scripts",
               "run": "47431905272"
+            },
+            {
+              "job": "Validate automation contracts",
+              "labels": [
+                "private-f5f7c883a073-ci"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/automations",
+              "run": "47431932886"
+            },
+            {
+              "job": "scope / Classify changed paths",
+              "labels": [
+                "private-f5f7c883a073-ci"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/automations",
+              "run": "47431932886"
+            },
+            {
+              "job": "Test device recovery in Home Assistant",
+              "labels": [
+                "private-f5f7c883a073-ci"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/automations",
+              "run": "47431932886"
             },
             {
               "job": "plan",
@@ -1515,6 +1519,33 @@
               "run": "47323810501"
             },
             {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-92c31bcbae6c-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/scripts",
+              "run": "47432197121"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-f5f7c883a073-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/automations",
+              "run": "47434953290"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [
+                "private-d18df3a22e08-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/home-assistant-private",
+              "run": "47435498906"
+            },
+            {
               "job": "validate",
               "labels": [
                 "private-d18df3a22e08-ci"
@@ -1542,56 +1573,11 @@
               "run": "47431958819"
             },
             {
-              "job": "Validate automation contracts",
-              "labels": [
-                "private-f5f7c883a073-ci"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/automations",
-              "run": "47431932886"
-            },
-            {
-              "job": "scope / Classify changed paths",
-              "labels": [
-                "private-f5f7c883a073-ci"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/automations",
-              "run": "47431932886"
-            },
-            {
-              "job": "Test device recovery in Home Assistant",
-              "labels": [
-                "private-f5f7c883a073-ci"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/automations",
-              "run": "47431932886"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-d18df3a22e08-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/home-assistant-private",
-              "run": "47435498906"
-            },
-            {
               "job": "auto-merge / Auto Merge",
               "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/ruview-home-sensing",
               "run": "47455172158"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "private-f5f7c883a073-automation"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "ha-homelab/automations",
-              "run": "47434953290"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -1628,6 +1614,15 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/home-floorplan-3d",
+              "run": "47464747816"
+            },
+            {
+              "job": "auto-approve / Auto Approve",
+              "labels": [
+                "private-4cfa7ed48c14-automation"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/home-floorplan-3d",
               "run": "47464746153"
             },
             {
@@ -1640,37 +1635,46 @@
               "run": "47464746425"
             },
             {
-              "job": "auto-approve / Auto Approve",
+              "job": "Viewer transport contracts",
               "labels": [
-                "private-4cfa7ed48c14-automation"
+                "private-4cfa7ed48c14-ci"
               ],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/home-floorplan-3d",
-              "run": "47464747816"
+              "run": "47464748036"
+            },
+            {
+              "job": "viewer (home)",
+              "labels": [
+                "private-4cfa7ed48c14-ci"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "ha-homelab/home-floorplan-3d",
+              "run": "47464748036"
             }
           ],
           "unread_levers": [],
-          "unread_runs": 30929
+          "unread_runs": 31233
         },
         "open-ott-play": {
-          "api_calls": 3637,
+          "api_calls": 3640,
           "applied": true,
           "complete": false,
           "coverage": {
             "bounds": {
-              "blacksmith": 90726
+              "blacksmith": 145122
             },
             "complete": false,
             "cursor": {
               "after": [
-                "2026-12-15T07:10:31Z",
-                "open-ott-play/ottplay-roku",
-                "49485618172"
+                "2026-12-15T22:30:38Z",
+                "open-ott-play/ottplay-swop",
+                "49663852046"
               ],
               "since": "2026-12-01T00:00:00Z",
               "unread_runs": 9048
             },
-            "in_flight_runs": 4,
+            "in_flight_runs": 0,
             "read_runs": 952,
             "read_this_pass": 952,
             "stopped": null,
@@ -1678,7 +1682,7 @@
             "unread_runs": 9048,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-22T21:23:45Z"
+              "until": "2026-12-23T10:23:19Z"
             }
           },
           "cross_check": [
@@ -1691,7 +1695,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 246,
+              "github": 354,
               "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
@@ -1701,7 +1705,7 @@
               "unit": "minutes",
               "unread": true,
               "unread_runs": 9048,
-              "upper": 90726
+              "upper": 145122
             },
             {
               "agreement": "unverified",
@@ -1773,13 +1777,13 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 126902.0,
+              "free_minutes_excluded": 132717.0,
               "free_repositories_excluded": 10,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-22T21:17:54Z",
+              "read_at": "2026-12-23T10:17:56Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -1822,8 +1826,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 8.2,
-              "decided_used": 246,
+              "decided_percent": 11.8,
+              "decided_used": 354,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -1832,12 +1836,12 @@
                 "unit": "minutes",
                 "unread": true,
                 "unread_runs": 9048,
-                "upper": 90726,
-                "value": 246
+                "upper": 145122,
+                "value": 354
               },
-              "jobs": 76,
-              "last_job": "2026-12-15T07:19:25Z",
-              "percent": 8.2,
+              "jobs": 95,
+              "last_job": "2026-12-15T22:12:47Z",
+              "percent": 11.8,
               "provider": {
                 "detail": {},
                 "provider": "blacksmith",
@@ -1858,9 +1862,9 @@
               "unit": "minutes",
               "unread": true,
               "unread_runs": 9048,
-              "unweighted_minutes": 123,
-              "upper": 90726,
-              "used": 246
+              "unweighted_minutes": 177,
+              "upper": 145122,
+              "used": 354
             },
             "github-hosted": {
               "agreement": "agree",
@@ -1884,7 +1888,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 126902.0,
+                  "free_minutes_excluded": 132717.0,
                   "free_repositories_excluded": 10,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -1894,7 +1898,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-22T21:17:54Z",
+                  "at": "2026-12-23T10:17:56Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -2061,19 +2065,19 @@
           "complete": false,
           "coverage": {
             "bounds": {
-              "blacksmith": 313230
+              "blacksmith": 313266
             },
             "complete": false,
             "cursor": {
               "after": [
-                "2026-12-12T04:05:23Z",
+                "2026-12-12T07:14:43Z",
                 "victron-venus/integration-tests",
-                "48928751125"
+                "48945878274"
               ],
               "since": "2026-12-01T00:00:00Z",
               "unread_runs": 26091
             },
-            "in_flight_runs": 14,
+            "in_flight_runs": 3,
             "read_runs": 952,
             "read_this_pass": 952,
             "stopped": null,
@@ -2081,7 +2085,7 @@
             "unread_runs": 26091,
             "window": {
               "since": "2026-12-01T00:00:00Z",
-              "until": "2026-12-22T21:05:12Z"
+              "until": "2026-12-23T10:06:38Z"
             }
           },
           "cross_check": [
@@ -2094,7 +2098,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 138,
+              "github": 174,
               "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
@@ -2104,7 +2108,7 @@
               "unit": "minutes",
               "unread": true,
               "unread_runs": 26091,
-              "upper": 313230
+              "upper": 313266
             },
             {
               "agreement": "unverified",
@@ -2161,7 +2165,7 @@
               "preferred": "provider",
               "provider": "ubicloud",
               "provider_used": 1609.6,
-              "read_at": "2026-12-22T20:53:51Z",
+              "read_at": "2026-12-23T09:56:10Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -2176,13 +2180,13 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
-              "free_minutes_excluded": 282124.0,
+              "free_minutes_excluded": 289509.0,
               "free_repositories_excluded": 29,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2026-12-22T20:53:50Z",
+              "read_at": "2026-12-23T09:56:10Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -2196,7 +2200,7 @@
               "action": "held",
               "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
               "provider": "blacksmith",
-              "reason": "138 of 3000 minutes measured, 4.60% of the minutes allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
+              "reason": "174 of 3000 minutes measured, 5.80% of the minutes allowance, under the 90.0% threshold, and the lever reads exhausted: that is somebody's stand-down, so this pass reports it and leaves it in place",
               "scope": {
                 "kind": "org",
                 "levels": 2,
@@ -2238,8 +2242,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 4.6,
-              "decided_used": 138,
+              "decided_percent": 5.8,
+              "decided_used": 174,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -2248,12 +2252,12 @@
                 "unit": "minutes",
                 "unread": true,
                 "unread_runs": 26091,
-                "upper": 313230,
-                "value": 138
+                "upper": 313266,
+                "value": 174
               },
-              "jobs": 36,
-              "last_job": "2026-12-12T05:01:08Z",
-              "percent": 4.6,
+              "jobs": 46,
+              "last_job": "2026-12-12T07:53:22Z",
+              "percent": 5.8,
               "provider": {
                 "detail": {},
                 "provider": "blacksmith",
@@ -2274,9 +2278,9 @@
               "unit": "minutes",
               "unread": true,
               "unread_runs": 26091,
-              "unweighted_minutes": 69,
-              "upper": 313230,
-              "used": 138
+              "unweighted_minutes": 87,
+              "upper": 313266,
+              "used": 174
             },
             "github-hosted": {
               "agreement": "agree",
@@ -2300,7 +2304,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 282124.0,
+                  "free_minutes_excluded": 289509.0,
                   "free_repositories_excluded": 29,
                   "period": "2026-12",
                   "private_repositories": 0,
@@ -2310,7 +2314,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-22T20:53:50Z",
+                  "at": "2026-12-23T09:56:10Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2026&month=12",
                   "kind": "github"
@@ -2482,7 +2486,7 @@
                 "provider": "ubicloud",
                 "reason": "",
                 "source": {
-                  "at": "2026-12-22T20:53:51Z",
+                  "at": "2026-12-23T09:56:10Z",
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
                   "endpoint": "https://api.ubicloud.com/project/pjdtvfzf7v126k6vah4f5ax5td/billing/invoice/current",
                   "kind": "http"
