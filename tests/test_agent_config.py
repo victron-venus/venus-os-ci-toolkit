@@ -465,6 +465,10 @@ class RenderTests(unittest.TestCase):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         subprocess.run(["git", "init", "-q", str(directory)], check=True,
                        capture_output=True)
+        # A runner has no global git identity, and a commit that needs one is a test
+        # that passes on a developer machine and fails in CI.
+        git(directory, "config", "user.email", "render@example.invalid")
+        git(directory, "config", "user.name", "Render test")
         (directory / ".githooks").mkdir()
         (directory / ".githooks/pre-commit").write_text(
             "#!/bin/sh\ngitleaks git --pre-commit --staged\n")
