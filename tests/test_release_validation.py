@@ -326,7 +326,8 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertEqual(pipeline["jobs"]["gate"]["outputs"]["unevaluated"],
                          "${{ steps.unevaluated.outputs.unevaluated }}")
         self.assertEqual(pipeline["jobs"]["gate"]["steps"][-1]["env"]["LEGS"],
-                         "${{ needs.checks.outputs.unevaluated }}")
+                         "${{ needs.checks.outputs.unevaluated || "
+                         "steps.profile.outputs.unevaluated }}")
         for job in ("candidate", "final"):
             step = next(item for item in pipeline["jobs"][job]["steps"]
                         if "UNELEVALUATED_LEGS" in (item.get("env") or {}))

@@ -697,6 +697,7 @@
   "tests/test_release_distribution.py",
   "tests/test_release_download.py",
   "tests/test_release_fuzz.py",
+  "tests/test_release_gate_unevaluated.py",
   "tests/test_release_import_modes.py",
   "tests/test_release_inventory_migration.py",
   "tests/test_release_notes.py",
