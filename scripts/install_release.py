@@ -3534,6 +3534,19 @@ def require_callers_can_start(directory: Path, policy: dict) -> None:
     )
 
 
+def pull_request_target_callers(directory: Path) -> list[str]:
+    """The caller files this tree starts on an event a public repository must allow.
+
+    `pull_request_target` is the one trigger GitHub refuses in a public
+    repository before the workflow is even loaded (since 2026-12-02), so the
+    files that name it are the ones an Actions event policy has to cover. The
+    list is read from the tree so a caller added later is covered the moment it
+    declares the event.
+    """
+    return sorted(name for name, workflow in _caller_workflows(directory)
+                  if "pull_request_target" in _trigger_names(workflow))
+
+
 def caller_lane_notes(directory: Path, policy: dict) -> list[str]:
     """Name the lanes whose start depends on a setting outside this tree.
 

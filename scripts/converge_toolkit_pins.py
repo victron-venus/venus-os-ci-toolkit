@@ -156,13 +156,18 @@ class Api:
         self.token = token
         self.base = base
 
-    def call(self, method: str, path: str, payload=None):
-        """Return (status, body, headers) for one call; never raise for a status."""
+    def call(self, method: str, path: str, payload=None, version: str = "2022-11-28"):
+        """Return (status, body, headers) for one call; never raise for a status.
+
+        `version` is the API version the endpoint was introduced in. Actions
+        event policies answer only on 2026-03-10, so the caller names it rather
+        than this class carrying two versions for everything else.
+        """
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {
             "Authorization": "Bearer " + self.token,
             "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
+            "X-GitHub-Api-Version": version,
             "User-Agent": "venus-os-ci-toolkit-converge",
         }
         if data:
@@ -617,6 +622,98 @@ def reconcile_visibility(directory: Path, row: dict | None) -> str | None:
                       encoding="utf-8")
     return ("Reconciled " + POLICY + " visibility " + current + " -> " + visibility +
             " from this repository's own visibility")
+
+
+POLICIES = "/actions/policies"
+POLICY_API_VERSION = "2026-03-10"
+EVENT_RULE = "restrict_action_events"
+PTR_EVENT = "pull_request_target"
+PTR_POLICY_NAME = "Allow pull_request_target for the public callers this tree declares"
+
+
+def declared_event_policy(policies: list, callers: list[str]) -> tuple[dict | None, list[str]]:
+    """The active policy that already allows the event, and the paths it misses.
+
+    A policy is the declaration and nothing else records one: `GET
+    /repos/{o}/{r}/actions/policies` answers `total_count: 0` for every
+    repository in the estate, including the ninety-nine public trees whose
+    `pull_request_target` runs start today. So an allowance that is not in a
+    policy is not recorded anywhere, which is how three trees went public and
+    lost a lane without a surface saying so.
+    """
+    for policy in policies or []:
+        if policy.get("enforcement") != "active":
+            continue
+        rules = [rule for rule in policy.get("rules") or []
+                 if rule.get("type") == EVENT_RULE]
+        allowed = {event for rule in rules
+                   for event in (rule.get("parameters") or {}).get("allowed_events") or []}
+        if PTR_EVENT not in allowed:
+            continue
+        paths = ((policy.get("conditions") or {}).get("workflow_path") or {}).get("include") or []
+        covered = {path.removeprefix("./") for path in paths}
+        missing = [caller for caller in callers if caller not in covered]
+        return policy, missing
+    return None, list(callers)
+
+
+def ensure_event_policy(github: Api, full_name: str, callers: list[str],
+                        publish_allowed: bool) -> str | None:
+    """Declare the Actions event policy a public tree's callers need, or say it exists.
+
+    The integrations/github provider at 6.13.0 carries no resource for an
+    Actions event policy - `restrict_action_events` and `allowed_events` appear
+    nowhere in its binary - so this cannot be declared in Terraform until it
+    does. Until then the wave is the writer: it reads the policies, creates one
+    when the tree has none, extends the one it finds when a caller is missing
+    from it, and reports which of those it did in the tree's own line. The call
+    is idempotent: a second pass over a tree this one covered changes nothing.
+    """
+    if not callers:
+        return None
+    status, body, _headers = github.call(
+        "GET", REPOSITORIES + full_name + POLICIES, version=POLICY_API_VERSION)
+    if status != 200:
+        raise Refused("Reading " + full_name + "'s Actions event policies" + ANSWERED_HTTP +
+                      str(status) + ": " + str((body or {}).get("message") or ""))
+    policy, missing = declared_event_policy((body or {}).get("policies"), callers)
+    if policy is not None and not missing:
+        return None
+    if policy is not None:
+        includes = sorted({path.removeprefix("./") for path in (
+            (policy.get("conditions") or {}).get("workflow_path") or {}).get("include") or []}
+            | set(callers))
+        payload = {
+            "name": policy.get("name") or PTR_POLICY_NAME,
+            "enforcement": policy.get("enforcement") or "active",
+            "conditions": {"workflow_path": {"include": includes, "exclude": []}},
+            "rules": [{"type": EVENT_RULE, "parameters": {"allowed_events": [PTR_EVENT]}}],
+        }
+        if not publish_allowed:
+            return ("Would extend Actions event policy " + str(policy.get("id")) +
+                    " to cover " + ", ".join(callers))
+        status, created, _headers = github.call(
+            "PATCH", REPOSITORIES + full_name + POLICIES + "/" + str(policy.get("id")),
+            payload, version=POLICY_API_VERSION)
+        action = "Extended"
+    else:
+        payload = {
+            "name": PTR_POLICY_NAME,
+            "enforcement": "active",
+            "conditions": {"workflow_path": {"include": sorted(callers), "exclude": []}},
+            "rules": [{"type": EVENT_RULE, "parameters": {"allowed_events": [PTR_EVENT]}}],
+        }
+        if not publish_allowed:
+            return ("Would declare an Actions event policy allowing " + PTR_EVENT +
+                    " for " + ", ".join(callers))
+        status, created, _headers = github.call(
+            "POST", REPOSITORIES + full_name + POLICIES, payload, version=POLICY_API_VERSION)
+        action = "Declared"
+    if status not in (200, 201):
+        raise Refused("Declaring " + full_name + "'s Actions event policy" + ANSWERED_HTTP +
+                      str(status) + ": " + str((created or {}).get("message") or ""))
+    return (action + " Actions event policy " + str((created or {}).get("id")) +
+            " allowing " + PTR_EVENT + " for " + ", ".join(sorted(callers)))
 
 
 def render_tree(directory: Path, channel: str) -> dict[str, str]:
@@ -1154,6 +1251,15 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
     branch = BRANCH_PREFIX + target
     try:
         reconciled = reconcile_visibility(checkout, row)
+        # An event policy is repository state, not tree state, so it is declared
+        # before the render decides anything: a tree whose lane the platform will
+        # refuse is not made whole by a pin. Only a public repository needs it,
+        # and only the callers that name the event are covered.
+        policy_note = None
+        if actual_visibility(row) == "public":
+            policy_note = ensure_event_policy(
+                github, full_name, install_release.pull_request_target_callers(checkout),
+                publish_allowed)
         revisions = stated_revisions(checkout)
         record = install_release.recorded_revision(checkout)
         if not revisions:
@@ -1163,7 +1269,7 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         # A reconciled policy is a change this tree now carries, so it is rendered
         # and published even when every pin already names the target: taking the
         # verify-only path would discard the scratch tree the correction is in.
-        if revisions == {target} and not reconciled:
+        if revisions == {target} and not reconciled and not policy_note:
             if not verify:
                 return {"repository": full_name, "state": "at-target",
                         "detail": "States one revision, and it is the target"}
@@ -1200,6 +1306,8 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
                   ": this tree never carried " + ", ".join(repaired))
         if reconciled:
             detail += ". " + reconciled
+        if policy_note:
+            detail += ". " + policy_note
         if not publish_allowed:
             return {"repository": full_name, "state": "would-render",
                     "detail": detail,
@@ -1223,6 +1331,7 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
             "repaired": repaired,
             "pr": published["pr"],
             "url": published["url"],
+            "event_policy": policy_note or "",
             "superseded": published.get("superseded") or [],
         }
         verified = published.get("verified")

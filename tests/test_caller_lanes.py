@@ -204,5 +204,93 @@ class ProfileFromVisibilityTests(unittest.TestCase):
         self.assertIsNone(converge.reconcile_visibility(self.root, {"private": False}))
 
 
+class FakeApi:
+    """The two calls an event policy needs, recorded in order."""
+
+    def __init__(self, policies=None, status=200):
+        self.policies = {"total_count": len(policies or []), "policies": policies or []}
+        self.status = status
+        self.calls = []
+
+    def call(self, method, path, payload=None, version="2022-11-28"):
+        self.calls.append((method, path, payload, version))
+        if self.status != 200:
+            return self.status, {"message": "Resource not accessible by integration"}, {}
+        if method == "GET":
+            return 200, self.policies, {}
+        if method == "PATCH":
+            return 200, dict(payload or {}, id=int(path.rsplit("/", 1)[-1])), {}
+        return 201, dict(payload or {}, id=4242), {}
+
+
+class EventPolicyTests(unittest.TestCase):
+    """A default is not a record: the wave declares the allowance or says it exists."""
+
+    CALLERS = ["auto-approve.yml", "auto-merge.yml"]
+
+    def test_a_tree_with_no_policy_gets_one_declared(self):
+        api = FakeApi()
+        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        self.assertIn("Declared Actions event policy 4242", note)
+        self.assertIn("pull_request_target", note)
+        posted = [call for call in api.calls if call[0] == "POST"]
+        self.assertEqual(len(posted), 1)
+        payload = posted[0][2]
+        self.assertEqual(payload["enforcement"], "active")
+        self.assertEqual(payload["conditions"]["workflow_path"]["include"], self.CALLERS)
+        self.assertEqual(payload["rules"][0]["parameters"]["allowed_events"],
+                         ["pull_request_target"])
+        self.assertEqual(posted[0][3], converge.POLICY_API_VERSION)
+
+    def test_a_policy_that_already_covers_every_caller_changes_nothing(self):
+        api = FakeApi(policies=[{"id": 1, "enforcement": "active", "conditions": {
+            "workflow_path": {"include": self.CALLERS}}, "rules": [{
+                "type": "restrict_action_events",
+                "parameters": {"allowed_events": ["pull_request_target"]}}]}])
+        self.assertIsNone(converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True))
+        self.assertEqual([call[0] for call in api.calls], ["GET"])
+
+    def test_a_policy_missing_a_caller_is_extended_and_keeps_its_other_paths(self):
+        api = FakeApi(policies=[{"id": 7, "name": "Existing", "enforcement": "active",
+                                 "conditions": {"workflow_path": {
+                                     "include": ["./auto-approve.yml", "./other.yml"]}},
+                                 "rules": [{"type": "restrict_action_events",
+                                            "parameters": {"allowed_events": ["pull_request_target"]}}]}])
+        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        self.assertIn("Extended Actions event policy 7", note)
+        patched = [call for call in api.calls if call[0] == "PATCH"]
+        self.assertEqual(len(patched), 1)
+        self.assertEqual(patched[0][1], "/repos/owner/repo/actions/policies/7")
+        self.assertEqual(patched[0][2]["conditions"]["workflow_path"]["include"],
+                         ["auto-approve.yml", "auto-merge.yml", "other.yml"])
+        self.assertEqual(patched[0][2]["name"], "Existing")
+
+    def test_a_policy_that_allows_another_event_does_not_answer_this_one(self):
+        api = FakeApi(policies=[{"id": 9, "enforcement": "active", "conditions": {
+            "workflow_path": {"include": self.CALLERS}}, "rules": [{
+                "type": "restrict_action_events",
+                "parameters": {"allowed_events": ["workflow_run"]}}]}])
+        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        self.assertIn("Declared Actions event policy", note)
+
+    def test_a_dry_run_names_what_it_would_declare_and_writes_nothing(self):
+        api = FakeApi()
+        note = converge.ensure_event_policy(api, "owner/repo", self.CALLERS, False)
+        self.assertIn("Would declare", note)
+        self.assertEqual([call[0] for call in api.calls], ["GET"])
+
+    def test_a_tree_with_no_caller_declares_nothing(self):
+        api = FakeApi()
+        self.assertIsNone(converge.ensure_event_policy(api, "owner/repo", [], True))
+        self.assertEqual(api.calls, [])
+
+    def test_a_refused_call_names_the_repository_and_the_status(self):
+        api = FakeApi(status=403)
+        with self.assertRaises(converge.Refused) as caught:
+            converge.ensure_event_policy(api, "owner/repo", self.CALLERS, True)
+        self.assertIn("owner/repo", str(caught.exception))
+        self.assertIn("403", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
