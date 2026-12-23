@@ -567,11 +567,17 @@ class DecisionTests(unittest.TestCase):
             render.assert_called_once_with(tree.root, "stable")
 
     def test_a_clean_tree_that_is_not_its_own_render_is_a_failure_with_its_words(self):
+        # A check the render cannot make whole by rewriting is a refusal. What the
+        # render *can* rewrite - its own rendered paths the tree never carried - is the
+        # repair path, which is a different state and has its own tests.
         with tempfile.TemporaryDirectory() as temporary:
             tree = Tree(Path(temporary))
             tree.write(".github/workflows/ci.yml", CALLER.replace(OLD, TARGET))
-            with patch.object(converge, "verify_only",
-                              side_effect=converge.Refused("drifted: .github/workflows/ci.yml")):
+            with (
+                patch.object(converge, "verify_only",
+                             side_effect=converge.Refused("drifted: .github/workflows/ci.yml")),
+                patch.object(converge, "unclaimed_drift", return_value=None),
+            ):
                 result = self.converge(tree, verify=True)
             self.assertEqual(result["state"], "failed")
             self.assertIn("drifted", result["detail"])
@@ -1499,6 +1505,40 @@ class RenderChannelTests(unittest.TestCase):
         for call in checks:
             self.assertEqual(call[-2:], ["--render-channel", "stable"], call)
 
+    def test_a_tree_without_a_policy_is_rendered_for_its_guard_and_verified(self):
+        # The wave reaches a tree through its pins whether or not it carries a policy.
+        # The guard is the one part of the render that does not need one, so a tree
+        # with no gate still gets a hook, a checker and an ignore block - and the same
+        # `--vendored-check` the wave runs everywhere proves those bytes.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/auto-approve.yml", CALLER)
+            calls, recorded = self.offline()
+            with patch.object(converge, "run", side_effect=recorded):
+                receipts = converge.render_tree(tree.root, "stable")
+        self.assertIn("guard", receipts)
+        renders = [call for call in calls if "--agent-guard-only" in call]
+        self.assertEqual(len(renders), 1, calls)
+        self.assertNotIn("--check", renders[0])
+        self.assertNotIn("--render-channel", renders[0])
+        # Nothing may render a gate or a record into a tree no policy describes.
+        self.assertFalse([call for call in calls
+                          if "--agent-guard-only" not in call and "--vendored-check" not in call])
+        checks = [call for call in calls if "--vendored-check" in call]
+        self.assertTrue(checks, calls)
+        self.assertEqual(checks[0][-2:], ["--render-channel", "stable"])
+
+    def test_a_tree_without_a_policy_is_judged_by_the_guard_and_not_as_empty(self):
+        # A renderer that reported nothing to compare here would read as a pass while
+        # the tree carries no hook at all - the defect this delivery exists to close.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/auto-approve.yml", CALLER)
+            files = converge.rendered_files(tree.root, "stable")
+        self.assertIn(install_release.PRE_COMMIT_PATH, files)
+        self.assertIn(install_release.AGENT_CONFIG_PATH, files)
+        self.assertIn(install_release.GITIGNORE_PATH, files)
+
     def test_a_tree_that_already_holds_the_target_is_verified_on_the_channel_too(self):
         with tempfile.TemporaryDirectory() as temporary:
             tree = Tree(Path(temporary))
@@ -1773,10 +1813,18 @@ class GitClaimTests(unittest.TestCase):
             ):
                 self.assertIsNone(converge.unclaimed_drift(root, "stable"))
 
-    def test_a_tree_with_no_policy_has_no_render_to_repair(self):
+    def test_a_tree_with_no_policy_has_the_guard_to_repair_and_nothing_else(self):
+        # A tree outside the release standard has no gate, no release client and no
+        # record - but it is still a tree an agent commits to, so the guard is what the
+        # render owns there, and it is what the wave carries into such a tree.
         with tempfile.TemporaryDirectory() as temporary:
             root = self.repo(temporary)
-            self.assertIsNone(converge.unclaimed_drift(root, "stable"))
+            self.assertEqual(
+                set(converge.unclaimed_drift(root, "stable") or []),
+                set(install_release.agent_guard_files(root)),
+            )
+            # Nothing in the guard may be a path this tree's ignore rules would keep out
+            # of the commit: a guarded file git skips is a guard that never lands.
             self.assertEqual(converge.ignored_rendered(root, "stable"), [])
 
 

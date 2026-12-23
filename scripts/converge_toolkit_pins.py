@@ -231,6 +231,12 @@ def last_line(completed: subprocess.CompletedProcess[str]) -> str:
 def verdict(completed: subprocess.CompletedProcess[str]) -> str:
     """What a check said, in its own words: a stated absence is not a receipt of zero."""
     text = (completed.stdout or "").strip()
+    receipt = last_line(completed)
+    # A tree the renderer judges without a policy now verifies something - its agent
+    # guard - so the count is the receipt and the notice beside it says which part of
+    # the tree was compared. `Verified N files` is the only evidence a render matched.
+    if receipt.startswith("Verified "):
+        return receipt
     if "No .release-policy.json" in text:
         # The renderer's own notice: nothing to compare, and the bundles are the
         # only part of this tree that is verified. Quoting it beats printing
@@ -238,7 +244,7 @@ def verdict(completed: subprocess.CompletedProcess[str]) -> str:
         for sentence in text.split(". "):
             if "No .release-policy.json" in sentence:
                 return sentence.strip() + " (exit 0)"
-    return last_line(completed)
+    return receipt
 
 
 def refusal_words(completed: subprocess.CompletedProcess[str]) -> str:
@@ -745,9 +751,10 @@ def render_tree(directory: Path, channel: str) -> dict[str, str]:
     render and the bundle pass actually wrote: until the old bundles are retired
     the files they leave behind still state the revision before, and a derivation
     that runs ahead of them refuses a tree it is about to make whole. And a tree
-    with no policy has no render - the renderer reads the policy first - so it is
-    retargeted and bundle-verified only, which is the whole of what its own gate
-    checks either.
+    with no policy has no gate to render and no record to derive - the renderer reads
+    the policy first - but it is still a tree an agent commits to, so it receives the
+    agent guard there: the same assembly a policy render writes, delivered without a
+    policy and verified by the same `--vendored-check` this command runs on every tree.
     """
     receipts: dict[str, str] = {}
     renderer = TOOLKIT_ROOT / "scripts/install_release.py"
@@ -766,6 +773,16 @@ def render_tree(directory: Path, channel: str) -> dict[str, str]:
         if completed.returncode != 0:
             raise refusal(completed, "install_release.py")
         receipts["render"] = last_line(completed)
+    else:
+        # No policy means no gate, no record and no release client - and no reason for
+        # an agent instruction file to be committable. The guard is the one part of the
+        # render a policy cannot change, so it is delivered alone rather than by
+        # inventing a policy for a tree that publishes nothing. A commit hook the tree
+        # wrote itself is withheld there and named in the renderer's own words.
+        completed = run([sys.executable, str(renderer), str(directory), "--agent-guard-only"])
+        if completed.returncode != 0:
+            raise refusal(completed, "install_release.py --agent-guard-only")
+        receipts["guard"] = last_line(completed)
     if has_policy and install_release.workflow_pins(directory):
         completed = run([sys.executable, str(renderer), str(directory), "--record-revision"])
         if completed.returncode != 0:
@@ -869,9 +886,13 @@ def rendered_files(directory: Path, channel: str) -> dict[str, str]:
 
     The renderer is the authority on its own file set, so the wave asks it instead
     of keeping a second list of what a render owns and letting the two disagree.
+
+    A tree with no policy is not an empty file set: the agent guard is rendered there
+    too, so the guard arrives through the wave and is re-proved by it, rather than
+    being delivered once by a path nothing verifies again.
     """
     if not (directory / POLICY).is_file():
-        return {}
+        return install_release.render_agent_guard(directory)
     return install_release.render(directory, channel=channel)
 
 
