@@ -70,20 +70,32 @@ copy while it is being removed is how a stale rule comes back.
 ## A copy a tree means to keep
 
 Some trees legitimately contain one: a vendored dependency that ships its own
-`CLAUDE.md`, or a fork whose upstream tracks an `.agents/AGENTS.md`. A tree declares
-that in `.github/agent-config-exceptions.txt`, which it owns — no render can know
-which tree carries one, and a hidden default would make the exception invisible:
+`CLAUDE.md`, a fork whose upstream tracks an `.agents/AGENTS.md`, an inventory that
+captures another repository's source. A tree declares that in
+`.github/agent-config-exceptions.txt`, which it owns — no render can know which tree
+carries one, and a hidden default would make the exception invisible:
 
 ```
-# path<TAB>until=YYYY-MM-DD<TAB>reason
-vendor/librqbit/webui/CLAUDE.md	until=2027-12-31	vendored librqbit 9.1.0 ships its own
+# path<TAB>reason
+vendor/	vendored release: a file inside a vendored release is the release itself, and removing it breaks the vendor drift check
 ```
 
-The reason is required, because an exception without one is indistinguishable from a
-hole. An exception **past its date** is refused while the file is still tracked, so a
-copy cannot be exempt forever by being forgotten. An exception naming a file the tree
-no longer tracks is refused too: a check that exempts state has to have that state
-cleared by the tree that made it.
+- **The exemption is a property of the path, never a date.** A date that expires into
+  a red is deferred breakage: an upstream fork's untouched file would turn the check
+  red for a repository that could never have passed it, and the only escapes from
+  that are a weakened check or a divergence from upstream.
+- **A line with a trailing `/` covers that directory and everything under it; any
+  other line names exactly one file.** Nothing may cover the whole tree — `*`, `/`,
+  `.` and an empty path are refused — so an exception can never become a
+  repository-wide allow.
+- **The reason says why this tree cannot act**, in prose: *upstream fork*, *vendored
+  release*, *captured inventory*. A reason that is a date, a number or a ticket key is
+  refused, because that records when somebody last looked rather than why the copy is
+  not the tree's to remove.
+- **An exception applies in the tree that declares it and nowhere else.** The file
+  lives in that repository's own `.github/`, so it cannot excuse a path in another.
+- **An exception naming a path the tree no longer tracks is refused**: state a check
+  exempts has to be cleared by the tree that made it.
 
 ## What CI judges
 

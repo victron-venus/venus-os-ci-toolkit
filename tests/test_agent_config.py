@@ -181,8 +181,9 @@ class TreeTests(unittest.TestCase):
             {
                 "vendor/librqbit/webui/CLAUDE.md": "upstream rules\n",
                 ".github/agent-config-exceptions.txt": (
-                    "# one path, one end date, one reason\n"
-                    "vendor/librqbit/webui/CLAUDE.md\tuntil=2027-12-31\tvendored librqbit 9.1.0\n"
+                    "# one path, one reason\n"
+                    "vendor/librqbit/webui/CLAUDE.md\tvendored release: a file inside a vendored "
+                    "release is the release\n"
                 ),
             }
         )
@@ -193,26 +194,71 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(result["violations"], [])
         self.assertEqual(len(result["excepted"]), 1)
 
-    def test_an_exception_past_its_date_is_refused_with_its_line(self):
+    def test_a_directory_exception_covers_what_is_under_it_and_nothing_else(self):
         directory, head, parent = self.repository(
             {
-                "vendor/x/AGENTS.md": "upstream rules\n",
-                ".github/agent-config-exceptions.txt": "vendor/x/AGENTS.md\tuntil=2026-06-30\tvendored\n",
+                "vendor/librqbit/webui/CLAUDE.md": "upstream rules\n",
+                "app/AGENTS.md": "private rules\n",
+                ".github/agent-config-exceptions.txt": (
+                    "vendor/\tvendored release: a file inside a vendored release is the release\n"
+                ),
             }
         )
         code, result, output = self.judge(
             directory, head, parent, today=datetime.date(2027, 6, 1)
         )
         self.assertEqual(code, 1)
-        self.assertEqual(result["violations"][0]["rule"], "exception-expired")
-        self.assertIn("line 1", output)
-        self.assertIn("renew it deliberately", output)
+        self.assertEqual(
+            [entry["path"] for entry in result["violations"]], ["app/AGENTS.md"]
+        )
+        self.assertEqual(len(result["excepted"]), 1)
+
+    def test_an_exception_that_would_cover_the_whole_tree_is_refused(self):
+        for line in ("*\ta catch-all\n", "/\ta catch-all\n", ".\ta catch-all\n"):
+            with self.subTest(line=line):
+                directory, head, parent = self.repository(
+                    {
+                        "app/AGENTS.md": "private rules\n",
+                        ".github/agent-config-exceptions.txt": line,
+                    }
+                )
+                with self.assertRaises(ValueError) as raised:
+                    check_agent_config.check(
+                        str(directory),
+                        "push",
+                        {"before": parent, "after": head},
+                        check_agent_config.names(LIST),
+                    )
+                self.assertIn("whole tree", str(raised.exception))
+
+    def test_a_reason_that_is_a_date_or_a_ticket_is_not_a_reason(self):
+        for line in (
+            "app/AGENTS.md\t2027-06-30\n",
+            "app/AGENTS.md\tuntil=2027-06-30\n",
+            "app/AGENTS.md\tHOME-237\n",
+            "app/AGENTS.md\t1234\n",
+        ):
+            with self.subTest(line=line):
+                directory, head, parent = self.repository(
+                    {
+                        "app/AGENTS.md": "private rules\n",
+                        ".github/agent-config-exceptions.txt": line,
+                    }
+                )
+                with self.assertRaises(ValueError) as raised:
+                    check_agent_config.check(
+                        str(directory),
+                        "push",
+                        {"before": parent, "after": head},
+                        check_agent_config.names(LIST),
+                    )
+                self.assertIn("why this tree cannot act", str(raised.exception))
 
     def test_an_exception_that_outlived_its_file_is_refused(self):
         directory, head, parent = self.repository(
             {
                 "notes.md": "no instruction file here\n",
-                ".github/agent-config-exceptions.txt": "AGENTS.md\tuntil=2027-12-31\twas vendored\n",
+                ".github/agent-config-exceptions.txt": "AGENTS.md\tcaptured inventory: the snapshot is the record\n",
             }
         )
         code, result, output = self.judge(
@@ -222,7 +268,7 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(result["violations"][0]["rule"], "exception-stale")
         self.assertIn("delete the line", output)
 
-    def test_an_exception_without_a_reason_or_a_date_cannot_be_read(self):
+    def test_an_exception_without_a_reason_cannot_be_read(self):
         directory, head, parent = self.repository(
             {
                 "notes.md": "nothing\n",
@@ -236,7 +282,7 @@ class TreeTests(unittest.TestCase):
                 {"before": parent, "after": head},
                 check_agent_config.names(LIST),
             )
-        self.assertIn("until=YYYY-MM-DD", str(raised.exception))
+        self.assertIn("path<TAB>reason", str(raised.exception))
 
     def test_the_list_is_required_rather_than_assumed_empty(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

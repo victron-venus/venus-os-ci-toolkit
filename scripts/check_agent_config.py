@@ -18,10 +18,14 @@ damaged. A name that was already tracked at the base of the change is a warning
 until `GRACE_UNTIL` and a refusal after it, which is the window the six trees whose
 histories are being rewritten need; a name the change introduces is refused
 immediately, grace or not. Beyond that, a tree declares a copy it means to keep in
-`.github/agent-config-exceptions.txt`, one path and an end date per line, so a
-vendored or upstream file is a decision with a reason and a deadline rather than a
-silent hole. An exception that has expired, or that names a file no longer there, is
-refused as well: state a check exempts has to be cleared by the tree that made it.
+`.github/agent-config-exceptions.txt`: one path or one directory prefix per line, and
+the reason the tree cannot act about it. The exemption is a property of the path,
+never a date, because a date that expires into a red is deferred breakage - an
+upstream fork's untouched file would turn the check red for a repository that could
+never have passed it, and the only escapes from that are a weakened check or a
+divergence from upstream. The reason may not be a date or a ticket number: that is
+a snooze, not an exception. An exception naming a file the tree no longer tracks is
+refused, because state a check exempts has to be cleared by the tree that made it.
 
 This module reads the event file and the repository it is given. It never contacts
 GitHub and never writes to the repository.
@@ -43,9 +47,11 @@ from pathlib import Path
 # render's `.gitignore` block and this check read one list rather than three copies
 # of it. A tree without the list refuses to judge rather than passing everything.
 LIST_NAME = "agent-config-paths.txt"
-# Where a tree says which copy it means to keep, and until when. Tree-owned: no
-# render can know which of them carries a vendored file, and a hidden default would
-# make the exception invisible.
+# Where a tree says which copy it means to keep, and why it cannot act about it.
+# Tree-owned: no render can know which of them carries a vendored or upstream file,
+# and a hidden default would make the exception invisible. It lives in that
+# repository and applies there alone, so an exception can only ever excuse a path in
+# the tree that declared it.
 EXCEPTIONS_PATH = ".github/agent-config-exceptions.txt"
 # The last day a pre-existing agent instruction file is a warning rather than a
 # refusal. The six trees whose histories carry one are being rewritten now, and a
@@ -55,7 +61,14 @@ EXCEPTIONS_PATH = ".github/agent-config-exceptions.txt"
 # reviewed change to this list, deliberately, not an edit in a hundred trees.
 GRACE_UNTIL = datetime.date(2027, 1, 15)
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
-EXCEPTION_DATE = re.compile(r"until=(\d{4}-\d{2}-\d{2})\Z")
+# A reason that is a date, a number or a ticket key records when somebody last looked
+# rather than why the tree cannot act, which is the one thing an exception is for.
+NOT_A_REASON = (
+    re.compile(r"\d{4}-\d{2}-\d{2}\Z"),
+    re.compile(r"(?i)until=\S+\Z"),
+    re.compile(r"#?\d+\Z"),
+    re.compile(r"[A-Z][A-Z0-9]+-\d+\Z"),
+)
 NOTHING_TRACKED = "0" * 40
 
 
@@ -178,12 +191,18 @@ def base_tree(repo, event_name, event):
 
 
 def exceptions(path):
-    """Read a tree's declared exceptions, one path and an end date per line.
+    """Read a tree's declared exceptions, one path or directory prefix per line.
 
-    Each line is `path until=YYYY-MM-DD reason...`; the reason is required, because
-    an exception without one is indistinguishable from a hole. A malformed line is
-    an error rather than a skip: a declaration that cannot be read must not silently
-    become either an exemption or a refusal.
+    Each line is `path<TAB>reason`. An exception without a reason is
+    indistinguishable from a hole, and a reason that is a date or a ticket number
+    records when somebody last looked rather than why this tree cannot act - so
+    both are refused here, at the declaration, rather than tolerated silently. A
+    path ending in `/` covers the directory it names and everything under it; any
+    other line names exactly one file. Nothing may cover the whole tree: an
+    exemption that reaches every path is a repository-wide allow, which is the hole
+    this file exists to keep out of. A malformed line is an error rather than a
+    skip, because a declaration that cannot be read must not quietly become either
+    an exemption or a refusal.
     """
     if not path.is_file():
         return {}
@@ -193,38 +212,40 @@ def exceptions(path):
     ):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        fields = line.split("\t") if "\t" in line else line.split(None, 2)
+        fields = line.split("\t") if "\t" in line else line.split(None, 1)
         relative = fields[0].strip()
-        if len(fields) < 3:
+        reason = fields[1].strip() if len(fields) > 1 else ""
+        if not reason or any(pattern.match(reason) for pattern in NOT_A_REASON):
             raise ValueError(
-                f"{path.name} line {number} is not `path until=YYYY-MM-DD reason`: {line.strip()}"
+                f"{path.name} line {number} is not `path<TAB>reason`: a reason says "
+                f"why this tree cannot act, not when it will: {line.strip()}"
             )
-        found = EXCEPTION_DATE.match(fields[1].strip())
-        reason = fields[2].strip()
-        if not found or not reason:
+        if relative in {"", ".", "./", "/", "*", "**"} or (
+            relative.endswith("/") and not relative.strip("/")
+        ):
             raise ValueError(
-                f"{path.name} line {number} is not `path until=YYYY-MM-DD reason`: {line.strip()}"
+                f"{path.name} line {number} would exempt the whole tree: {line.strip()}"
             )
-        try:
-            until = datetime.date.fromisoformat(found.group(1))
-        except ValueError as error:
-            raise ValueError(
-                f"{path.name} line {number} names no real date: {fields[1]}"
-            ) from error
-        declared[relative] = {"until": until, "reason": reason, "line": number}
+        declared[relative] = {"reason": reason, "line": number}
     return declared
 
 
-def declared_verdict(relative, declared_entry, today):
-    """Judge one name the tree declares an exception for."""
-    if declared_entry["until"] < today:
-        return "violation", {
-            "rule": "exception-expired",
-            "path": relative,
-            "line": declared_entry["line"],
-            "detail": f"its exception ended on {declared_entry['until'].isoformat()}",
-        }
-    return "excepted", (relative, declared_entry)
+def covers(declaration, relative):
+    """Whether one declaration covers one path: the file itself, or the directory."""
+    return declaration == relative or (
+        declaration.endswith("/") and relative.startswith(declaration)
+    )
+
+
+def declared_for(relative, declared):
+    """The exception covering one path, whether it names the file or its directory."""
+    entry = declared.get(relative)
+    if entry is not None:
+        return entry
+    for declaration, entry in declared.items():
+        if covers(declaration, relative):
+            return entry
+    return None
 
 
 def inherited_verdict(relative, today):
@@ -251,8 +272,9 @@ def verdict(relative, declared, in_base, today):
     introduced, so an addition is the fall-through rather than a case: whatever the
     other two answer, the tree is what it is.
     """
-    if relative in declared:
-        return declared_verdict(relative, declared[relative], today)
+    entry = declared_for(relative, declared)
+    if entry is not None:
+        return "excepted", (relative, entry)
     if in_base is not None and relative in in_base:
         return inherited_verdict(relative, today)
     return "violation", {
@@ -274,7 +296,7 @@ def stale_exceptions(declared, present):
             "detail": "the exception outlived the file; delete the line",
         }
         for relative, declared_entry in sorted(declared.items())
-        if relative not in present
+        if not any(covers(relative, path) for path in present)
     ]
 
 
@@ -315,12 +337,6 @@ def report(result):
                 f"agent-config: refused {EXCEPTIONS_PATH} line {violation['line']}: "
                 f"{violation['path']} is not tracked in {revision}; {violation['detail']}"
             )
-        elif violation["rule"] == "exception-expired":
-            text = (
-                f"agent-config: refused {EXCEPTIONS_PATH} line {violation['line']}: "
-                f"{violation['path']} is tracked in {revision} and {violation['detail']}; "
-                "renew it deliberately or remove the file"
-            )
         else:
             text = (
                 f"agent-config: refused {violation['path']} tracked in {revision}: "
@@ -335,8 +351,8 @@ def report(result):
         print(text, file=sys.stderr)
     for relative, declared_entry in result["excepted"]:
         print(
-            f"agent-config: {relative} is declared until {declared_entry['until'].isoformat()}: "
-            f"{declared_entry['reason']}"
+            f"agent-config: {relative} is declared at {EXCEPTIONS_PATH} line "
+            f"{declared_entry['line']}: {declared_entry['reason']}"
         )
     if result["violations"]:
         print(
