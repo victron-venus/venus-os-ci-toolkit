@@ -136,7 +136,7 @@ class FakeApi:
         self.answers = answers or {}
         self.calls = []
 
-    def call(self, method, path, payload=None):
+    def call(self, method, path, payload=None, **_options):
         self.calls.append((method, path, payload))
         for (wanted_method, prefix), answer in self.answers.items():
             if method == wanted_method and path.startswith(prefix):
@@ -1898,3 +1898,54 @@ class DeclaredDigestTableTests(unittest.TestCase):
                        + "d" * 64 + '"\n')
             with self.assertRaisesRegex(ValueError, self.TABLE):
                 converge.retarget(tree.root, "b" * 40, converge.stated_revisions(tree.root))
+
+
+class EventPolicyReadTests(unittest.TestCase):
+    """A policy read the credential cannot make is counted, never a refusal of the wave.
+
+    The platform answers 404 rather than 403 to an identity that cannot administer a
+    repository, so the wave cannot tell "this credential cannot see the endpoint" from
+    "this repository has no policy" - and in the dry wave that one line failed 92 of
+    114 trees. The render is the prevention; the policy is an add-on. So the read is
+    recorded against the tree and the summary counts it as a number.
+    """
+
+    def test_a_refused_read_becomes_a_lane_note_and_no_change(self):
+        change, lane = converge.ensure_event_policy(
+            FakeApi({("GET", "/repos/o/r/actions/policies"): (404, {"message": "Not Found"})}),
+            "o/r", ["ci.yml"], publish_allowed=False)
+        self.assertIsNone(change)
+        self.assertIn("lane unverified", lane)
+        self.assertIn("HTTP 404", lane)
+        self.assertIn("cannot administer the repository", lane)
+
+    def test_an_answer_that_reads_a_policy_still_reports_the_change(self):
+        change, lane = converge.ensure_event_policy(
+            FakeApi({("GET", "/repos/o/r/actions/policies"): (200, {"total_count": 0,
+                                                                   "policies": []})}),
+            "o/r", ["ci.yml"], publish_allowed=False)
+        self.assertIn("Would declare an Actions event policy", change)
+        self.assertIsNone(lane)
+
+    def test_a_tree_with_no_pull_request_target_caller_asks_nothing(self):
+        api = FakeApi()
+        change, lane = converge.ensure_event_policy(api, "o/r", [], publish_allowed=False)
+        self.assertEqual((change, lane), (None, None))
+        self.assertEqual(api.calls, [])
+
+    def test_another_status_is_still_a_refusal(self):
+        with self.assertRaises(converge.Refused):
+            converge.ensure_event_policy(
+                FakeApi({("GET", "/repos/o/r/actions/policies"): (403, {"message": "Forbidden"})}),
+                "o/r", ["ci.yml"], publish_allowed=False)
+
+    def test_the_report_counts_unproven_lanes_as_a_number(self):
+        trees = [
+            {"repository": "o/one", "state": "at-target", "lane": "lane unverified: no read"},
+            {"repository": "o/two", "state": "at-target", "lane": "lane unverified: no read"},
+            {"repository": "o/three", "state": "at-target", "lane": ""},
+        ]
+        markdown = converge.report_markdown(
+            {"channel": "stable", "target": TARGET, "trees": trees, "reading": []}, "")
+        self.assertIn("lane unverified: 2 tree(s)", markdown)
+        self.assertEqual(markdown.count("lane unverified: no read"), 2)
