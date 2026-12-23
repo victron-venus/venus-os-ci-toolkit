@@ -67,14 +67,32 @@ class RenderedHookTests(unittest.TestCase):
 
 
 class MessageHookTests(unittest.TestCase):
+    """The message hook, in the tree it asserts about rather than the one it runs in.
+
+    The hook reads the co-author list from the root of the repository it is invoked
+    in, so a test that borrows whatever checkout pytest was started from says
+    nothing about the package: extracted from the source archive there is no `.git`
+    at all, the hook cannot find its root, and every case here fails on a missing
+    list instead of on the rule it asserts. So the fixture builds the tree the hook
+    expects - the hook and the list beside it - and runs it from there.
+    """
+
     def run_hook(self, message):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+        (directory / ".githooks").mkdir()
+        (directory / ".githooks/commit-msg").write_text(
+            (ROOT / install_release.HOOK_TEMPLATES[
+                install_release.COMMIT_MSG_PATH]).read_text())
+        (directory / "scripts").mkdir()
+        (directory / "scripts/attribution-allowlist.txt").write_text(
+            (ROOT / install_release.HOOK_TEMPLATES[
+                install_release.ATTRIBUTION_ALLOWLIST_PATH]).read_text())
         path = directory / "COMMIT_EDITMSG"
         path.write_text(message)
         return subprocess.run(
-            ["bash", str(ROOT / install_release.HOOK_TEMPLATES[install_release.COMMIT_MSG_PATH]),
-             str(path)],
-            capture_output=True, text=True, check=False,
+            ["bash", ".githooks/commit-msg", str(path)],
+            cwd=directory, capture_output=True, text=True, check=False,
         )
 
     def test_a_co_author_outside_the_estate_is_refused_and_named(self):
