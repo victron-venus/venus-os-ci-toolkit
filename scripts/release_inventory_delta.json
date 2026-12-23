@@ -313,6 +313,16 @@
               "after": "    check_plan_base(Path.cwd(), policy, base)"
             }
           ]
+        },
+        {
+          "before_sha256": "eb3d696ca465218480a55961803e890c360446d3321a4ee34bb5d23c0b7c9083",
+          "after_sha256": "9040f729349d2a86648ab7be60080e6c4054d7ba5af65095e611e90b3ecc4065",
+          "hunks": [
+            {
+              "before": "    return (\n        description + f\"\\n\\nSource: `{source_sha}`\\n\\n\"\n        f\"Validation: https://github.com/{repository}/actions/runs/{run_id}\\n\\n\"\n        f\"See `{rc.MANIFEST}` for package hashes and version input evidence.\"\n    )\n",
+              "after": "    text = (\n        description + f\"\\n\\nSource: `{source_sha}`\\n\\n\"\n        f\"Validation: https://github.com/{repository}/actions/runs/{run_id}\\n\\n\"\n        f\"See `{rc.MANIFEST}` for package hashes and version input evidence.\"\n    )\n    unevaluated = recorded_unevaluated()\n    if unevaluated:\n        # A release that publishes with a leg no runner was placed on names it in the\n        # record it publishes, so nobody reads this artefact as fully checked.\n        text += (\"\\n\\n\" + unevaluated + \"\\n\\nThose legs never ran - no runner was \"\n                 \"assigned and no step started - so this release states what it did not \"\n                 \"check rather than counting them as passed.\")\n    return text\n\n\ndef recorded_unevaluated() -> str:\n    \"\"\"The validation legs no runner was placed on, as the gate exported them.\"\"\"\n    return str(os.environ.get(\"UNELEVALUATED_LEGS\") or \"\").strip()\n"
+            }
+          ]
         }
       ]
     }

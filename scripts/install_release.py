@@ -872,10 +872,13 @@ def unevaluated(name):
                                                                   'unknown'))
         runner = str(job.get('runner_name') or '').strip()
         steps = job.get('steps') or []
-        if steps or runner:
+        if steps:
             return False, ('it settled ' + str(job.get('conclusion') or 'unknown') +
                            ' after ' + str(len(steps)) + ' step(s) on ' +
                            (runner or 'no runner'))
+        if runner:
+            return False, ('runner ' + runner + ' was assigned and no step is recorded, so '
+                           'whether anything was evaluated cannot be told')
     return True, ''
 
 
@@ -905,6 +908,13 @@ if summary:
     try:
         with open(summary, 'a', encoding='utf-8') as handle:
             handle.write('\\n' + declared + '\\n')
+    except OSError:
+        pass
+output = os.environ.get('GITHUB_OUTPUT')
+if output:
+    try:
+        with open(output, 'a', encoding='utf-8') as handle:
+            handle.write('unevaluated=' + declared + '\\n')
     except OSError:
         pass
 for name in sorted(never_ran):
@@ -1587,9 +1597,11 @@ def quality(policy, directory=None, *, attribution=True):
         "if": "${{ always() }}",
         "runs-on": metadata_labels(),
         "timeout-minutes": 5,
+        "outputs": {"unevaluated": "${{ steps.profile.outputs.unevaluated }}"},
         "steps": [
             {
                 "name": "Require every validation workflow",
+                "id": "profile",
                 # The run's own jobs are where a validator that never got a runner
                 # is told apart from one that ran and failed, so the gate reads them
                 # with the token the containing run already has.
@@ -1618,7 +1630,15 @@ def quality(policy, directory=None, *, attribution=True):
                         "Require real validation for a release or explicit qualification"
                     ),
                 }
-            }
+            },
+            # What the gate did not evaluate travels out as a job output, so the
+            # release that publishes can name those legs in its own record.
+            "outputs": {
+                "unevaluated": {
+                    "description": "The validation legs no runner was placed on",
+                    "value": "${{ jobs.gate.outputs.unevaluated }}",
+                }
+            },
         },
     }
     if policy.get("mode") == "validation-only":
@@ -1673,7 +1693,15 @@ def release_quality(policy, directory=None):
         "workflow_call": {
             "inputs": {
                 "channel": {"type": "string", "required": True},
-            }
+            },
+            # What this run did not evaluate travels out as a job output, so the
+            # release that publishes is able to say what was never checked.
+            "outputs": {
+                "unevaluated": {
+                    "description": "The validation legs no runner was placed on",
+                    "value": "${{ jobs.gate.outputs.unevaluated }}",
+                }
+            },
         }
     }
     jobs = workflow["jobs"]
@@ -1700,13 +1728,21 @@ def release_quality(policy, directory=None):
             "if": "${{ inputs.channel == 'beta' && needs.scope.outputs.run == 'true' }}",
         }
     jobs["gate"]["needs"] = [name for name in jobs if name != "gate"]
+    jobs["gate"]["outputs"] = {
+        "unevaluated": "${{ steps.profile.outputs.unevaluated }}",
+    }
     jobs["gate"]["steps"] = [
         {"uses": CHECKOUT, "with": {"persist-credentials": False}},
         {
             "name": "Require the exact selected validation profile",
+            "id": "profile",
+            # The run's own jobs are where a validator that never got a runner is told
+            # apart from one that ran and failed, so the gate reads them with the
+            # token the containing run already has.
             "env": {
                 "RESULTS": NEEDS_JSON,
                 "RELEASE_CHANNEL": "${{ inputs.channel }}",
+                "GH_TOKEN": GITHUB_TOKEN,
             },
             "run": 'python3 scripts/release_validation.py gate --channel "$RELEASE_CHANNEL"',
         },
@@ -2128,6 +2164,19 @@ def release(policy):
             "(github.event_name == 'push' && 'beta' || "
             "github.event_name == 'schedule' && 'nightly' || inputs.channel) }}"
         }
+    # The gate's own output cannot reach the publisher directly - the publisher
+    # depends on the gate, not on the checks it waits behind - so the gate re-states
+    # it as a step output of its own. Declared for every policy, because both gates
+    # state it and a conditional output is an expression actionlint refuses.
+    jobs["gate"]["outputs"] = {
+        "unevaluated": "${{ steps.unevaluated.outputs.unevaluated }}",
+    }
+    jobs["gate"]["steps"].append({
+        "name": "Record what validation did not evaluate",
+        "id": "unevaluated",
+        "env": {"LEGS": "${{ needs.checks.outputs.unevaluated }}"},
+        "run": 'printf \'unevaluated=%s\\n\' "$LEGS" >> "$GITHUB_OUTPUT"\n',
+    })
     prepare = jobs["prepare"]
     prepare["timeout-minutes"] = 30
     prepare["permissions"] = {"contents": "write", "actions": "read"}
@@ -2198,6 +2247,13 @@ def release(policy):
                 'python3 scripts/release_versioned.py publish --repo "$GITHUB_REPOSITORY" '
                 "--assets .release-assets"
             )
+            # A release that publishes past a leg no runner was placed on says which
+            # legs it did not check in the record it publishes. Declared for every
+            # policy and empty where nothing was recorded, so the publication jobs are
+            # identical with and without a channel profile; `final` is copied from
+            # this job afterwards and inherits it.
+            step.setdefault("env", {})["UNELEVALUATED_LEGS"] = (
+                "${{ needs.gate.outputs.unevaluated }}")
         elif step.get("name") == "Store immutable promotion evidence":
             step["if"] = (
                 "${{ steps.publication.outputs.status != 'superseded' && "
@@ -2697,6 +2753,7 @@ def runtime_release_files(directory: Path, policy: dict) -> dict[str, str]:
             "scripts/install_release_gh.py", "scripts/download_release_gh.go",
             ".github/gh/release.json", ".github/gh/LICENSE", "docs/release-github-cli.md",
             "scripts/async_process.py", RELEASE_VALIDATION_PATH,
+            "scripts/unevaluated_legs.py",
         )
     }
     if policy.get("closed_build"):
