@@ -16,6 +16,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import release_control as rc  # noqa: E402
 import release_validation as validation  # noqa: E402
 
+# The profile generator lives here and is not part of what a consumer is rendered.
+INSTALLER = ROOT / "scripts" / "install_release.py"
+GENERATOR_ONLY = unittest.skipUnless(
+    INSTALLER.exists(),
+    "the profile generator is toolkit-only; a rendered consumer ships its output, not itself")
+
 
 def policy():
     return {
@@ -265,12 +271,11 @@ class ReleaseValidationTests(unittest.TestCase):
             with open(paths["GITHUB_STEP_SUMMARY"], encoding="utf-8") as handle:
                 self.assertIn("unevaluated: 2 (owner/repo#check-0", handle.read())
 
+    @GENERATOR_ONLY
     def test_the_rendered_profile_carries_the_token_and_its_output(self):
         import importlib.util
 
-        root = ROOT
-        spec = importlib.util.spec_from_file_location(
-            "install_release", root / "scripts" / "install_release.py")
+        spec = importlib.util.spec_from_file_location("install_release", INSTALLER)
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
         gate = generator.release_quality(policy())["jobs"]["gate"]
@@ -294,12 +299,12 @@ class ReleaseValidationTests(unittest.TestCase):
                                     "channel_validation_workflows": {}, "versioning": None})
         self.assertNotIn("outputs", legacy["jobs"]["gate"])
 
+    @GENERATOR_ONLY
     def test_the_runtime_ships_the_evidence_reader_the_gate_imports(self):
         """A consumer runs `release_validation.py`, which imports its sibling module."""
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "install_release", ROOT / "scripts" / "install_release.py")
+        spec = importlib.util.spec_from_file_location("install_release", INSTALLER)
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
         shipped = generator.runtime_release_files(ROOT, policy())
