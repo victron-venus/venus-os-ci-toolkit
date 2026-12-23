@@ -32,13 +32,20 @@ installer = load("install_release")
 LOCAL_RENDER = {
     ".github/toolkit-render.json",
     ".sonarcloud.properties",
+    ".gitignore",
     ".githooks/commit-msg",
     ".githooks/pre-commit",
     "docs/release-workflow.md",
+    "scripts/agent-config-paths.txt",
     "scripts/attribution-allowlist.txt",
+    "scripts/check_agent_config.py",
     "scripts/install-hooks.sh",
     "scripts/release.py",
 }
+# A `self-hosted` tree declares `toolkit-drift.yml`, and the render carries the
+# agent-configuration job inside that file rather than as one of its own: a new
+# automatic workflow would have to be declared before the render would pass.
+SELF_HOSTED_RENDER = LOCAL_RENDER
 
 
 class LocalCITests(unittest.TestCase):
@@ -146,7 +153,7 @@ class LocalCITests(unittest.TestCase):
         files = installer.render(self.root)
         self.assertEqual(
             set(files),
-            LOCAL_RENDER,
+            SELF_HOSTED_RENDER,
         )
         self.assertIn("sonar.organization=owner", files[".sonarcloud.properties"])
         self.assertIn('"self-hosted"', files["scripts/release.py"])
@@ -165,7 +172,7 @@ class LocalCITests(unittest.TestCase):
             "      ${{ (vars.CI_RUNNER_MODE == 'self-hosted') && fromJSON(vars.CI_RUNNER_LABELS) }}\n"
             "    steps:\n      - run: true\n",
         )
-        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
+        self.assertEqual(set(installer.render(self.root)), SELF_HOSTED_RENDER)
 
     def test_the_awkward_local_shape_renders_end_to_end(self):
         """One fixture for every rule the local shape touches, run through render().
@@ -235,7 +242,7 @@ class LocalCITests(unittest.TestCase):
             "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
             f"    uses: ./{bundle}\n    with:\n      profile: ci\n",
         )
-        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
+        self.assertEqual(set(installer.render(self.root)), SELF_HOSTED_RENDER)
 
     def test_a_manual_workflow_still_refuses_a_remote_it_does_not_carry(self):
         """Vendored code is the exception; a remote pin is what the rule forbids."""
@@ -294,7 +301,7 @@ class LocalCITests(unittest.TestCase):
             "on:\n  workflow_dispatch:\njobs:\n  smoke:\n"
             f"    uses: ./.github/workflows/{bundle}\n",
         )
-        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
+        self.assertEqual(set(installer.render(self.root)), SELF_HOSTED_RENDER)
 
     def test_self_hosted_requires_a_caller_for_a_reusable_workflow(self):
         """A reusable workflow no file calls at all is still refused."""
@@ -309,7 +316,7 @@ class LocalCITests(unittest.TestCase):
         )
         self.policy["validation_workflows"].append("auto-approve.yml")
         self.save()
-        self.assertEqual(set(installer.render(self.root)), LOCAL_RENDER)
+        self.assertEqual(set(installer.render(self.root)), SELF_HOSTED_RENDER)
 
     def test_self_hosted_render_refuses_a_hosted_quality_gate(self):
         """A leftover hosted gate would claim a status this policy does not have."""

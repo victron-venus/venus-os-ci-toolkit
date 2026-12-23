@@ -8,7 +8,9 @@
 # Every check below invokes a checker this tree already owns. None of them is
 # repeated here, and none is approximated: where a checker is absent, or too
 # slow to belong in a commit, this hook names what it skipped instead of
-# letting a green exit stand for a check it never ran.
+# letting a green exit stand for a check it never ran. The one rule that is data
+# rather than a checker reads `scripts/agent-config-paths.txt`, the same list the
+# CI check and the rendered `.gitignore` block read.
 #
 # Install once per clone, from the tree root:   bash scripts/install-hooks.sh
 # It is not enforceable from CI - `core.hooksPath` is per clone, not per
@@ -50,6 +52,60 @@ collect() {
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# 0. Agent configuration, first because it is the cheapest and the one a push
+#    cannot survive: the names an agent reads as its own instructions are local
+#    configuration and none of them is ever committed. The names are data -
+#    `scripts/agent-config-paths.txt`, rendered beside this hook and read by the CI
+#    checker and the rendered `.gitignore` block too - so a name is added in one
+#    place and never here.
+#
+#    A name this repository already tracks is not silently ignored. The staging of a
+#    new one is refused, and one that was already tracked is named as inherited:
+#    modifying it while it is being removed is how a stale rule comes back.
+if [ -f scripts/agent-config-paths.txt ]; then
+  agent_names=()
+  while IFS= read -r line; do
+    line=${line%%#*}
+    line=${line//[[:space:]]/}
+    [ -n "$line" ] && agent_names+=("$line")
+  done < scripts/agent-config-paths.txt
+  agent_new=()
+  agent_inherited=()
+  shopt -s nocasematch
+  for path in "${files[@]}"; do
+    base=${path##*/}
+    for pattern in "${agent_names[@]+"${agent_names[@]}"}"; do
+      if [[ "$pattern" == */* ]]; then
+        [[ "$path" == "$pattern" ]] || continue
+      else
+        [[ "$base" == "$pattern" ]] || continue
+      fi
+      # HEAD, not the index: a new file is in the index by the time this runs, so
+      # the index cannot tell the commit's own addition from an inherited one.
+      if [ -n "$(git ls-tree --name-only HEAD -- "$path" 2>/dev/null)" ]; then
+        agent_inherited+=("$path")
+      else
+        agent_new+=("$path")
+      fi
+      break
+    done
+  done
+  shopt -u nocasematch
+  if [ "${#agent_new[@]}" -gt 0 ]; then
+    excludes=$(git config --get core.excludesFile 2>/dev/null) || excludes=
+    [ -n "$excludes" ] || excludes="~/.config/git/ignore"
+    refuse "agent configuration: ${agent_new[*]} - an agent instruction file is local configuration and is never committed, so this commit would publish a private rule" \
+      "git rm --cached ${agent_new[*]}" \
+      "keep the file outside the tree and add its name to the global excludes file (core.excludesFile, here $excludes), or to the rendered block in this tree's .gitignore"
+  fi
+  for path in "${agent_inherited[@]+"${agent_inherited[@]}"}"; do
+    printf 'pre-commit: notice: %s is an agent instruction file this repository already tracks.\n' "$path" >&2
+    printf '  it is being removed rather than modified; a rule belongs in the one file outside the tree.\n' >&2
+  done
+else
+  skip "agent configuration: this tree ships no scripts/agent-config-paths.txt, so no name is refused here (CI refuses one through scripts/check_agent_config.py)"
+fi
 
 # The version of ruff this tree locks, if it locks one. The lock is the answer
 # the tree's own CI installs; a manifest pin answers when the tree has no lock.
