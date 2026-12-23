@@ -174,7 +174,8 @@ class RenderedGateTests(unittest.TestCase):
             [job("check-1 / Core and iOS tests", runner="GitHub Actions 1000196433",
                  steps=0)])
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("after 0 step(s) on GitHub Actions 1000196433", completed.stderr)
+        self.assertIn("runner GitHub Actions 1000196433 was assigned and no step is "
+                      "recorded", completed.stderr)
 
     def test_a_leg_no_job_of_this_run_carries_refuses_rather_than_passing(self):
         completed = self.run_gate(results(check_0="cancelled"),

@@ -12,6 +12,10 @@ concurrency:
         type: boolean
         default: false
         description: Require real validation for a release or explicit qualification
+    outputs:
+      unevaluated:
+        description: The validation legs no runner was placed on
+        value: ${{ jobs.gate.outputs.unevaluated }}
 permissions:
   contents: read
   actions: write  # NOSONAR - a called workflow must declare every scope its callers may grant; each validator job narrows actions to its own need.
@@ -210,12 +214,15 @@ jobs:
     if: ${{ always() }}
     runs-on: ${{ fromJSON((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && '["ubuntu-24.04"]' || (((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && github.event.repository.private == true && vars.CI_RUNNER_CONTROL_LABELS != '' && vars.CI_RUNNER_CONTROL_LABELS) || vars.CI_METADATA_LABELS != '' && vars.CI_METADATA_LABELS || (((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (github.event.repository.private == true && (vars.CI_RUNNER_PIN_METADATA != '' && vars.CI_RUNNER_PIN_METADATA))) || (((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_METADATA_LABELS != '' && vars.CI_RUNNER_METADATA_LABELS)) || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)) || (github.event.repository.private == true && !(((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))) && '["untrusted-event-refused"]') || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && '["ubuntu-24.04"]') || '["hosted-budget-exhausted"]') }}
     timeout-minutes: 5
+    outputs:
+      unevaluated: ${{ steps.profile.outputs.unevaluated }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - name: Require every validation workflow
+        id: profile
         env:
           RESULTS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
@@ -301,10 +308,13 @@ jobs:
                                                                             'unknown'))
                   runner = str(job.get('runner_name') or '').strip()
                   steps = job.get('steps') or []
-                  if steps or runner:
+                  if steps:
                       return False, ('it settled ' + str(job.get('conclusion') or 'unknown') +
                                      ' after ' + str(len(steps)) + ' step(s) on ' +
                                      (runner or 'no runner'))
+                  if runner:
+                      return False, ('runner ' + runner + ' was assigned and no step is recorded, so '
+                                     'whether anything was evaluated cannot be told')
               return True, ''
 
 
@@ -334,6 +344,13 @@ jobs:
               try:
                   with open(summary, 'a', encoding='utf-8') as handle:
                       handle.write('\n' + declared + '\n')
+              except OSError:
+                  pass
+          output = os.environ.get('GITHUB_OUTPUT')
+          if output:
+              try:
+                  with open(output, 'a', encoding='utf-8') as handle:
+                      handle.write('unevaluated=' + declared + '\n')
               except OSError:
                   pass
           for name in sorted(never_ran):

@@ -354,8 +354,15 @@ def migrate_quality(editor, policy, generator):
     compare_graph(editor.data, expected)
     jobs = editor.data["jobs"]
     gate = jobs["gate"]
-    if set(gate) - {"name", "needs", "if", "runs-on", "timeout-minutes", "steps"}:
+    # `outputs` is the gate's own statement of the legs no runner was placed on. A
+    # graph that declares it keeps it and must declare exactly the reviewed one; a
+    # graph that predates it writes to `GITHUB_OUTPUT` with nothing consuming it,
+    # which is inert and why this migration does not invent the block.
+    if set(gate) - {"name", "needs", "if", "runs-on", "timeout-minutes", "steps",
+                    "outputs"}:
         raise ValueError("Unknown gate-job execution configuration")
+    if "outputs" in gate and gate["outputs"] != expected["jobs"]["gate"]["outputs"]:
+        raise ValueError("Unknown gate outputs")
     old_steps, new_steps = gate.get("steps", []), expected["jobs"]["gate"]["steps"]
     gate_index = len(old_steps) - 1
     if (
@@ -367,6 +374,8 @@ def migrate_quality(editor, policy, generator):
         raise ValueError("Unknown gate proof command")
     if gate_index == 1 and not old_steps[0].get("uses", "").startswith("step-security/harden-runner@"):
         raise ValueError("Unknown gate preflight")
+    if "outputs" in gate and old_steps[gate_index].get("id") != new_steps[-1].get("id"):
+        raise ValueError("A gate that states its output must name the step that writes it")
     if policy.get("change_scope", {}).get("platform_paths") and PLATFORM_FIELD not in env:
         # This migration edits declared scope values inside an admitted graph; it
         # never adds a classifier input. Silently dropping a declared surface would

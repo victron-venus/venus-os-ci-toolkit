@@ -484,6 +484,7 @@
   "scripts/test_sync_pocket_id_source.cjs",
   "scripts/tls_profile.py",
   "scripts/toolkit_source.py",
+  "scripts/unevaluated_legs.py",
   "scripts/update_behind_heads.py",
   "scripts/validate_scorecard_json.py",
   "scripts/vendor_update.py",

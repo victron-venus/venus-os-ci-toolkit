@@ -212,6 +212,16 @@ complete default set, which every channel owes. PR and merge-queue checks remain
 unchanged. Its aggregate gate requires every selected job to succeed and accepts only
 the exact unselected skips. Do not edit generated workflows to skip failures.
 
+One shape is not a failure: a validator no runner was ever placed on settles
+`cancelled` - or `timed_out`, or `abandoned` in the results table - with
+`runner_name: ""` and no step, so it evaluated nothing and holds the release back for
+a runner that never arrived. The gate reads the run's own jobs to tell that apart
+from a job that took a step before it settled, and records such a leg as
+`unevaluated`: named and counted as `unevaluated: N (repo#job, …)` in the job summary,
+exported as a workflow output and written into the published release's own record, so
+the artefact states what was not checked instead of implying it passed. Everything
+else still fails closed, including an unreadable job list.
+
 This option changes validation before packaging, not the platform build matrix or
 artifact checks. Keep version, signature, native-runtime, packaging and integrity
 checks in the build adapter. A fast beta still produces the full declared set of
