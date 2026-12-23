@@ -208,3 +208,22 @@ arrive with a policy; nothing else may write the file without becoming the secon
 writer of a contract the render owns. The distinction that matters for a sweep is between that state
 and a repository whose policy *does* select release mode while nothing publishes:
 the second is a defect, and this register is not where it goes.
+
+### The two carriers that will stay outside the rule, and why each has none
+
+Both are rendered by no wave and receive no hook, no agent-configuration check and
+no ignore fragment, because `install_release.py` renders only a tree that carries a
+`.release-policy.json`. A gap that is only described in one file is a gap nobody
+closes, so they are counted here by name:
+
+| repository | what it is | why it has no policy |
+| --- | --- | --- |
+| `4alvit/terraform-github-ha-homelab` | Terraform configuration for the `ha-homelab` organisation's repository settings, executed in HCP Terraform | it publishes no artifact and runs no build of its own; the plan runs in HCP, so a release channel and a rendered gate would describe a pipeline it does not have. It still carries the toolkit's workflows as pinned callers, which is why every wave retargets its bundles. |
+| `ha-homelab/home-assistant-private` | Home Assistant configuration, deployment guidance and integration contracts for a private installation | it is configuration deployed into a running Home Assistant container, not an application artifact: there is nothing to version, publish or attest. Its tests run from `tests/`, not from a gate the toolkit renders. |
+
+Between the two, `4alvit/robinhood` was on this list as well — application code whose
+bundle every wave retargeted and whose tree no render reached — and it is being
+adopted onto a policy so that the commit hook and the
+[agent-configuration check](AGENT_CONFIG.md) become enforceable there. The remaining
+trees named above are application code in the same position and are the next
+candidates, in that order.
