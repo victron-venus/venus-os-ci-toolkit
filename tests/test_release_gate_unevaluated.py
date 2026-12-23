@@ -1,6 +1,6 @@
 """The release gate reads an abandoned checks call as its aggregate's verdict.
 
-`victron-venus/venus-os-ci-toolkit` refused two consecutive betas at `089fb68d` with
+`victron-venus/venus-os-ci-toolkit` refused its own beta with
 `Release blocked: {'checks': 'abandoned'}` while the called gate itself had concluded
 success and named the two hosted `macos-26` workers nobody placed. `needs` carries
 the call's result alone and a cancelled call drops its outputs, so the release gate
@@ -10,31 +10,20 @@ that failed.
 These contracts drive the rendered step itself, as the workflow writes it, against a
 local API serving job records: a call abandoned over absent workers promotes and names
 them, an abandoned call whose aggregate failed refuses, unreadable evidence refuses,
-and a plain failure refuses as it did.
+a run with no gate job refuses, and a plain failure refuses as it did.
 """
 
 from __future__ import annotations
 
-import http.server
 import json
-import os
-from pathlib import Path
-import subprocess  # nosec B404: fixed argv, no shell built from input
-import sys
-import tempfile
-import threading
 import unittest
-import urllib.parse
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+from rendered_gate import RenderedGateCase, job
 
 import install_release  # noqa: E402
 
 REPOSITORY = "4alvit/travel-documents-ios"
 RUN = "51290253638"
-ATTEMPT = "1"
-JOBS_PATH = f"/repos/{REPOSITORY}/actions/runs/{RUN}/attempts/{ATTEMPT}/jobs"
 
 POLICY = {
     "repository": REPOSITORY,
@@ -55,56 +44,17 @@ def results(checks="success"):
     }
 
 
-def job(name, runner="", steps=0, conclusion="cancelled", status="completed"):
-    return {
-        "name": name,
-        "status": status,
-        "conclusion": conclusion,
-        "runner_name": runner,
-        "steps": [{"name": "step " + str(index)} for index in range(steps)],
-    }
-
-
 GATE = job("checks / CI gate", runner="GitHub Actions 1", steps=6, conclusion="success")
 STARVED = job("checks / check-2 / python-action-contracts / Secret recovery (macos-26, 3.14)")
 LANDED = job("checks / check-2 / python-action-contracts / Python action (ubuntu-latest, 3.12)",
              runner="GitHub Actions 2", steps=10, conclusion="success")
 
 
-class JobApi(http.server.BaseHTTPRequestHandler):
-    """The jobs of one run attempt, as the rendered gate reads them."""
-
-    def do_GET(self):
-        url = urllib.parse.urlsplit(self.path)
-        if url.path == JOBS_PATH and self.server.jobs is not None:
-            payload, status = {"total_count": len(self.server.jobs),
-                               "jobs": self.server.jobs}, 200
-        else:
-            payload, status = {"message": "not recorded: " + url.path}, 404
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *arguments):
-        """Keep the suite's own output to its assertions."""
-
-
-class RenderedReleaseGateTests(unittest.TestCase):
+class RenderedReleaseGateTests(RenderedGateCase):
     """The step the release pipeline writes, run the way the workflow runs it."""
 
-    def setUp(self):
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), JobApi)
-        self.server.jobs = []
-        self.addCleanup(self.server.server_close)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.shutdown)
-        self.area = tempfile.TemporaryDirectory()
-        self.addCleanup(self.area.cleanup)
-        self.summary = os.path.join(self.area.name, "summary")
-        self.output = os.path.join(self.area.name, "output")
+    REPOSITORY = REPOSITORY
+    RUN = RUN
 
     def gate_script(self):
         workflow = install_release.release(dict(POLICY))
@@ -113,35 +63,19 @@ class RenderedReleaseGateTests(unittest.TestCase):
         return step["run"]
 
     def run_gate(self, payload=None, jobs=None, api=None):
-        self.server.jobs = jobs
-        environment = dict(os.environ)
-        environment.update(
-            RESULTS=json.dumps(payload if payload is not None else results("abandoned")),
-            GITHUB_REPOSITORY=REPOSITORY,
-            GITHUB_RUN_ID=RUN,
-            GITHUB_RUN_ATTEMPT=ATTEMPT,
-            GITHUB_API_URL=api or f"http://127.0.0.1:{self.server.server_port}",
-            GH_TOKEN="fixture-token",  # nosec B106 - a fixture, not a credential
-            GITHUB_STEP_SUMMARY=self.summary,
-            GITHUB_OUTPUT=self.output,
-            FUZZ_REQUIRED="false",
-        )
-        return subprocess.run(  # nosec B603,B607: fixed argv, no shell built from input
-            ["bash", "-e", "-o", "pipefail", "-c", self.gate_script()],
-            cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
-
-    def written(self, path):
-        return Path(path).read_text(encoding="utf-8") if os.path.exists(path) else ""
+        return self.run_script(self.gate_script(), jobs, {
+            "RESULTS": json.dumps(payload if payload is not None else results("abandoned")),
+            "FUZZ_REQUIRED": "false",
+            "GH_TOKEN": "fixture-token",  # nosec B106 - a fixture, not a credential
+        }, api=api)
 
     def test_an_abandoned_call_over_absent_workers_promotes_and_names_them(self):
         completed = self.run_gate(jobs=[GATE, LANDED, STARVED])
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-2:Secret recovery "
-                      "(macos-26, 3.14))", completed.stdout)
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-2:Secret recovery "
-                      "(macos-26, 3.14))", self.written(self.summary))
-        self.assertIn("unevaluated: 1 (" + REPOSITORY + "#check-2:Secret recovery "
-                      "(macos-26, 3.14))", self.written(self.output))
+        named = "unevaluated: 1 (" + REPOSITORY + "#check-2:Secret recovery (macos-26, 3.14))"
+        self.assertIn(named, completed.stdout)
+        self.assertIn(named, self.written(self.summary))
+        self.assertIn(named, self.written(self.output))
 
     def test_an_abandoned_call_whose_aggregate_failed_still_refuses(self):
         failed_gate = job("checks / CI gate", runner="GitHub Actions 1", steps=6,

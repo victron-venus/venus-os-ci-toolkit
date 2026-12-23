@@ -558,6 +558,7 @@
   "tests/oci_fixtures/govulncheck/source_call_json.ct",
   "tests/oci_fixtures/govulncheck/sources.json",
   "tests/oci_fixtures/probe/main.go",
+  "tests/rendered_gate.py",
   "tests/renovate_grouping.mjs",
   "tests/renovate_npm_bundles.mjs",
   "tests/renovate_pocket_id_post_upgrade.mjs",
