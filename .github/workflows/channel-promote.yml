@@ -141,8 +141,11 @@ jobs:
           git config --local user.name "channel-promote"
           git config --local user.email "channel-promote@users.noreply.github.com"
           tag="channel/${CHANNEL}"
-          message=$(printf '%s %s\n\nPromoted from %s by %s/%s/actions/runs/%s\nManifest: channels/%s.json\nReason: %s' \
-            "$tag" "$VERSION" "$REVISION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$CHANNEL" "$REASON")
+          # What the check gate recorded as unevaluated travels with the promotion: a
+          # channel that moved past a leg no runner ever served says so on its own tag.
+          unevaluated=${PROMOTION_UNEVALUATED:-unevaluated: 0}
+          message=$(printf '%s %s\n\nPromoted from %s by %s/%s/actions/runs/%s\nManifest: channels/%s.json\n%s\nReason: %s' \
+            "$tag" "$VERSION" "$REVISION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$CHANNEL" "$unevaluated" "$REASON")
           git tag -f -a "$tag" -m "$message" "$REVISION"
           git push --force "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
-          echo "Moved ${tag} to ${REVISION} (${VERSION})"
+          echo "Moved ${tag} to ${REVISION} (${VERSION}); ${unevaluated}"

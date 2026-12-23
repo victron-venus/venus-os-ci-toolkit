@@ -822,6 +822,49 @@ class CommitVerificationTests(unittest.TestCase):
                 self.assertTrue(reason)
 
 
+class RecordedUnevaluatedTests(unittest.TestCase):
+    """The wave quotes the promotion's count; it never judges a check itself."""
+
+    TAG = "/repos/" + converge.TOOLKIT + "/git/ref/tags/channel/stable"
+    ANNOTATION = "/repos/" + converge.TOOLKIT + "/git/tags/"
+
+    def github(self, message):
+        return FakeApi({
+            ("GET", self.TAG): (200, {"object": {"sha": "a" * 40, "type": "tag"}}),
+            ("GET", self.ANNOTATION): (200, {"object": {"sha": TARGET, "type": "commit"},
+                                             "message": message}),
+        })
+
+    def test_the_count_the_promotion_wrote_is_read_from_the_tag(self):
+        recorded = converge.recorded_unevaluated(
+            self.github("channel/stable 0.1.20\n\nPromoted from " + TARGET +
+                        "\nunevaluated: 2 (o/r#check-2 / Secret recovery (macos-26, 3.12))"
+                        "\nReason: nightly"), "stable")
+        self.assertEqual(recorded, "unevaluated: 2 (o/r#check-2 / Secret recovery "
+                                   "(macos-26, 3.12))")
+
+    def test_a_tag_that_states_no_count_is_not_read_as_zero(self):
+        self.assertEqual(converge.recorded_unevaluated(
+            self.github("channel/stable 0.1.20\n\nPromoted from " + TARGET), "stable"), "")
+
+    def test_a_tag_object_that_could_not_be_read_states_nothing(self):
+        self.assertEqual(converge.recorded_unevaluated(
+            FakeApi({("GET", self.TAG): (403, {"message": "forbidden"})}), "stable"), "")
+
+    def test_the_report_quotes_the_count_it_was_given(self):
+        markdown = converge.report_markdown(
+            {"channel": "stable", "target": TARGET, "trees": [],
+             "unevaluated": "unevaluated: 2 (o/r#a, o/r#b)"}, "")
+        self.assertIn("The promotion recorded `unevaluated: 2 (o/r#a, o/r#b)` on its own "
+                      "tag", markdown)
+
+    def test_a_promotion_that_recorded_nothing_says_so_rather_than_zero(self):
+        markdown = converge.report_markdown(
+            {"channel": "stable", "target": TARGET, "trees": [], "unevaluated": ""}, "")
+        self.assertIn("records no unevaluated count", markdown)
+        self.assertNotIn("unevaluated: 0", markdown)
+
+
 class ReportTests(unittest.TestCase):
     def test_a_clean_wave_says_so_in_the_run_summary(self):
         report = {"target": TARGET, "trees": [
