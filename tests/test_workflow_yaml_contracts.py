@@ -42,6 +42,7 @@ steps:
     env:
       RESULTS: ${{ toJSON(needs) }}
       RELEASE_CHANNEL: ${{ inputs.channel }}
+      GH_TOKEN: ${{ github.token }}  # nosec B105 - a workflow expression, not a secret
 """
         for scope in ("job", "step"):
             for value in (None, "false", "true", "${{ inputs.ignore_failure }}"):
@@ -62,7 +63,9 @@ steps:
             "if": "${{ always() }}",
             "steps": [{
                 "run": 'python3 scripts/release_validation.py gate --channel "$RELEASE_CHANNEL"',
-                "env": {"RESULTS": "${{ toJSON(needs) }}", "RELEASE_CHANNEL": "${{ inputs.channel }}"},
+                "env": {"RESULTS": "${{ toJSON(needs) }}",
+                        "RELEASE_CHANNEL": "${{ inputs.channel }}",
+                        "GH_TOKEN": "${{ github.token }}"},  # nosec B105 - an expression
             }],
         }
         CONTRACTS.validate_release_gate(gate)
@@ -80,7 +83,9 @@ steps:
                 "name": "CI gate", "if": "${{ always() }}",
                 "steps": [{
                     "run": 'python3 scripts/release_validation.py gate --channel "$RELEASE_CHANNEL"',
-                    "env": {"RESULTS": "${{ toJSON(needs) }}", "RELEASE_CHANNEL": "${{ inputs.channel }}"},
+                    "env": {"RESULTS": "${{ toJSON(needs) }}",
+                            "RELEASE_CHANNEL": "${{ inputs.channel }}",
+                            "GH_TOKEN": "${{ github.token }}"},  # nosec B105 - an expression
                 }],
             }
             workflow = {"jobs": {"gate": gate}}
