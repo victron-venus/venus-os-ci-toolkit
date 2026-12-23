@@ -3499,21 +3499,26 @@ def caller_lane_problems(directory: Path, visibility: str) -> list[str]:
     problems = []
     for name, workflow in _caller_workflows(directory):
         for job_name, job in (workflow.get("jobs") or {}).items():
-            if not isinstance(job, dict):
-                continue
-            gate = job.get("if")
-            if (visibility == "public" and isinstance(gate, str)
-                    and PRIVATE_GATE.match(gate.strip())):
-                problems.append(
-                    name + ":" + job_name + " requires " + REPOSITORY_PRIVATE +
-                    ", so a public repository skips it on every event it declares")
-            labels = (job.get("with") or {}).get("runner-labels")
-            if (visibility == "public" and isinstance(labels, str)
-                    and PRIVATE_LABEL in labels and REPOSITORY_PRIVATE not in labels):
-                problems.append(
-                    name + ":" + job_name + " resolves runner-labels to '" + PRIVATE_LABEL +
-                    "' in a public repository, a label no runner carries")
+            if isinstance(job, dict):
+                problems.extend(_lane_problems(name, job_name, job, visibility))
     return problems
+
+
+def _lane_problems(name: str, job_name: str, job: dict, visibility: str) -> list[str]:
+    """The two private assumptions one caller job can carry into a public tree."""
+    if visibility != "public":
+        return []
+    found = []
+    gate = job.get("if")
+    if isinstance(gate, str) and PRIVATE_GATE.match(gate.strip()):
+        found.append(name + ":" + job_name + " requires " + REPOSITORY_PRIVATE +
+                     ", so a public repository skips it on every event it declares")
+    labels = (job.get("with") or {}).get("runner-labels")
+    if (isinstance(labels, str) and PRIVATE_LABEL in labels
+            and REPOSITORY_PRIVATE not in labels):
+        found.append(name + ":" + job_name + " resolves runner-labels to '" + PRIVATE_LABEL +
+                     "' in a public repository, a label no runner carries")
+    return found
 
 
 def require_callers_can_start(directory: Path, policy: dict) -> None:
@@ -3527,15 +3532,6 @@ def require_callers_can_start(directory: Path, policy: dict) -> None:
         ". Render the caller for this repository's visibility, or correct "
         + POLICY_FILE + " if this repository's visibility changed"
     )
-
-
-def _policy_of(directory: Path) -> dict:
-    """The tree's policy, or nothing to say about a tree that carries none."""
-    path = Path(directory) / POLICY_FILE
-    if not path.is_file():
-        return {}
-    policy = json.loads(path.read_text(encoding="utf-8"))
-    return policy if isinstance(policy, dict) else {}
 
 
 def caller_lane_notes(directory: Path, policy: dict) -> list[str]:
@@ -4116,6 +4112,8 @@ def render(directory: Path, channel: str | None = None) -> dict[str, str]:
     """Validate adapters and assemble generated workflows, clients and operator docs."""
     policy = json.loads((directory / POLICY_FILE).read_text())
     validate_policy(directory, policy)
+    for note in caller_lane_notes(directory, policy):
+        print("Lane: " + note)
     # Both modes keep the merge gate on the maintainer checkout: `self-hosted`
     # only adds dependency validation on the private pool, so no hosted quality
     # gate, change-scope router or release engine is rendered for it either.
@@ -4364,7 +4362,7 @@ def sonar_configuration(directory: Path, files: dict[str, str]) -> dict[str, str
          if (directory / candidate).is_file()),
         SONAR_CONFIG_FILES[0],
     )
-    vendored = sorted(files)
+    vendored = set(files)
     generated = sorted(
         path for path in files
         if path.startswith(("scripts/", ".github/release-tests/", ".github/workflow-tests/"))
@@ -5105,9 +5103,6 @@ def main():
         drift = compare_or_write(args.directory, files, args.check)
         if drift:
             raise ValueError("Generated files drifted: " + ", ".join(drift))
-        for note in caller_lane_notes(args.directory,
-                                     _policy_of(args.directory)):
-            print("Lane: " + note)
         print(
             f"{'Verified' if args.check else 'Rendered'} {len(files)} files in {args.directory}"
         )
