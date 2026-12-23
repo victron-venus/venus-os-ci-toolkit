@@ -129,6 +129,12 @@ VERSION_RE = re.compile(VERSION_PATTERN, re.ASCII)
 # publish refuses the marker; prerelease channels may ship it, because they publish
 # daily and must not stop on a note a human has not written yet.
 RELEASE_OWNER_MARKER = "TODO(release-owner)"
+# The bump pass writes the placeholder as a line of its own under `### Upgrade` and
+# `### Security`. A changelog that names it in a sentence describes the guard rather
+# than leaving a note unwritten, and a substring test refused `v0.1.20-rc.4` for
+# exactly that sentence.
+RELEASE_OWNER_LINE = re.compile(
+    r"^[ \t]*" + re.escape(RELEASE_OWNER_MARKER) + r"[ \t]*$", re.MULTILINE)
 TAG_RE = re.compile(
     "v"
     + VERSION_PATTERN
@@ -3360,7 +3366,7 @@ def require_release_owner_notes(prerelease: bool, body: str) -> None:
     if prerelease:
         return
     require(
-        RELEASE_OWNER_MARKER not in body,
+        not RELEASE_OWNER_LINE.search(body),
         f"A stable release may not publish the {RELEASE_OWNER_MARKER} placeholder: `### Upgrade`"
         " and `### Security` are the release owner's guidance, not a note a pass invented",
     )
