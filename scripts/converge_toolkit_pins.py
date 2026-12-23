@@ -658,8 +658,18 @@ def declared_event_policy(policies: list, callers: list[str]) -> tuple[dict | No
 
 
 def ensure_event_policy(github: Api, full_name: str, callers: list[str],
-                        publish_allowed: bool) -> str | None:
+                        publish_allowed: bool) -> tuple[str | None, str | None]:
     """Declare the Actions event policy a public tree's callers need, or say it exists.
+
+    It answers two things: what it changed about the tree's policy (a change, which is
+    published with the pin), and what it could not establish about the lane. The
+    second exists because the platform answers 404 - not 403 - to an identity that
+    cannot administer a repository: it hides what it will not let you manage, so "this
+    credential cannot see the endpoint" and "this repository has no policy" are the
+    same status, and only the identity that asked can tell them apart. A read refused
+    that way is recorded against the tree and counted by the summary rather than
+    failing the wave, because the render is the prevention and the policy is an
+    add-on that must not hold the estate's checks hostage to a credential.
 
     The integrations/github provider at 6.13.0 carries no resource for an
     Actions event policy - `restrict_action_events` and `allowed_events` appear
@@ -670,15 +680,20 @@ def ensure_event_policy(github: Api, full_name: str, callers: list[str],
     is idempotent: a second pass over a tree this one covered changes nothing.
     """
     if not callers:
-        return None
+        return None, None
     status, body, _headers = github.call(
         "GET", REPOSITORIES + full_name + POLICIES, version=POLICY_API_VERSION)
+    if status == 404:
+        return None, ("lane unverified: this credential cannot read Actions event"
+                      " policies (HTTP 404); the platform answers 404 rather than 403 to an"
+                      " identity that cannot administer the repository, so the lane is not"
+                      " proven either way")
     if status != 200:
         raise Refused("Reading " + full_name + "'s Actions event policies" + ANSWERED_HTTP +
                       str(status) + ": " + str((body or {}).get("message") or ""))
     policy, missing = declared_event_policy((body or {}).get("policies"), callers)
     if policy is not None and not missing:
-        return None
+        return None, None
     if policy is not None:
         includes = sorted({path.removeprefix("./") for path in (
             (policy.get("conditions") or {}).get("workflow_path") or {}).get("include") or []}
@@ -691,7 +706,7 @@ def ensure_event_policy(github: Api, full_name: str, callers: list[str],
         }
         if not publish_allowed:
             return ("Would extend Actions event policy " + str(policy.get("id")) +
-                    " to cover " + ", ".join(callers))
+                    " to cover " + ", ".join(callers)), None
         status, created, _headers = github.call(
             "PATCH", REPOSITORIES + full_name + POLICIES + "/" + str(policy.get("id")),
             payload, version=POLICY_API_VERSION)
@@ -705,7 +720,7 @@ def ensure_event_policy(github: Api, full_name: str, callers: list[str],
         }
         if not publish_allowed:
             return ("Would declare an Actions event policy allowing " + PTR_EVENT +
-                    " for " + ", ".join(callers))
+                    " for " + ", ".join(callers)), None
         status, created, _headers = github.call(
             "POST", REPOSITORIES + full_name + POLICIES, payload, version=POLICY_API_VERSION)
         action = "Declared"
@@ -713,7 +728,7 @@ def ensure_event_policy(github: Api, full_name: str, callers: list[str],
         raise Refused("Declaring " + full_name + "'s Actions event policy" + ANSWERED_HTTP +
                       str(status) + ": " + str((created or {}).get("message") or ""))
     return (action + " Actions event policy " + str((created or {}).get("id")) +
-            " allowing " + PTR_EVENT + " for " + ", ".join(sorted(callers)))
+            " allowing " + PTR_EVENT + " for " + ", ".join(sorted(callers))), None
 
 
 def render_tree(directory: Path, channel: str) -> dict[str, str]:
@@ -1255,9 +1270,9 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         # before the render decides anything: a tree whose lane the platform will
         # refuse is not made whole by a pin. Only a public repository needs it,
         # and only the callers that name the event are covered.
-        policy_note = None
+        policy_note, lane_note = None, None
         if actual_visibility(row) == "public":
-            policy_note = ensure_event_policy(
+            policy_note, lane_note = ensure_event_policy(
                 github, full_name, install_release.pull_request_target_callers(checkout),
                 publish_allowed)
         revisions = stated_revisions(checkout)
@@ -1332,6 +1347,7 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
             "pr": published["pr"],
             "url": published["url"],
             "event_policy": policy_note or "",
+            "lane": lane_note or "",
             "superseded": published.get("superseded") or [],
         }
         verified = published.get("verified")
@@ -1467,6 +1483,11 @@ def verdict_of(tree: dict) -> str:
     return "unknown" + (": " + reason if reason else "")
 
 
+def unproven_lanes(trees: list) -> list:
+    """The trees whose lane this run could not prove, in the render's own words."""
+    return [tree for tree in trees if tree.get("lane")]
+
+
 def report_markdown(report: dict, run_url: str) -> str:
     """One table a reader can act on: every tree, its state and the render's own words."""
     trees = report["trees"]
@@ -1489,6 +1510,15 @@ def report_markdown(report: dict, run_url: str) -> str:
         for row in report["reading"]:
             lines.append("| " + str(row["account"]) + " | " + str(row.get("kind")) + " | " +
                          str(row["status"]) + " | " + str(row.get("read")) + " |")
+        lines.append("")
+    unverified = unproven_lanes(trees)
+    if unverified:
+        lines += ["**lane unverified: " + str(len(unverified)) + " tree(s)** - the credential"
+                  " that rendered this run cannot read Actions event policies, so the"
+                  " `pull_request_target` lane of each is unproven. The render is unaffected.",
+                  ""]
+        for tree in unverified:
+            lines.append("* **" + tree["repository"] + "** - " + tree["lane"])
         lines.append("")
     failed = failures_of(trees)
     if failed:
@@ -1823,6 +1853,12 @@ def summarise(reports: list[dict], github: Api, repository: str, run_url: str,
     if published:
         markdown += "\nTracking issue: " + published + "\n"
     publish_summary(markdown)
+    unverified = unproven_lanes(trees)
+    if unverified:
+        print("lane unverified: " + str(len(unverified)) + " of " + str(len(trees)) +
+              " tree(s) - the credential that rendered this run cannot read Actions event"
+              " policies, so their pull_request_target lane is unproven; the render is"
+              " unaffected and this is not a refusal")
     attention = attention_of(trees)
     if attention:
         named = [tree["repository"] if tree["state"] == "failed"
