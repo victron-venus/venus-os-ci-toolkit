@@ -83,12 +83,16 @@ class RenderedGateCase(unittest.TestCase):
         self.server.jobs = jobs
         values = dict(os.environ)
         values.update(environment)
-        values.setdefault("GITHUB_REPOSITORY", self.REPOSITORY)
-        values.setdefault("GITHUB_RUN_ID", self.RUN)
-        values.setdefault("GITHUB_RUN_ATTEMPT", "1")
-        values.setdefault("GITHUB_API_URL", api or self.api())
-        values.setdefault("GITHUB_STEP_SUMMARY", self.summary)
-        values.setdefault("GITHUB_OUTPUT", self.output)
+        # The step must see the fixture's run, not the workflow's own: a runner
+        # exports these, and a harness that inherits them reads the real repository.
+        values.update({
+            "GITHUB_REPOSITORY": self.REPOSITORY,
+            "GITHUB_RUN_ID": self.RUN,
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_API_URL": api or self.api(),
+            "GITHUB_STEP_SUMMARY": self.summary,
+            "GITHUB_OUTPUT": self.output,
+        })
         return subprocess.run(  # nosec B603,B607: fixed argv, no shell built from input
             ["bash", "-e", "-o", "pipefail", "-c", script],
             cwd=cwd or ROOT, env=values, capture_output=True, text=True, timeout=120)
