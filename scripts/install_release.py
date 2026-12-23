@@ -2295,6 +2295,9 @@ def release(policy):
         {
             "build": "${{ steps.metadata.outputs.build }}",
             "plan_artifact": "${{ steps.metadata.outputs.plan_artifact }}",
+            # A source run GitHub concludes `failure` because a worker was never
+            # placed names the jobs nobody ran, and the promoted chain says so.
+            "source_unevaluated": "${{ steps.metadata.outputs.source_unevaluated }}",
         }
     )
     metadata = prepare["steps"][-1]
@@ -2365,6 +2368,11 @@ def release(policy):
             # this job afterwards and inherits it.
             step.setdefault("env", {})["UNELEVALUATED_LEGS"] = (
                 "${{ needs.gate.outputs.unevaluated }}")
+            # The same fact about the run this promotion reads its bytes from: a
+            # source run with unplaced jobs is a `failure` conclusion whose own
+            # gates succeeded, and the body names the jobs it did not evaluate.
+            step.setdefault("env", {})["SOURCE_UNEVALUATED_JOBS"] = (
+                "${{ needs.prepare.outputs.source_unevaluated }}")
         elif step.get("name") == "Store immutable promotion evidence":
             step["if"] = (
                 "${{ steps.publication.outputs.status != 'superseded' && "

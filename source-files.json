@@ -766,6 +766,7 @@
   "tests/test_source_fixture_inventory.py",
   "tests/test_source_inventory_references.py",
   "tests/test_source_revision.py",
+  "tests/test_source_run_unevaluated.py",
   "tests/test_stuck_queue_closer.py",
   "tests/test_tflint_installation.py",
   "tests/test_tls_profile.py",
