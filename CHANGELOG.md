@@ -48,6 +48,7 @@ Each entry is one line; the measurements, run ids and designs behind them are in
 
 ### Fixed
 
+- gate: a validator is a container of jobs, and the absence of a runner belongs to the job that had none. `quality-gate.yml`'s rendered aggregate and `scripts/unevaluated_legs.py` judge every job behind a validator on its own, so two hosted `macos-26` workers left in the queue no longer fail a validator whose other thirty-eight were placed and passed, and a job that took a step and did not succeed still fails its validator.
 - release: the beta validation profile reads the absence of a runner as the absence of a
   runner, on the same three conditions as the channel gate. `scripts/unevaluated_legs.py`
   holds the reader, the name matching and the judgement once, `release_validation.check_results`
