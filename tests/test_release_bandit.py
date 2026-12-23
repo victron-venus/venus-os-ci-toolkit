@@ -50,6 +50,11 @@ RELEASE_ADAPTER = """on:
         required: true
 jobs: {}
 """
+# The renderer's only precondition for delivering the merger's transport double.
+MERGER_CALLER = """on:
+  workflow_call: {}
+jobs: {}
+"""
 BANDIT_CONFIG = """assert_used:
   skips:
     - './tests/test_*.py'
@@ -101,6 +106,10 @@ class ReleaseBanditTests(unittest.TestCase):
             for name in CONSUMER_POLICY["validation_workflows"]:
                 (workflows / name).write_text("on: {workflow_call: {}}\njobs: {}\n")
             (workflows / "release-build.yml").write_text(RELEASE_ADAPTER)
+            # A tree that renders the merger also receives the transport double
+            # that proves it answers every call the merger makes, and that double
+            # is the one rendered file whose directory no other gate here reads.
+            (workflows / "auto-merge.yml").write_text(MERGER_CALLER)
             (root / installer.POLICY_FILE).write_text(json.dumps(CONSUMER_POLICY))
             rendered = installer.render(root)
             sources = {
@@ -109,6 +118,7 @@ class ReleaseBanditTests(unittest.TestCase):
                 if name.endswith(".py")
             }
             self.assertIn("scripts/actionlint_compat.py", sources)
+            self.assertIn(installer.CONSUMER_MERGER_PAIRING_PATH, sources)
             for name, source in sources.items():
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
