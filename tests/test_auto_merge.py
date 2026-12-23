@@ -1,7 +1,9 @@
 """Exercise the reusable workflow's actual embedded implementation without GitHub calls."""
 
 import ast
+import contextlib
 import copy
+import io
 import json
 import os
 import re
@@ -1983,27 +1985,43 @@ class SinglePassReviewedTests(unittest.TestCase):
                 value["statusCheckRollup"][0]["conclusion"] = state
                 self.assertFalse(self.merges(self.run_once([value])))
 
-    def test_cancelled_only_red_never_reaches_a_merge_decision(self):
-        """The one thing that must stay impossible: a cancellation merged green."""
+    def test_cancelled_only_red_does_not_hold_the_merge_and_is_never_a_pass(self):
+        """terraform-synology-alvit#61: the absence is named, and the green decides.
+
+        Alvit's rule: a check that never evaluated must not hold a merge. It is
+        still never counted as a pass - it is carried as an absence, so the merge
+        is the other checks' verdict, not this check's.
+        """
         value = self.ready()
         value["statusCheckRollup"] = [dict(SONAR_CANCELLED)] + value["statusCheckRollup"]
-        with self.assertRaisesRegex(RuntimeError, "no verdict"):
-            self.run_once([value] * 3)
-        self.assertEqual(self.merges(self.last_calls), [])
-        self.assertNotIn("check failed", str(self.last_calls))
+        calls = self.run_once([value] * 3)
+        self.assertEqual(len(self.merges(calls)), 1)
+        self.assertNotIn("check failed", str(calls))
+        ready, _checks, absent = self.code["check_state"](value, {"CI"}, "123", "example/repo")
+        self.assertTrue(ready)
+        self.assertEqual(
+            {identity[1] for identity in absent}, {"SonarCloud Code Analysis"})
 
-    def test_rerequested_cancellation_merges_nothing_this_pass(self):
-        """Re-requesting a cancelled job defers; it never stands in for a verdict."""
+    def test_rerequested_cancellation_is_asked_for_the_record_and_not_counted(self):
+        """A starved run is asked to run again; its absence never stands in for a verdict.
+
+        The request still goes out, so the record eventually carries a verdict;
+        the merge rests on the checks that did report.
+        """
         value = self.ready()
         value["statusCheckRollup"] = [dict(STARVED_TIER_CANCELLED)] + value[
             "statusCheckRollup"
         ]
-        calls = self.run_once([value] * 3, runs={STARVED_TIER_RUN: STARVED_TIER_RUN_RECORD})
-        self.assertEqual(self.merges(calls), [])
+        calls = self.run_once(
+            [value] * 3,
+            runs={STARVED_TIER_RUN: STARVED_TIER_RUN_RECORD},
+            jobs={STARVED_TIER_JOB: STARVED_TIER_JOB_RECORD},
+        )
         self.assertIn(
             ("run", "rerun", str(STARVED_TIER_RUN), "--failed"),
             [call.args for call in calls],
         )
+        self.assertEqual(len(self.merges(calls)), 1)
 
     def test_cancelled_and_missing_checks_are_named_instead_of_silently_deferred(self):
         """Neither a cancellation nor an absent producer may end a pass quietly green."""
@@ -3378,24 +3396,59 @@ class CancelledCheckTests(unittest.TestCase):
         return value
 
     def test_real_provider_cancellation_never_reads_as_success_or_failure(self):
-        """terraform-synology-alvit#61: Sonar's own cancellation is not a verdict."""
-        value = self.rollup(dict(SONAR_CANCELLED), pr()["statusCheckRollup"][0])
-        ready, checks = self.code["check_state"](value, set(), "123")
-        self.assertFalse(ready)
-        self.assertIn(
-            ("", "SonarCloud Code Analysis", SONAR_CANCELLED["detailsUrl"]),
-            [identity for identity, _ in checks],
-        )
-        with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
-            self.code["settle_unevaluated"]("example/repo", value, "123")
-        message = str(raised.exception)
-        self.assertNotIn("check failed", message)
-        self.assertIn("SonarCloud Code Analysis", message)
-        self.assertIn("12s after it started at 2026-12-22T01:32:17Z", message)
-        self.assertIn("sonarcloud.io", message)
+        """terraform-synology-alvit#61: Sonar's own cancellation is not a verdict.
 
-    def test_real_starved_tier_job_is_rerequested_then_named(self):
-        """A tier job cancelled with no runner is asked to run again, then reported."""
+        It published nothing about this head, so it is neither a pass nor a
+        failure and does not hold the merge: the green beside it decides, and the
+        absence is carried by name.
+        """
+        value = self.rollup(dict(SONAR_CANCELLED), pr()["statusCheckRollup"][0])
+        ready, checks, absent = self.code["check_state"](value, set(), "123")
+        self.assertTrue(ready)
+        sonar = ("", "SonarCloud Code Analysis", SONAR_CANCELLED["detailsUrl"])
+        self.assertIn(sonar, absent)
+        self.assertNotIn(sonar, [identity for identity, _ in checks if _ in {"SUCCESS"}])
+        message = io.StringIO()
+        with contextlib.redirect_stdout(message):
+            self.assertFalse(self.code["settle_unevaluated"]("example/repo", value, "123"))
+        self.assertNotIn("check failed", message.getvalue())
+        self.assertIn("SonarCloud Code Analysis evaluated nothing", message.getvalue())
+
+    def test_a_cancellation_that_ran_steps_still_has_no_verdict(self):
+        """A job that ran and then closed cancelled evaluated something: it is named.
+
+        The distinction the merger draws is the job's own record, never the
+        conclusion alone, so a check with steps behind it keeps the old path.
+        """
+        ran = dict(STARVED_TIER_CANCELLED)
+        value = self.rollup(ran, pr()["statusCheckRollup"][0])
+        record = dict(STARVED_TIER_JOB_RECORD, steps=[{"name": "Install", "conclusion": "success"}],
+                      runner_name="jit-broker-7")
+        run = dict(STARVED_TIER_RUN_RECORD, run_attempt=3)
+
+        def transport(*args):
+            if args[:1] == ("api",) and "actions/runs/" in args[1]:
+                return json.dumps(run)
+            if args[:1] == ("api",) and "actions/jobs/" in args[1]:
+                return json.dumps(record)
+            if args[:2] == ("run", "rerun"):
+                return ""
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
+            with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
+                self.code["settle_unevaluated"]("example/repo", value, "123")
+        self.assertIn("2 time(s)", str(raised.exception))
+        self.assertNotIn("check failed", str(raised.exception))
+
+    def test_real_starved_tier_job_is_rerequested_and_never_holds_the_head(self):
+        """A tier job cancelled with no runner is asked to run again, and is an absence.
+
+        k3s-self-healing's starved lane: the job was queued, no runner took it,
+        no step ran. It is re-requested for the record's sake, at most
+        `RERUN_ATTEMPTS` times and never twice inside the backoff, and it never
+        becomes the reason this head does not merge.
+        """
         value = self.rollup(dict(STARVED_TIER_CANCELLED), pr()["statusCheckRollup"][0])
         run = dict(STARVED_TIER_RUN_RECORD)
         calls = []
@@ -3411,36 +3464,40 @@ class CancelledCheckTests(unittest.TestCase):
             raise AssertionError(f"Unexpected call: {args}")
 
         with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
-            self.assertTrue(
-                self.code["settle_unevaluated"]("example/repo", value, "123"),
-                "a cancelled check with attempts left must be re-requested, not reported",
-            )
+            message = io.StringIO()
+            with contextlib.redirect_stdout(message):
+                self.assertFalse(
+                    self.code["settle_unevaluated"]("example/repo", value, "123"),
+                    "an absence is never a wait: nothing it reports can become a verdict",
+                )
             self.assertIn(
                 ("run", "rerun", str(STARVED_TIER_RUN), "--failed"),
                 [call for call in calls],
             )
             # Inside the backoff window the same run is not asked a second time.
-            self.assertTrue(self.code["settle_unevaluated"]("example/repo", value, "123"))
+            self.assertFalse(self.code["settle_unevaluated"]("example/repo", value, "123"))
             self.assertEqual(
                 sum(1 for call in calls if call[:2] == ("run", "rerun")), 1
             )
-            # After the bound the check is named: which check, which run, no verdict.
+            # Past the bound nothing more is asked, and still nothing is raised.
             run["run_attempt"] = 3
-            with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
-                self.code["settle_unevaluated"]("example/repo", value, "123")
-        message = str(raised.exception)
-        self.assertIn("Dependency validation", message)
-        self.assertIn(f"run {STARVED_TIER_RUN}", message)
-        self.assertIn("attempt 3", message)
-        self.assertIn("no runner was assigned and no step ran", message)
-        self.assertIn("2 time(s)", message)
-        self.assertNotIn("check failed", message)
+            self.assertFalse(self.code["settle_unevaluated"]("example/repo", value, "123"))
+        self.assertIn("Dependency validation evaluated nothing", message.getvalue())
+        self.assertNotIn("check failed", message.getvalue())
 
     def test_rerun_request_is_never_a_check_failure(self):
-        """A refused re-request is named as a refusal, not as a failed check."""
-        value = self.rollup(dict(STARVED_TIER_CANCELLED))
+        """A refused re-request is not a failed check, and an absence still cannot block.
+
+        The twin adds the green the absence is standing beside, so the head is
+        mergeable while the refusal is reported: `--failed` is refused when the
+        cancelled attempt recorded no failed job, and the whole run is asked
+        instead before a refusal is believed.
+        """
+        value = self.rollup(dict(STARVED_TIER_CANCELLED), pr()["statusCheckRollup"][0])
+        asked = []
 
         def transport(*args):
+            asked.append(args)
             if args[:1] == ("api",) and "actions/runs/" in args[1]:
                 return json.dumps(STARVED_TIER_RUN_RECORD)
             if args[:1] == ("api",) and "actions/jobs/" in args[1]:
@@ -3451,10 +3508,36 @@ class CancelledCheckTests(unittest.TestCase):
                     "integration", 403)
             raise AssertionError(f"Unexpected call: {args}")
 
+        message = io.StringIO()
         with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
-            with self.assertRaisesRegex(RuntimeError, "run again was refused") as raised:
+            with contextlib.redirect_stdout(message):
+                self.assertFalse(self.code["settle_unevaluated"]("example/repo", value, "123"))
+        reruns = [call for call in asked if call[:2] == ("run", "rerun")]
+        self.assertEqual(
+            reruns,
+            [("run", "rerun", str(STARVED_TIER_RUN), "--failed"),
+             ("run", "rerun", str(STARVED_TIER_RUN))],
+            "a refused --failed must fall back to asking the whole run, once",
+        )
+        self.assertNotIn("check failed", message.getvalue())
+
+    def test_a_head_carrying_only_absences_never_merges(self):
+        """Eighteen red defaults are one absence; a head made only of them is not ready."""
+        value = self.rollup(dict(STARVED_TIER_CANCELLED))
+
+        def transport(*args):
+            if args[:1] == ("api",) and "actions/runs/" in args[1]:
+                return json.dumps(STARVED_TIER_RUN_RECORD)
+            if args[:1] == ("api",) and "actions/jobs/" in args[1]:
+                return json.dumps(STARVED_TIER_JOB_RECORD)
+            if args[:2] == ("run", "rerun"):
+                return ""
+            raise AssertionError(f"Unexpected call: {args}")
+
+        with patch.dict(self.code, {"gh": unittest.mock.Mock(side_effect=transport)}):
+            with self.assertRaisesRegex(RuntimeError, "no verdict") as raised:
                 self.code["settle_unevaluated"]("example/repo", value, "123")
-        self.assertIn("HTTP 403", str(raised.exception))
+        self.assertIn("Every check on this head is an absence", str(raised.exception))
         self.assertNotIn("check failed", str(raised.exception))
 
     def test_own_orchestration_job_is_never_a_verdict(self):
