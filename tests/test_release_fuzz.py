@@ -381,7 +381,11 @@ class FuzzContracts(unittest.TestCase):
         gate = {"needs": ["prepare", "checks", "build"], "steps": [{"env": {}, "run":
                 "python3 - <<'PY'\nimport json, os\nresults=json.loads(os.environ['RESULTS'])\n"
                 "expected=dict.fromkeys(('prepare','checks','build'),'success')\n"
-                "failed = {name: results.get(name, {}).get('result') for name, result in expected.items() if results.get(name, {}).get('result') != result}\n"
+                "failed = {}\n"
+                "for name, result in expected.items():\n"
+                "    actual = results.get(name, {}).get('result')\n"
+                "    if actual != result:\n"
+                "        failed[name] = actual\n"
                 "if failed: raise SystemExit(str(failed))\nPY\n"}]}
         workflow = {"jobs": {"gate": gate}}
         installer.configure_fuzzing(workflow, policy())

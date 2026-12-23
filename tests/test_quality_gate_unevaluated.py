@@ -9,34 +9,30 @@ leg that ran. The rendered `quality-gate.yml` reads the run's own jobs so the tw
 not the same fact, records the first as `unevaluated`, and names it with a count in
 its output and in the run summary.
 
+The judgement is per job, because a validator is a container of them:
+`victron-venus/venus-os-ci-toolkit`'s `check-2` settled `abandoned` twice while
+thirty-eight of its forty jobs were placed and passed.
+
 These contracts drive the rendered step itself, as the workflow writes it, against a
 local API serving job records: a starved leg promotes and is named, a failed leg
 refuses, a cancelled leg that took a step refuses, an evidence the gate could not
 read refuses, and a fully green run names nothing.
+
+`test_release_gate_unevaluated` drives the release pipeline's own gate over the same
+harness, because both gates answer the same question one level apart.
 """
 
 from __future__ import annotations
 
-import http.server
 import json
-import os
-from pathlib import Path
-import subprocess  # nosec B404: fixed argv, no shell built from input
-import sys
-import tempfile
-import threading
 import unittest
-import urllib.parse
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+from rendered_gate import RenderedGateCase, job
 
 from scripts import install_release as render  # noqa: E402
 
 REPOSITORY = "4alvit/room-inventory-ios"
 RUN = "9"
-ATTEMPT = "1"
-JOBS_PATH = f"/repos/{REPOSITORY}/actions/runs/{RUN}/attempts/{ATTEMPT}/jobs"
 
 # The validators the gate waits on. `gate` is composed after this table and is not in
 # its own `needs` context, so it is not part of the renderer's payload here.
@@ -55,73 +51,19 @@ def results(check_0="success", check_1="success", run="true"):
     }
 
 
-def job(name, runner="", steps=0, conclusion="cancelled", status="completed"):
-    return {
-        "name": name,
-        "status": status,
-        "conclusion": conclusion,
-        "runner_name": runner,
-        "steps": [{"name": "step " + str(index)} for index in range(steps)],
-    }
-
-
-class JobApi(http.server.BaseHTTPRequestHandler):
-    """The jobs of one run attempt, as the rendered gate reads them."""
-
-    def do_GET(self):
-        url = urllib.parse.urlsplit(self.path)
-        if url.path == JOBS_PATH and self.server.jobs is not None:
-            payload, status = {"total_count": len(self.server.jobs),
-                               "jobs": self.server.jobs}, 200
-        else:
-            payload, status = {"message": "not recorded: " + url.path}, 404
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *arguments):
-        """Keep the suite's own output to its assertions."""
-
-
-class RenderedGateTests(unittest.TestCase):
+class RenderedGateTests(RenderedGateCase):
     """The aggregate the renderer writes, run the way the workflow runs it."""
 
-    def setUp(self):
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), JobApi)
-        self.server.jobs = []
-        self.addCleanup(self.server.server_close)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.shutdown)
-        self.area = tempfile.TemporaryDirectory()
-        self.addCleanup(self.area.cleanup)
-        self.summary = os.path.join(self.area.name, "summary")
+    REPOSITORY = REPOSITORY
+    RUN = RUN
 
     def run_gate(self, payload, jobs, api=None):
-        self.server.jobs = jobs
         script = render.quality_gate_script(
             {name: dict(value) for name, value in JOBS.items()}, set())
-        environment = dict(os.environ)
-        environment.update(
-            RESULTS=json.dumps(payload),
-            GITHUB_REPOSITORY=REPOSITORY,
-            GITHUB_RUN_ID=RUN,
-            GITHUB_RUN_ATTEMPT=ATTEMPT,
-            GITHUB_API_URL=api or f"http://127.0.0.1:{self.server.server_port}",
-            GH_TOKEN="fixture-token",
-            GITHUB_STEP_SUMMARY=self.summary,
-        )
-        return subprocess.run(  # nosec B603,B607: fixed argv, no shell built from input
-            ["bash", "-e", "-o", "pipefail", "-c", script],
-            cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
-
-    def summary_text(self):
-        if not os.path.exists(self.summary):
-            return ""
-        with open(self.summary, encoding="utf-8") as handle:
-            return handle.read()
+        return self.run_script(script, jobs, {
+            "RESULTS": json.dumps(payload),
+            "GH_TOKEN": "fixture-token",  # nosec B106 - a fixture, not a credential
+        }, api=api)
 
     def test_a_leg_no_runner_was_placed_on_passes_and_is_named(self):
         completed = self.run_gate(
@@ -136,7 +78,7 @@ class RenderedGateTests(unittest.TestCase):
                       "and no step run on Core and iOS tests", completed.stdout)
         self.assertIn("recorded as unevaluated above, not as passed", completed.stdout)
         self.assertIn("unevaluated: 1 (" + REPOSITORY +
-                      "#check-0:Core and iOS tests)", self.summary_text())
+                      "#check-0:Core and iOS tests)", self.written(self.summary))
 
     def test_the_word_the_needs_context_uses_is_abandoned_and_it_promotes_too(self):
         """`room-inventory-ios` recorded `abandoned`, not `cancelled`, for its leg.
@@ -232,7 +174,7 @@ class RenderedGateTests(unittest.TestCase):
         self.assertNotIn("unevaluated: 0 (", completed.stdout)
         self.assertNotIn("unevaluated leg:", completed.stdout)
         self.assertIn("All validation workflows passed.", completed.stdout)
-        self.assertIn("unevaluated: 0", self.summary_text())
+        self.assertIn("unevaluated: 0", self.written(self.summary))
 
     def test_a_queue_that_never_settled_is_still_refused(self):
         """A leg that has not settled is not the absence of a runner: it still waits."""
