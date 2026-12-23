@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import subprocess  # nosec B404: fixed argv, no shell built from input, throwaway server
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.parse
@@ -171,29 +172,60 @@ def provenance(runs):
     return resolve
 
 
-def verdict(check_runs, statuses=(), runs=None, own_job="Promote stable"):
-    refusals, exclusions, failing = gate.decide(
-        check_runs, list(statuses), provenance(runs or {}), own_job)
-    return refusals, exclusions, failing
+def verdict(check_runs, statuses=(), runs=None, own_job="Promote stable", jobs=None):
+    return gate.decide(check_runs, list(statuses), provenance(runs or {}), own_job, jobs)
 
 
-def rendered(check_runs, statuses=(), runs=None, own_job="Promote stable", workflows=None):
+def rendered(check_runs, statuses=(), runs=None, own_job="Promote stable", workflows=None,
+             jobs=None):
     """The gate's own output for a decision, so the test reads what a reader reads."""
-    refusals, exclusions, failing = verdict(check_runs, statuses, runs, own_job)
+    decision = verdict(check_runs, statuses, runs, own_job, jobs)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = gate.report(check_runs, len(check_runs), refusals, exclusions, failing,
-                           INCIDENT, workflows)
+        code = gate.report(check_runs, len(check_runs), decision, INCIDENT,
+                           "victron-venus/venus-os-ci-toolkit", workflows)
     return code, out.getvalue(), err.getvalue()
+
+
+def job_record(runner="", steps=0, conclusion="cancelled", name="a job"):
+    """The one job record the gate reads: a runner, and the step list it left behind."""
+    return {
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "runner_name": runner,
+        "steps": [{"name": "step " + str(index), "conclusion": "success"}
+                  for index in range(steps)],
+        "labels": ["macos-26"],
+    }
+
+
+class RecordedJobs:
+    """The job API, answered from a table: `{job id: record}`."""
+
+    def __init__(self, records):
+        self.records = records
+        self.read = []
+
+    def __call__(self, check):
+        job_id = gate.job_url_id(check)
+        self.read.append(job_id)
+        if job_id is None:
+            return None, "its details_url names no Actions job"
+        if job_id not in self.records:
+            return None, "GET actions/jobs/" + str(job_id) + " answered HTTP 404"
+        return self.records[job_id], ""
 
 
 class PromotionDecisionTests(unittest.TestCase):
     def test_every_successful_check_passes(self):
         runs = {1: RELEASE}
-        refusals, exclusions, statuses = verdict(
+        decision = verdict(
             [check_run("Quality gate", run=1), check_run("fuzz", conclusion="skipped", run=1)],
             runs=runs)
-        self.assertEqual((refusals, exclusions, statuses), ([], [], []))
+        self.assertEqual(
+            (decision.refusals, decision.unevaluated, decision.exclusions,
+             decision.statuses), ([], [], [], []))
 
     def test_a_failed_check_refuses_and_is_named(self):
         code, out, err = rendered(
@@ -282,10 +314,12 @@ class PromotionDecisionTests(unittest.TestCase):
         self.assertIn("Promote stable: completed/failure", err)
 
     def test_a_passing_commit_status_is_clean_and_a_failing_one_refuses(self):
-        self.assertEqual(verdict([check_run("Quality gate", run=1)],
-                                 statuses=[{"context": "some/check", "state": "success"}],
-                                 runs={1: RELEASE}),
-                         ([], [], []))
+        clean = verdict([check_run("Quality gate", run=1)],
+                        statuses=[{"context": "some/check", "state": "success"}],
+                        runs={1: RELEASE})
+        self.assertEqual(
+            (clean.refusals, clean.unevaluated, clean.exclusions, clean.statuses),
+            ([], [], [], []))
         code, out, err = rendered(
             [check_run("Quality gate", run=1)],
             statuses=[{"context": "some/check", "state": "failure"}],
@@ -449,17 +483,161 @@ class PayloadClassificationTests(unittest.TestCase):
             self.assertEqual(gate.WORKFLOW_CLASSIFICATION[workflow].kind, gate.PAYLOAD)
 
 
+class NeverEvaluatedTests(unittest.TestCase):
+    """A leg no runner was ever placed on says nothing about the commit, and says so.
+
+    Both payloads are real. `check-2 / Secret recovery (macos-26, 3.12|3.14)` settled
+    `cancelled` with `runner_name: ""` and an empty step list at `6de791aa…` and
+    `69bd7648…` on 2026-12-23, and those two legs refused the toolkit's promotions
+    while every leg that ran had passed. `check-0 / Recovery journey` in
+    `4alvit/room-inventory-ios` settled `cancelled` after eight steps on a runner,
+    and that one ran: counting it as unevaluated would publish a leg nobody finished
+    as a leg nobody had to.
+    """
+
+    LEG = "check-2 / Secret recovery (macos-26, 3.12)"
+    def starved(self, **overrides):
+        records = {1: job_record(runner="", steps=0, name=self.LEG)}
+        records.update(overrides)
+        return RecordedJobs(records)
+
+    def test_a_starved_leg_promotes_and_is_named_with_its_count(self):
+        code, out, err = rendered(
+            [check_run("Quality gate", run=1),
+             check_run(self.LEG, conclusion="cancelled", run=1)],
+            runs={1: RELEASE}, jobs=self.starved())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn(
+            "unevaluated: 1 (victron-venus/venus-os-ci-toolkit#" + self.LEG + ")", out)
+        self.assertIn(self.LEG + ": completed/cancelled - no runner was assigned", out)
+        self.assertIn("never evaluated: no runner was assigned and no step ran", out)
+
+    def test_a_starved_leg_is_exported_for_the_tag_annotation(self):
+        """The tag a promotion writes carries the count, so the channel records it."""
+        with tempfile.TemporaryDirectory() as area:
+            environment = os.path.join(area, "env")
+            summary = os.path.join(area, "summary")
+            previous = {name: os.environ.get(name) for name in ("GITHUB_ENV",
+                                                                "GITHUB_STEP_SUMMARY")}
+            os.environ["GITHUB_ENV"], os.environ["GITHUB_STEP_SUMMARY"] = environment, summary
+            try:
+                code, _out, err = rendered(
+                    [check_run(self.LEG, conclusion="cancelled", run=1)],
+                    runs={1: RELEASE}, jobs=self.starved())
+            finally:
+                for name, value in previous.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
+            self.assertEqual(code, 0, err)
+            with open(environment, encoding="utf-8") as exported:
+                self.assertIn("PROMOTION_UNEVALUATED=unevaluated: 1 ("
+                              "victron-venus/venus-os-ci-toolkit#" + self.LEG + ")",
+                              exported.read())
+            with open(summary, encoding="utf-8") as written:
+                self.assertIn("unevaluated: 1", written.read())
+
+    def test_a_failed_leg_refuses_even_beside_a_starved_one(self):
+        """A failure is a verdict: it refuses, and it is never counted as unevaluated."""
+        code, out, err = rendered(
+            [check_run(self.LEG, conclusion="cancelled", run=1),
+             check_run("check-2 / iOS tests", conclusion="failure", run=1)],
+            runs={1: RELEASE}, jobs=self.starved())
+        self.assertEqual(code, 1)
+        self.assertIn("check-2 / iOS tests: completed/failure", err)
+        self.assertNotIn("unevaluated: 1 (victron-venus/venus-os-ci-toolkit#"
+                         "check-2 / iOS tests", out)
+        self.assertIn("unevaluated: 1 (victron-venus/venus-os-ci-toolkit#" + self.LEG + ")",
+                      out)
+
+    def test_a_cancelled_leg_that_ran_steps_refuses_and_says_how_many(self):
+        code, out, err = rendered(
+            [check_run("check-0 / Recovery journey", conclusion="cancelled", run=1)],
+            runs={1: RELEASE},
+            jobs=RecordedJobs({1: job_record(runner="GitHub Actions 1000196433",
+                                              steps=8)}))
+        self.assertEqual(code, 1)
+        self.assertIn("8 step(s) ran on GitHub Actions 1000196433", err)
+        self.assertIn("unevaluated: 0", out)
+
+    def test_a_runner_assigned_with_no_step_refuses_as_undistinguishable(self):
+        """Neither a placed job nor an absent one: the evidence cannot tell them apart."""
+        code, out, err = rendered(
+            [check_run(self.LEG, conclusion="cancelled", run=1)],
+            runs={1: RELEASE},
+            jobs=RecordedJobs({1: job_record(runner="", steps=0) | {
+                "runner_name": "GitHub Actions 1000000001"}}))
+        self.assertEqual(code, 1)
+        self.assertIn("was assigned and no step is recorded, so whether anything was "
+                      "evaluated cannot be told", err)
+
+    def test_a_job_the_api_would_not_answer_refuses_with_what_it_could_not_read(self):
+        code, out, err = rendered(
+            [check_run(self.LEG, conclusion="cancelled", run=1)],
+            runs={1: RELEASE}, jobs=RecordedJobs({}))
+        self.assertEqual(code, 1)
+        self.assertIn("the job behind it could not be read: GET actions/jobs/1 "
+                      "answered HTTP 404", err)
+
+    def test_a_cancelled_check_from_another_app_refuses_for_lack_of_a_job(self):
+        """SonarCloud's own cancellation is not the absence of a runner."""
+        code, out, err = rendered(
+            [check_run("SonarCloud Code Analysis", conclusion="cancelled",
+                       app="sonarqubecloud")],
+            runs={1: RELEASE}, jobs=RecordedJobs({}))
+        self.assertEqual(code, 1)
+        self.assertIn("names no Actions job", err)
+
+    def test_a_timed_out_leg_before_any_step_is_unevaluated_too(self):
+        code, out, err = rendered(
+            [check_run(self.LEG, conclusion="timed_out", run=1)],
+            runs={1: RELEASE},
+            jobs=RecordedJobs({1: job_record(runner="", steps=0,
+                                              conclusion="timed_out")}))
+        self.assertEqual(code, 0, err)
+        self.assertIn("unevaluated: 1 (victron-venus/venus-os-ci-toolkit#" + self.LEG + ")",
+                      out)
+
+    def test_a_fully_green_run_names_nothing(self):
+        code, out, err = rendered([check_run("Quality gate", run=1), ],
+                                  runs={1: RELEASE}, jobs=RecordedJobs({}))
+        self.assertEqual(code, 0, err)
+        self.assertIn("unevaluated: 0\n", out)
+        self.assertNotIn("unevaluated: 0 (", out)
+
+    def test_a_queue_with_no_runner_is_never_read_as_unevaluated(self):
+        """A queued leg has not settled: it refuses, and the job record is not asked."""
+        jobs = self.starved()
+        code, out, err = rendered(
+            [check_run(self.LEG, status="queued", conclusion=None, run=1)],
+            runs={1: RELEASE}, jobs=jobs)
+        self.assertEqual(code, 1)
+        self.assertEqual(jobs.read, [])
+        self.assertIn(self.LEG + ": queued", err)
+
+    def test_the_tag_annotation_carries_the_count(self):
+        """The step that writes the channel tag reads what the gate exported."""
+        document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = document["jobs"]["promote"]["steps"]
+        tag = next(step for step in steps if step.get("name") == "Move the annotated channel tag")
+        self.assertIn("unevaluated=${PROMOTION_UNEVALUATED:-unevaluated: 0}", tag["run"])
+        self.assertIn(r"\n%s\nReason:", tag["run"])
+
+
 class RecordedIncidentTests(unittest.TestCase):
     """The recorded payload of the commit a cancelled convergence run blocked."""
 
     def test_the_incident_commit_is_promotable(self):
         bundle = incident_bundle()
-        refusals, exclusions, statuses = verdict(
+        decision = verdict(
             bundle["check_runs"], bundle["statuses"], bundle["runs"])
-        self.assertEqual(refusals, [])
-        self.assertEqual(statuses, [])
+        self.assertEqual(decision.refusals, [])
+        self.assertEqual(decision.unevaluated, [])
+        self.assertEqual(decision.statuses, [])
         self.assertEqual(
-            sorted(check["name"] for check, _ in exclusions),
+            sorted(check["name"] for check, _ in decision.exclusions),
             ["Converge summary", "Promote stable", "Render 4alvit", "Render ha-homelab",
              "Render open-ott-play", "Render victron-venus"])
 
@@ -468,9 +646,9 @@ class RecordedIncidentTests(unittest.TestCase):
         bundle["check_runs"] = bundle["check_runs"] + [
             check_run("checks / check-2 / Workflow contracts", status="in_progress",
                       conclusion=None, run=50276805270)]
-        refusals, exclusions, statuses = verdict(
+        decision = verdict(
             bundle["check_runs"], bundle["statuses"], bundle["runs"])
-        self.assertEqual([check["name"] for check in refusals],
+        self.assertEqual([check["name"] for check, _ in decision.refusals],
                          ["checks / check-2 / Workflow contracts"])
 
 

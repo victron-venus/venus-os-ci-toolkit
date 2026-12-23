@@ -162,6 +162,19 @@ Every other check run is a condition: a refusal names each offending check and s
 it refused and how many it excluded from how many workflows. Two dispatches for one channel
 are serialised by `concurrency`.
 
+**A leg no runner was placed on is not a red.** A check run that settled `cancelled` - or
+`timed_out` - with no runner assigned and no step recorded evaluated nothing, so it is not a
+verdict about the commit: in the week to 2026-12-23, 126 of 428 macOS legs settled exactly
+that way. `check_promotion_checks.evaluated()` reads the job behind the check run, never the
+job's name, and only that shape lets a promotion proceed. A `failure`, a job that took a step
+before it settled, a check another app published, a job the API would not answer and a runner
+assigned with no step recorded all still refuse, and the last three name what they could not
+tell apart. A pass then names every leg it did not evaluate and counts it -
+`unevaluated: N (repo#job, …)` in the run summary and on the channel tag's annotation - so
+"did not run" is never published as "passed". The rendered `quality-gate.yml` aggregate reads
+the same evidence, so a validator that ended `abandoned`, `cancelled` or `timed_out` with no
+runner passes the gate instead of failing `CI gate`.
+
 **The tagger check is advisory.** `trusted_taggers` compares `%(taggername)`, a field the
 pusher chooses when it creates the tag; git does not authenticate it. An empty list is
 rejected, because "trust nobody named" must not silently mean "trust everybody". The control

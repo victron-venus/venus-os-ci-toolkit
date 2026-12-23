@@ -39,6 +39,21 @@ run, a check run from an app that is not Actions, a workflow list it could not r
 and every commit status that is not `success`. A provenance the gate cannot read is
 not an exclusion either, so an unreadable check run refuses.
 
+A check that never ran is not a red. In the week to 2026-12-23, 126 of 428 macOS legs
+on this estate's revisions settled `cancelled` with `runner_name: ""` and an empty
+step list: no runner was ever placed, so nothing about the commit was evaluated, and
+refusing on it held a promotion back for a runner that never arrived. `evaluated()`
+reads that evidence from the job behind the check run - never from a job name, which
+a workflow chooses and may change - and only an unassigned runner with no step lets
+the promotion proceed. A job that took a step before it settled still refuses, a
+`failure` still refuses, and an evidence this gate cannot distinguish (another app's
+check, a job the API would not answer, a runner assigned with no step recorded)
+refuses with the reason it could not tell them apart. A pass then names every leg it
+did not evaluate and counts it, in its own output, in the run summary and in
+`PROMOTION_UNEVALUATED` for the tag's annotation: a promotion that proceeds past an
+unevaluated leg says so where it is recorded, so "did not run" is never published as
+"passed".
+
 A count is not actionable, so a refusal names each offending check with its status
 and conclusion, and states how many it refused and how many it excluded from how
 many workflows; excluded runs are named with the reason they were excluded, on a
@@ -390,7 +405,12 @@ TIMEOUT = 60
 # `skipped` is what a change-scope guard reports for work the commit did not need,
 # and `neutral` is a passing check that had nothing to say.
 ACCEPTED_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
+# The two conclusions a job can reach having evaluated nothing: GitHub cancels one
+# whose runner it cannot place, and times out one that never got a step. Neither is a
+# statement about the commit, so the job behind the check decides what each is.
+NEVER_EVALUATED_CONCLUSIONS = frozenset({"cancelled", "timed_out"})
 RUN_IN_DETAILS_URL = re.compile(r"/actions/runs/(\d+)(?:/|$)")
+JOB_IN_DETAILS_URL = re.compile(r"/actions/runs/[1-9]\d*/job/([1-9]\d*)(?:/|$)")
 
 # The shapes of the values this script puts in an API path. `fullmatch` and not
 # `match`, so a value with a trailing newline is refused rather than accepted up to
@@ -453,15 +473,76 @@ def actions_run_id(check):
         return None
 
 
-def decide(check_runs, commit_statuses, workflow_of, own_job):
+def job_url_id(check):
+    """The Actions job behind a check run, or None when another app published it."""
+    if ((check.get("app") or {}).get("slug") or "") != "github-actions":
+        return None
+    match = JOB_IN_DETAILS_URL.search(check.get("details_url") or "")
+    if match is None:
+        return None
+    try:
+        return checked_run_id(match.group(1))
+    except Refusal:
+        return None
+
+
+def evaluated(check, jobs):
+    """What the job behind an unsettled check run proves it evaluated.
+
+    `("never", why)` is the absence of a runner: the job was placed on nothing and ran
+    no step, so the check records that the commit was not looked at rather than a
+    result about it. `("ran", why)` is a job that took a step before it settled - a
+    cancellation or timeout after work began is not recoverable evidence, and a
+    `failure` is not this function's business at all. `("unknown", why)` is the
+    evidence this gate cannot distinguish, and it refuses: a check another app
+    published, a job the API would not answer, a runner assigned with no step
+    recorded. Only `never` lets a promotion past the check run.
+    """
+    if (check.get("conclusion") or "") not in NEVER_EVALUATED_CONCLUSIONS:
+        return "ran", ""
+    if jobs is None:
+        return "unknown", "no job record was read, so whether any step ran is not knowable"
+    job, why = jobs(check)
+    if job is None:
+        return "unknown", "the job behind it could not be read: " + why
+    steps = job.get("steps") or []
+    runner = (job.get("runner_name") or "").strip()
+    if (job.get("status") or "") != "completed":
+        return "unknown", "the job behind it has not settled: it is " + (
+            job.get("status") or "unknown")
+    settled = job.get("conclusion") or check.get("conclusion") or "unknown"
+    if steps:
+        return "ran", (f"{len(steps)} step(s) ran on " + (runner or "no runner") +
+                       " before it settled " + str(settled))
+    if runner:
+        return "unknown", ("runner " + runner + " was assigned and no step is recorded, "
+                           "so whether anything was evaluated cannot be told")
+    return "never", ("no runner was assigned and no step ran: it settled " + str(settled) +
+                     " in the queue")
+
+
+class Decision(typing.NamedTuple):
+    """A commit's checks: what refuses, what never evaluated, what was excluded."""
+
+    refusals: list
+    unevaluated: list
+    exclusions: list
+    statuses: list
+
+
+def decide(check_runs, commit_statuses, workflow_of, own_job, jobs=None):
     """Split a commit's recorded checks into what refuses, what was excluded, and why.
 
     `workflow_of` maps a check run to the workflow file that produced it, or None
     when that provenance is not readable; an unreadable provenance is not an
     exclusion, so the gate still refuses on the check run itself. A workflow the
-    table does not name is a payload check, so an unsettled run of it refuses.
+    table does not name is a payload check, so an unsettled run of it refuses unless
+    `evaluated()` proves it never ran. `jobs` answers with the job behind a check run;
+    without it a cancellation is refused, because an unevaluated leg is only ever as
+    good as the record that says it never ran.
     """
     refusals = []
+    unevaluated = []
     exclusions = []
     for check in check_runs:
         if check.get("name") == own_job:
@@ -474,20 +555,24 @@ def decide(check_runs, commit_statuses, workflow_of, own_job):
             if workflow in (None, OWN_WORKFLOW):
                 exclusions.append((check, OWN_WORKFLOW))
             else:
-                refusals.append(check)
+                refusals.append((check, ""))
             continue
         if not refused(check):
             continue
         workflow = workflow_of(check)
         if classification(workflow) == NOT_PAYLOAD:
             exclusions.append((check, workflow))
+            continue
+        state, why = evaluated(check, jobs)
+        if state == "never":
+            unevaluated.append((check, why))
         else:
-            refusals.append(check)
+            refusals.append((check, why))
     statuses = [
         status for status in commit_statuses
         if (status.get("state") or "") != "success"
     ]
-    return refusals, exclusions, statuses
+    return Decision(refusals, unevaluated, exclusions, statuses)
 
 
 class Provenance:
@@ -512,6 +597,34 @@ class Provenance:
                 record = None
             self._paths[run_id] = (record or {}).get("path")
         return self._paths[run_id]
+
+
+class Jobs:
+    """The Actions job behind a check run - its runner and its step list - read once.
+
+    The check-run object carries neither, so the only evidence that separates a red
+    from a leg that never ran is the job's own record. `(job, why)` is the record, or
+    None and the reason this gate could not read it; a read that failed is never
+    reported as an absence of a runner.
+    """
+
+    def __init__(self, repository):
+        self._repository = checked_repository(repository)
+        self._read = {}
+
+    def __call__(self, check):
+        job_id = job_url_id(check)
+        if job_id is None:
+            return None, "its details_url names no Actions job"
+        if job_id not in self._read:
+            try:
+                record = api(f"repos/{self._repository}/actions/jobs/{job_id}",
+                             paginate=False)
+            except RuntimeError as error:
+                self._read[job_id] = (None, str(error))
+            else:
+                self._read[job_id] = (record, "")
+        return self._read[job_id]
 
 
 def token():
@@ -633,7 +746,38 @@ def state_workflows(workflows, revision):
         )
 
 
-def report(check_runs, stated, refusals, exclusions, statuses, revision, workflows=None):
+def unevaluated_line(decision, repository):
+    """`unevaluated: N (repo#job, …)` - a count and its names, never a sentence."""
+    entries = [f"{repository}#{check.get('name')}" for check, _ in decision.unevaluated]
+    return "unevaluated: " + str(len(entries)) + (
+        " (" + ", ".join(entries) + ")" if entries else "")
+
+
+def published(line):
+    """Say the count where the promotion is recorded, not only where it is logged.
+
+    The run summary is what a reader opens, and `PROMOTION_UNEVALUATED` is what the
+    step that writes the channel tag's annotation reads: a promotion that proceeds
+    past a leg nobody ran carries that fact onto the tag, not only into this log.
+    """
+    print(line)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as summary:  # noqa: PTH123
+                summary.write("\n" + line + "\n")
+        except OSError:
+            pass
+    environment = os.environ.get("GITHUB_ENV")
+    if environment:
+        try:
+            with open(environment, "a", encoding="utf-8") as exported:  # noqa: PTH123
+                exported.write(f"PROMOTION_UNEVALUATED={line}\n")
+        except OSError:
+            pass
+
+
+def report(check_runs, stated, decision, revision, repository="", workflows=None):
     """Print the verdict; the only lines a reader needs are the ones this writes."""
     if len(check_runs) != stated:
         print(
@@ -645,44 +789,54 @@ def report(check_runs, stated, refusals, exclusions, statuses, revision, workflo
     if workflows is not None:
         state_workflows(workflows, revision)
     excluded = {}
-    for check, workflow in exclusions:
+    for check, workflow in decision.exclusions:
         excluded.setdefault(workflow, []).append(check)
     failed = 0
-    if refusals:
+    if decision.refusals:
         failed = 1
         print(
-            f"::error::{len(refusals)} check run(s) at {revision} are not successful "
-            "and completed",
+            f"::error::{len(decision.refusals)} check run(s) at {revision} are not "
+            "successful and completed, and are not evidence of a leg that never ran",
             file=sys.stderr,
         )
-        for check in refusals:
-            print(f"  {check.get('name')}: {status_text(check)}", file=sys.stderr)
+        for check, why in decision.refusals:
+            detail = status_text(check) + (" - " + why if why else "")
+            print(f"  {check.get('name')}: {detail}", file=sys.stderr)
         print(
-            f"::error::{len(refusals)} check run(s) refused, {len(exclusions)} excluded "
-            f"from {len(excluded)} workflow(s)",
+            f"::error::{len(decision.refusals)} check run(s) refused, "
+            f"{len(decision.exclusions)} excluded from {len(excluded)} workflow(s)",
             file=sys.stderr,
         )
-    if statuses:
+    if decision.statuses:
         failed = 1
         print(
-            f"::error::{len(statuses)} commit status(es) at {revision} are not successful",
+            f"::error::{len(decision.statuses)} commit status(es) at {revision} are not "
+            "successful",
             file=sys.stderr,
         )
-        for status in statuses:
+        for status in decision.statuses:
             print(f"  {status.get('context')}: {status.get('state')}", file=sys.stderr)
-    if exclusions:
+    if decision.exclusions:
         print(
-            f"excluded {len(exclusions)} check run(s) from {len(excluded)} workflow(s) "
-            "that do not verify this commit:"
+            f"excluded {len(decision.exclusions)} check run(s) from "
+            f"{len(excluded)} workflow(s) that do not verify this commit:"
         )
         for workflow, checks in excluded.items():
             print(f"  {workflow}: {reason_for(workflow)}")
             for check in checks:
                 print(f"    {check.get('name')}: {status_text(check)}")
+    if decision.unevaluated:
+        print(
+            f"{len(decision.unevaluated)} check run(s) never evaluated: no runner was "
+            "assigned and no step ran, so they are recorded as unevaluated, not passed"
+        )
+        for check, why in decision.unevaluated:
+            print(f"  {check.get('name')}: {status_text(check)} - {why}")
+    published(unevaluated_line(decision, repository))
     if failed:
         return 1
     print(f"check runs: {len(check_runs)} at {revision}, commit statuses: clean")
-    if not exclusions:
+    if not decision.exclusions:
         print("excluded: none - every check run was a condition of this promotion")
     return 0
 
@@ -719,9 +873,10 @@ def main(argv=None):
     except RuntimeError as unreadable:
         print(f"::error::{unreadable}", file=sys.stderr)
         return 1
-    refusals, exclusions, failing = decide(
-        check_runs, statuses, Provenance(repository), f"Promote {arguments.channel}")
-    return report(check_runs, stated, refusals, exclusions, failing, revision, workflows)
+    decision = decide(
+        check_runs, statuses, Provenance(repository), f"Promote {arguments.channel}",
+        Jobs(repository))
+    return report(check_runs, stated, decision, revision, repository, workflows)
 
 
 if __name__ == "__main__":

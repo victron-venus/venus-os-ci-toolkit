@@ -54,6 +54,20 @@ GATE_PROOF_GENERATIONS = (
         "not_started[name] = blockers[0]",
         "never started behind a prerequisite that did not succeed",
     ),
+    (
+        "for name, waited_on in prerequisites.items():",
+        "result in ('cancelled', 'abandoned', 'timed_out')",
+        "unevaluated leg: ",
+    ),
+)
+
+
+# The environment each generation of that step declared. A generation that reads the
+# run's own jobs needs the run's token; one that decides from the results table alone
+# did not, and a step that needs nothing is a different step rather than a newer one.
+GATE_ENV_GENERATIONS = (
+    {"RESULTS": "${{ toJSON(needs) }}"},
+    {"RESULTS": "${{ toJSON(needs) }}", "GH_TOKEN": "${{ github.token }}"},
 )
 
 
@@ -64,6 +78,11 @@ def known_gate_proof(run):
     return all(item in run for item in GATE_PROOF_ASSERTIONS) and any(
         all(item in run for item in generation) for generation in GATE_PROOF_GENERATIONS
     )
+
+
+def known_gate_env(env):
+    """Whether a gate step's declared environment is one this toolkit wrote."""
+    return isinstance(env, dict) and env in GATE_ENV_GENERATIONS
 
 
 def normalized(value):
@@ -342,7 +361,7 @@ def migrate_quality(editor, policy, generator):
     if (
         gate_index not in {0, 1}
         or old_steps[gate_index].get("name") != new_steps[-1].get("name")
-        or old_steps[gate_index].get("env") != new_steps[-1].get("env")
+        or not known_gate_env(old_steps[gate_index].get("env"))
         or not known_gate_proof(old_steps[gate_index].get("run"))
     ):
         raise ValueError("Unknown gate proof command")
