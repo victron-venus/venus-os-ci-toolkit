@@ -3124,6 +3124,9 @@ def release_test_files(files: dict[str, str], policy: dict) -> None:
     ).read_text()
     files[".github/release-tests/test_release_validation.py"] = resolved_test_source(
         "release_validation")
+    files[".github/release-tests/test_required_gate_cancellation.py"] = (
+        resolved_test_source("required_gate_cancellation")
+    )
 
 
 def widen_local_call_permissions(directory: Path, workflow: dict) -> None:
