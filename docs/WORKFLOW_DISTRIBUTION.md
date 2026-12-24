@@ -95,7 +95,7 @@ carried:
 
 ```python
 PINNED_SOURCE_HASHES = {
-    "ac435cf0038e3f886abe660ec34c8d769ce0d505": (
+    "7cd2dd2a1f486355af2889d1b9cbdab8b15279b3": (
         "53dc50326a17ec12b2033d70a8d2552c25c92c9a39ae9f4ce00f6ad3751c933"
     ),
 }
@@ -174,8 +174,8 @@ write, or a toolkit revision the tree does not pin:
 
 ```
 Consumer file names a toolkit revision this tree does not carry:
-scripts/ci-policy.py -> toolkit-auto-merge-3fda993253a0beafb8310bf2dc9f7065be05e48e.yml.
-This tree pins ac435cf0038e3f886abe660ec34c8d769ce0d505: derive the name from the
+scripts/ci-policy.py -> toolkit-auto-merge-e6c8016d40a83332af4ef5008b314a71a4f69635.yml.
+This tree pins 7cd2dd2a1f486355af2889d1b9cbdab8b15279b3: derive the name from the
 caller the renderer writes and the policy it reads, so the file describes what
 the tree carries
 ```

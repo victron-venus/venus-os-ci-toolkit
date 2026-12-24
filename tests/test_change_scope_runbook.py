@@ -426,7 +426,7 @@ class RunbookWorkflowIntegrationTests(unittest.TestCase):
     def test_supported_generator_pin_requires_explicit_source_review(self):
         self.assertEqual(
             PIN,
-            "523765f36f4909b72e77dff29c073521fdfbf795",
+            "e5570a1a49e965a1fc2302ccd2571e5bf5661a87",
             "Changing the supported generator requires source review and native validation",
         )
 

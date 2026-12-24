@@ -17,7 +17,7 @@ It does not request another review on each push or ready transition.
    in its service settings.
 2. Copy [the caller](examples/coderabbit-review.yml) to
    `.github/workflows/coderabbit-review.yml`. The example is pinned to the reviewed,
-   merged toolkit commit `b81ed0aec645591f0c82a778eb8e3115db86f9ed`. Keep a full
+   merged toolkit commit `654220f93176cc568a6949bebee0b29a2afb1c01`. Keep a full
    40-character SHA when upgrading after review; do not use a mutable branch or tag.
 3. Copy the toolkit's `.coderabbit.yaml`, or merge its `reviews` settings into the
    repository's existing configuration without discarding other settings.
