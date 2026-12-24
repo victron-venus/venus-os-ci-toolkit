@@ -1,6 +1,27 @@
 # Changelog
 
-## [0.1.20] - Unreleased
+## [0.1.21] - Unreleased
+
+### Changed
+
+- docs: repoint current examples to rewritten commits (#1004)
+- ci: render the toolkit pin at 20b6abe6 (#1003)
+- ci: render the toolkit pin at 20b6abe6 (#1002)
+- render the required-gate cancellation test from the aggregate's always set (#1001)
+- ci: render the toolkit pin at aba06b77 (#1000)
+- auto-merge: an absence is an absence, and the merger stops holding a merge on one (#996)
+- guard: render the agent-configuration guard into trees with no release policy (#994)
+- renderer: declare rendered maintained files in the tree's source inventory (#999)
+
+### Upgrade
+
+TODO(release-owner)
+
+### Security
+
+TODO(release-owner)
+
+## [0.1.20] - 2026-12-23
 
 Each entry is one line; the measurements, run ids and designs behind them are in [docs/changelog-details/0.1.20.md](docs/changelog-details/0.1.20.md).
 
