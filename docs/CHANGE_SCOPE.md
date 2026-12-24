@@ -176,7 +176,7 @@ trusted Git/Python executables and a trusted local account.
   toolkit_root=$(cd "$toolkit_root" && pwd -P)
   test "$toolkit_root" = "$TOOLKIT"
   toolkit_head=$(git -C "$TOOLKIT" rev-parse HEAD)
-  test "$toolkit_head" = 523765f36f4909b72e77dff29c073521fdfbf795
+  test "$toolkit_head" = e5570a1a49e965a1fc2302ccd2571e5bf5661a87
   toolkit_index_flags=$(git -C "$TOOLKIT" ls-files -v --stage)
   toolkit_unsafe_entries=$(printf '%s\n' "$toolkit_index_flags" | LC_ALL=C sed -n '/^[a-zS] /p; /^[A-Z] 1[26]0000 /p')
   test -z "$toolkit_unsafe_entries"

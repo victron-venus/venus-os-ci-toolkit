@@ -12,7 +12,7 @@ All consumers **must** pin reusable workflows to a full 40-character commit SHA,
 
 ```yaml
 # Correct — reproducible
-uses: victron-venus/venus-os-ci-toolkit/.github/workflows/python-ci.yml@5b18667880c7a0154b7c7e6686042eff5f47cdb7
+uses: victron-venus/venus-os-ci-toolkit/.github/workflows/python-ci.yml@4ea1d0290001cdfdb6c400e83f77ea3b3af511a6
 
 # Wrong — moves on every push
 uses: victron-venus/venus-os-ci-toolkit/.github/workflows/python-ci.yml@main
