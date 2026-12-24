@@ -727,6 +727,7 @@
   "tests/test_renovate_schedule_gate.py",
   "tests/test_renovate_signing.py",
   "tests/test_renovate_toolkit_pin.py",
+  "tests/test_required_gate_cancellation.py",
   "tests/test_reserve_adoption.py",
   "tests/test_reusable_change_scope.py",
   "tests/test_review_policy.py",
