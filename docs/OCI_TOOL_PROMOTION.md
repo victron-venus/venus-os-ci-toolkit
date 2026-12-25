@@ -209,8 +209,8 @@ and its first full-source scan, run `41770467501`.
 
 ## Preserve accepted builder images through the existing release adapter
 
-The accepted builder lock names run `49947099214`, attempt 1, image source
-`c80c3c7e191ad0d32c605ebb7968b5315e9c0974`; its transport is `actions` mode
+The accepted builder lock names run `51818625730`, attempt 1, image source
+`2da4c763016b771d0912ee8e2ada3acbbf8313d1`; its transport is `actions` mode
 while those artifacts are retained, so the release adapter described below is
 how the same bytes become durable, and re-staging it is a separate reviewed
 step. The published package described in this section preserves the earlier
