@@ -2,9 +2,9 @@
   "schema": 1,
   "reviewed": true,
   "repository": "victron-venus/venus-os-ci-toolkit",
-  "source": "43718659f2c5873e9988763f968309051bcc26b3",
-  "sources_sha256": "50eabd57e251f377eaad2cd2ae6f2f5d51da782ce9ade11a06fa59e133037a97",
-  "qualification_run": 49940768691,
+  "source": "e9bc786ab37b8347e4363b0c2f283707b2bf0538",
+  "sources_sha256": "5cf06bd8bbe1a8ad098b81adf2e1cec7b35321b17fec048d792a8eff68015a11",
+  "qualification_run": 51681376118,
   "architectures": {
     "amd64": {
       "binaries": {
@@ -14,14 +14,14 @@
         "runc": "507d51c2add84bffeced097f3fe439399a7b7f9db49ca3ff0aedbfceb5da0745"
       },
       "candidate": {
-        "id": 17066430463,
-        "sha256": "ff50b559c21ecc9c2f717fb5fff90818d0989a64dbb298431deedc13cf608b63",
-        "bytes": 69489913
+        "id": 17806489134,
+        "sha256": "74945b49872a4cff39f459f6be6a9db8b2622dd415d51f06119a01f071b679d0",
+        "bytes": 69999752
       },
       "runtime": {
-        "id": 17065838462,
-        "sha256": "cb4eefa7cbcadea8dae36f293d941fee32adab766ae07d0a13002b984edbe9bb",
-        "bytes": 5119
+        "id": 17807526249,
+        "sha256": "da899480b1cd32b444995763e349de5ccc35f9249df14a63de9873d3ee8b9547",
+        "bytes": 5130
       }
     },
     "arm64": {
@@ -32,14 +32,14 @@
         "runc": "8545b101c85fc47e683b27a0fb25bb3ecfbb65091ff7c667dfdfc497834a0c5b"
       },
       "candidate": {
-        "id": 17065787881,
-        "sha256": "0280d01bc645151a6bc59eca621c07a7b42a1fa9cbc603573e5a964a1b9d2e53",
-        "bytes": 64008994
+        "id": 17806678537,
+        "sha256": "0652251ee6d7f0487cd552a4ffd45ce92a034a677a7934e158eeb520cc57e6cb",
+        "bytes": 64488515
       },
       "runtime": {
-        "id": 17065971235,
-        "sha256": "212d5f39b8f0441ab7650976dcbc839537836fa4dec45d2e6ec4b68b4cf32f71",
-        "bytes": 5105
+        "id": 17808010461,
+        "sha256": "510854ab78a13ae3052110e05f94285e25463d9cc2cca8b789aaf7e8739768b9",
+        "bytes": 5086
       }
     }
   },
