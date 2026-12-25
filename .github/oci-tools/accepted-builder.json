@@ -2,33 +2,33 @@
   "schema": 1,
   "repository": "victron-venus/venus-os-ci-toolkit",
   "workflow": ".github/workflows/oci-builder-qualification.yml",
-  "source": "c80c3c7e191ad0d32c605ebb7968b5315e9c0974",
-  "qualification_run": 49947099214,
+  "source": "2da4c763016b771d0912ee8e2ada3acbbf8313d1",
+  "qualification_run": 51818625730,
   "attempt": 1,
   "architectures": {
     "amd64": {
       "artifacts": {
         "image": {
-          "id": 17067762432,
+          "id": 17861102714,
           "name": "oci-builder-image-amd64",
-          "size_in_bytes": 282903312,
-          "digest": "sha256:d80aff0b6628bd5d235e4faa8da67454b459753ce8cce3231c7050c0525272cf",
-          "expires_at": "2026-12-24T01:10:44Z"
+          "size_in_bytes": 241040656,
+          "digest": "sha256:ed26515a9a655057f04c90aaf88f10bfdda3cc64377633fae20a724800039b25",
+          "expires_at": "2027-01-01T17:07:58Z"
         },
         "evidence": {
-          "id": 17067749250,
+          "id": 17862105117,
           "name": "oci-builder-evidence-amd64",
-          "size_in_bytes": 260768,
-          "digest": "sha256:0bc60b5dd9438ff3c2f1c5b954cd7d48ff1d09bd614ede8cd3ee89555e4b631d",
-          "expires_at": "2026-12-31T01:10:43Z"
+          "size_in_bytes": 260872,
+          "digest": "sha256:38a5af97285be1b467015f4b9a1521eb963ad41a79c2e239913a503d71a02f88",
+          "expires_at": "2027-01-08T17:07:57Z"
         }
       },
-      "manifest": "sha256:d7956aa36d02597bd4a6af5065e1527d399d657f16438790e81cbce3e148f86f",
-      "config": "sha256:8aa0e8e91375abd68ff3748baf3050e297909382561a1a9ce0c239d8e4fcce0e",
-      "embedded_import_tag": "local/oci-proof:49947099214-amd64",
+      "manifest": "sha256:27bad0448aa0671b1a7d96430daa489b4fac9e11439c04513cf49ad7f8f8aba9",
+      "config": "sha256:af052aea5c1c3372ff7bdbf655c69775a2f010d4d02495d34a010d02dc744cb9",
+      "embedded_import_tag": "local/oci-proof:51818625730-amd64",
       "oci": {
-        "archive_bytes": 140173824,
-        "archive_sha256": "759c709a8411a7e84bc9099ca80f5406a909fed0830d86984442f24ab4a2fe3d",
+        "archive_bytes": 98311168,
+        "archive_sha256": "38315d0ff3e52091ef6181ce6efbdef30dbebff4eb5a2baebdf2995e70c15d73",
         "diff_ids": [
           "sha256:9486261b5a13f63ca6904b36721527ac8f19df53d300560138d69ae9b4c203de",
           "sha256:621c35e751a51a9a9dc3e80aa0b7fe8be2a93402ea6ccd307d30852cd7776cda",
@@ -43,11 +43,11 @@
           "sha256:ad51d0769d16ba578106a177987dfe3d2e02c1668c852b795b2f6b024068242a",
           "sha256:187cfc6d1e3e8a40a5e64653bcd3239c140807dcf1c09e48021178705a5a6139",
           "sha256:0762a1f6557d1e88a761ab05aa7f65a10dc0e559913ea13befb873d907e1a396",
-          "sha256:9167555cdf3e3800815e680de84c5e0c7d23ff4d20263112d43600cdf6d6e7e5",
-          "sha256:c790a3d5c211d03bf77a17f44fe962e852605e87847d10f770993d1dfd5eb5b5",
-          "sha256:18f02e2509a9c94b8ec035d3379d4461dcfa5f8c49246e443f9f8da29c8ac7dd",
-          "sha256:8b3ba1dfdf605c8a458430325c95f8866e41833dfa281ad8550d0a5cb180fcf7",
-          "sha256:c31894def16feed32b8219878565cffbe6c395fe7d36301dbb3054ec233de0f8"
+          "sha256:9f3e4f0fd92ee09880bf9412e94bc3e5616403c46b7e6d15ebd4cf126082ab3d",
+          "sha256:ca97d58a30273a25eaa61dced4e6ba2973c5ce2e01d8bba1e3aefa1b53f3835d",
+          "sha256:641a2f88adf77915e8c849d3335876eafd3ad645d2e11bc84b998d77a0c205a3",
+          "sha256:38ef706e5e1c2ab1a19779d0935c76a23aa99c65c237c3b806fd4b3185ee0122",
+          "sha256:26fe84d6f79a171455114c04218bd48dfc88aa43ede6cad1d2969307ffdf2f0f"
         ],
         "files": {
           "etc/debian_version": "dba3470eb84e6f4891a6ce11d6eb010af7ab6ee30544e8ccd1ad9fe5f1ff7ee3",
@@ -1013,7 +1013,7 @@
           "usr/bin/buildkitd": "5db9b765b0a7dda47a9c5ff3675e57c73bdeae78945388467d8a43b6f939b4e1",
           "usr/bin/buildctl": "a09c6b2c061be545a2b0e192e713852df663f8ab7a932385597e1cba04d367b9",
           "usr/bin/buildkit-runc": "507d51c2add84bffeced097f3fe439399a7b7f9db49ca3ff0aedbfceb5da0745",
-          "usr/bin/oci-cgroup-reader": "e7280d55243888279387fc911779219de09f8fe685e4b678b2f42815ecad077b",
+          "usr/bin/oci-cgroup-reader": "c60bc86929a00227add6b90e506339352bf900e6176817791ba7e8c5c2293ab5",
           "usr/share/licenses/oci-tools/buildkit/UPSTREAM-LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "usr/share/licenses/oci-tools/buildkit/notices/0/LICENSE.txt": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
           "usr/share/licenses/oci-tools/buildkit/notices/1/LICENSE.txt": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
@@ -1374,24 +1374,24 @@
       },
       "docker": {
         "archive_bytes": 142729216,
-        "archive_sha256": "459969b55431b65de9293e7e0d393810c99d57051dc1ac6586de76c2e2fcefb6"
+        "archive_sha256": "b8b199c9db2d4cc965acd35fed2199dba27e9a200836eaa6095594e0d93e8b1d"
       },
       "evidence_members": {
-        "oci-builder-amd64/evidence/acceptance.json": "606c08e4481b4924f69f3659ce2c63b2412d274c5766daac44dab5d77faad86d",
-        "oci-builder-amd64/evidence/cgroup.jsonl": "15d87a1d88dbd79839f0bbcfa0a715885f35982b4f0de6956ae5d4f7b3b9c14d",
-        "oci-builder-amd64/evidence/commands.log": "17588580bf8acb4369ef2b7de737d4ee7dd2a408015e92d5bfc462e0009941de",
-        "oci-builder-amd64/evidence/disk.jsonl": "ec4bac5ed4bc18ee9bdbadb9692cc7cb18dc983783bf516013024e2ce128e8d7",
-        "oci-builder-amd64/evidence/image-trivy.json": "654fa3a5ac765a9b328783af885bf62f2a6e3c1032b5705ad6b94669da8169b1",
-        "oci-builder-inputs/acceptance.json": "dab402a24a9aa142deac1f50434bd759fa948c9deda18c2d2c331c03ff7a7348",
+        "oci-builder-amd64/evidence/acceptance.json": "8b0233c1d6b1bf5138f6a43813e120ff43ce3f2b9cfba172535dcbaf0cd8c1c8",
+        "oci-builder-amd64/evidence/cgroup.jsonl": "1872676fe85de6159e018e70c524c3095baf0f4cdece2cd74bdd7db5fe6bec13",
+        "oci-builder-amd64/evidence/commands.log": "fa30ef09eaaf63d9a0131915cd87a9b73c625d691f899c132a3002db809ec702",
+        "oci-builder-amd64/evidence/disk.jsonl": "5b4ba2d17be10f26bc4385caeb024c9821a8dc949d0df759c99fcf18d66d1ca9",
+        "oci-builder-amd64/evidence/image-trivy.json": "cf9210bf4bb6ac4d3cd5a1293016ec06639bae59719bd65b7ff8e67d2915f414",
+        "oci-builder-inputs/acceptance.json": "76f25a471e5ed6a1e8c3d75e70ada03722e8bb71c154e7798be61a1436c483ef",
         "oci-builder-inputs/docker-buildx-assessment.json": "0af7cc819fac5dea6a0e1cb0b9ec18524ff205243e9cd41cba737915ae0b5ec7",
         "oci-builder-inputs/docker-buildx-govulncheck.jsonl": "d5ea8e4ab0e34efaff89a1656246cdd54d6bf866c071f0da51bff205e7dc7b38",
         "oci-builder-inputs/helper-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "oci-builder-inputs/helper-tests.log": "20a3ae58a1f62cfe9b70519120492f605d6d5b76facd69eee27c1063d3c4c644",
-        "oci-builder-inputs/helper.json": "77720937fe5ebae1cffcd233ef8cab5ec84ad8957072851df1b8ef8369ca060e",
+        "oci-builder-inputs/helper.json": "82b54d8c29a2f39eb88edf3dcc38cd125a2fd68e9fc4011e8223e110113fa8e9",
         "oci-builder-inputs/oci-cgroup-reader-assessment.json": "c61aad3bd2e5d41881b0ae2573245d06ec0f14bfb70ff9889f2fd646550d29b4",
         "oci-builder-inputs/oci-cgroup-reader-govulncheck.jsonl": "0d39492eec40ccd3fef4c3fcd3d311868b22007aca363a76868eafd6220c3ffb",
-        "oci-builder-inputs/tools-trivy.json": "827d9d12a454707e79f00eed3791e937aa16251dc78df33867713d81bc4da9d1",
-        "oci-builder-inputs/tools-trivy.log": "3f846a8f77388d1bdc16b994f0d91293a546dc4ff46811f7e3fd976f985fd93d"
+        "oci-builder-inputs/tools-trivy.json": "c6e02da8eb8a3786117fb7660494f16deb894748a1514db475c96803b8cd24c5",
+        "oci-builder-inputs/tools-trivy.log": "dd9abedf384d67e08a016ce9047021072615a79fe1efced4558e841229b470da"
       },
       "runc_packages": [
         [
@@ -1507,26 +1507,26 @@
     "arm64": {
       "artifacts": {
         "image": {
-          "id": 17068246124,
+          "id": 17861279637,
           "name": "oci-builder-image-arm64",
           "size_in_bytes": 263813904,
-          "digest": "sha256:4752ba688c7a1348d7de180e056a651f414500ae01e422403e39b34c03bbcb43",
-          "expires_at": "2026-12-24T01:08:48Z"
+          "digest": "sha256:54d7efa37f430f8029cea7e6428a7e06369725fb433c19e020024170d3093f28",
+          "expires_at": "2027-01-01T17:07:10Z"
         },
         "evidence": {
-          "id": 17066469348,
+          "id": 17861541825,
           "name": "oci-builder-evidence-arm64",
-          "size_in_bytes": 260516,
-          "digest": "sha256:555156b54a6cbf6c4ffcd7f194ea70c851e5801ee07530c64e00c7c599832091",
-          "expires_at": "2026-12-31T01:08:47Z"
+          "size_in_bytes": 260518,
+          "digest": "sha256:bd613fe13fdd343baa22ebfc429f1f2aba32ccadd6b66ae660683ca1602c6ae2",
+          "expires_at": "2027-01-08T17:07:08Z"
         }
       },
-      "manifest": "sha256:fd3960ee3427e19092dc6c2e3566d3cf1a0fc7be47e89a0c586e6624e6492ae3",
-      "config": "sha256:02c5895260fc577afa37ad9ea1b7292bdd5952bdf316f91286246b956f1b8fdd",
-      "embedded_import_tag": "local/oci-proof:49947099214-arm64",
+      "manifest": "sha256:a5bd54f0b553116c37cc07d82ff1caeefa3b9c92723cbc23556756ddb0a1ff38",
+      "config": "sha256:5d893d870be21a0be484f6e7a03cbf86b700dc60293c7842419c4c5d011fe27e",
+      "embedded_import_tag": "local/oci-proof:51818625730-arm64",
       "oci": {
         "archive_bytes": 130629120,
-        "archive_sha256": "9070dd1c9ae339632313131d794bcbc4c168319eae9fcbe158e8399e780ac2d5",
+        "archive_sha256": "49f8d904b9df383b08879cb293e2a749af860e282f67657272b3ff95e94f2f16",
         "diff_ids": [
           "sha256:e842bc95a0a8664498b7881e537b5929e419d590f5a9954fb7f81c73c20fc6c7",
           "sha256:621c35e751a51a9a9dc3e80aa0b7fe8be2a93402ea6ccd307d30852cd7776cda",
@@ -1541,11 +1541,11 @@
           "sha256:ad51d0769d16ba578106a177987dfe3d2e02c1668c852b795b2f6b024068242a",
           "sha256:187cfc6d1e3e8a40a5e64653bcd3239c140807dcf1c09e48021178705a5a6139",
           "sha256:0762a1f6557d1e88a761ab05aa7f65a10dc0e559913ea13befb873d907e1a396",
-          "sha256:624c8e046ee7f1b1d69dd4cea986c6036d93b8a100ad3140b215d8ee844b8fcd",
-          "sha256:b7c2e93dde0916d638a91a549284580fd78bf2eae762c00c5954b024110e5789",
-          "sha256:401271e0b05676fe820c7dcd1b2cea9aa4ac5caedfeee6b40340ae12bd59804f",
-          "sha256:91494cba52e471cb5a95956c1ecb168be0d4448d09eb8ea7c1607d61394b2e9e",
-          "sha256:c6ccc25bad23494a79b19dee6f7d79c48f61fce938fac497e7d9c2ec7bc83524"
+          "sha256:3b9102b59b0e4adf3e576858b6a064b1139e63368be9fb4fc1649fc5b1c1c80f",
+          "sha256:ea8d6042688b41060a5e5c6a12080a2bf933acc35ae11b4051d218cc08977e7e",
+          "sha256:ad181da8e3c9fe88764f5192e2932d6a74ee9d9e7574ccfb54795377f47a466b",
+          "sha256:8fc66398c41ab9431b82c93031c9e93a0972e43a3fa6bbbf41a54a43c039cd37",
+          "sha256:4fd619fe12d0de6432819dd5ba771d6e5425ef8d3f807acb0388b59233b400ec"
         ],
         "files": {
           "etc/debian_version": "dba3470eb84e6f4891a6ce11d6eb010af7ab6ee30544e8ccd1ad9fe5f1ff7ee3",
@@ -2511,7 +2511,7 @@
           "usr/bin/buildkitd": "034fa371d4039c01357107e52e5d5188657d2f5af055c815a4b516b4194e80be",
           "usr/bin/buildctl": "55a2f81c249cb15ba3dc4e9fb06fb6115d1415a41e6b1228841bf6c4bbee2564",
           "usr/bin/buildkit-runc": "8545b101c85fc47e683b27a0fb25bb3ecfbb65091ff7c667dfdfc497834a0c5b",
-          "usr/bin/oci-cgroup-reader": "73c03482c356a869c6dfb5f682a148ac3c90c16bf3678c6b0c2fd8a64b2ea22a",
+          "usr/bin/oci-cgroup-reader": "629aa3095f9535f1c937236a781679a7cdcd4994ee33a844581e540bc1fe27ac",
           "usr/share/licenses/oci-tools/buildkit/UPSTREAM-LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "usr/share/licenses/oci-tools/buildkit/notices/0/LICENSE.txt": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
           "usr/share/licenses/oci-tools/buildkit/notices/1/LICENSE.txt": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
@@ -2865,24 +2865,24 @@
       },
       "docker": {
         "archive_bytes": 133184512,
-        "archive_sha256": "b6d92883874e58dcd6bf42e54fdd9f1a6a0976de96c25c8ae4c47f388ba4d116"
+        "archive_sha256": "b267a08f6919087410bb35475d362949c6636556d9b0e0c578085ae1f1b901d4"
       },
       "evidence_members": {
-        "oci-builder-arm64/evidence/acceptance.json": "e850ab3a0f01e11557612a39c22e82a21ea8264b17ffca303f822fa412e9458e",
-        "oci-builder-arm64/evidence/cgroup.jsonl": "4a3d825b04b86817d7773dde8a244d1fad07497ffffc2359a83b364ad88a2752",
-        "oci-builder-arm64/evidence/commands.log": "deebaedc74e16b357403262b8ec00f838fa128a388fa4ae66eeddb06d2089e5c",
-        "oci-builder-arm64/evidence/disk.jsonl": "175a951530c0a458c190be4903eefc902b3c0bb911c4fdd8c2d241c67cd27b56",
-        "oci-builder-arm64/evidence/image-trivy.json": "8b18d0153ea3289faec8b3b74bd717908ebeec6e120397441426ea92c2f9ca99",
-        "oci-builder-inputs/acceptance.json": "51248f8f50f0d8fc791ae6cfee96f2ba6abaca70521b8167f292c11a6c3a40f6",
+        "oci-builder-arm64/evidence/acceptance.json": "e63efb1cef9a32fc662d82c676d1ba335c73f695e9f0d742dac93a0c6fc5d016",
+        "oci-builder-arm64/evidence/cgroup.jsonl": "7f9e261350034b9ededf25be5a270de243971e39208b820067f9351c43e11ba2",
+        "oci-builder-arm64/evidence/commands.log": "d52acb89d16779f83a46daf619ae7f7289e2119cbda51f32c83d112ea175c51e",
+        "oci-builder-arm64/evidence/disk.jsonl": "895ad6318c36220364d7971fe7484b35a339f6bd253124aec48b9e67433cb0e4",
+        "oci-builder-arm64/evidence/image-trivy.json": "e4736bc0306071d1fc069ea1413160e5632623db9a0a72e4d2edb8e1c10f034a",
+        "oci-builder-inputs/acceptance.json": "a75f23a4af6c5b5fc01a60c235893195d7a4c122a131474684aedbb183d11c96",
         "oci-builder-inputs/docker-buildx-assessment.json": "0af7cc819fac5dea6a0e1cb0b9ec18524ff205243e9cd41cba737915ae0b5ec7",
         "oci-builder-inputs/docker-buildx-govulncheck.jsonl": "d5ea8e4ab0e34efaff89a1656246cdd54d6bf866c071f0da51bff205e7dc7b38",
         "oci-builder-inputs/helper-build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "oci-builder-inputs/helper-tests.log": "ba9672fed6ccfddd1a8c2acd08d77c5f098b549fe7f7714a6161b09e66022b1c",
-        "oci-builder-inputs/helper.json": "b3cd910fcb183b333aa47039d3449d7e9375c5699be0e80cb64836dda577dfc1",
+        "oci-builder-inputs/helper-tests.log": "327c6514693a16bd56e24a164d3a40811754f65d4b179b494d11bb3c9997e404",
+        "oci-builder-inputs/helper.json": "226f9fe895279b96dd5c18f50e2002acddd89114a3a4237363fc9ad25540725a",
         "oci-builder-inputs/oci-cgroup-reader-assessment.json": "c61aad3bd2e5d41881b0ae2573245d06ec0f14bfb70ff9889f2fd646550d29b4",
         "oci-builder-inputs/oci-cgroup-reader-govulncheck.jsonl": "0d39492eec40ccd3fef4c3fcd3d311868b22007aca363a76868eafd6220c3ffb",
-        "oci-builder-inputs/tools-trivy.json": "6953fa12ec5e7ba87b470277b11f1db739ae28c5c88d20883e7e194d0308e567",
-        "oci-builder-inputs/tools-trivy.log": "4f26ea0caa518954dd074d2c220e7dfa7dc3a9d5e650a27fb56c2000fa6b9f6e"
+        "oci-builder-inputs/tools-trivy.json": "a7d899334517911d3472815ff47e0e2618ba8a0621ac89fbe5f0d82e6054a643",
+        "oci-builder-inputs/tools-trivy.log": "cd67f1eb6982f9131b805913dc1e41e6fc3101f1e46634a731f3d6a39189175d"
       },
       "runc_packages": [
         [

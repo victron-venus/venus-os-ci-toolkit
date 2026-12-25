@@ -4,15 +4,15 @@
 from one successful source/runtime workflow. It neither compiles nor executes
 the candidates and does not publish a release, build an image or deploy anything.
 The checked-in `promotion.json` binds the fresh artifacts from
-[run 49940768691](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/49940768691),
-source `43718659f2c5873e9988763f968309051bcc26b3`. Both native source/security
+[run 51681376118](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/51681376118),
+source `e9bc786ab37b8347e4363b0c2f283707b2bf0538`. Both native source/security
 and actual runtime jobs passed on AMD64 and ARM64. Independent audits of the
 original evidence archives verified the production package graphs, raw scanner
 reports, installed inputs, seccomp/device restrictions and BuildKit confinement.
 Staging and the existing reviewed image recipe are enabled for these exact
 artifacts. Their actual outputs still need separate acceptance; this does not
 approve publication or deployment. The earlier v0.34.1 artifacts and the
-`25d4f9fb` lock are not reused.
+`43718659` lock are not reused.
 
 ## Current source refresh
 
@@ -209,8 +209,8 @@ and its first full-source scan, run `41770467501`.
 
 ## Preserve accepted builder images through the existing release adapter
 
-The accepted builder lock names run `49947099214`, attempt 1, image source
-`c80c3c7e191ad0d32c605ebb7968b5315e9c0974`; its transport is `actions` mode
+The accepted builder lock names run `51818625730`, attempt 1, image source
+`2da4c763016b771d0912ee8e2ada3acbbf8313d1`; its transport is `actions` mode
 while those artifacts are retained, so the release adapter described below is
 how the same bytes become durable, and re-staging it is a separate reviewed
 step. The published package described in this section preserves the earlier
