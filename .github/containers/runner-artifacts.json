@@ -287,10 +287,10 @@
  },
  "tools": {
   "buildkit": {
-   "image": "sha256:8aa0e8e91375abd68ff3748baf3050e297909382561a1a9ce0c239d8e4fcce0e",
+   "image": "sha256:af052aea5c1c3372ff7bdbf655c69775a2f010d4d02495d34a010d02dc744cb9",
    "kind": "accepted-artifact",
-   "lock_sha256": "9f6e6590cc45926dad448840caaa790250f601964781fe65e4ded37232e7d5bd",
-   "transport_sha256": "2c3771a9dad0ab248a5c7347427b47836a2b63902ceafed37db7e6fa3228e42b"
+   "lock_sha256": "680f88081828574102fde1d407e8ad302da5a409fa26b410055c40a4e6f869b5",
+   "transport_sha256": "4e95a227401e6fd42e61295e860557140dae794dd4488fe2af68f88c783f59c2"
   },
   "trivy": {
    "image": "ghcr.io/aquasecurity/trivy@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
