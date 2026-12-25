@@ -95,6 +95,21 @@ class RetainedBuilderTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             accepted.read_transport()
 
+    def test_rewritten_tag_commit_is_accepted_only_at_the_same_tree(self):
+        rewritten = 'd' * 40
+        self.responses[('git/ref/tags/v0.1.12', False)] = fixtures.json_bytes(
+            {'object': {'type': 'commit', 'sha': rewritten}})
+        self.responses[('git/commits/' + self.config['source'], False)] = fixtures.json_bytes(
+            {'sha': self.config['source'], 'tree': {'sha': 'e' * 40}})
+        self.responses[('git/commits/' + rewritten, False)] = fixtures.json_bytes(
+            {'sha': rewritten, 'tree': {'sha': 'e' * 40}})
+        self.assertEqual(self.acquire(name='rewritten')['config'],
+                         self.lock['architectures']['amd64']['config'])
+        self.responses[('git/commits/' + rewritten, False)] = fixtures.json_bytes(
+            {'sha': rewritten, 'tree': {'sha': 'f' * 40}})
+        with self.assertRaisesRegex(ValueError, 'source commit'):
+            self.acquire(name='rewritten-different-tree')
+
     def test_wrong_asset_id_name_hash_and_size_rejected(self):
         for field, value in [('id', 123), ('name', 'other.oci.tar'), ('digest', 'sha256:' + '0'*64), ('size', 1)]:
             with self.subTest(field=field):

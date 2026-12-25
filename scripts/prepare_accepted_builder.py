@@ -97,7 +97,7 @@ def validate_artifact(lock, expected, actual):
 def stream_api(path, output, maximum, check, *, media=False):
     """Bound both time and bytes; never buffer an image or expose auth in argv."""
     allowed = (r'actions/(runs|artifacts)/\d+(?:/zip)?|releases/(?:assets/)?\d+|'
-               r'git/ref/tags/v\d+\.\d+\.\d+')
+               r'git/ref/tags/v\d+\.\d+\.\d+|git/commits/[0-9a-f]{40}')
     require(re.fullmatch(allowed, path, flags=re.ASCII), 'Unexpected API path')
     require(not media or re.fullmatch(r'releases/assets/\d+', path, flags=re.ASCII),
             'Binary media is only allowed for a pinned release asset')
@@ -265,15 +265,27 @@ def validate_release_transport(transport, lock):
     require(len(ids) == len(set(ids)), 'Release asset IDs must be unique')
 
 
+def commit_tree(sha, check):
+    require(re.fullmatch(r'[0-9a-f]{40}', sha), 'Exact commit identity required')
+    commit = api('git/commits/' + sha, check)
+    tree = (commit.get('tree') or {}).get('sha')
+    require(commit.get('sha') == sha and re.fullmatch(r'[0-9a-f]{40}', tree or ''),
+            'Commit tree identity required')
+    return tree
+
+
 def release_metadata(transport, check):
     release = api(f"releases/{transport['release_id']}", check)
     require(release.get('id') == transport['release_id'] and release.get('tag_name') == transport['tag'] and
             release.get('draft') is False and release.get('prerelease') is False and release.get('published_at'),
             'Pinned published stable release differs')
     ref = api('git/ref/tags/' + transport['tag'], check)
-    require(ref.get('object') == {'type': 'commit', 'sha': transport['source'],
-            'url': f"https://api.github.com/repos/{REPOSITORY}/git/commits/{transport['source']}"},
+    target = ref.get('object') or {}
+    require(target.get('type') == 'commit' and re.fullmatch(r'[0-9a-f]{40}', target.get('sha', '')),
             'Stable tag does not identify the pinned source commit')
+    if target['sha'] != transport['source']:
+        require(commit_tree(target['sha'], check) == commit_tree(transport['source'], check),
+                'Stable tag does not identify the pinned source commit')
     assets = release.get('assets', [])
     require(0 < len(assets) <= 100 and len({a['id'] for a in assets}) == len(assets),
             'Ambiguous release asset ownership')

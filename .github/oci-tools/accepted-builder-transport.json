@@ -1,28 +1,56 @@
 {
   "schema": 1,
-  "kind": "actions",
+  "kind": "release",
   "repository": "victron-venus/venus-os-ci-toolkit",
-  "qualification_run": 49947099214,
-  "source": "c80c3c7e191ad0d32c605ebb7968b5315e9c0974",
+  "release_id": 495291799,
+  "tag": "v0.1.20",
+  "source": "f99e366be19a53e4a8a3d02192a8db34fc50572c",
+  "provenance": {
+    "id": 930710029,
+    "name": "accepted-builder-provenance.json",
+    "size": 7336,
+    "digest": "sha256:892ba5a6b47d2bac236a9fda9aa837846a0dc9eade111610390cf54a65bc5849"
+  },
   "architectures": {
     "amd64": {
-      "image": 17067762432,
-      "evidence": 17067749250
+      "oci": {
+        "id": 930712452,
+        "name": "oci-builder-linux-amd64.oci.tar",
+        "size": 140173824,
+        "digest": "sha256:759c709a8411a7e84bc9099ca80f5406a909fed0830d86984442f24ab4a2fe3d"
+      },
+      "docker": {
+        "id": 930710273,
+        "name": "oci-builder-linux-amd64.docker.tar",
+        "size": 142729216,
+        "digest": "sha256:459969b55431b65de9293e7e0d393810c99d57051dc1ac6586de76c2e2fcefb6"
+      },
+      "evidence": {
+        "id": 930712348,
+        "name": "oci-builder-linux-amd64.evidence.zip",
+        "size": 260768,
+        "digest": "sha256:0bc60b5dd9438ff3c2f1c5b954cd7d48ff1d09bd614ede8cd3ee89555e4b631d"
+      }
     },
     "arm64": {
-      "image": 17068246124,
-      "evidence": 17066469348
+      "oci": {
+        "id": 930713833,
+        "name": "oci-builder-linux-arm64.oci.tar",
+        "size": 130629120,
+        "digest": "sha256:9070dd1c9ae339632313131d794bcbc4c168319eae9fcbe158e8399e780ac2d5"
+      },
+      "docker": {
+        "id": 930713118,
+        "name": "oci-builder-linux-arm64.docker.tar",
+        "size": 133184512,
+        "digest": "sha256:b6d92883874e58dcd6bf42e54fdd9f1a6a0976de96c25c8ae4c47f388ba4d116"
+      },
+      "evidence": {
+        "id": 930713722,
+        "name": "oci-builder-linux-arm64.evidence.zip",
+        "size": 260516,
+        "digest": "sha256:555156b54a6cbf6c4ffcd7f194ea70c851e5801ee07530c64e00c7c599832091"
+      }
     }
-  },
-  "expires_at": {
-    "amd64": {
-      "image": "2026-12-24T01:10:44Z",
-      "evidence": "2026-12-31T01:10:43Z"
-    },
-    "arm64": {
-      "image": "2026-12-24T01:08:48Z",
-      "evidence": "2026-12-31T01:08:47Z"
-    }
-  },
-  "note": "Actions acquisition only while these artifacts are retained; a durable release transport is a separate reviewed step."
+  }
 }
