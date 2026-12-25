@@ -16,9 +16,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests/fixtures/codecov-v7.1.1/codecov.sh"
-ACTION = "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5"
-WRAPPER_SHA256 = "1603474143632611c1913295378b412ed9a8deceabcd8bbd4ccd71ce7ac77790"
+FIXTURE = ROOT / "tests/fixtures/codecov-v7.2.0/codecov.sh"
+ACTION = "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32"
+WRAPPER_SHA256 = "b437a5eb6afc85295a8932bd12b6b9b2e0f0a9b8fe5d294e8e8528a88cf25387"
 
 
 class CoverageIntegrityTests(unittest.TestCase):
