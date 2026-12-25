@@ -188,7 +188,9 @@ class BrowserCompatibilityTests(unittest.TestCase):
         coverage = self.output("coverage")
         env = self.reserve_env() | {"CHANGE_RESULT": "success", "CHANGE_RUN": "true",
             "CHANGE_REASON": "forced", "PLAN_RESULT": "success", "BROWSER_RESULT": "success",
-            "BROWSER_COVERAGE": json.dumps(coverage), "GITHUB_STEP_SUMMARY": str(self.root / "summary")}
+            "BROWSER_COVERAGE": json.dumps(coverage), "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
+            "GITHUB_REPOSITORY": "fixture/repo", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_API_URL": "http://127.0.0.1:9", "GH_TOKEN": "fixture-token"}
         for state in ("failure", "skipped", "cancelled", ""):
             for name in ("CHANGE_RESULT", "PLAN_RESULT", "BROWSER_RESULT"):
                 with self.subTest(name=name, state=state):

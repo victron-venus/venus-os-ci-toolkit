@@ -4,6 +4,8 @@
 
 ### Changed
 
+- browser gate: a leg no runner was placed on is unevaluated, not a failed browser check (#1011)
+- release: a signing build still runs when the proof stands the quality gate down (#1011)
 - docs: repoint current examples to rewritten commits (#1004)
 - ci: render the toolkit pin at 20b6abe6 (#1003)
 - ci: render the toolkit pin at 20b6abe6 (#1002)
