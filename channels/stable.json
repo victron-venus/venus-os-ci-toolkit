@@ -1,8 +1,7 @@
 {
   "channel": "stable",
-  "version": "0.1.20",
-  "released_at": "2026-12-12T19:29:02Z",
-  "promote_run": "pending: first stable promotion of the entry point",
-  "notes": "First stable channel for the stable entry point; main carries entry.yml and 0.1.20."
+  "version": "0.1.21",
+  "released_at": "2026-12-25T00:59:17Z",
+  "promote_run": "pending: promotion of the 0.1.21 cycle",
+  "notes": "Stable channel for the stable entry point; main carries entry.yml and the 0.1.21 cycle opened after v0.1.20. Promotes the durable accepted-builder release transport fix (#1008) so the Release push at 85bda91d is green."
 }
-

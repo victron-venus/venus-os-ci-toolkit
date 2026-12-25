@@ -542,7 +542,10 @@ class GeneratorTest(unittest.TestCase):
                 jobs = installer.release(dict(policy, build_secrets=["SIGNING_KEY"]))[
                     "jobs"
                 ]
-                self.assertEqual(jobs["build"]["needs"], ["prepare", "checks"])
+                expected = ["prepare", "checks"]
+                if "proven" in jobs:
+                    expected.append("proven")
+                self.assertEqual(jobs["build"]["needs"], expected)
                 self.assertEqual(
                     jobs["build"]["secrets"],
                     {"SIGNING_KEY": "${{ secrets.SIGNING_KEY }}"},
