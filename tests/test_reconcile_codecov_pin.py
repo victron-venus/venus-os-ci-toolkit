@@ -118,6 +118,23 @@ class ReconcileCodecovPinTests(unittest.TestCase):
         self.assertEqual((self.root / "tests/test_coverage_integrity.py").read_text(), before)
         self.assertFalse((self.root / "tests/fixtures/codecov-v9.9.9").exists())
 
+    def test_lowercase_hex_digest_matches_pin_and_derivative_patterns(self):
+        digest = "84b928902c8a96b3233d9019a0c1384c2a593d32"
+        self.assertIsNotNone(reconcile.DIGEST_PATTERN.fullmatch(digest))
+        pins = json.loads((self.root / ".github/action-pins.json").read_text())
+        for pin in pins:
+            if pin["packageName"] == "codecov/codecov-action":
+                pin["digest"] = digest
+        (self.root / ".github/action-pins.json").write_text(json.dumps(pins, indent=2))
+        changed = reconcile.reconcile(self.root, fetch=self.fetch)
+        self.assertIn("tests/test_coverage_integrity.py", changed)
+        workflow = (self.root / ".github/workflows/coverage-upload.yml").read_text()
+        self.assertIn("codecov/codecov-action@" + digest, workflow)
+        integrity = (self.root / "tests/test_coverage_integrity.py").read_text()
+        self.assertIn('ACTION = "codecov/codecov-action@' + digest + '"', integrity)
+        sonar = (self.root / ".sonarcloud.properties").read_text()
+        self.assertIn("codecov/codecov-action@" + digest, sonar)
+
     def test_unsafe_manifest_reference_is_refused(self):
         pins = json.loads((self.root / ".github/action-pins.json").read_text())
         for pin in pins:

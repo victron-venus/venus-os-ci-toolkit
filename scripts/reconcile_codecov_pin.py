@@ -29,10 +29,10 @@ README_NAME = "README.md"
 WRAPPER_SUFFIX = "/" + WRAPPER_NAME
 LICENSE_SUFFIX = "/" + LICENSE_NAME
 README_SUFFIX = "/" + README_NAME
-VERSION_PATTERN = re.compile(r"^v\d[\dA-Za-z.+_-]*$")
-DIGEST_PATTERN = re.compile(r"^[\da-f]{40}$")
+VERSION_PATTERN = re.compile(r"^v\d[A-Za-z\d.+_-]*$")
+DIGEST_PATTERN = re.compile(r"^[a-f\d]{40}$")
 BRANCH_PATTERN = re.compile(r"^[A-Za-z\d][A-Za-z\d._/-]*$")
-FIXTURE_DIR_PATTERN = re.compile(r"codecov-v\d[\dA-Za-z.+_-]*")
+FIXTURE_DIR_PATTERN = re.compile(r"codecov-v\d[A-Za-z\d.+_-]*")
 MAX_BYTES = 16 * 1024 * 1024
 SIGNING_KEY_NAME = "reconcile-signing-key"
 README_TEMPLATE = """# Pinned Codecov integrity regression fixture
@@ -132,13 +132,13 @@ def integrity_update(
     )
     integrity = replace_required(
         integrity,
-        r'ACTION = "codecov/codecov-action@[\da-f]{40}"',
+        r'ACTION = "codecov/codecov-action@[a-f\d]{40}"',
         'ACTION = "' + PACKAGE + "@" + digest + '"',
         integrity_path,
     )
     integrity = replace_required(
         integrity,
-        r'WRAPPER_SHA256 = "[\da-f]{64}"',
+        r'WRAPPER_SHA256 = "[a-f\d]{64}"',
         'WRAPPER_SHA256 = "' + wrapper_hash + '"',
         integrity_path,
     )
@@ -162,19 +162,19 @@ def sonar_updates(
     )
     sonar = replace_required(
         sonar,
-        r"codecov/codecov-action@[\da-f]{40}",
+        r"codecov/codecov-action@[a-f\d]{40}",
         PACKAGE + "@" + digest,
         sonar_path,
     )
     sonar = replace_required(
         sonar,
-        r"\(v\d[\dA-Za-z.+_-]*\), the action our workflows pin",
+        r"\(v\d[A-Za-z\d.+_-]*\), the action our workflows pin",
         "(" + version + "), the action our workflows pin",
         sonar_path,
     )
     sonar = replace_required(
         sonar,
-        r"SHA256 \([\da-f]{64}\)",
+        r"SHA256 \([a-f\d]{64}\)",
         "SHA256 (" + wrapper_hash + ")",
         sonar_path,
     )
