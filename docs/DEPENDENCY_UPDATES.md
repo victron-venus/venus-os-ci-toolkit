@@ -19,6 +19,30 @@ workflows that disagree with it. Regeneration preserves version comments, so
 Renovate can continue resolving pinned actions. The SHA remains the executable
 reference; the comment identifies the upstream release or branch to track.
 
+### Reconciling the Codecov pin before and after merge
+
+`scripts/reconcile_codecov_pin.py` reads `.github/action-pins.json`, re-renders
+`coverage-upload.yml`, updates the vendored `tests/fixtures/codecov-*` wrapper,
+its SHA256 and the references in `source-files.json`,
+`tests/test_coverage_integrity.py` and `.sonarcloud.properties`. Run it by hand
+on a branch with `python3 scripts/reconcile_codecov_pin.py --root <checkout>`, or
+with `--check` to report drift only.
+
+`.github/workflows/renovate-ci-reconcile.yml` runs the script and pushes the
+result to `renovate/ci-workflows`. Only pull requests authored by the
+`californiantiramisu` automation account can trigger that push, and manual
+dispatches are restricted to the same account. The workflow trigger is
+`pull_request_target` so it runs trusted scripts from the default branch and
+treats the pull request branch as data. **Post-merge limitation:** GitHub reads a
+`pull_request_target` workflow definition from the repository's default branch,
+not from the pull request head, so a pull request that adds or changes this
+workflow cannot run it before that change merges to `main`. A pull request that
+introduces the workflow therefore needs a manual reconciliation run before
+merge; after the workflow is present on `main`, later `renovate/ci-workflows`
+pull requests reconcile automatically. The workflow deliberately has no
+`pull_request` or `push` trigger that would execute pull request head code with
+the push token before merge.
+
 The same update group includes `.release-policy.json` toolkit digests and the
 `with.toolkit-ref` input of jobs that call this toolkit. The runtime input manager
 parses YAML structurally: it updates literal 40-character digests only for actual

@@ -2,6 +2,13 @@
 # manifest and vendored integrity fixture agree. This pass runs from the trusted
 # default branch, treats the pull-request branch as data, and commits only the
 # derivatives of `.github/action-pins.json` back to `renovate/ci-workflows`.
+#
+# Post-merge limitation: `pull_request_target` reads this workflow definition from
+# the repository's default branch, not from the pull-request head. A pull request
+# that adds or changes this workflow cannot run it before that change merges to
+# `main`. Run `scripts/reconcile_codecov_pin.py` by hand for such a branch, or wait
+# until this workflow is on the default branch. The push runs only for PRs authored
+# by the `californiantiramisu` automation account, or a manual dispatch by it.
 name: Renovate CI pin reconcile
 
 on:
@@ -20,8 +27,11 @@ jobs:
   reconcile:
     name: Reconcile Codecov pin and fixture
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.head.ref == 'renovate/ci-workflows' &&
+      (github.event_name == 'workflow_dispatch' &&
+       github.actor == 'californiantiramisu') ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.user.login == 'californiantiramisu' &&
+       github.event.pull_request.head.ref == 'renovate/ci-workflows' &&
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
