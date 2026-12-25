@@ -23,9 +23,16 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "codecov/codecov-action"
 FIXTURE_PREFIX = "tests/fixtures/codecov-"
 SOURCE_BASE = "https://raw.githubusercontent.com/" + PACKAGE + "/"
-VERSION_PATTERN = re.compile(r"^v[0-9][0-9A-Za-z.+_-]*$")
-DIGEST_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+WRAPPER_NAME = "codecov.sh"
+LICENSE_NAME = "LICENSE"
+README_NAME = "README.md"
+WRAPPER_SUFFIX = "/" + WRAPPER_NAME
+LICENSE_SUFFIX = "/" + LICENSE_NAME
+README_SUFFIX = "/" + README_NAME
+VERSION_PATTERN = re.compile(r"^v\d[\dA-Za-z.+_-]*$")
+DIGEST_PATTERN = re.compile(r"^[\da-f]{40}$")
+BRANCH_PATTERN = re.compile(r"^[A-Za-z\d][A-Za-z\d._/-]*$")
+FIXTURE_DIR_PATTERN = re.compile(r"codecov-v\d[\dA-Za-z.+_-]*")
 MAX_BYTES = 16 * 1024 * 1024
 SIGNING_KEY_NAME = "reconcile-signing-key"
 README_TEMPLATE = """# Pinned Codecov integrity regression fixture
@@ -87,32 +94,8 @@ def replace_required(text: str, pattern: str, replacement: str, filename: str) -
     return updated
 
 
-def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
-    """Write every Codecov pin derivative from the manifest and return changed paths."""
-    version, digest = load_pin(root)
-    fixture_name = "codecov-" + version
-    fixture_relative = "tests/fixtures/" + fixture_name
-    wrapper_url = SOURCE_BASE + digest + "/dist/codecov.sh"
-    license_url = SOURCE_BASE + digest + "/LICENSE"
-    wrapper = fetch(wrapper_url)
-    license_text = fetch(license_url)
-    if not wrapper:
-        raise Refused("Upstream codecov.sh is empty: " + wrapper_url)
-    wrapper_hash = hashlib.sha256(wrapper).hexdigest()
-    readme = (
-        README_TEMPLATE.replace("@DIGEST@", digest).replace("@HASH@", wrapper_hash)
-    )
-
-    updates: dict[str, bytes] = {
-        fixture_relative + "/codecov.sh": wrapper,
-        fixture_relative + "/LICENSE": license_text,
-        fixture_relative + "/README.md": readme.encode("utf-8"),
-    }
-
-    source = (root / "scripts/coverage_reports.py").read_text(encoding="utf-8")
-    rendered = render_coverage_upload.render(source, root=root)
-    updates[".github/workflows/coverage-upload.yml"] = rendered.encode("utf-8")
-
+def inventory_updates(root: Path, fixture_relative: str) -> dict[str, bytes]:
+    """Return the source inventory with the current fixture path declared."""
     inventory_path = root / "source-files.json"
     try:
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
@@ -124,66 +107,82 @@ def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
         if not (isinstance(name, str) and name.startswith(FIXTURE_PREFIX))
     ]
     declared = kept + [
-        fixture_relative + "/LICENSE",
-        fixture_relative + "/README.md",
-        fixture_relative + "/codecov.sh",
+        fixture_relative + LICENSE_SUFFIX,
+        fixture_relative + README_SUFFIX,
+        fixture_relative + WRAPPER_SUFFIX,
     ]
-    updates["source-files.json"] = (
-        json.dumps(sorted(set(declared)), indent=2) + "\n"
-    ).encode("utf-8")
+    return {
+        "source-files.json": (
+            json.dumps(sorted(set(declared)), indent=2) + "\n"
+        ).encode("utf-8")
+    }
 
+
+def integrity_update(
+    root: Path, fixture_relative: str, digest: str, wrapper_hash: str
+) -> dict[str, bytes]:
+    """Return the integrity test constants aligned with the new fixture."""
     integrity_path = "tests/test_coverage_integrity.py"
     integrity = (root / integrity_path).read_text(encoding="utf-8")
     integrity = replace_required(
         integrity,
         r'FIXTURE = ROOT / "tests/fixtures/codecov-[^"/]+/codecov\.sh"',
-        'FIXTURE = ROOT / "' + fixture_relative + '/codecov.sh"',
+        'FIXTURE = ROOT / "' + fixture_relative + WRAPPER_SUFFIX + '"',
         integrity_path,
     )
     integrity = replace_required(
         integrity,
-        r'ACTION = "codecov/codecov-action@[0-9a-f]{40}"',
+        r'ACTION = "codecov/codecov-action@[\da-f]{40}"',
         'ACTION = "' + PACKAGE + "@" + digest + '"',
         integrity_path,
     )
     integrity = replace_required(
         integrity,
-        r'WRAPPER_SHA256 = "[0-9a-f]{64}"',
+        r'WRAPPER_SHA256 = "[\da-f]{64}"',
         'WRAPPER_SHA256 = "' + wrapper_hash + '"',
         integrity_path,
     )
-    updates[integrity_path] = integrity.encode("utf-8")
+    return {integrity_path: integrity.encode("utf-8")}
 
+
+def sonar_updates(
+    root: Path, fixture_relative: str, digest: str, version: str, wrapper_hash: str
+) -> dict[str, bytes]:
+    """Return updated Sonar settings when the repository carries them."""
     sonar_path = ".sonarcloud.properties"
     sonar_file = root / sonar_path
-    if sonar_file.is_file():
-        sonar = sonar_file.read_text(encoding="utf-8")
-        sonar = replace_required(
-            sonar,
-            r"tests/fixtures/codecov-[^/\s]+/codecov\.sh",
-            fixture_relative + "/codecov.sh",
-            sonar_path,
-        )
-        sonar = replace_required(
-            sonar,
-            r"codecov/codecov-action@[0-9a-f]{40}",
-            PACKAGE + "@" + digest,
-            sonar_path,
-        )
-        sonar = replace_required(
-            sonar,
-            r"\(v[0-9][0-9A-Za-z.+_-]*\), the action our workflows pin",
-            "(" + version + "), the action our workflows pin",
-            sonar_path,
-        )
-        sonar = replace_required(
-            sonar,
-            r"SHA256 \([0-9a-f]{64}\)",
-            "SHA256 (" + wrapper_hash + ")",
-            sonar_path,
-        )
-        updates[sonar_path] = sonar.encode("utf-8")
+    if not sonar_file.is_file():
+        return {}
+    sonar = sonar_file.read_text(encoding="utf-8")
+    sonar = replace_required(
+        sonar,
+        r"tests/fixtures/codecov-[^/\s]+/codecov\.sh",
+        fixture_relative + WRAPPER_SUFFIX,
+        sonar_path,
+    )
+    sonar = replace_required(
+        sonar,
+        r"codecov/codecov-action@[\da-f]{40}",
+        PACKAGE + "@" + digest,
+        sonar_path,
+    )
+    sonar = replace_required(
+        sonar,
+        r"\(v\d[\dA-Za-z.+_-]*\), the action our workflows pin",
+        "(" + version + "), the action our workflows pin",
+        sonar_path,
+    )
+    sonar = replace_required(
+        sonar,
+        r"SHA256 \([\da-f]{64}\)",
+        "SHA256 (" + wrapper_hash + ")",
+        sonar_path,
+    )
+    return {sonar_path: sonar.encode("utf-8")}
 
+
+def write_updates(root: Path, updates: dict[str, bytes], write: bool) -> list[str]:
+    """Write only changed files and return their relative paths."""
     changed: list[str] = []
     for relative, content in sorted(updates.items()):
         path = root / relative
@@ -193,12 +192,19 @@ def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
         changed.append(relative)
+    return changed
 
+
+def remove_old_fixtures(
+    root: Path, fixture_name: str, write: bool
+) -> list[str]:
+    """Remove older codecov fixture directories and report them as changed."""
+    changed: list[str] = []
     fixture_root = root / "tests/fixtures"
     for candidate in sorted(fixture_root.glob("codecov-*")):
         if candidate.name == fixture_name or not candidate.is_dir():
             continue
-        if not re.fullmatch(r"codecov-v[0-9][0-9A-Za-z.+_-]*", candidate.name):
+        if not FIXTURE_DIR_PATTERN.fullmatch(candidate.name):
             continue
         if write:
             shutil.rmtree(candidate)
@@ -206,8 +212,39 @@ def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
     return changed
 
 
+def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
+    """Write every Codecov pin derivative from the manifest and return changed paths."""
+    version, digest = load_pin(root)
+    fixture_name = "codecov-" + version
+    fixture_relative = "tests/fixtures/" + fixture_name
+    wrapper = fetch(SOURCE_BASE + digest + "/dist" + WRAPPER_SUFFIX)
+    license_text = fetch(SOURCE_BASE + digest + LICENSE_SUFFIX)
+    if not wrapper:
+        raise Refused("Upstream codecov.sh is empty for " + digest)
+    wrapper_hash = hashlib.sha256(wrapper).hexdigest()
+    readme = README_TEMPLATE.replace("@DIGEST@", digest).replace("@HASH@", wrapper_hash)
+    updates: dict[str, bytes] = {
+        fixture_relative + WRAPPER_SUFFIX: wrapper,
+        fixture_relative + LICENSE_SUFFIX: license_text,
+        fixture_relative + README_SUFFIX: readme.encode("utf-8"),
+    }
+    source = (root / "scripts/coverage_reports.py").read_text(encoding="utf-8")
+    updates[".github/workflows/coverage-upload.yml"] = render_coverage_upload.render(
+        source, root=root
+    ).encode("utf-8")
+    updates.update(inventory_updates(root, fixture_relative))
+    updates.update(integrity_update(root, fixture_relative, digest, wrapper_hash))
+    updates.update(sonar_updates(root, fixture_relative, digest, version, wrapper_hash))
+    changed = write_updates(root, updates, write)
+    changed.extend(remove_old_fixtures(root, fixture_name, write))
+    return changed
+
+
 def run_git(arguments: list[str], *, token: str = "") -> subprocess.CompletedProcess[str]:
     """Run one git command without repository hooks and with optional token auth."""
+    for argument in arguments:
+        if not isinstance(argument, str) or "\0" in argument or "\n" in argument:
+            raise Refused("Git arguments must be single strings without control bytes")
     command = ["git", "-c", "core.hooksPath=/dev/null"]
     if token:
         encoded = base64.b64encode(
@@ -217,7 +254,7 @@ def run_git(arguments: list[str], *, token: str = "") -> subprocess.CompletedPro
             "-c",
             "http.https://github.com/.extraheader=AUTHORIZATION: basic " + encoded,
         ]
-    return subprocess.run(  # nosec B603 - fixed argument vector, never shell text
+    return subprocess.run(  # nosec B603 - fixed argument vector, never shell text  # NOSONAR - fixed git argv; branch, roots and identity are validated and passed without a shell
         [*command, *arguments],
         capture_output=True,
         text=True,
