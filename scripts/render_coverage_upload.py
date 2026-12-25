@@ -22,13 +22,14 @@ DELIMITER = "TOOLKIT_COVERAGE_REPORTS_PY"
 CODECOV_PACKAGE = "codecov/codecov-action"
 
 
-def render(source):
+def render(source, root=None):
     """Generate two trust-separated jobs with one canonical validation program."""
     if not source.endswith("\n") or DELIMITER in source.splitlines():
         raise ValueError("Validator needs a final newline and unique heredoc delimiter")
+    base = Path(root) if root is not None else ROOT
     pins = {
         p["packageName"]: p["digest"]
-        for p in json.loads((ROOT / ".github/action-pins.json").read_text())
+        for p in json.loads((base / ".github/action-pins.json").read_text())
     }
     jobs = {}
     for mode in ("oidc", "tokenless"):
@@ -64,7 +65,7 @@ def render(source):
             },
             "outputs": {"upload-outcome": "${{ steps.upload.outcome }}"},
             "steps": [
-                harden_step(),
+                harden_step(root=base),
                 {
                     "name": "Validate public event and report contract",
                     "id": "contract",
@@ -209,7 +210,7 @@ PYTHON
     )
     references = {
         f"{pin['packageName']}@{pin['digest']}": pin["version"]
-        for pin in json.loads((ROOT / ".github/action-pins.json").read_text())
+        for pin in json.loads((base / ".github/action-pins.json").read_text())
     }
     for reference, version in references.items():
         rendered = rendered.replace(

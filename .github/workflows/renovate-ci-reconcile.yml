@@ -1,0 +1,87 @@
+# Renovate may update a pinned action in a workflow it owns before the generator
+# manifest and vendored integrity fixture agree. This pass runs from the trusted
+# default branch, treats the pull-request branch as data, and commits only the
+# derivatives of `.github/action-pins.json` back to `renovate/ci-workflows`.
+name: Renovate CI pin reconcile
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-ci-reconcile-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Reconcile Codecov pin and fixture
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.ref == 'renovate/ci-workflows' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_PIN_AUTOMATION || vars.CI_RUNNER_AUTOMATION_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 15
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Checkout bot branch as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/renovate/ci-workflows' || github.event.pull_request.head.sha }}
+          path: workspace
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the renderer's locked YAML dependencies
+        run: >-
+          python3 -m pip install --require-hashes --only-binary=:all:
+          -r trusted/.github/requirements-generator.txt
+
+      - name: Write the signing key this pass commits with
+        env:
+          RENOVATE_SIGNING_KEY: ${{ secrets.RENOVATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          key = os.environ.get('RENOVATE_SIGNING_KEY', '').strip()
+          if not key:
+              raise SystemExit('::error title=No signing key::RENOVATE_SIGNING_KEY is unset,'
+                               ' so a reconciled commit would be unmergeable')
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'reconcile-signing-key'
+          path.write_text(key + '\n')
+          path.chmod(0o600)
+          print('Wrote the signing key to ' + str(path))
+          PY
+
+      - name: Reconcile workflow, fixture, hashes and references
+        env:
+          GH_TOKEN: ${{ secrets.BOT_PAT }}
+        run: |
+          set -euo pipefail
+          python3 trusted/scripts/reconcile_codecov_pin.py --root workspace --push \
+            --branch renovate/ci-workflows \
+            --committer-name "Toolkit pin render" \
+            --committer-email "272257197+4alvit@users.noreply.github.com"
+
+      - name: Remove the temporary signing material
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/reconcile-signing-key"
