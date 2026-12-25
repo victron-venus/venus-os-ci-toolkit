@@ -589,6 +589,7 @@
   "tests/test_auto_merge.py",
   "tests/test_bot_pat_preflight.py",
   "tests/test_browser_compatibility.py",
+  "tests/test_browser_gate_unevaluated.py",
   "tests/test_build_gvisor_vfs_candidate.py",
   "tests/test_build_release_signer.py",
   "tests/test_builder_release_transport.py",
