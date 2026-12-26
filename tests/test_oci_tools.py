@@ -255,6 +255,55 @@ ELEVENTH_HEADER_REVIEW_FILES = {
     "CVE-2026-146237": ["arch/x86/kvm/lapic.c"],
 }
 
+# Twelfth batch: the 44 advisories the 2026-12-26 scanner database adds for
+# linux-libc-dev 6.8.0-163.163 without publishing a fix.
+TWELFTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-146241": ["drivers/hid/hid-logitech-hidpp.c"],
+    "CVE-2026-146252": ["drivers/bluetooth/hci_serdev.c"],
+    "CVE-2026-146271": ["fs/smb/client/cifsglob.h", "fs/smb/client/misc.c", "fs/smb/client/smb2ops.c"],
+    "CVE-2026-146272": ["fs/smb/client/cifsacl.c"],
+    "CVE-2026-146273": ["fs/smb/server/smb2pdu.c"],
+    "CVE-2026-146289": ["net/mptcp/protocol.c"],
+    "CVE-2026-146294": ["kernel/events/core.c"],
+    "CVE-2026-146325": ["drivers/nvme/host/pr.c"],
+    "CVE-2026-146326": ["drivers/nvme/host/tcp.c"],
+    "CVE-2026-146330": ["drivers/nvme/host/fc.c"],
+    "CVE-2026-146331": ["drivers/mmc/host/sh_mmcif.c"],
+    "CVE-2026-146336": ["drivers/memstick/core/ms_block.c"],
+    "CVE-2026-146339": ["drivers/memstick/core/mspro_block.c"],
+    "CVE-2026-146340": ["drivers/memstick/core/mspro_block.c"],
+    "CVE-2026-146366": ["include/linux/mm_inline.h", "include/linux/mm_types.h", "kernel/fork.c", "mm/rmap.c"],
+    "CVE-2026-146370": ["drivers/net/ethernet/freescale/fec_main.c"],
+    "CVE-2026-146371": ["drivers/net/ethernet/mediatek/mtk_eth_soc.c"],
+    "CVE-2026-146372": ["drivers/net/ethernet/freescale/dpaa2/dpaa2-xsk.c"],
+    "CVE-2026-146373": ["net/ipv4/ip_output.c", "net/ipv6/ip6_output.c"],
+    "CVE-2026-146376": ["net/rds/tcp.h", "net/rds/tcp_recv.c"],
+    "CVE-2026-146390": ["net/ipv4/inet_hashtables.c"],
+    "CVE-2026-146394": ["net/mac802154/rx.c"],
+    "CVE-2026-156717": ["net/6lowpan/6lowpan_i.h", "net/6lowpan/core.c"],
+    "CVE-2026-156739": ["drivers/usb/gadget/function/f_ncm.c"],
+    "CVE-2026-156755": ["drivers/usb/gadget/function/u_audio.c"],
+    "CVE-2026-157363": ["drivers/gpu/drm/xe/xe_vm.c"],
+    "CVE-2026-157367": ["drivers/gpu/drm/nouveau/nouveau_fence.c"],
+    "CVE-2026-157387": ["drivers/gpu/drm/amd/amdkfd/kfd_migrate.c"],
+    "CVE-2026-157400": ["drivers/gpu/drm/v3d/v3d_drv.h", "drivers/gpu/drm/v3d/v3d_sched.c", "drivers/gpu/drm/v3d/v3d_submit.c"],
+    "CVE-2026-157425": ["drivers/target/iscsi/iscsi_target_nego.c"],
+    "CVE-2026-157440": ["net/sctp/outqueue.c"],
+    "CVE-2026-157441": ["drivers/net/ethernet/pensando/ionic/ionic_dev.h", "drivers/net/ethernet/pensando/ionic/ionic_ethtool.c", "drivers/net/ethernet/pensando/ionic/ionic_lif.c"],
+    "CVE-2026-157451": ["sound/pci/ctxfi/cttimer.c"],
+    "CVE-2026-157452": ["sound/core/seq/seq_clientmgr.c", "sound/core/seq/seq_queue.c", "sound/core/seq/seq_queue.h"],
+    "CVE-2026-157453": ["sound/core/oss/pcm_oss.c", "sound/core/pcm_native.c"],
+    "CVE-2026-157454": ["sound/core/pcm_memory.c"],
+    "CVE-2026-157455": ["sound/core/pcm_native.c"],
+    "CVE-2026-157469": ["net/ipv4/udp.c", "net/ipv6/udp.c"],
+    "CVE-2026-157480": ["kernel/sched/core.c"],
+    "CVE-2026-157490": ["fs/ext4/fast_commit.c"],
+    "CVE-2026-157494": ["fs/ext4/inline.c"],
+    "CVE-2026-157495": ["fs/ext4/super.c"],
+    "CVE-2026-157501": ["fs/ext4/indirect.c"],
+    "CVE-2026-157503": ["fs/ext4/xattr.c"],
+}
+
 # Extension batch: the two advisories published after the 45-ID review.
 HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99312": ["arch/x86/kvm/x86.c"],
@@ -502,7 +551,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 11, "Unexpected header review batch count")
+    headers.need(len(batches) == 12, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -660,17 +709,33 @@ def validate_new_header_review(review, policy, inventories):
                  "Refreshed-database advisory review batch changed")
     validate_header_batch(review, eleventh, ELEVENTH_HEADER_REVIEW_FILES, 34, policy,
                           inventories)
+
+    twelfth = batches[11]
+    headers.need(twelfth["finding_count"] == 44
+                 and len(twelfth["finding_ids"]) == 44
+                 and twelfth["finding_ids"] == sorted(set(twelfth["finding_ids"]))
+                 and twelfth["severity_counts"] == {"CRITICAL": 4, "HIGH": 40}
+                 and twelfth["referenced_stable_patch_count"] == 216
+                 and twelfth["exported_uapi_patch_hits"] == []
+                 and twelfth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and twelfth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64"
+                 and not set(twelfth["finding_ids"]) & set(eleventh["finding_ids"]),
+                 "Refreshed-database advisory review batch changed")
+    headers.need(set(twelfth["finding_ids"]) == set(TWELFTH_HEADER_REVIEW_FILES),
+                 "Refreshed-database advisory review batch changed")
+    validate_header_batch(review, twelfth, TWELFTH_HEADER_REVIEW_FILES, 216, policy,
+                          inventories)
     headers.need(len({cve for unit in (review["base_review"], *batches)
                       for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
                  "Review units overlap or miss a policy finding")
 
     revalidation = policy["input_revalidation"]
-    # The refreshed scanner database re-reported six kernel advisories at HIGH with no
-    # published fix; the finite policy grew by those six and no exported header changed.
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 987,
+    # The refreshed scanner database added 44 kernel advisories with no published fix;
+    # the finite policy grew by those 44 and the package moved to 6.8.0-163.163.
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 1031,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == eleventh["finding_count"]
-                 and revalidation["new_dispositions"] == eleventh["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == twelfth["finding_count"]
+                 and revalidation["new_dispositions"] == twelfth["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
