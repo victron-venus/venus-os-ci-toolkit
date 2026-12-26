@@ -336,11 +336,11 @@ UNFIXED_HEADER_REVIEW_FILES = {
 
 # Sixth batch: the 13 advisories published after the 42-ID review.
 # The original CNA evidence anchor never moves. The exported-header diff anchor
-# records the last refresh: 6.8.0-151.151 -> 6.8.0-155.155 changed only the
-# packaged changelog, so no exported header bytes moved and the digest covers
-# the empty canonical diff (sha256 of "[]").
+# records the last refresh: 6.8.0-155.155 -> 6.8.0-163.163 changed four
+# exported headers identically on both architectures and the amd64-only
+# asm/kvm_para.h; the digest covers the canonical JSON of changed_headers.
 ORIGINAL_CNA_EVIDENCE_SHA256 = "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d"
-EXPORTED_HEADER_DIFF_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+EXPORTED_HEADER_DIFF_SHA256 = "3151989bf07ac08efd7708e3a8c6866ee6746aed63151f409ccda159600103e2"
 
 SIXTH_HEADER_REVIEW_FILES = {
     "CVE-2026-142790": ["fs/smb/client/readdir.c"],
@@ -675,12 +675,14 @@ def validate_new_header_review(review, policy, inventories):
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
     headers.need(revalidation["exported_header_diff_sha256"] == EXPORTED_HEADER_DIFF_SHA256
-                 and revalidation["changed_headers"] == [],
-                 "Historical exported-header revalidation was overwritten")
+                 and revalidation["changed_headers"],
+                 "Exported-header revalidation does not describe the reviewed delta")
     for arch in ("amd64", "arm64"):
         locked = {item["path"]: item for item in json.loads(
             (build.INPUTS / f"linux-libc-dev-files-{arch}.json").read_text())}
         for header in revalidation["changed_headers"]:
+            if arch not in header.get("architectures", ("amd64", "arm64")):
+                continue
             entry = locked[header["path"]]
             headers.need((entry["sha256"], entry["size"])
                          == (header["after_sha256"], header["after_bytes"]),
@@ -1780,7 +1782,7 @@ class QualificationTests(unittest.TestCase):
     def test_native_header_package_matches_the_reviewed_security_refresh(self):
         policy = json.loads((build.INPUTS / "header-disposition.json").read_text())
         version = policy["input_revalidation"]["version"]
-        self.assertEqual(version, "6.8.0-155.155")
+        self.assertEqual(version, "6.8.0-163.163")
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):
                 data = json.loads((build.INPUTS / f"native-{arch}.json").read_text())

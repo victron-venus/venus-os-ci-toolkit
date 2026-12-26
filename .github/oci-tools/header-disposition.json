@@ -994,8 +994,68 @@
     "Name": "24.04"
   },
   "input_revalidation": {
-    "changed_headers": [],
-    "exported_header_diff_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "changed_headers": [
+      {
+        "after_bytes": 275925,
+        "after_sha256": "b961b10755cddc2eaad5652ef68a3c6b695186ea7489cc98e51aaa66faf129ca",
+        "architectures": [
+          "amd64",
+          "arm64"
+        ],
+        "before_sha256": "69f6566ab51435fc497fe38832d6429abbf9c4b3ee1b15ac34307e496dc7ee4d",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 10,
+        "path": "usr/include/linux/bpf.h"
+      },
+      {
+        "after_bytes": 50728,
+        "after_sha256": "0b95016b1ddd3ca231b3bea590efd2065f3696c82381d0041c52c2e574dda3f9",
+        "architectures": [
+          "amd64",
+          "arm64"
+        ],
+        "before_sha256": "3deca37f0e116982b35626522d585872e90c38905e2ebb6708e553b58e41a7c1",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 20,
+        "path": "usr/include/linux/firewire-cdev.h"
+      },
+      {
+        "after_bytes": 26114,
+        "after_sha256": "a9b226073ef1e8f3f6c21ecdbc728cbdfb4058bb752a159d2d907f00aaa12f8c",
+        "architectures": [
+          "amd64",
+          "arm64"
+        ],
+        "before_sha256": "9572d87806035399f1a92b0047c489c18148371d6e8f874874b5eae4549c49c2",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 24,
+        "path": "usr/include/linux/iommufd.h"
+      },
+      {
+        "after_bytes": 62457,
+        "after_sha256": "a7c67b3bb64bdf18363718ff859881549455a1ddde20d20cc4048d8f8de6553a",
+        "architectures": [
+          "amd64",
+          "arm64"
+        ],
+        "before_sha256": "6dc44c8ec769e5e878fae46c14e75fe175727daaffa7f5f4cba5e04381d4ad78",
+        "both_architectures_same_old_new_bytes": true,
+        "diff_lines": 15,
+        "path": "usr/include/linux/pci_regs.h"
+      },
+      {
+        "after_bytes": 4324,
+        "after_sha256": "3119f00ee972f5afccf53b035bc838cdda5c702e5f8b909d065a2726e7dbeee6",
+        "architectures": [
+          "amd64"
+        ],
+        "before_sha256": "603b2c2c548cbd34380307aec61c431f99e32124d29f5c0f6c7b76bf77e556a4",
+        "both_architectures_same_old_new_bytes": false,
+        "diff_lines": 10,
+        "path": "usr/include/x86_64-linux-gnu/asm/kvm_para.h"
+      }
+    ],
+    "exported_header_diff_sha256": "3151989bf07ac08efd7708e3a8c6866ee6746aed63151f409ccda159600103e2",
     "finite_cve_count_unchanged": 987,
     "fresh_native_qualification_required": true,
     "header_paths_and_modes_unchanged": true,
@@ -1011,19 +1071,19 @@
     "new_findings_count": 6,
     "new_findings_published_fixed_version": null,
     "original_cna_evidence_sha256": "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d",
-    "previous_version": "6.8.0-149.149",
+    "previous_version": "6.8.0-155.155",
     "published_sources": [
       "https://packages.ubuntu.com/noble-updates/amd64/linux-libc-dev/download",
       "https://packages.ubuntu.com/noble-updates/arm64/linux-libc-dev/download"
     ],
-    "review_scope": "Reviewed both common exported-header deltas (linux/nexthop.h, linux/pci_regs.h) on both architectures: declarations, structs/unions, enums/constants, comments and include order, with no added kernel implementation or inline function bodies. The 748 finite CNA records, their reasons and the exact exported conntrack boundary are retained. This is not byte or ABI equivalence and does not replace actual native/binary/security qualification.",
-    "source_snapshot_unchanged": "20261118T000000Z",
-    "version": "6.8.0-155.155"
+    "review_scope": "Reviewed the exported-header deltas between linux-libc-dev 6.8.0-155.155 and 6.8.0-163.163 on both architectures: linux/bpf.h, linux/firewire-cdev.h, linux/iommufd.h and linux/pci_regs.h changed identically on amd64 and arm64, and the amd64-only x86_64-linux-gnu/asm/kvm_para.h changed; no header was added or removed, the exported conntrack boundary is unchanged, and the 987 finite CNA records, their reasons and the exact exported conntrack boundary are retained. This is not byte or ABI equivalence and does not replace actual native/binary/security qualification.",
+    "source_snapshot_unchanged": "20261226T000000Z",
+    "version": "6.8.0-163.163"
   },
   "packages": {
     "amd64": {
       "architecture": "amd64",
-      "archive_inventory_sha256": "d7396f2ecbd6d30a1d82c9c77b900f9a06a8d8cd1f714f5f401e1edaecd958cc",
+      "archive_inventory_sha256": "f32611a63b859117b80012f590f28dd3ca6f0b64354abfca19c243f1485e7366",
       "exported_conntrack": {
         "kernel_dead_flag_absent": true,
         "kernel_guard_absent": true,
@@ -1031,16 +1091,16 @@
         "verified": true
       },
       "file_count": 990,
-      "files_sha256": "1fd4efba64b49077dcd6e9a0b2dc83ec5c55c47046a9d0761d0315be68508032",
+      "files_sha256": "45b895ea66750c182c0ee12f3456c3ccde8165df747480b9ce06ff3aeca7df36",
       "name": "linux-libc-dev",
-      "sha256": "e262d0bc15e79084d4d2b4f56bb208716f2cc4d4361309d9a6ea7d6a01f00a40",
-      "size": 1633618,
-      "total_bytes": 6789592,
-      "version": "6.8.0-155.155"
+      "sha256": "6d0ad16587ae547de7a777b27e41ad0f90e981c36e6cf9b5b99da8714d032834",
+      "size": 1716558,
+      "total_bytes": 6873730,
+      "version": "6.8.0-163.163"
     },
     "arm64": {
       "architecture": "arm64",
-      "archive_inventory_sha256": "47e2a98593cdebdefda3d16ad33842ca4d326ed9056aa421748058a87c946814",
+      "archive_inventory_sha256": "ec3a862b2585a89bbc5dfe6f619db8b4bfbf35bfe0bcec037ec9171a23ba452e",
       "exported_conntrack": {
         "kernel_dead_flag_absent": true,
         "kernel_guard_absent": true,
@@ -1048,12 +1108,12 @@
         "verified": true
       },
       "file_count": 962,
-      "files_sha256": "c8049d0fadcd261a20f2f2585c5984cf14927a6745bdf698ff5e4c653de79abb",
+      "files_sha256": "d29e4e399fa8a6809188340d47bb48c2c246032e322e98b77430635f5c6e3383",
       "name": "linux-libc-dev",
-      "sha256": "4fa314d1a031cdb27b3a14d437cc777bd40a3a037aac79d99196cedd7ffe0b77",
-      "size": 1607720,
-      "total_bytes": 6673287,
-      "version": "6.8.0-155.155"
+      "sha256": "f9fcfa6fb2aad3197ddd741f58e0103abd2927433633e8016ad1548f0a1e6242",
+      "size": 1690754,
+      "total_bytes": 6757441,
+      "version": "6.8.0-163.163"
     }
   },
   "reason": "The exact reviewed CVE defects occur in kernel implementation absent from this userspace component. This does not clear linked native libraries or the booted kernel, and does not claim that headers cannot contain executable inline code.",
@@ -1064,7 +1124,7 @@
     "review_evidence_sha256": "762a3832db10ccae725d1d9cd40e365e7f035062777192e84378e38726aef3a4",
     "source_commit": "920b099d12996a28c80a24ea9de182e6ed03347a"
   },
-  "review_evidence": "762a3832db10ccae725d1d9cd40e365e7f035062777192e84378e38726aef3a4",
+  "review_evidence": "07ae4fad82ab0891f600f406318fb4ac0f73f4b9104be29ac4ed68b621263eb2",
   "reviewed": true,
   "schema": 1
 }
