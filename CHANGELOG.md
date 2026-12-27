@@ -2,6 +2,10 @@
 
 ## [0.1.21] - Unreleased
 
+### Added
+
+- oci: the pinned scanner database refreshes itself on a schedule before its review deadline. `.github/workflows/scanner-database-refresh.yml` runs daily and by dispatch, resolves the moving `:2` digest, validates the downloaded database with the lock's own bounds, scans the locked native closure under the old and new databases with `--skip-db-update`, and opens a signed pull request only when the candidate adds no HIGH or CRITICAL finding; a candidate that adds one opens an issue naming the findings and the review they need. `SCANNER_DB_REVIEW_LEAD`, the severity table, the every-HIGH-blocks rule and `--skip-db-update` are unchanged.
+
 ### Changed
 
 - browser gate: a leg no runner was placed on is unevaluated, not a failed browser check (#1011)

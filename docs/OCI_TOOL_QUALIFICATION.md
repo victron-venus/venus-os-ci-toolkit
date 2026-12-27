@@ -896,6 +896,19 @@ Then run the native lane with the new database, review every new HIGH/CRITICAL
 finding as another batch, and update `trivy_db` together with that evidence. A
 database bump is not a reason to exempt findings or to relax `--skip-db-update`.
 
+The scheduled
+[`scanner-database-refresh.yml`](../.github/workflows/scanner-database-refresh.yml)
+workflow runs the same procedure when the pin enters the warning band (six days
+before the review deadline, or a dispatched `lead-days`). It resolves the `:2`
+digest, downloads and validates the candidate with the same metadata bounds,
+scans the locked native closure under both databases with `--skip-db-update`,
+and opens a signed pull request only when the candidate adds no HIGH or CRITICAL
+finding. A candidate that adds a HIGH or CRITICAL finding is not accepted
+automatically: the workflow opens or updates an issue naming the new findings
+and the review they need, and says so in the run summary. The gate itself is
+unchanged: `SCANNER_DB_REVIEW_LEAD`, the severity table, the every-HIGH-blocks
+rule and `--skip-db-update` still decide every action.
+
 ## Updating inputs and diagnosing failures
 
 Prepare changes in a disposable source directory, outside primary repositories:
