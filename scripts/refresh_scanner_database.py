@@ -38,7 +38,6 @@ import re
 import subprocess  # nosec B404 - fixed argument vectors, never shell text
 import sys
 import tempfile
-import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,6 +51,7 @@ ISSUE_MARKER = "<!-- scanner-database-refresh-issue -->"
 PR_MARKER = "<!-- scanner-database-refresh -->"
 ISSUE_TITLE_PREFIX = "Scanner database refresh needs review"
 SIGNING_KEY_NAME = "scanner-db-refresh-signing-key"
+SUMMARY_FILE = "summary.json"
 DEFAULT_LEAD_DAYS = build.SCANNER_DB_REVIEW_WARNING.days
 MAX_LEAD_DAYS = 30
 BLOCKING_SEVERITIES = ("HIGH", "CRITICAL")
@@ -141,28 +141,43 @@ def read_database_metadata(cache):
     return metadata
 
 
+def unreadable_candidate(reason):
+    """The candidate result for a database whose metadata cannot be read."""
+    return {
+        "spec": None,
+        "metadata": None,
+        "evaluation": {"status": "unreadable-metadata", "reason": reason},
+    }
+
+
 def read_candidate_from_cache(cache, digest, now):
     """Read and validate the candidate database from a downloaded cache."""
     database = cache / "db/trivy.db"
     if not database.is_file():
-        return {
-            "spec": None,
-            "metadata": None,
-            "evaluation": {
-                "status": "unreadable-metadata",
-                "reason": "Downloaded scanner database has no trivy.db",
-            },
-        }
+        return unreadable_candidate("Downloaded scanner database has no trivy.db")
     try:
         metadata = read_database_metadata(cache)
     except ValueError as error:
-        return {
-            "spec": None,
-            "metadata": None,
-            "evaluation": {"status": "unreadable-metadata", "reason": str(error)},
-        }
+        return unreadable_candidate(str(error))
     spec = candidate_spec(digest, build.digest(database), metadata)
     return {"spec": spec, "metadata": metadata, "evaluation": evaluate_candidate(spec, now)}
+
+
+def finding_from_vulnerability(vulnerability, target, klass, kind):
+    """One scanner finding with the fields the gate reads."""
+    data_source = vulnerability.get("DataSource") or {}
+    return {
+        "id": str(vulnerability.get("VulnerabilityID") or ""),
+        "package": str(vulnerability.get("PkgName") or ""),
+        "installed": str(vulnerability.get("InstalledVersion") or ""),
+        "severity": str(vulnerability.get("Severity") or ""),
+        "fixed": str(vulnerability.get("FixedVersion") or ""),
+        "data_source": str(data_source.get("ID") or ""),
+        "status": str(vulnerability.get("Status") or ""),
+        "target": target,
+        "class": klass,
+        "type": kind,
+    }
 
 
 def extract_findings(data):
@@ -173,19 +188,7 @@ def extract_findings(data):
         klass = str(result.get("Class") or "")
         kind = str(result.get("Type") or "")
         for vulnerability in result.get("Vulnerabilities", []) or []:
-            data_source = vulnerability.get("DataSource") or {}
-            findings.append({
-                "id": str(vulnerability.get("VulnerabilityID") or ""),
-                "package": str(vulnerability.get("PkgName") or ""),
-                "installed": str(vulnerability.get("InstalledVersion") or ""),
-                "severity": str(vulnerability.get("Severity") or ""),
-                "fixed": str(vulnerability.get("FixedVersion") or ""),
-                "data_source": str(data_source.get("ID") or ""),
-                "status": str(vulnerability.get("Status") or ""),
-                "target": target,
-                "class": klass,
-                "type": kind,
-            })
+            findings.append(finding_from_vulnerability(vulnerability, target, klass, kind))
     return findings
 
 
@@ -273,6 +276,22 @@ def classify_diff(old_findings, new_findings, header_package="linux-libc-dev"):
     }
 
 
+def package_tags(entry):
+    """The container tags a package version carries."""
+    return ((entry.get("metadata") or {}).get("container") or {}).get("tags") or []
+
+
+def package_updated_at(entry):
+    """The package version's update time, or the epoch when it is unreadable."""
+    value = entry.get("updated_at")
+    if not isinstance(value, str):
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    try:
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+
+
 def select_tag_digest(versions, tag="2"):
     """Pick the newest package version that carries the moving tag."""
     if not isinstance(versions, list):
@@ -281,8 +300,7 @@ def select_tag_digest(versions, tag="2"):
     for entry in versions:
         if not isinstance(entry, dict):
             continue
-        tags = ((entry.get("metadata") or {}).get("container") or {}).get("tags") or []
-        if tag not in tags:
+        if tag not in package_tags(entry):
             continue
         digest = entry.get("name")
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -290,17 +308,7 @@ def select_tag_digest(versions, tag="2"):
         candidates.append(entry)
     if not candidates:
         raise ValueError(f"No package version carries the {tag!r} tag")
-
-    def updated(entry):
-        value = entry.get("updated_at")
-        if not isinstance(value, str):
-            return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
-        try:
-            return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
-
-    candidates.sort(key=updated, reverse=True)
+    candidates.sort(key=package_updated_at, reverse=True)
     return candidates[0]["name"]
 
 
@@ -317,7 +325,7 @@ def resolve_tag_digest(token=None, tag="2"):
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, ValueError, OSError) as error:
+    except (ValueError, OSError) as error:
         raise ValueError(f"Could not resolve the trivy-db :2 tag: {error}") from error
     return select_tag_digest(payload, tag)
 
@@ -328,7 +336,7 @@ def header_package_name(arch):
     return policy["packages"][arch]["name"]
 
 
-def scan_native(stage, arch, manifest, scanner, old_cache, new_cache, evidence_dir):
+def scan_native(stage, arch, scanner, old_cache, new_cache, evidence_dir):
     """Scan the locked native closure under both databases and return findings."""
     target = stage / "native-scan"
     expected = json.loads((build.INPUTS / f"native-{arch}.json").read_text())["packages"]
@@ -361,26 +369,29 @@ def next_refresh_ordinal(text):
     return ORDINALS.get(number, f"{number}th")
 
 
-def render_docs_section(old_spec, new_spec, decision, run_url, now, arch, ordinal):
+def diff_summary(decision):
+    """Describe the added and removed finding counts for a decision."""
+    added = len(decision["added"])
+    removed = len(decision["removed"])
+    if not added and not removed:
+        return "adds and removes no finding"
+    if not added:
+        return f"removes {removed} finding(s) and adds none"
+    return f"adds {added} finding(s) and removes {removed}"
+
+
+def render_docs_section(old_spec, new_spec, decision, run_url, arch, ordinal):
     """Render the qualification-doc section for a safe refresh."""
     old_deadline = review_deadline(old_spec)
     new_deadline = review_deadline(new_spec)
     warning = new_deadline - build.SCANNER_DB_REVIEW_WARNING
     date = new_spec["updated_at"][:10]
+    diff_text = diff_summary(decision)
     if decision["decision"] == "safe":
-        if not decision["added"] and not decision["removed"]:
-            diff_text = "adds and removes no finding"
-        elif not decision["added"]:
-            diff_text = f"removes {len(decision['removed'])} finding(s) and adds none"
-        else:
-            diff_text = (f"adds {len(decision['added'])} finding(s) and removes "
-                         f"{len(decision['removed'])}")
         verdict = ("adds no HIGH or CRITICAL finding the reviewed set does not already cover, "
                    "so no disposition, waiver or batch is added and the reviewed CNA records "
                    "stand unchanged")
     else:
-        diff_text = (f"adds {len(decision['added'])} finding(s) and removes "
-                     f"{len(decision['removed'])}")
         verdict = (f"adds {len(decision['blocking_added'])} HIGH/CRITICAL finding(s) "
                    f"({len(decision['header_blocking_added'])} touching the exported header "
                    "inventory), so it is not accepted automatically; the scheduled refresh "
@@ -411,25 +422,18 @@ def insert_refresh_section(text, section):
     return text.rstrip() + "\n\n" + section.strip() + "\n"
 
 
-def render_changelog_entry(old_spec, new_spec, decision, run_url):
+def render_changelog_entry(new_spec, decision):
     """Render the one-line changelog entry for a refresh."""
     date = new_spec["updated_at"][:10]
     new_deadline = review_deadline(new_spec)
     if decision["decision"] == "safe":
-        if not decision["added"] and not decision["removed"]:
-            diff_text = "adds and removes no finding"
-        elif not decision["added"]:
-            diff_text = f"removes {len(decision['removed'])} finding(s) and adds none"
-        else:
-            diff_text = (f"adds {len(decision['added'])} finding(s) and removes "
-                         f"{len(decision['removed'])}")
         return (
             f"- oci: the pinned scanner database moves to the {date} dump and its review "
             f"deadline moves with it. The scheduled refresh resolved `:2` to "
             f"`{new_spec['digest']}` (`trivy.db` `{new_spec['db_sha256']}`, published "
             f"{new_spec['updated_at']}, next update {new_spec['next_update']}), scanned the "
             f"locked native closure under both databases with `--skip-db-update`, and "
-            f"{diff_text}; the next review deadline is {new_deadline:%Y-%m-%dT%H:%MZ}."
+            f"{diff_summary(decision)}; the next review deadline is {new_deadline:%Y-%m-%dT%H:%MZ}."
         )
     return (
         f"- oci: the scheduled scanner database refresh found "
@@ -491,6 +495,33 @@ def render_findings_table(findings, limit=500):
     return "\n".join(lines)
 
 
+def render_database_table(spec, pinned_digest=None):
+    """Render the candidate database identity table."""
+    rows = [
+        "| field | value |",
+        "| --- | --- |",
+        f"| `:2` manifest digest | `{spec['digest']}` |",
+        f"| `trivy.db` sha256 | `{spec['db_sha256']}` |",
+        f"| `Version` | `{spec['version']}` |",
+        f"| `UpdatedAt` | `{spec['updated_at']}` |",
+        f"| `NextUpdate` | `{spec['next_update']}` |",
+    ]
+    if pinned_digest is not None:
+        rows.append(f"| Pinned digest | `{pinned_digest}` |")
+    return rows
+
+
+def evidence_lines(run_url, evidence_artifact):
+    """The shared evidence section lines for a pull request or issue body."""
+    return [
+        "## Evidence",
+        "",
+        f"- Workflow run: {run_url}",
+        f"- Evidence artifact: `{evidence_artifact}` (old and new native Trivy reports, "
+        "`diff.json`, `candidate.json`, `summary.json`, and the downloaded metadata).",
+    ]
+
+
 def render_safe_pr_body(old_spec, new_spec, decision, run_url, arch, evidence_artifact):
     """Render the pull request body for a safe refresh."""
     new_deadline = review_deadline(new_spec)
@@ -510,13 +541,7 @@ def render_safe_pr_body(old_spec, new_spec, decision, run_url, arch, evidence_ar
         "",
         "## What is pinned",
         "",
-        "| field | value |",
-        "| --- | --- |",
-        f"| `:2` manifest digest | `{new_spec['digest']}` |",
-        f"| `trivy.db` sha256 | `{new_spec['db_sha256']}` |",
-        f"| `Version` | `{new_spec['version']}` |",
-        f"| `UpdatedAt` | `{new_spec['updated_at']}` |",
-        f"| `NextUpdate` | `{new_spec['next_update']}` |",
+        *render_database_table(new_spec),
         "",
         f"The next review deadline is {new_deadline:%Y-%m-%dT%H:%MZ}, and the warning band "
         f"opens on {warning:%Y-%m-%dT%H:%MZ}.",
@@ -535,11 +560,7 @@ def render_safe_pr_body(old_spec, new_spec, decision, run_url, arch, evidence_ar
     if removed:
         body += ["### Removed findings", "", render_findings_table(removed, limit=100), ""]
     body += [
-        "## Evidence",
-        "",
-        f"- Workflow run: {run_url}",
-        f"- Evidence artifact: `{evidence_artifact}` (old and new native Trivy reports, "
-        "`diff.json`, `candidate.json`, `summary.json`, and the downloaded metadata).",
+        *evidence_lines(run_url, evidence_artifact),
         "- The docs section and CHANGELOG entry in this pull request record the same "
         "identity and diff.",
         "",
@@ -566,14 +587,7 @@ def render_review_issue_body(old_spec, new_spec, decision, run_url, arch, eviden
         "",
         "## Candidate database",
         "",
-        "| field | value |",
-        "| --- | --- |",
-        f"| `:2` manifest digest | `{new_spec['digest']}` |",
-        f"| `trivy.db` sha256 | `{new_spec['db_sha256']}` |",
-        f"| `Version` | `{new_spec['version']}` |",
-        f"| `UpdatedAt` | `{new_spec['updated_at']}` |",
-        f"| `NextUpdate` | `{new_spec['next_update']}` |",
-        f"| Pinned digest | `{old_spec['digest']}` |",
+        *render_database_table(new_spec, old_spec["digest"]),
         "",
         f"The candidate adds {len(decision['added'])} finding(s) and removes "
         f"{len(decision['removed'])}; **{len(blocking)} HIGH/CRITICAL finding(s)** are "
@@ -594,11 +608,7 @@ def render_review_issue_body(old_spec, new_spec, decision, run_url, arch, eviden
         "Do not suppress findings or relax `--skip-db-update`: every HIGH blocks, the "
         "severity table is unchanged, and `SCANNER_DB_REVIEW_LEAD` is unchanged.",
         "",
-        "## Evidence",
-        "",
-        f"- Workflow run: {run_url}",
-        f"- Evidence artifact: `{evidence_artifact}` (old and new native Trivy reports, "
-        "`diff.json`, `candidate.json`, `summary.json`, and the downloaded metadata).",
+        *evidence_lines(run_url, evidence_artifact),
         "",
     ]
     return "\n".join(body)
@@ -781,6 +791,12 @@ def commit_and_push(branch, message, key, token, files, cwd=ROOT):
     git_push(branch, token)
 
 
+def last_output_line(completed):
+    """The last non-empty line of a command's stdout."""
+    lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
 def open_pull_request(slug, base, branch, title, body_path, token, key, message):
     """Commit, push and open the refresh pull request."""
     if branch == base:
@@ -796,8 +812,7 @@ def open_pull_request(slug, base, branch, title, body_path, token, key, message)
         if existing:
             return existing["url"]
         raise ValueError(f"gh pr create failed: {completed.stdout}\n{completed.stderr}")
-    lines = [line.strip() for line in (completed.stdout or "").splitlines() if line.strip()]
-    return lines[-1] if lines else ""
+    return last_output_line(completed)
 
 
 def open_or_update_issue(slug, title, body_path):
@@ -828,8 +843,7 @@ def open_or_update_issue(slug, title, body_path):
     ], check=False)
     if created.returncode != 0:
         raise ValueError(f"gh issue create failed: {created.stdout}\n{created.stderr}")
-    lines = [line.strip() for line in (created.stdout or "").splitlines() if line.strip()]
-    return lines[-1] if lines else ""
+    return last_output_line(created)
 
 
 def close_open_issues(slug, pull_url):
@@ -856,6 +870,75 @@ def close_open_issues(slug, pull_url):
         run_command(["gh", "issue", "close", str(number), "--repo", slug], check=False)
         closed.append(issue["url"])
     return closed
+
+
+def branch_base_name(spec):
+    """The branch name base for a candidate database."""
+    return ("oci-trivy-db-refresh-" + spec["updated_at"][:10] + "-"
+            + spec["digest"].removeprefix("sha256:")[:12])
+
+
+def publish_safe_refresh(manifest, old_spec, new_spec, decision, run_url, arch, evidence_dir,
+                         summary, token, lead, base, slug):
+    """Write the safe refresh files and open the pull request."""
+    key = signing_key(required=True)
+    update_sources(manifest, new_spec)
+    docs_text = DOCS.read_text()
+    ordinal = next_refresh_ordinal(docs_text)
+    section = render_docs_section(old_spec, new_spec, decision, run_url, arch, ordinal)
+    DOCS.write_text(insert_refresh_section(docs_text, section))
+    changelog_text = CHANGELOG.read_text()
+    entry = render_changelog_entry(new_spec, decision)
+    CHANGELOG.write_text(insert_changelog_entry(changelog_text, entry))
+    body_path = evidence_dir / "pr-body.md"
+    body_path.write_text(render_safe_pr_body(old_spec, new_spec, decision, run_url, arch,
+                                             "scanner-database-refresh-evidence"))
+    branch = unique_branch(slug, branch_base_name(new_spec))
+    title = "oci: pin the scanner database published " + new_spec["updated_at"][:10]
+    message = render_commit_message(old_spec, new_spec, decision, lead)
+    url = open_pull_request(slug, base, branch, title, body_path, token, key, message)
+    close_open_issues(slug, url)
+    summary["pull_request"] = url
+    write_evidence(evidence_dir, SUMMARY_FILE, summary)
+    text = (
+        f"Opened {url} for the safe candidate `{new_spec['digest']}` "
+        f"(`trivy.db` `{new_spec['db_sha256']}`, published {new_spec['updated_at']}, "
+        f"next update {new_spec['next_update']}). {decision['reason']}. "
+        f"The next review deadline is {review_deadline(new_spec):%Y-%m-%dT%H:%MZ}."
+    )
+    write_step_summary(render_summary("safe candidate accepted", text))
+    return 0
+
+
+def review_issue_message(decision, new_spec, header_package):
+    """The run-summary message for a candidate that needs review."""
+    blocking = decision["blocking_added"]
+    names = ", ".join(f"{finding['id']} ({finding['severity']}, {finding['package']})"
+                      for finding in blocking[:20])
+    if len(blocking) > 20:
+        names += f", and {len(blocking) - 20} more"
+    return (
+        f"The candidate `{new_spec['digest']}` was **not accepted automatically**: it adds "
+        f"{len(blocking)} HIGH/CRITICAL finding(s), of which "
+        f"{len(decision['header_blocking_added'])} touch the exported header inventory "
+        f"(`{header_package}`). New findings: {names}. The review needed is a batch in "
+        "`header-cve-evidence.json` / `header-disposition.json` with `trivy_db` updated "
+        "together with that evidence, per `docs/OCI_TOOL_QUALIFICATION.md`."
+    )
+
+
+def publish_review_issue(old_spec, new_spec, decision, run_url, arch, evidence_dir, summary,
+                         slug):
+    """Open or update the review issue for an unsafe candidate."""
+    body_path = evidence_dir / "issue-body.md"
+    body_path.write_text(render_review_issue_body(old_spec, new_spec, decision, run_url, arch,
+                                                  "scanner-database-refresh-evidence"))
+    title = (f"{ISSUE_TITLE_PREFIX}: {new_spec['updated_at'][:10]} :2 adds "
+             f"{len(decision['blocking_added'])} HIGH/CRITICAL findings")
+    url = open_or_update_issue(slug, title, body_path)
+    summary["issue"] = url
+    write_evidence(evidence_dir, SUMMARY_FILE, summary)
+    return url
 
 
 def main(argv=None):
@@ -927,9 +1010,7 @@ def main(argv=None):
     new_spec = candidate["spec"]
     build.verify_database_cache(new_cache, new_spec)
 
-    branch_base = ("oci-trivy-db-refresh-" + new_spec["updated_at"][:10] + "-"
-                   + new_spec["digest"].removeprefix("sha256:")[:12])
-    existing = existing_pull_request(slug, branch_base) if token else None
+    existing = existing_pull_request(slug, branch_base_name(new_spec)) if token else None
     if existing:
         close_open_issues(slug, existing["url"])
         message = (
@@ -942,8 +1023,8 @@ def main(argv=None):
     build.install_native(stage, arch, manifest, verify_headers=False)
     old_cache = build.install_database(stage / "old-db", scanner, manifest,
                                        evidence_dir / "old-db-download.log")
-    old_findings, new_findings = scan_native(
-        stage, arch, manifest, scanner, old_cache, new_cache, evidence_dir)
+    old_findings, new_findings = scan_native(stage, arch, scanner, old_cache, new_cache,
+                                             evidence_dir)
     header_package = header_package_name(arch)
     decision = classify_diff(old_findings, new_findings, header_package)
     write_evidence(evidence_dir, "diff.json", {
@@ -964,7 +1045,7 @@ def main(argv=None):
         "touches_header_inventory": decision["touches_header_inventory"],
         "blocking_added": [format_finding(finding) for finding in decision["blocking_added"]],
     }
-    write_evidence(evidence_dir, "summary.json", summary)
+    write_evidence(evidence_dir, SUMMARY_FILE, summary)
 
     if decision["decision"] == "safe":
         if args.dry_run:
@@ -976,60 +1057,17 @@ def main(argv=None):
             return 0
         if not token:
             raise ValueError("GH_TOKEN is required to open the refresh pull request")
-        key = signing_key(required=True)
-        update_sources(manifest, new_spec)
-        docs_text = DOCS.read_text()
-        ordinal = next_refresh_ordinal(docs_text)
-        section = render_docs_section(old_spec, new_spec, decision, run_url, now, arch, ordinal)
-        DOCS.write_text(insert_refresh_section(docs_text, section))
-        changelog_text = CHANGELOG.read_text()
-        entry = render_changelog_entry(old_spec, new_spec, decision, run_url)
-        CHANGELOG.write_text(insert_changelog_entry(changelog_text, entry))
-        body_path = evidence_dir / "pr-body.md"
-        body_path.write_text(render_safe_pr_body(old_spec, new_spec, decision, run_url, arch,
-                                                 "scanner-database-refresh-evidence"))
-        branch = unique_branch(slug, branch_base)
-        title = "oci: pin the scanner database published " + new_spec["updated_at"][:10]
-        message = render_commit_message(old_spec, new_spec, decision, lead)
-        url = open_pull_request(slug, base, branch, title, body_path, token, key, message)
-        close_open_issues(slug, url)
-        summary["pull_request"] = url
-        write_evidence(evidence_dir, "summary.json", summary)
-        text = (
-            f"Opened {url} for the safe candidate `{new_spec['digest']}` "
-            f"(`trivy.db` `{new_spec['db_sha256']}`, published {new_spec['updated_at']}, "
-            f"next update {new_spec['next_update']}). {decision['reason']}. "
-            f"The next review deadline is {review_deadline(new_spec):%Y-%m-%dT%H:%MZ}."
-        )
-        write_step_summary(render_summary("safe candidate accepted", text))
-        return 0
+        return publish_safe_refresh(manifest, old_spec, new_spec, decision, run_url, arch,
+                                    evidence_dir, summary, token, lead, base, slug)
 
-    blocking = decision["blocking_added"]
-    names = ", ".join(f"{finding['id']} ({finding['severity']}, {finding['package']})"
-                      for finding in blocking[:20])
-    if len(blocking) > 20:
-        names += f", and {len(blocking) - 20} more"
-    message = (
-        f"The candidate `{new_spec['digest']}` was **not accepted automatically**: it adds "
-        f"{len(blocking)} HIGH/CRITICAL finding(s), of which "
-        f"{len(decision['header_blocking_added'])} touch the exported header inventory "
-        f"(`{header_package}`). New findings: {names}. The review needed is a batch in "
-        "`header-cve-evidence.json` / `header-disposition.json` with `trivy_db` updated "
-        "together with that evidence, per `docs/OCI_TOOL_QUALIFICATION.md`."
-    )
+    message = review_issue_message(decision, new_spec, header_package)
     if args.dry_run:
         write_step_summary(render_summary("unsafe candidate (dry run)", message))
         return 1
     if not token:
         raise ValueError("GH_TOKEN is required to open the review issue")
-    body_path = evidence_dir / "issue-body.md"
-    body_path.write_text(render_review_issue_body(old_spec, new_spec, decision, run_url, arch,
-                                                  "scanner-database-refresh-evidence"))
-    title = (f"{ISSUE_TITLE_PREFIX}: {new_spec['updated_at'][:10]} :2 adds "
-             f"{len(blocking)} HIGH/CRITICAL findings")
-    url = open_or_update_issue(slug, title, body_path)
-    summary["issue"] = url
-    write_evidence(evidence_dir, "summary.json", summary)
+    url = publish_review_issue(old_spec, new_spec, decision, run_url, arch, evidence_dir,
+                               summary, slug)
     write_step_summary(render_summary("unsafe candidate needs review",
                                       message + f"\n\nIssue: {url}"))
     return 1

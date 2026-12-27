@@ -373,7 +373,7 @@ def validate_scanner_database(manifest):
     cannot let the deadline pass as a message nobody acts on.
     """
     spec = manifest.get("trivy_db")
-    updated, next_update, deadline, remaining = validate_scanner_database_record(spec)
+    _, _, deadline, remaining = validate_scanner_database_record(spec)
     require(remaining >= timedelta(0),
             "Pinned scanner database is overdue for scheduled review: NextUpdate "
             f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days "

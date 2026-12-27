@@ -220,11 +220,12 @@ class DiffDecisionTests(unittest.TestCase):
         self.assertEqual(decision["blocking_added"], [])
 
     def test_a_high_removal_is_safe(self):
-        old = [finding("CVE-2026-1"), finding("CVE-2026-2")]
-        new = [finding("CVE-2026-1")]
+        old = [finding("CVE-2026-1"), finding("CVE-2026-2", severity="HIGH")]
+        new = [finding("CVE-2026-1"), finding("CVE-2026-3", severity="MEDIUM")]
         decision = refresh.classify_diff(old, new)
         self.assertEqual(decision["decision"], "safe")
         self.assertEqual([item["id"] for item in decision["removed"]], ["CVE-2026-2"])
+        self.assertEqual([item["id"] for item in decision["added"]], ["CVE-2026-3"])
 
     def test_a_high_downgrade_is_safe(self):
         old = [finding("CVE-2026-1", severity="HIGH")]
@@ -324,7 +325,7 @@ class EvidenceRenderingTests(unittest.TestCase):
 
     def test_docs_section_records_the_identity_and_diff(self):
         section = refresh.render_docs_section(
-            self.old, self.new, self.safe, self.run_url, NOW, "amd64", "Seventh")
+            self.old, self.new, self.safe, self.run_url, "amd64", "Seventh")
         self.assertIn("## Seventh scanner database refresh:", section)
         self.assertIn(self.old["digest"], section)
         self.assertIn(self.new["digest"], section)
@@ -337,7 +338,7 @@ class EvidenceRenderingTests(unittest.TestCase):
     def test_docs_section_is_inserted_before_the_native_closure_section(self):
         text = "# Title\n\n## Sixth scanner database refresh: 2026-12-23\n\nOld.\n\n\n## Native closure re-lock\n\nBody.\n"
         section = refresh.render_docs_section(
-            self.old, self.new, self.safe, self.run_url, NOW, "amd64", "Seventh")
+            self.old, self.new, self.safe, self.run_url, "amd64", "Seventh")
         updated = refresh.insert_refresh_section(text, section)
         self.assertLess(updated.index("## Seventh scanner database refresh"),
                         updated.index("## Native closure re-lock"))
@@ -348,7 +349,7 @@ class EvidenceRenderingTests(unittest.TestCase):
         text = ("# Changelog\n\n## [0.1.21] - Unreleased\n\n### Changed\n\n"
                 "- old change\n\n### Upgrade\n\nTODO(release-owner)\n\n"
                 "### Security\n\nTODO(release-owner)\n")
-        entry = refresh.render_changelog_entry(self.old, self.new, self.safe, self.run_url)
+        entry = refresh.render_changelog_entry(self.new, self.safe)
         updated = refresh.insert_changelog_entry(text, entry)
         self.assertIn("### Fixed", updated)
         self.assertLess(updated.index("### Fixed"), updated.index("### Upgrade"))
@@ -398,20 +399,75 @@ class MainFlowTests(unittest.TestCase):
         build.write_json(path, manifest)
         return path
 
+    def candidate_specs(self):
+        old = spec_for_remaining(datetime.timedelta(days=4))
+        new = spec_for_remaining(datetime.timedelta(days=8),
+                                 digest="sha256:" + "9" * 64)
+        return old, new
+
+    @contextlib.contextmanager
+    def main_environment(self, root, old, *, token=False, hosted_arch="amd64",
+                         resolve_digest=None, candidate=None, scan=None, issue_url=None,
+                         pull_url=None, docs=None, changelog=None):
+        summaries = []
+        manifest_path = self.manifest_with(root, old)
+        with contextlib.ExitStack() as stack:
+            if token:
+                stack.enter_context(patch.dict(os.environ, {"GH_TOKEN": "test-token"}))
+            stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
+            stack.enter_context(patch.object(build, "scanner_database_now", return_value=NOW))
+            if isinstance(hosted_arch, Exception):
+                stack.enter_context(patch.object(build, "hosted_arch", side_effect=hosted_arch))
+            else:
+                stack.enter_context(patch.object(build, "hosted_arch", return_value=hosted_arch))
+            stack.enter_context(patch.object(build, "stage_dir", return_value=root / "stage"))
+            stack.enter_context(patch.object(refresh, "repository_slug", return_value="owner/repo"))
+            stack.enter_context(patch.object(refresh, "default_branch", return_value="main"))
+            stack.enter_context(patch.object(refresh, "write_step_summary",
+                                             side_effect=summaries.append))
+            if resolve_digest is not None:
+                stack.enter_context(patch.object(refresh, "resolve_tag_digest",
+                                                 return_value=resolve_digest))
+            if docs is not None:
+                stack.enter_context(patch.object(refresh, "DOCS", docs))
+            if changelog is not None:
+                stack.enter_context(patch.object(refresh, "CHANGELOG", changelog))
+            if candidate is not None:
+                stack.enter_context(patch.object(build, "install_scanner",
+                                                 return_value=Path("/trivy")))
+                stack.enter_context(patch.object(build, "run"))
+                stack.enter_context(patch.object(refresh, "read_candidate_from_cache",
+                                                 return_value=candidate))
+            if scan is not None:
+                stack.enter_context(patch.object(build, "verify_database_cache"))
+                stack.enter_context(patch.object(refresh, "existing_pull_request",
+                                                 return_value=None))
+                stack.enter_context(patch.object(build, "install_native"))
+                stack.enter_context(patch.object(build, "install_database",
+                                                 return_value=root / "old-cache"))
+                stack.enter_context(patch.object(refresh, "scan_native", return_value=scan))
+                stack.enter_context(patch.object(refresh, "header_package_name",
+                                                 return_value="linux-libc-dev"))
+            if issue_url is not None:
+                stack.enter_context(patch.object(refresh, "open_or_update_issue",
+                                                 return_value=issue_url))
+            if pull_url is not None:
+                stack.enter_context(patch.object(refresh, "signing_key",
+                                                 return_value=root / "key"))
+                stack.enter_context(patch.object(refresh, "unique_branch",
+                                                 return_value="oci-trivy-db-refresh-test"))
+                stack.enter_context(patch.object(refresh, "open_pull_request",
+                                                 return_value=pull_url))
+                stack.enter_context(patch.object(refresh, "close_open_issues",
+                                                 return_value=[]))
+            yield manifest_path, summaries
+
     def test_main_skips_outside_the_lead(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest_path = self.manifest_with(
-                root, spec_for_remaining(datetime.timedelta(days=8)))
-            summaries = []
-            with contextlib.ExitStack() as stack:
-                stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
-                stack.enter_context(patch.object(build, "scanner_database_now",
-                                                 return_value=NOW))
-                stack.enter_context(patch.object(refresh, "write_step_summary",
-                                                 side_effect=summaries.append))
-                stack.enter_context(patch.object(
-                    build, "hosted_arch", side_effect=AssertionError("must not run")))
+            old = spec_for_remaining(datetime.timedelta(days=8))
+            with self.main_environment(
+                    root, old, hosted_arch=AssertionError("must not run")) as (_, summaries):
                 self.assertEqual(
                     refresh.main(["--run-url", "https://example.invalid/run"]), 0)
             self.assertIn("not due", summaries[0])
@@ -420,24 +476,7 @@ class MainFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             old = spec_for_remaining(datetime.timedelta(days=4))
-            manifest_path = self.manifest_with(root, old)
-            summaries = []
-            with contextlib.ExitStack() as stack:
-                stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
-                stack.enter_context(patch.object(build, "scanner_database_now",
-                                                 return_value=NOW))
-                stack.enter_context(patch.object(build, "hosted_arch",
-                                                 return_value="amd64"))
-                stack.enter_context(patch.object(build, "stage_dir",
-                                                 return_value=root / "stage"))
-                stack.enter_context(patch.object(refresh, "resolve_tag_digest",
-                                                 return_value=old["digest"]))
-                stack.enter_context(patch.object(refresh, "repository_slug",
-                                                 return_value="owner/repo"))
-                stack.enter_context(patch.object(refresh, "default_branch",
-                                                 return_value="main"))
-                stack.enter_context(patch.object(refresh, "write_step_summary",
-                                                 side_effect=summaries.append))
+            with self.main_environment(root, old, resolve_digest=old["digest"]) as (_, summaries):
                 self.assertEqual(
                     refresh.main(["--run-url", "https://example.invalid/run"]), 0)
             self.assertIn("upstream unchanged", summaries[0])
@@ -446,32 +485,11 @@ class MainFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             old = spec_for_remaining(datetime.timedelta(days=4))
-            manifest_path = self.manifest_with(root, old)
-            summaries = []
-            with contextlib.ExitStack() as stack:
-                stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
-                stack.enter_context(patch.object(build, "scanner_database_now",
-                                                 return_value=NOW))
-                stack.enter_context(patch.object(build, "hosted_arch",
-                                                 return_value="amd64"))
-                stack.enter_context(patch.object(build, "stage_dir",
-                                                 return_value=root / "stage"))
-                stack.enter_context(patch.object(
-                    refresh, "resolve_tag_digest", return_value="sha256:" + "9" * 64))
-                stack.enter_context(patch.object(refresh, "repository_slug",
-                                                 return_value="owner/repo"))
-                stack.enter_context(patch.object(refresh, "default_branch",
-                                                 return_value="main"))
-                stack.enter_context(patch.object(build, "install_scanner",
-                                                 return_value=Path("/trivy")))
-                stack.enter_context(patch.object(build, "run"))
-                stack.enter_context(patch.object(
-                    refresh, "read_candidate_from_cache",
-                    return_value={"spec": None, "metadata": None,
-                                  "evaluation": {"status": "unreadable-metadata",
-                                                 "reason": "bad metadata"}}))
-                stack.enter_context(patch.object(refresh, "write_step_summary",
-                                                 side_effect=summaries.append))
+            candidate = {"spec": None, "metadata": None,
+                         "evaluation": {"status": "unreadable-metadata",
+                                        "reason": "bad metadata"}}
+            with self.main_environment(root, old, resolve_digest="sha256:" + "9" * 64,
+                                       candidate=candidate) as (_, summaries):
                 self.assertEqual(
                     refresh.main(["--run-url", "https://example.invalid/run"]), 1)
             self.assertIn("candidate rejected", summaries[0])
@@ -480,51 +498,14 @@ class MainFlowTests(unittest.TestCase):
     def test_main_opens_an_issue_for_an_unsafe_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            old = spec_for_remaining(datetime.timedelta(days=4))
-            new = spec_for_remaining(datetime.timedelta(days=8),
-                                     digest="sha256:" + "9" * 64)
-            manifest_path = self.manifest_with(root, old)
-            summaries = []
-            with contextlib.ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"GH_TOKEN": "test-token"}))
-                stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
-                stack.enter_context(patch.object(build, "scanner_database_now",
-                                                 return_value=NOW))
-                stack.enter_context(patch.object(build, "hosted_arch",
-                                                 return_value="amd64"))
-                stack.enter_context(patch.object(build, "stage_dir",
-                                                 return_value=root / "stage"))
-                stack.enter_context(patch.object(refresh, "resolve_tag_digest",
-                                                 return_value=new["digest"]))
-                stack.enter_context(patch.object(refresh, "repository_slug",
-                                                 return_value="owner/repo"))
-                stack.enter_context(patch.object(refresh, "default_branch",
-                                                 return_value="main"))
-                stack.enter_context(patch.object(build, "install_scanner",
-                                                 return_value=Path("/trivy")))
-                stack.enter_context(patch.object(build, "run"))
-                stack.enter_context(patch.object(
-                    refresh, "read_candidate_from_cache",
-                    return_value={"spec": new, "metadata": {"Version": 2},
-                                  "evaluation": {"status": "valid"}}))
-                stack.enter_context(patch.object(build, "verify_database_cache"))
-                stack.enter_context(patch.object(refresh, "existing_pull_request",
-                                                 return_value=None))
-                stack.enter_context(patch.object(build, "install_native"))
-                stack.enter_context(patch.object(build, "install_database",
-                                                 return_value=root / "old-cache"))
-                stack.enter_context(patch.object(
-                    refresh, "scan_native",
-                    return_value=([finding("CVE-2026-1")],
-                                  [finding("CVE-2026-1"),
-                                   finding("CVE-2026-2", severity="CRITICAL")])))
-                stack.enter_context(patch.object(refresh, "header_package_name",
-                                                 return_value="linux-libc-dev"))
-                stack.enter_context(patch.object(
-                    refresh, "open_or_update_issue",
-                    return_value="https://example.invalid/issue/1"))
-                stack.enter_context(patch.object(refresh, "write_step_summary",
-                                                 side_effect=summaries.append))
+            old, new = self.candidate_specs()
+            candidate = {"spec": new, "metadata": {"Version": 2},
+                         "evaluation": {"status": "valid"}}
+            scan = ([finding("CVE-2026-1")],
+                    [finding("CVE-2026-1"), finding("CVE-2026-2", severity="CRITICAL")])
+            with self.main_environment(
+                    root, old, token=True, resolve_digest=new["digest"], candidate=candidate,
+                    scan=scan, issue_url="https://example.invalid/issue/1") as (_, summaries):
                 self.assertEqual(
                     refresh.main(["--run-url", "https://example.invalid/run"]), 1)
             self.assertIn("unsafe candidate needs review", summaries[0])
@@ -534,10 +515,7 @@ class MainFlowTests(unittest.TestCase):
     def test_main_opens_a_pull_request_for_a_safe_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            old = spec_for_remaining(datetime.timedelta(days=4))
-            new = spec_for_remaining(datetime.timedelta(days=8),
-                                     digest="sha256:" + "9" * 64)
-            manifest_path = self.manifest_with(root, old)
+            old, new = self.candidate_specs()
             docs = root / "OCI_TOOL_QUALIFICATION.md"
             docs.write_text(
                 "# Docs\n\n## Sixth scanner database refresh: 2026-12-23\n\nOld.\n\n\n"
@@ -546,53 +524,13 @@ class MainFlowTests(unittest.TestCase):
             changelog.write_text(
                 "# Changelog\n\n## [0.1.21] - Unreleased\n\n### Changed\n\n- old\n\n"
                 "### Upgrade\n\nTODO(release-owner)\n\n### Security\n\nTODO(release-owner)\n")
-            summaries = []
-            with contextlib.ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"GH_TOKEN": "test-token"}))
-                stack.enter_context(patch.object(build, "MANIFEST", manifest_path))
-                stack.enter_context(patch.object(build, "scanner_database_now",
-                                                 return_value=NOW))
-                stack.enter_context(patch.object(build, "hosted_arch",
-                                                 return_value="amd64"))
-                stack.enter_context(patch.object(build, "stage_dir",
-                                                 return_value=root / "stage"))
-                stack.enter_context(patch.object(refresh, "DOCS", docs))
-                stack.enter_context(patch.object(refresh, "CHANGELOG", changelog))
-                stack.enter_context(patch.object(refresh, "resolve_tag_digest",
-                                                 return_value=new["digest"]))
-                stack.enter_context(patch.object(refresh, "repository_slug",
-                                                 return_value="owner/repo"))
-                stack.enter_context(patch.object(refresh, "default_branch",
-                                                 return_value="main"))
-                stack.enter_context(patch.object(build, "install_scanner",
-                                                 return_value=Path("/trivy")))
-                stack.enter_context(patch.object(build, "run"))
-                stack.enter_context(patch.object(
-                    refresh, "read_candidate_from_cache",
-                    return_value={"spec": new, "metadata": {"Version": 2},
-                                  "evaluation": {"status": "valid"}}))
-                stack.enter_context(patch.object(build, "verify_database_cache"))
-                stack.enter_context(patch.object(refresh, "existing_pull_request",
-                                                 return_value=None))
-                stack.enter_context(patch.object(build, "install_native"))
-                stack.enter_context(patch.object(build, "install_database",
-                                                 return_value=root / "old-cache"))
-                stack.enter_context(patch.object(
-                    refresh, "scan_native",
-                    return_value=([finding("CVE-2026-1")], [finding("CVE-2026-1")])))
-                stack.enter_context(patch.object(refresh, "header_package_name",
-                                                 return_value="linux-libc-dev"))
-                stack.enter_context(patch.object(refresh, "signing_key",
-                                                 return_value=root / "key"))
-                stack.enter_context(patch.object(
-                    refresh, "unique_branch", return_value="oci-trivy-db-refresh-test"))
-                stack.enter_context(patch.object(
-                    refresh, "open_pull_request",
-                    return_value="https://example.invalid/pull/1"))
-                stack.enter_context(patch.object(refresh, "close_open_issues",
-                                                 return_value=[]))
-                stack.enter_context(patch.object(refresh, "write_step_summary",
-                                                 side_effect=summaries.append))
+            candidate = {"spec": new, "metadata": {"Version": 2},
+                         "evaluation": {"status": "valid"}}
+            scan = ([finding("CVE-2026-1")], [finding("CVE-2026-1")])
+            with self.main_environment(
+                    root, old, token=True, resolve_digest=new["digest"], candidate=candidate,
+                    scan=scan, docs=docs, changelog=changelog,
+                    pull_url="https://example.invalid/pull/1") as (manifest_path, summaries):
                 self.assertEqual(
                     refresh.main(["--run-url", "https://example.invalid/run"]), 0)
             written = json.loads(manifest_path.read_text())
@@ -604,9 +542,12 @@ class MainFlowTests(unittest.TestCase):
 
 
 class WorkflowContractTests(unittest.TestCase):
-    def test_the_workflow_runs_on_a_schedule_and_dispatch_only(self):
+    def load_workflow(self):
         path = ROOT / ".github/workflows/scanner-database-refresh.yml"
-        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        return path, yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+    def test_the_workflow_runs_on_a_schedule_and_dispatch_only(self):
+        _, workflow = self.load_workflow()
         triggers = workflow["on"]
         self.assertIn("schedule", triggers)
         self.assertIn("workflow_dispatch", triggers)
@@ -618,8 +559,7 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertEqual(len(cron.split()), 5)
 
     def test_the_job_runs_the_refresh_script_with_a_timeout(self):
-        path = ROOT / ".github/workflows/scanner-database-refresh.yml"
-        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        path, workflow = self.load_workflow()
         job = workflow["jobs"]["refresh"]
         self.assertIn("timeout-minutes", job)
         self.assertTrue(job["runs-on"].startswith("${{"))
