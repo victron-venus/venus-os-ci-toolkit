@@ -8,6 +8,7 @@
 
 ### Changed
 
+- release validation: a leg no runner was placed on is unevaluated on every channel, not only beta (#1021)
 - browser gate: a leg no runner was placed on is unevaluated, not a failed browser check (#1011)
 - release: a signing build still runs when the proof stands the quality gate down (#1011)
 - docs: repoint current examples to rewritten commits (#1004)
