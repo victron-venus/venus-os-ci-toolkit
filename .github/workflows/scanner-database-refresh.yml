@@ -1,0 +1,126 @@
+# Scanner database refresh: keep the pinned Trivy database ahead of its review deadline.
+#
+# `trivy_db` in `.github/oci-tools/sources.json` is a reviewed input. Every action
+# refuses it once its review deadline (NextUpdate plus the seven-day horizon) is at
+# most five days away, and warns six days before it. That failure is a calendar, not
+# a change: it reddens every pull request in the repository, including ones that
+# never touch this lane. This workflow runs the refresh before the deadline:
+#
+# - when the pin is inside the warning band (or a dispatched lead), it resolves the
+#   digest the moving `:2` tag currently addresses, downloads it, computes db_sha256,
+#   reads metadata.json, and validates the candidate with the same bounds the lock
+#   check uses;
+# - it installs the locked native closure and scans it under the old and the new
+#   database with `--skip-db-update`, then diffs the findings;
+# - a candidate that adds no HIGH or CRITICAL finding is written into sources.json
+#   with the review evidence the existing format expects and opened as a pull request
+#   against the default branch - never pushed to it;
+# - a candidate that adds a HIGH or CRITICAL finding is not accepted automatically:
+#   the workflow opens or updates an issue naming the new findings and the review
+#   they need, and says so in the run summary.
+#
+# The gate itself is unchanged: SCANNER_DB_REVIEW_LEAD, the severity table, the
+# every-HIGH-blocks rule and --skip-db-update still decide every action.
+#
+# Daily at an off-minute: the warning band is six days before the deadline and the
+# failure band is five, so a daily run catches a safe database before the gate fails.
+name: Scanner database refresh
+
+on:
+  schedule:
+    - cron: '37 7 * * *'
+  workflow_dispatch:
+    inputs:
+      lead-days:
+        description: Refresh when the review deadline is at most this many days away
+        type: string
+        default: '6'
+      force:
+        description: Refresh even when the pin is outside the lead window
+        type: boolean
+        default: false
+      dry-run:
+        description: Resolve, scan and decide, but open no pull request or issue
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-database-refresh
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  refresh:
+    name: Refresh the pinned scanner database
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ fromJSON((((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (github.event.repository.private == true && (vars.CI_RUNNER_PIN_AUTOMATION != '' && vars.CI_RUNNER_PIN_AUTOMATION))) || (((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_AUTOMATION_LABELS != '' && vars.CI_RUNNER_AUTOMATION_LABELS)) || (((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (github.event.repository.private == true && (vars.CI_RUNNER_LABELS != '' && vars.CI_RUNNER_LABELS))) || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && (vars.CI_RUNNER_HOSTED_LABELS != '' && vars.CI_RUNNER_HOSTED_LABELS)) || (github.event.repository.private == true && !(((contains(fromJSON('["pull_request","pull_request_target","pull_request_review"]'), github.event_name) && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))) && '["untrusted-event-refused"]') || ((github.event.repository.private != true || (vars.CI_HOSTED_RUNNERS_ENABLED != 'false' && vars.CI_RUNNER_HOSTED_BUDGET != 'exhausted' && vars.CI_HOSTED_BUDGET != 'exhausted')) && '["ubuntu-24.04"]') || '["hosted-budget-exhausted"]') }}
+    timeout-minutes: 60
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Write the signing key this pass commits with
+        if: ${{ !inputs.dry-run }}
+        env:
+          RENOVATE_SIGNING_KEY: ${{ secrets.RENOVATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib
+          key = os.environ.get('RENOVATE_SIGNING_KEY', '').strip()
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'scanner-db-refresh-signing-key'
+          if key:
+              path.write_text(key + '\n')
+              path.chmod(0o600)
+              print('Wrote the signing key to ' + str(path))
+          else:
+              print('::warning::RENOVATE_SIGNING_KEY is unset; a safe refresh cannot open a signed pull request')
+          PY
+
+      - name: Resolve, scan and decide the scanner database refresh
+        env:
+          GH_TOKEN: ${{ secrets.BOT_PAT }}
+          LEAD_DAYS: ${{ inputs.lead-days || '6' }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          arguments=(--lead-days "$LEAD_DAYS" --run-url "$RUN_URL")
+          if [ "$FORCE" = 'true' ]; then
+            arguments+=(--force)
+          fi
+          if [ "$DRY_RUN" = 'true' ]; then
+            arguments+=(--dry-run)
+          fi
+          python3 scripts/refresh_scanner_database.py "${arguments[@]}"
+
+      - name: Remove the temporary signing material
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/scanner-db-refresh-signing-key"
+
+      - name: Preserve the scanner database refresh evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanner-database-refresh-evidence
+          path: ${{ runner.temp }}/oci-tool-qualification/output/evidence/scanner-database-refresh/
+          if-no-files-found: warn
+          retention-days: 14

@@ -339,6 +339,14 @@ WORKFLOW_CLASSIFICATION = {
         PAYLOAD,
         "builds and tests the Rust and frontend code in this tree",
     ),
+    ".github/workflows/scanner-database-refresh.yml": Classification(
+        NOT_PAYLOAD,
+        "the scheduled scanner-database refresh resolves the upstream :2 tag, scans "
+        "the locked native closure under the old and new databases, and opens a pull "
+        "request or issue from the result; a scheduled or dispatched run attaches to "
+        "whatever commit on main its trigger fired from, so it states the upstream "
+        "database's condition rather than verifying this commit's payload",
+    ),
     ".github/workflows/security-required.yml": Classification(
         PAYLOAD,
         "the full-source security scan a consumer's required check runs over this tree",

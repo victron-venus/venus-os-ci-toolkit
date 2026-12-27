@@ -331,14 +331,15 @@ def scanner_database_time(value):
     return datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
 
 
-def validate_scanner_database(manifest):
-    """Fail inside the review lead; the ``:2`` tag is never the reviewed input.
+def validate_scanner_database_record(spec, now=None):
+    """Validate one scanner database record's identity and metadata bounds.
 
-    A lock whose review deadline is at most ``SCANNER_DB_REVIEW_LEAD`` away is a
-    hard failure, while one a day earlier still warns, so the scheduled runs
-    cannot let the deadline pass as a message nobody acts on.
+    The review deadline is returned rather than enforced here so the scheduled
+    refresh can validate a candidate with the same bounds while the pinned lock
+    is already inside the failure window. ``validate_scanner_database`` applies
+    the deadline gate to every action.
     """
-    spec = manifest.get("trivy_db")
+    now = scanner_database_now() if now is None else now
     require(isinstance(spec, dict) and set(spec) == SCANNER_DB_FIELDS,
             "Scanner database lock must name exactly the reviewed fields")
     require(spec["repository"] == SCANNER_DB_REPOSITORY, "Unexpected scanner database repository")
@@ -357,11 +358,22 @@ def validate_scanner_database(manifest):
             "Scanner database lock must describe one published database: NextUpdate "
             "must follow UpdatedAt and trail it by no more than "
             f"{SCANNER_DB_METADATA_WINDOW.days} days")
-    now = scanner_database_now()
     require(updated <= now + SCANNER_DB_CLOCK_TOLERANCE,
             "Scanner database UpdatedAt is in the future")
     deadline = next_update + SCANNER_DB_REVIEW_HORIZON
     remaining = deadline - now
+    return updated, next_update, deadline, remaining
+
+
+def validate_scanner_database(manifest):
+    """Fail inside the review lead; the ``:2`` tag is never the reviewed input.
+
+    A lock whose review deadline is at most ``SCANNER_DB_REVIEW_LEAD`` away is a
+    hard failure, while one a day earlier still warns, so the scheduled runs
+    cannot let the deadline pass as a message nobody acts on.
+    """
+    spec = manifest.get("trivy_db")
+    _, _, deadline, remaining = validate_scanner_database_record(spec)
     require(remaining >= timedelta(0),
             "Pinned scanner database is overdue for scheduled review: NextUpdate "
             f"{spec['next_update']} is more than {SCANNER_DB_REVIEW_HORIZON.days} days "
@@ -529,7 +541,8 @@ def install_native_packages(stage, debs, packages):
          "--allow-downgrades", "--no-remove", *packages], log=stage / "native-install.log", timeout=600)
 
 
-def record_native_closure(stage, spec, manifest, binding, files, header_archive, os_release, packages):
+def record_native_closure(stage, spec, manifest, binding, files, header_archive, os_release,
+                          packages, verify_headers=True):
     """Record the installed closure, restore writable metadata and verify headers."""
     # Do not scan an invented OS inventory: these exact packages must be installed.
     status = []
@@ -563,19 +576,20 @@ def record_native_closure(stage, spec, manifest, binding, files, header_archive,
                  Path(shutil.which("ld")).resolve()):
         cc_files[str(path)] = digest(path)
     write_json(evidence / "native-files.json", cc_files)
-    # Hosted Ubuntu images make /usr/share writable, including preinstalled
-    # package notices. Restore only the observed exact paths before verification.
-    run(["sudo", "--preserve-env=GITHUB_ACTIONS,RUNNER_OS,RUNNER_ENVIRONMENT,RUNNER_ARCH,RUNNER_TEMP",
-         "--", sys.executable, Path(__file__).resolve(), "harden"],
-        log=evidence / "native-metadata-hardening.log")
-    owned = run(["dpkg-query", "-L", "linux-libc-dev"]).splitlines()
-    write_json(evidence / "installed-header-metadata.json", header_review.installed_metadata(Path("/"), owned))
-    verified = header_review.verify_installed(Path("/"), files, owned, header_archive["data_directories"])
-    write_json(evidence / "header-archive-verification.json", header_archive)
-    write_json(evidence / "installed-header-verification.json", {
-        **verified, "package": binding, "policy_sha256": manifest["header_disposition_sha256"],
-        "archive_verified": True, "parser_sha256": digest(Path(header_review.__file__)),
-    })
+    if verify_headers:
+        # Hosted Ubuntu images make /usr/share writable, including preinstalled
+        # package notices. Restore only the observed exact paths before verification.
+        run(["sudo", "--preserve-env=GITHUB_ACTIONS,RUNNER_OS,RUNNER_ENVIRONMENT,RUNNER_ARCH,RUNNER_TEMP",
+             "--", sys.executable, Path(__file__).resolve(), "harden"],
+            log=evidence / "native-metadata-hardening.log")
+        owned = run(["dpkg-query", "-L", "linux-libc-dev"]).splitlines()
+        write_json(evidence / "installed-header-metadata.json", header_review.installed_metadata(Path("/"), owned))
+        verified = header_review.verify_installed(Path("/"), files, owned, header_archive["data_directories"])
+        write_json(evidence / "header-archive-verification.json", header_archive)
+        write_json(evidence / "installed-header-verification.json", {
+            **verified, "package": binding, "policy_sha256": manifest["header_disposition_sha256"],
+            "archive_verified": True, "parser_sha256": digest(Path(header_review.__file__)),
+        })
     for item in spec["packages"]:
         notice = Path("/usr/share/doc") / item["name"] / "copyright"
         require(notice.is_file(), "Missing native package copyright: " + item["name"])
@@ -590,7 +604,7 @@ def record_native_closure(stage, spec, manifest, binding, files, header_archive,
         package.unlink(missing_ok=True)
 
 
-def install_native(stage, arch, manifest):
+def install_native(stage, arch, manifest, verify_headers=True):
     """Install an explicit closure of hash-pinned Ubuntu packages; no apt fetch."""
     spec = json.loads((INPUTS / f"native-{arch}.json").read_text())
     _, binding, files, _ = header_review.load_policy(INPUTS, manifest["header_disposition_sha256"],
@@ -610,7 +624,7 @@ def install_native(stage, arch, manifest):
                                            binding, files, header_archive)
     install_native_packages(stage, debs, packages)
     record_native_closure(stage, spec, manifest, binding, files, header_archive,
-                          os_release, packages)
+                          os_release, packages, verify_headers=verify_headers)
 
 def package_graph(source, env, tags, packages, log, tests=False):
     args = ["go", "list", MOD_VENDOR, "-deps", "-json", "-tags", tags]
@@ -763,13 +777,8 @@ def install_scanner(stage, arch, manifest):
     return target
 
 
-def install_database(stage, scanner, manifest, log):
-    """Download the reviewed database manifest; a moving tag is never consulted."""
-    spec = manifest["trivy_db"]
-    cache = stage / "trivy-cache"
-    (cache / "db").mkdir(parents=True, exist_ok=True)
-    run([scanner, "image", "--cache-dir", cache, "--download-db-only", "--no-progress",
-         "--db-repository", database_reference(spec)], log=log)
+def verify_database_cache(cache, spec):
+    """Verify a downloaded database cache against one reviewed lock record."""
     database = cache / "db/trivy.db"
     require(database.is_file() and digest(database) == spec["db_sha256"],
             "Pinned scanner database content differs from the reviewed lock")
@@ -778,6 +787,17 @@ def install_database(stage, scanner, manifest, log):
             and metadata.get("UpdatedAt") == spec["updated_at"]
             and metadata.get("NextUpdate") == spec["next_update"],
             "Pinned scanner database metadata differs from the reviewed lock")
+    return metadata
+
+
+def install_database(stage, scanner, manifest, log):
+    """Download the reviewed database manifest; a moving tag is never consulted."""
+    spec = manifest["trivy_db"]
+    cache = stage / "trivy-cache"
+    (cache / "db").mkdir(parents=True, exist_ok=True)
+    run([scanner, "image", "--cache-dir", cache, "--download-db-only", "--no-progress",
+         "--db-repository", database_reference(spec)], log=log)
+    verify_database_cache(cache, spec)
     return cache
 
 
