@@ -15,6 +15,10 @@
 - guard: render the agent-configuration guard into trees with no release policy (#994)
 - renderer: declare rendered maintained files in the tree's source inventory (#999)
 
+### Fixed
+
+- oci: the pinned scanner database moves to the 2026-12-26 dump, the native closure moves to linux-libc-dev 6.8.0-163.163 and glibc 2.39-0ubuntu8.14, and the 44 new kernel advisories are the twelfth review batch. The 2026-12-23 lock's deadline arrived at 2026-12-26T13:12Z and `build_oci_tools.py validate` refused every tree that carried it; the new dump reports 313 reviewed advisories fixed in 6.8.0-163.163, so the closure moved to snapshot 20261226T000000Z, and the 44 unfixed advisories were reviewed on their CVEProject records and 216 referenced stable patches. The finite policy grows from 987 to 1031 and the next deadline is 2027-01-03T19:10Z.
+
 ### Upgrade
 
 TODO(release-owner)

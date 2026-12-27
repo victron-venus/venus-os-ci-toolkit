@@ -1,6 +1,6 @@
 {
   "architecture": "arm64",
-  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261216T000000Z/",
+  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261226T000000Z/",
   "distribution": "ubuntu:24.04",
   "packages": [
     {
@@ -266,30 +266,30 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/glibc/libc-dev-bin_2.39-0ubuntu8.13_arm64.deb",
+      "filename": "pool/main/g/glibc/libc-dev-bin_2.39-0ubuntu8.14_arm64.deb",
       "name": "libc-dev-bin",
-      "sha256": "e25c391ebbb2d79b3212eec7c8b4d1bcda2777f395987d8c0092fd0809c26d90",
-      "size": 19700,
+      "sha256": "c2ea155c06cd96ae7768c74234542502174df40d89af4ff64b4c41ec93c852ae",
+      "size": 19708,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/glibc/libc6_2.39-0ubuntu8.13_arm64.deb",
+      "filename": "pool/main/g/glibc/libc6_2.39-0ubuntu8.14_arm64.deb",
       "name": "libc6",
-      "sha256": "c8440b6380f1a4a541cab5f7b9beac779f8d60a783aa2f93e54e217da6d6f1b8",
-      "size": 2779942,
+      "sha256": "c19b04f568eb86e020b2f5e6726e4c6a28409855fbc0eacd9bdaa9e43be92c2c",
+      "size": 2781230,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.13_arm64.deb",
+      "filename": "pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_arm64.deb",
       "name": "libc6-dev",
-      "sha256": "36fa41ee151b706365f87075c58a531d80dded104d453d1c4d1d759a2ccbf667",
-      "size": 1596166,
+      "sha256": "eea9ddd3a14d97656893ff2c34116e7f9e0931b272eb92147f7d805b7d9b15da",
+      "size": 1596284,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "arm64",
@@ -626,12 +626,12 @@
     },
     {
       "architecture": "arm64",
-      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-155.155_arm64.deb",
+      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-163.163_arm64.deb",
       "name": "linux-libc-dev",
-      "sha256": "4fa314d1a031cdb27b3a14d437cc777bd40a3a037aac79d99196cedd7ffe0b77",
-      "size": 1607720,
+      "sha256": "f9fcfa6fb2aad3197ddd741f58e0103abd2927433633e8016ad1548f0a1e6242",
+      "size": 1690754,
       "source": "linux",
-      "version": "6.8.0-155.155"
+      "version": "6.8.0-163.163"
     },
     {
       "architecture": "arm64",
@@ -698,5 +698,5 @@
     "libstdc++-12-dev"
   ],
   "schema": 1,
-  "snapshot": "20261216T000000Z"
+  "snapshot": "20261226T000000Z"
 }
