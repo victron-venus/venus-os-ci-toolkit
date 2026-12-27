@@ -67,6 +67,7 @@ class MetadataTests(unittest.TestCase):
             "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
             "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
             "Toolkit pin render <272257197+4alvit@users.noreply.github.com>",
+            "Copilot <223556219+Copilot@users.noreply.github.com>",
         ):
             with self.subTest(identity=identity):
                 self.assertEqual(judged("Change.\n\nCo-authored-by: " + identity + "\n"), [])
@@ -76,6 +77,7 @@ class MetadataTests(unittest.TestCase):
             "freebuff-team <team@freebuff.invalid>",
             "Someone Else <someone@example.invalid>",
             "Capy <bot@example.invalid>",
+            "Copilot Agent <agent@example.invalid>",
         ):
             with self.subTest(identity=identity):
                 self.assertEqual(
