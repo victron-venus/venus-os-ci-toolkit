@@ -11,6 +11,10 @@ These contracts drive the rendered step itself, as the workflow writes it, again
 local API serving job records: a call abandoned over absent workers promotes and names
 them, an abandoned call whose aggregate failed refuses, unreadable evidence refuses,
 a run with no gate job refuses, and a plain failure refuses as it did.
+
+A signing build that needs the checks call must still run when a starved leg left it
+abandoned; the gate keeps the verdict, so an abandoned call whose own CI gate failed
+still refuses.
 """
 
 from __future__ import annotations
@@ -119,6 +123,101 @@ class RenderedReleaseGateTests(RenderedGateCase):
         fallback = next(step for step in gate["steps"] if step.get("id") == "unevaluated")
         self.assertIn("needs.checks.outputs.unevaluated || steps.profile.outputs.unevaluated",
                       fallback["env"]["LEGS"])
+
+
+STARVED_POLICY = {
+    "repository": "open-ott-play/ottplay-foss",
+    "mode": "release",
+    "visibility": "public",
+    "default_branch": "main",
+    "single_entry_ci": True,
+    "validation_workflows": ["ci.yml"],
+    "versioning": {"schema": 1, "kind": "single"},
+    "release_notes": "CHANGELOG.md",
+    "channel_validation_workflows": {"beta": ["beta-checks.yml"]},
+    "build_secrets": ["SIGNING_KEY"],
+}
+
+
+def build_results(checks="success", build="success"):
+    return {
+        "prepare": {"result": "success", "outputs": {"status": "ok",
+                                                     "channel": "beta", "build": "true"}},
+        "checks": {"result": checks, "outputs": {}},
+        "build": {"result": build, "outputs": {}},
+    }
+
+
+def build_runs(condition, checks_result):
+    """Evaluate the rendered build condition for one checks outcome."""
+    expression = condition.removeprefix("${{").removesuffix("}}").strip()
+    expression = expression.replace("!cancelled()", "True")
+    expression = expression.replace("needs.prepare.outputs.build", "'true'")
+    expression = expression.replace("needs.checks.result", repr(checks_result))
+    expression = expression.replace("&&", " and ").replace("||", " or ")
+    return bool(eval(expression, {"__builtins__": {}}, {}))  # nosec B307 - fixed rendered condition
+
+
+class StarvedChecksBuildTests(RenderedGateCase):
+    """A signing build still runs when a starved leg abandons the checks call.
+
+    `open-ott-play/ottplay-foss` push run 52038532029: the macOS-15 Unix multiview
+    leg was cancelled with no runner and no step, so the called checks workflow
+    settled abandoned even though its own CI gate succeeded. The build job needed
+    checks for its signing credentials and GitHub skipped it, so the release gate
+    refused `{'build': 'skipped'}`. The build condition now tolerates a starved
+    checks result and the gate keeps the verdict.
+    """
+
+    REPOSITORY = "open-ott-play/ottplay-foss"
+    RUN = "52038532029"
+
+    def workflow(self):
+        return install_release.release(dict(STARVED_POLICY))
+
+    def build_condition(self):
+        return self.workflow()["jobs"]["build"]["if"]
+
+    def gate_script(self):
+        step = next(step for step in self.workflow()["jobs"]["gate"]["steps"]
+                    if "Release blocked" in str(step.get("run") or ""))
+        return step["run"]
+
+    def run_gate(self, payload, jobs):
+        return self.run_script(self.gate_script(), jobs, {
+            "RESULTS": json.dumps(payload),
+            "GH_TOKEN": "fixture-token",  # nosec B106 - a fixture, not a credential
+        })
+
+    def test_checks_success_runs_the_build(self):
+        self.assertTrue(build_runs(self.build_condition(), "success"))
+
+    def test_starved_checks_results_run_the_build(self):
+        for result in ("abandoned", "cancelled", "timed_out"):
+            with self.subTest(result=result):
+                self.assertTrue(build_runs(self.build_condition(), result))
+
+    def test_abandoned_checks_with_a_passing_gate_runs_the_build_and_passes(self):
+        self.assertTrue(build_runs(self.build_condition(), "abandoned"))
+        completed = self.run_gate(build_results("abandoned"), [GATE, LANDED, STARVED])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("unevaluated: 1", completed.stdout)
+
+    def test_abandoned_checks_with_a_failing_gate_refuses(self):
+        failed_gate = job("checks / CI gate", runner="GitHub Actions 1", steps=6,
+                          conclusion="failure")
+        self.assertTrue(build_runs(self.build_condition(), "abandoned"))
+        completed = self.run_gate(build_results("abandoned"), [failed_gate, LANDED, STARVED])
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("Release blocked: {'checks': {'actual': 'abandoned'", completed.stderr)
+        self.assertIn("the CI gate job settled failure", completed.stderr)
+
+    def test_failed_checks_skips_the_build_and_refuses(self):
+        self.assertFalse(build_runs(self.build_condition(), "failure"))
+        completed = self.run_gate(build_results("failure", build="skipped"), [GATE])
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("Release blocked: {'checks': 'failure', 'build': 'skipped'}",
+                      completed.stderr)
 
 
 if __name__ == "__main__":

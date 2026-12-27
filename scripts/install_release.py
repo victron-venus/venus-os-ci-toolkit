@@ -1897,7 +1897,7 @@ PY
         "build": {
             # Secretless packaging can overlap validation; signing must wait.
             "needs": ["prepare", "checks"] if build_credentials else ["prepare"],
-            "if": candidate,
+            "if": BUILD_AFTER_CHECKS if build_credentials else candidate,
             "uses": "./.github/workflows/release-build.yml",
             "permissions": {"contents": "read"},
             **({"secrets": build_credentials} if build_credentials else {}),
@@ -2220,6 +2220,14 @@ RELEASE_CHECKS_DUE = (
     "needs.prepare.outputs.status == 'version-required' || "
     "github.event_name == 'push')"
 )
+# A build that needs the validators (because it carries signing credentials) must
+# still run when a starved leg left the called checks aggregate abandoned, while a
+# failed validator still blocks it. The release gate refuses an abandoned checks
+# whose own CI gate did not pass, so the verdict stays with the gate.
+BUILD_AFTER_CHECKS = (
+    "${{ !cancelled() && needs.prepare.outputs.build == 'true' && ("
+    + release_proven_head.CHECKS_TOLERATED + ") }}"
+)
 
 
 def configure_fuzzing(workflow, policy):
@@ -2344,7 +2352,12 @@ def release(policy):
         + RELEASE_CHECKS_DUE + ") || "
         "(needs.prepare.result == 'failure' && " + checks_trusted + ")) }}"
     )
-    jobs["build"]["if"] = build_condition
+    build_needs = jobs["build"]["needs"]
+    if isinstance(build_needs, str):
+        build_needs = [build_needs]
+    jobs["build"]["if"] = (
+        BUILD_AFTER_CHECKS if "checks" in build_needs else build_condition
+    )
     jobs["build"]["permissions"]["actions"] = "read"
     jobs["build"]["with"]["release_plan_artifact"] = (
         PLAN_ARTIFACT_EXPRESSION
