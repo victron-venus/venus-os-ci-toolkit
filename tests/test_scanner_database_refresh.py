@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import urllib.error
 
 import yaml
 
@@ -23,6 +24,25 @@ import refresh_scanner_database as refresh  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 26, 12, 0, 0, tzinfo=datetime.timezone.utc)
 DAY = datetime.timedelta(days=1)
+
+
+class FakeResponse:
+    def __init__(self, payload=None, headers=None):
+        self.body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+        self.headers = headers or {}
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def http_error(url, status):
+    return urllib.error.HTTPError(url, status, "refused", {}, None)
 
 
 def spec_for_remaining(remaining, *, digest=None, db_sha256=None):
@@ -296,6 +316,97 @@ class TagResolutionTests(unittest.TestCase):
                                         "metadata": {"container": {"tags": ["2"]}}}])
         with self.assertRaisesRegex(ValueError, "not a list"):
             refresh.select_tag_digest({"not": "a list"})
+
+    def test_registry_resolves_the_tag_digest_anonymously(self):
+        digest = "sha256:" + "4" * 64
+        responses = [
+            FakeResponse({"token": "registry-token"}),
+            FakeResponse(headers={"Docker-Content-Digest": digest}),
+        ]
+        with patch.object(refresh.urllib.request, "urlopen", side_effect=responses) as urlopen:
+            self.assertEqual(refresh.resolve_tag_digest(), digest)
+        self.assertEqual(urlopen.call_count, 2)
+        token_request = urlopen.call_args_list[0].args[0]
+        manifest_request = urlopen.call_args_list[1].args[0]
+        self.assertEqual(
+            token_request.full_url,
+            "https://ghcr.io/token?scope=repository:aquasecurity/trivy-db:pull&service=ghcr.io",
+        )
+        self.assertEqual(
+            manifest_request.full_url,
+            "https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2",
+        )
+        self.assertIn("application/vnd.oci.image.manifest.v1+json",
+                      manifest_request.get_header("Accept"))
+        self.assertEqual(manifest_request.get_header("Authorization"), "Bearer registry-token")
+
+    def test_registry_failure_falls_back_to_the_packages_api(self):
+        digest = "sha256:" + "5" * 64
+        versions = [{"name": digest, "updated_at": "2026-12-27T01:37:43Z",
+                     "metadata": {"container": {"tags": ["2"]}}}]
+        for status in (404, 401):
+            with self.subTest(status=status):
+                responses = [
+                    FakeResponse({"token": "registry-token"}),
+                    http_error("https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2", status),
+                    FakeResponse(versions),
+                ]
+                with patch.object(refresh.urllib.request, "urlopen",
+                                  side_effect=responses) as urlopen:
+                    self.assertEqual(refresh.resolve_tag_digest(token="pat"), digest)
+                self.assertEqual(urlopen.call_count, 3)
+                package_request = urlopen.call_args_list[2].args[0]
+                self.assertEqual(package_request.full_url,
+                                 refresh.API + refresh.PACKAGE_VERSIONS)
+                self.assertEqual(package_request.get_header("Authorization"), "Bearer pat")
+
+    def test_both_paths_failing_reports_the_tag(self):
+        responses = [
+            FakeResponse({"token": "registry-token"}),
+            http_error("https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2", 404),
+            http_error(refresh.API + refresh.PACKAGE_VERSIONS, 403),
+        ]
+        with patch.object(refresh.urllib.request, "urlopen", side_effect=responses):
+            with self.assertRaises(ValueError) as caught:
+                refresh.resolve_tag_digest(token="pat")
+        message = str(caught.exception)
+        self.assertTrue(message.startswith("Could not resolve the trivy-db :2 tag: "))
+        self.assertIn("404", message)
+        self.assertIn("403", message)
+
+    def test_a_registry_failure_without_a_token_does_not_call_the_packages_api(self):
+        responses = [
+            FakeResponse({"token": "registry-token"}),
+            http_error("https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2", 404),
+        ]
+        with patch.object(refresh.urllib.request, "urlopen",
+                          side_effect=responses) as urlopen:
+            with self.assertRaisesRegex(ValueError,
+                                        r"^Could not resolve the trivy-db :2 tag: "):
+                refresh.resolve_tag_digest()
+        self.assertEqual(urlopen.call_count, 2)
+
+    def test_an_invalid_registry_digest_is_refused(self):
+        for header in ({"Docker-Content-Digest": "sha256:not-a-digest"}, {}):
+            with self.subTest(header=header):
+                responses = [
+                    FakeResponse({"token": "registry-token"}),
+                    FakeResponse(headers=header),
+                ]
+                with patch.object(refresh.urllib.request, "urlopen", side_effect=responses):
+                    with self.assertRaisesRegex(ValueError, "invalid digest"):
+                        refresh.resolve_tag_digest()
+
+    def test_an_invalid_packages_api_digest_is_refused(self):
+        responses = [
+            FakeResponse({"token": "registry-token"}),
+            http_error("https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2", 404),
+            FakeResponse([{"name": "2", "updated_at": "2026-12-27T01:37:43Z",
+                           "metadata": {"container": {"tags": ["2"]}}}]),
+        ]
+        with patch.object(refresh.urllib.request, "urlopen", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "invalid digest"):
+                refresh.resolve_tag_digest(token="pat")
 
 
 class EvidenceRenderingTests(unittest.TestCase):
