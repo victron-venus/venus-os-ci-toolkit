@@ -1,6 +1,6 @@
 {
   "architecture": "amd64",
-  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261216T000000Z/",
+  "base_url": "https://snapshot.ubuntu.com/ubuntu/20261226T000000Z/",
   "distribution": "ubuntu:24.04",
   "packages": [
     {
@@ -284,39 +284,39 @@
     },
     {
       "architecture": "amd64",
-      "filename": "pool/main/g/glibc/libc-dev-bin_2.39-0ubuntu8.13_amd64.deb",
+      "filename": "pool/main/g/glibc/libc-dev-bin_2.39-0ubuntu8.14_amd64.deb",
       "name": "libc-dev-bin",
-      "sha256": "f7b3bfd606da7458d889cb98b87741bf24e436b379c666c221ea01ddb7abdc76",
+      "sha256": "432948a6c0af8e7fb8b08a6b1452fd6a26cfbcd95efdadd9a960e566bddbb749",
       "size": 20426,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "amd64",
-      "filename": "pool/main/g/glibc/libc6_2.39-0ubuntu8.13_amd64.deb",
+      "filename": "pool/main/g/glibc/libc6_2.39-0ubuntu8.14_amd64.deb",
       "name": "libc6",
-      "sha256": "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f",
-      "size": 3265412,
+      "sha256": "d8a19cfaa7f524f8027ba84763c984c2ca1667cc73f22c8bf9b9f8160e1019b6",
+      "size": 3267734,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "amd64",
-      "filename": "pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.13_amd64.deb",
+      "filename": "pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_amd64.deb",
       "name": "libc6-dev",
-      "sha256": "130349d4f3ac508d349fcd822aa7b27516c27d21996e6fd1c448bc36741c2a49",
-      "size": 2123998,
+      "sha256": "1ee6a7cef6d2ee9afb84dad70f68723ec749110503d0ea70485beec2d1487d54",
+      "size": 2123856,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "amd64",
-      "filename": "pool/main/g/glibc/libc6-i386_2.39-0ubuntu8.13_amd64.deb",
+      "filename": "pool/main/g/glibc/libc6-i386_2.39-0ubuntu8.14_amd64.deb",
       "name": "libc6-i386",
-      "sha256": "088c6709bdec800c5c3254619cab7ea02f09ba5f6960c314fc3ac03581927711",
-      "size": 2786538,
+      "sha256": "a8c97719d9bfeb468d1595027860b9eb238d1600bd5f3f70e12f6ca2d0614972",
+      "size": 2787146,
       "source": "glibc",
-      "version": "2.39-0ubuntu8.13"
+      "version": "2.39-0ubuntu8.14"
     },
     {
       "architecture": "amd64",
@@ -680,12 +680,12 @@
     },
     {
       "architecture": "amd64",
-      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-155.155_amd64.deb",
+      "filename": "pool/main/l/linux/linux-libc-dev_6.8.0-163.163_amd64.deb",
       "name": "linux-libc-dev",
-      "sha256": "e262d0bc15e79084d4d2b4f56bb208716f2cc4d4361309d9a6ea7d6a01f00a40",
-      "size": 1633618,
+      "sha256": "6d0ad16587ae547de7a777b27e41ad0f90e981c36e6cf9b5b99da8714d032834",
+      "size": 1716558,
       "source": "linux",
-      "version": "6.8.0-155.155"
+      "version": "6.8.0-163.163"
     },
     {
       "architecture": "amd64",
@@ -757,5 +757,5 @@
     "libclang-rt-18-dev"
   ],
   "schema": 1,
-  "snapshot": "20261216T000000Z"
+  "snapshot": "20261226T000000Z"
 }

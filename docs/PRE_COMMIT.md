@@ -60,6 +60,7 @@ for a reader, and a test refuses a tree where it and the file disagree.
 | `dependabot[bot]`, `dependabot-preview[bot]` | GitHub's dependency updates |
 | `github-actions[bot]`, `github-actions` | GitHub's own automation |
 | `pre-commit-ci[bot]`, `codecov[bot]`, `sonarcloud[bot]`, `step-security-bot` | the CI services this estate runs |
+| `copilot` | GitHub Copilot's co-author trailer |
 | `alvit`, `4alvit` | the maintainer |
 | `Toolkit pin render`, `4alvit (toolkit pin render)` | the pin waves, signing with his account |
 
@@ -68,6 +69,7 @@ installation: `230910855+capy-ai[bot]@users.noreply.github.com`,
 `29139614+renovate[bot]@users.noreply.github.com`,
 `49699333+dependabot[bot]@users.noreply.github.com`,
 `41898282+github-actions[bot]@users.noreply.github.com`,
+`223556219+copilot@users.noreply.github.com`,
 `272257197+4alvit@users.noreply.github.com`, `4alvit@users.noreply.github.com`,
 `alvit.work+4alvit@gmail.com`.
 <!-- allowlist:end -->

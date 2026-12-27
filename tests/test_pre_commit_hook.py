@@ -120,6 +120,21 @@ class MessageHookTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_the_copilot_co_author_trailer_is_allowed(self):
+        result = self.run_hook(
+            "fix: keep the lock in sync\n\n"
+            "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_name_merely_containing_copilot_is_still_refused(self):
+        result = self.run_hook(
+            "fix: keep the lock in sync\n\n"
+            "Co-authored-by: Copilot Agent <agent@example.invalid>\n"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Copilot Agent", result.stderr)
+
     def test_an_allowed_co_author_is_not_a_licence_for_an_attribution_line(self):
         result = self.run_hook(
             "ci: render the pin\n\n"

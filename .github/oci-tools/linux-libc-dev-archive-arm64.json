@@ -9,14 +9,14 @@
     {
       "mode": 33188,
       "name": "control.tar.zst",
-      "sha256": "0c83d41e1805e7ca2ae29a9015ae411987aabe0a95e9151dc11987ee5b19bbf7",
-      "size": 23412
+      "sha256": "781c55e559ee532c9f05efc222605cdc543e0768d6207abbef252649b3b7bfdf",
+      "size": 23401
     },
     {
       "mode": 33188,
       "name": "data.tar.zst",
-      "sha256": "38e55de29975c4a552991d4d7f9b11bbfa4d4df202f8463b218993f0eccf6b28",
-      "size": 1584115
+      "sha256": "17cc86b2fd77ac0602891d4331fd7922317a8f1b103f691dbb669714b0572c26",
+      "size": 1667160
     }
   ],
   "control_members": [
@@ -32,7 +32,7 @@
       "gid": 0,
       "mode": 420,
       "path": "control",
-      "sha256": "27782ffcdd7d363ed5cbd4b137502770aaa7b1b5795455e535ef86b8181d8730",
+      "sha256": "48dc4357323fcd379161364f897371311f848ede31f6a82d4f790f644c44db1e",
       "size": 632,
       "type": "file",
       "uid": 0
@@ -41,7 +41,7 @@
       "gid": 0,
       "mode": 420,
       "path": "md5sums",
-      "sha256": "7400d8444afaca35e710478bbdf81dd46aa7f79b6a01dfe5b3f53188f71bb739",
+      "sha256": "3b8a973bffb5fbe6c740a58a132ff540e3a82387ce8deef7509563a780b0f024",
       "size": 63394,
       "type": "file",
       "uid": 0
@@ -475,7 +475,7 @@
   ],
   "links": [],
   "maintainer_scripts": [],
-  "payload_bytes": 6673287,
+  "payload_bytes": 6757441,
   "payload_count": 962,
   "schema": 1,
   "special_members": []
