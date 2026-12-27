@@ -57,6 +57,17 @@ MAX_LEAD_DAYS = 30
 BLOCKING_SEVERITIES = ("HIGH", "CRITICAL")
 API = "https://api.github.com"
 PACKAGE_VERSIONS = "/users/aquasecurity/packages/container/trivy-db/versions?per_page=20"
+REGISTRY = "https://ghcr.io"
+REGISTRY_TOKEN = "/token?scope=repository:aquasecurity/trivy-db:pull&service=ghcr.io"
+REGISTRY_MANIFEST = "/v2/aquasecurity/trivy-db/manifests/"
+MANIFEST_ACCEPT = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+))
+USER_AGENT = "venus-os-ci-toolkit-scanner-db-refresh"
+DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 ORDINALS = {
     1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth",
     6: "Sixth", 7: "Seventh", 8: "Eighth", 9: "Ninth", 10: "Tenth",
@@ -303,7 +314,7 @@ def select_tag_digest(versions, tag="2"):
         if tag not in package_tags(entry):
             continue
         digest = entry.get("name")
-        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        if not isinstance(digest, str) or not DIGEST_PATTERN.fullmatch(digest):
             raise ValueError(f"Package version for tag {tag!r} has an invalid digest: {digest!r}")
         candidates.append(entry)
     if not candidates:
@@ -312,22 +323,68 @@ def select_tag_digest(versions, tag="2"):
     return candidates[0]["name"]
 
 
-def resolve_tag_digest(token=None, tag="2"):
-    """Resolve the digest the moving tag currently addresses."""
+def registry_token():
+    """Fetch an anonymous pull token for the scanner database repository."""
+    request = urllib.request.Request(REGISTRY + REGISTRY_TOKEN,
+                                     headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    token = payload.get("token") if isinstance(payload, dict) else None
+    if not isinstance(token, str) or not token:
+        raise ValueError("Registry token response has no token")
+    return token
+
+
+def resolve_registry_digest(tag="2"):
+    """Resolve the moving tag through the GHCR registry API."""
+    headers = {
+        "Accept": MANIFEST_ACCEPT,
+        "Authorization": "Bearer " + registry_token(),
+        "User-Agent": USER_AGENT,
+    }
+    request = urllib.request.Request(REGISTRY + REGISTRY_MANIFEST + tag, headers=headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        digest = response.headers.get("Docker-Content-Digest")
+    if not isinstance(digest, str) or not DIGEST_PATTERN.fullmatch(digest):
+        raise ValueError(f"Registry manifest for tag {tag!r} has an invalid digest: {digest!r}")
+    return digest
+
+
+def resolve_package_tag_digest(token, tag="2"):
+    """Resolve the moving tag through the GitHub packages API."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "venus-os-ci-toolkit-scanner-db-refresh",
+        "User-Agent": USER_AGENT,
+        "Authorization": "Bearer " + token,
     }
-    if token:
-        headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(API + PACKAGE_VERSIONS, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (ValueError, OSError) as error:
-        raise ValueError(f"Could not resolve the trivy-db :2 tag: {error}") from error
+    with urllib.request.urlopen(request, timeout=60) as response:
+        payload = json.loads(response.read().decode("utf-8"))
     return select_tag_digest(payload, tag)
+
+
+def resolve_tag_digest(token=None, tag="2"):
+    """Resolve the digest the moving tag currently addresses.
+
+    The GHCR registry API resolves the public tag anonymously, so the refresh
+    does not depend on a packages-scoped token. The GitHub packages API is a
+    fallback when a token is available.
+    """
+    try:
+        return resolve_registry_digest(tag)
+    except (ValueError, OSError) as registry_error:
+        if not token:
+            raise ValueError(
+                f"Could not resolve the trivy-db :{tag} tag: {registry_error}"
+            ) from registry_error
+        try:
+            return resolve_package_tag_digest(token, tag)
+        except (ValueError, OSError) as package_error:
+            raise ValueError(
+                f"Could not resolve the trivy-db :{tag} tag: registry: {registry_error}; "
+                f"packages API: {package_error}"
+            ) from package_error
 
 
 def header_package_name(arch):
