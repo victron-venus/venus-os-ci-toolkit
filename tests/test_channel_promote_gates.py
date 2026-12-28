@@ -476,6 +476,7 @@ class PayloadClassificationTests(unittest.TestCase):
                      if entry.kind == gate.NOT_PAYLOAD}
         self.assertEqual(observing, {
             ".github/workflows/channel-promote.yml",
+            ".github/workflows/renovate-ci-reconcile.yml",
             ".github/workflows/scanner-database-refresh.yml",
             CONVERGE, POST_RELEASE, BUDGET, BEHIND, RED_AUDIT, AUTO_MERGE, AUTO_MERGE_PRS,
             CACHE_PRUNE, RENOVATE,

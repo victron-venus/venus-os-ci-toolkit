@@ -295,10 +295,11 @@ WORKFLOW_CLASSIFICATION = {
         "not migrated to its successor",
     ),
     ".github/workflows/renovate-ci-reconcile.yml": Classification(
-        PAYLOAD,
+        NOT_PAYLOAD,
         "reconciles the derived pin and fixture on a dependency bot pull request "
-        "from the trusted default branch and reports on that pull request's head, "
-        "never on a commit of main",
+        "from the trusted default branch and reports on that pull request's head; "
+        "a manual dispatch on main only checks its dispatcher and never reports "
+        "anything about main's payload",
     ),
     ".github/workflows/renovate.yml": Classification(
         NOT_PAYLOAD,

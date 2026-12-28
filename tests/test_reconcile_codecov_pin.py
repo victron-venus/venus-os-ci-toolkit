@@ -3,10 +3,12 @@
 import hashlib
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -143,6 +145,79 @@ class ReconcileCodecovPinTests(unittest.TestCase):
         (self.root / ".github/action-pins.json").write_text(json.dumps(pins))
         with self.assertRaises(reconcile.Refused):
             reconcile.reconcile(self.root, fetch=self.fetch)
+
+    def test_symlinked_source_is_refused_in_check_and_write_modes(self):
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "coverage_reports.py"
+            target.write_text((ROOT / "scripts/coverage_reports.py").read_text())
+            source = self.root / "scripts/coverage_reports.py"
+            source.unlink()
+            source.symlink_to(target)
+            for write in (False, True):
+                with self.subTest(write=write), self.assertRaisesRegex(
+                    reconcile.Refused, "symlink"
+                ):
+                    reconcile.reconcile(self.root, fetch=self.fetch, write=write)
+
+    def test_symlinked_fixture_parent_is_refused(self):
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "fixtures"
+            target.mkdir()
+            fixture_root = self.root / "tests/fixtures"
+            shutil.rmtree(fixture_root)
+            fixture_root.symlink_to(target, target_is_directory=True)
+            with self.assertRaisesRegex(reconcile.Refused, "symlink"):
+                reconcile.reconcile(self.root, fetch=self.fetch, write=False)
+
+    def test_git_arguments_allow_newlines_only_in_the_commit_message(self):
+        with mock.patch.object(reconcile.subprocess, "run") as run:
+            reconcile.run_git(["commit", "--message", "subject\n\nbody"])
+            run.assert_called_once()
+        with self.assertRaisesRegex(reconcile.Refused, "control bytes"):
+            reconcile.run_git(["checkout", "branch\nname"])
+
+    def test_commit_verification_uses_a_temporary_allowed_signers_file(self):
+        observed = {}
+
+        def fake_git(arguments, *, token=""):
+            if "log" in arguments:
+                option = next(
+                    item
+                    for item in arguments
+                    if item.startswith("gpg.ssh.allowedSignersFile=")
+                )
+                allowed = Path(option.split("=", 1)[1])
+                observed["path"] = allowed
+                observed["text"] = allowed.read_text()
+                observed["outside_root"] = self.root not in allowed.parents
+                return mock.Mock(returncode=0, stdout="G\n", stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with (
+            mock.patch.object(reconcile, "run_git", side_effect=fake_git),
+            mock.patch.object(
+                reconcile.subprocess,
+                "run",
+                return_value=mock.Mock(
+                    returncode=0,
+                    stdout="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest\n",
+                    stderr="",
+                ),
+            ),
+        ):
+            reconcile.commit_and_push(
+                self.root,
+                "renovate/ci-workflows",
+                ("Bot", "bot@example.com"),
+                self.root / "signing-key",
+                "token",
+            )
+        self.assertEqual(
+            observed["text"],
+            "bot@example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest\n",
+        )
+        self.assertTrue(observed["outside_root"])
+        self.assertFalse(observed["path"].exists())
 
 
 if __name__ == "__main__":

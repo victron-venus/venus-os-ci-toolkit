@@ -55,9 +55,24 @@ class Refused(Exception):
     """A condition that makes reconciliation unsafe or incomplete."""
 
 
+def safe_path(root: Path, relative: str) -> Path:
+    """Refuse a checkout path whose entry or parent inside root is a symlink."""
+    path = root / relative
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError as error:
+        raise Refused("Reconciliation path escapes the checkout: " + relative) from error
+    current = root
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise Refused("Refusing symlinked reconciliation path: " + relative)
+    return path
+
+
 def load_pin(root: Path) -> tuple[str, str]:
     """Read the single Codecov action pin from the repository manifest."""
-    manifest = root / ".github/action-pins.json"
+    manifest = safe_path(root, ".github/action-pins.json")
     try:
         pins = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -96,7 +111,7 @@ def replace_required(text: str, pattern: str, replacement: str, filename: str) -
 
 def inventory_updates(root: Path, fixture_relative: str) -> dict[str, bytes]:
     """Return the source inventory with the current fixture path declared."""
-    inventory_path = root / "source-files.json"
+    inventory_path = safe_path(root, "source-files.json")
     try:
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -123,7 +138,7 @@ def integrity_update(
 ) -> dict[str, bytes]:
     """Return the integrity test constants aligned with the new fixture."""
     integrity_path = "tests/test_coverage_integrity.py"
-    integrity = (root / integrity_path).read_text(encoding="utf-8")
+    integrity = safe_path(root, integrity_path).read_text(encoding="utf-8")
     integrity = replace_required(
         integrity,
         r'FIXTURE = ROOT / "tests/fixtures/codecov-[^"/]+/codecov\.sh"',
@@ -150,7 +165,7 @@ def sonar_updates(
 ) -> dict[str, bytes]:
     """Return updated Sonar settings when the repository carries them."""
     sonar_path = ".sonarcloud.properties"
-    sonar_file = root / sonar_path
+    sonar_file = safe_path(root, sonar_path)
     if not sonar_file.is_file():
         return {}
     sonar = sonar_file.read_text(encoding="utf-8")
@@ -185,7 +200,7 @@ def write_updates(root: Path, updates: dict[str, bytes], write: bool) -> list[st
     """Write only changed files and return their relative paths."""
     changed: list[str] = []
     for relative, content in sorted(updates.items()):
-        path = root / relative
+        path = safe_path(root, relative)
         if path.is_file() and path.read_bytes() == content:
             continue
         if write:
@@ -200,8 +215,9 @@ def remove_old_fixtures(
 ) -> list[str]:
     """Remove older codecov fixture directories and report them as changed."""
     changed: list[str] = []
-    fixture_root = root / "tests/fixtures"
+    fixture_root = safe_path(root, "tests/fixtures")
     for candidate in sorted(fixture_root.glob("codecov-*")):
+        safe_path(root, candidate.relative_to(root).as_posix())
         if candidate.name == fixture_name or not candidate.is_dir():
             continue
         if not FIXTURE_DIR_PATTERN.fullmatch(candidate.name):
@@ -228,7 +244,7 @@ def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
         fixture_relative + LICENSE_SUFFIX: license_text,
         fixture_relative + README_SUFFIX: readme.encode("utf-8"),
     }
-    source = (root / "scripts/coverage_reports.py").read_text(encoding="utf-8")
+    source = safe_path(root, "scripts/coverage_reports.py").read_text(encoding="utf-8")
     updates[".github/workflows/coverage-upload.yml"] = render_coverage_upload.render(
         source, root=root
     ).encode("utf-8")
@@ -242,8 +258,13 @@ def reconcile(root: Path, fetch=download, write: bool = True) -> list[str]:
 
 def run_git(arguments: list[str], *, token: str = "") -> subprocess.CompletedProcess[str]:
     """Run one git command without repository hooks and with optional token auth."""
-    for argument in arguments:
-        if not isinstance(argument, str) or "\0" in argument or "\n" in argument:
+    for index, argument in enumerate(arguments):
+        message = index > 0 and arguments[index - 1] == "--message"
+        if (
+            not isinstance(argument, str)
+            or "\0" in argument
+            or ("\n" in argument and not message)
+        ):
             raise Refused("Git arguments must be single strings without control bytes")
     command = ["git", "-c", "core.hooksPath=/dev/null"]
     if token:
@@ -328,15 +349,48 @@ def commit_and_push(
     )
     if committed.returncode != 0:
         raise refused(committed, "git commit")
-    signature = run_git(["-C", str(root), "log", "--format=%G?", "-1"])
-    if signature.stdout.strip() != "G":
-        raise Refused("The reconciliation commit is not signed")
-    pushed = run_git(
-        ["-C", str(root), "push", "--quiet", "origin", "HEAD:refs/heads/" + branch],
-        token=token,
+    public = subprocess.run(
+        ["ssh-keygen", "-y", "-P", "", "-f", str(key)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
     )
-    if pushed.returncode != 0:
-        raise refused(pushed, "git push")
+    if public.returncode != 0 or not public.stdout.strip():
+        raise Refused("The signing key cannot be read for commit verification")
+    allowed_handle = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix="reconcile-allowed-signers-",
+        delete=False,
+    )
+    allowed_path = Path(allowed_handle.name)
+    try:
+        with allowed_handle:
+            allowed_handle.write(identity[1] + " " + public.stdout.strip() + "\n")
+        signature = run_git(
+            [
+                "-C",
+                str(root),
+                "-c",
+                "gpg.format=ssh",
+                "-c",
+                "gpg.ssh.allowedSignersFile=" + str(allowed_path),
+                "log",
+                "--format=%G?",
+                "-1",
+            ]
+        )
+        if signature.returncode != 0 or signature.stdout.strip() != "G":
+            raise Refused("The reconciliation commit is not signed")
+        pushed = run_git(
+            ["-C", str(root), "push", "--quiet", "origin", "HEAD:refs/heads/" + branch],
+            token=token,
+        )
+        if pushed.returncode != 0:
+            raise refused(pushed, "git push")
+    finally:
+        allowed_path.unlink(missing_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:
