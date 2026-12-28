@@ -7,9 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def harden_step():
+def harden_step(root=None):
     """Use the same Renovate-managed release commit as checked-in workflows."""
-    pins = json.loads((ROOT / ".github/action-pins.json").read_text())
+    base = Path(root) if root is not None else ROOT
+    pins = json.loads((base / ".github/action-pins.json").read_text())
     pin = next(item for item in pins if item["packageName"] == "step-security/harden-runner")
     return {
         "name": "Harden the runner (Audit all outbound calls)",
