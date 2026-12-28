@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -309,6 +310,33 @@ def legacy_check_condition(name, field, job, release):
             and job.get(field) == "${{ needs.prepare.outputs.build == 'true' || needs.prepare.outputs.status == 'version-required' }}")
 
 
+def legacy_sign_condition(name, field, job, wanted, release):
+    """Allow the previously generated signer predicate, with or without fuzzing."""
+    if not (release and name == "sign" and field == "if"):
+        return False
+    condition = job.get(field)
+    desired = wanted.get("if")
+    if not isinstance(condition, str) or not isinstance(desired, str):
+        return False
+    repository = re.search(r"github\.repository == '([^']+)'", desired)
+    branch = re.search(r"github\.ref == 'refs/heads/([^']+)'", desired)
+    if repository is None or branch is None:
+        return False
+    repo, ref = repository.group(1), branch.group(1)
+    simple = (
+        f"${{{{ needs.prepare.outputs.build == 'true' && "
+        f"github.repository == '{repo}' && github.ref == 'refs/heads/{ref}' }}}}"
+    )
+    fuzzed = (
+        f"${{{{ !cancelled() && (needs.prepare.outputs.build == 'true' && "
+        f"github.repository == '{repo}' && github.ref == 'refs/heads/{ref}') && "
+        "needs.prepare.result == 'success' && needs.checks.result == 'success' && "
+        "needs.build.result == 'success' && (needs.fuzz.result == 'success' || "
+        "(needs.prepare.outputs.channel != 'rc' && needs.fuzz.result == 'skipped')) }}"
+    )
+    return condition in {simple, fuzzed}
+
+
 def check_job_graph(job, wanted, name, release):
     """Require one job's dependencies, predicates and validator target."""
     if job.get("defaults") or job.get("continue-on-error"):
@@ -323,7 +351,8 @@ def check_job_fields(job, wanted, name, release):
     """Require the known dependency and condition fields of one job."""
     for field in ("needs", "if"):
         legacy_checks = legacy_check_condition(name, field, job, release)
-        if job.get(field) != wanted.get(field) and not legacy_checks:
+        legacy_sign = legacy_sign_condition(name, field, job, wanted, release)
+        if job.get(field) != wanted.get(field) and not legacy_checks and not legacy_sign:
             raise ValueError("Unknown dependency or condition: " + name + "/" + field)
 
 

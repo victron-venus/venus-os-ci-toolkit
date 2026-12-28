@@ -1806,11 +1806,12 @@ def require_current_fuzzing(gh: GitHub, candidate_policy: JSONObject, current_sh
 
 
 def validate_validation_run(
-    gh: GitHub, run: JSONObject, policy: JSONObject, channel: str
+    gh: GitHub, run: JSONObject, policy: JSONObject, channel: str, *, direct: bool = False
 ) -> None:
     """Require the selected profile and CI gate in the exact run attempt."""
+    require(not direct or channel == "stable", "Direct validation applies only to stable")
     has_profile = validation_profile(policy, channel) is not None
-    if not has_profile and "fuzzing" not in policy:
+    if not has_profile and "fuzzing" not in policy and not direct:
         return
     if __package__:
         from .release_validation import check_run_jobs
@@ -1822,7 +1823,15 @@ def validate_validation_run(
         "jobs",
     )
     try:
-        if has_profile:
+        if direct:
+            checks = [
+                job for job in jobs
+                if job.get("name") == "checks"
+                or str(job.get("name", "")).startswith("checks / ")
+            ]
+            if any(job.get("conclusion") != "skipped" for job in checks):
+                raise ValueError("Direct stable must skip validation checks")
+        elif has_profile:
             check_run_jobs(jobs, channel, cast(str, run["head_sha"]))
         if "fuzzing" in policy:
             if __package__:
@@ -3883,31 +3892,44 @@ def validate_manifest(
     ).get("versioning")
     if versioning:
         _validate_manifest_plan(manifest, base_version)
+    plan = manifest.get("version_plan")
+    direct = isinstance(plan, dict) and plan.get("direct") is True
     if final:
         versioning = cast(JSONObject, versioning)
-        require(
-            versioning and versioning.get("promotion") == "final-build",
-            "Final package policy is missing",
-        )
-        parent = manifest.get("derived_from_rc")
-        require(
-            isinstance(parent, dict)
-            and set(parent) == {"tag", "manifest_sha256", "source_sha", "run_id"},
-            "Final manifest needs accepted RC provenance",
-        )
-        parent = cast(JSONObject, parent)
-        require(
-            isinstance(parent["tag"], str)
-            and re.fullmatch(rf"v{re.escape(base_version)}-rc\.[1-9]\d*", parent["tag"])
-            and parent["source_sha"] == cast(str, manifest["source_sha"])
-            and isinstance(parent["manifest_sha256"], str)
-            and re.fullmatch(SHA256_PATTERN, parent["manifest_sha256"]),
-            "Invalid final RC provenance",
-        )
-        require(
-            positive(parent["run_id"], "parent RC run ID") != manifest["run_id"],
-            "Final build must use a new run",
-        )
+        if direct:
+            require(
+                versioning
+                and versioning.get("promotion") in {"promote-bytes", "final-build"},
+                "Final package policy is missing",
+            )
+            require(
+                "derived_from_rc" not in manifest,
+                "Direct stable manifest cannot claim RC provenance",
+            )
+        else:
+            require(
+                versioning and versioning.get("promotion") == "final-build",
+                "Final package policy is missing",
+            )
+            parent = manifest.get("derived_from_rc")
+            require(
+                isinstance(parent, dict)
+                and set(parent) == {"tag", "manifest_sha256", "source_sha", "run_id"},
+                "Final manifest needs accepted RC provenance",
+            )
+            parent = cast(JSONObject, parent)
+            require(
+                isinstance(parent["tag"], str)
+                and re.fullmatch(rf"v{re.escape(base_version)}-rc\.[1-9]\d*", parent["tag"])
+                and parent["source_sha"] == cast(str, manifest["source_sha"])
+                and isinstance(parent["manifest_sha256"], str)
+                and re.fullmatch(SHA256_PATTERN, parent["manifest_sha256"]),
+                "Invalid final RC provenance",
+            )
+            require(
+                positive(parent["run_id"], "parent RC run ID") != manifest["run_id"],
+                "Final build must use a new run",
+            )
     _validate_manifest_assets(manifest)
     return manifest
 

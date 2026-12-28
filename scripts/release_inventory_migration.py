@@ -93,6 +93,37 @@ PROPERTIES_INPUT = {
 }
 
 
+# The accepted direct-stable plan layer. A direct stable records its explicit
+# bypass in the frozen plan; the immutable inventory oracle reverses it first.
+DIRECT_STABLE_PLAN = {
+    "hunks": [
+        {
+            "before": "    source_sha: str,\n    policy: dict[str, object],\n    build_number: int | None = None,\n) -> dict[str, object]:  # pylint: disable=too-many-arguments\n    \"\"\"Create a deterministic identity from already allocated release decisions.\"\"\"\n    config = validate_policy(policy)\n    version = _identity(base, channel, sequence)\n    require(\n        isinstance(source_sha, str) and SHA.fullmatch(source_sha),\n        \"Source SHA must be a full lowercase commit SHA\",\n",
+            "after": "    source_sha: str,\n    policy: dict[str, object],\n    build_number: int | None = None,\n    direct: bool = False,\n) -> dict[str, object]:  # pylint: disable=too-many-arguments\n    \"\"\"Create a deterministic identity from already allocated release decisions.\"\"\"\n    config = validate_policy(policy)\n    version = _identity(base, channel, sequence)\n    require(type(direct) is bool, \"Direct stable flag must be a boolean\")\n    require(not direct or channel == \"stable\", \"Direct stable requires the stable channel\")\n    require(\n        isinstance(source_sha, str) and SHA.fullmatch(source_sha),\n        \"Source SHA must be a full lowercase commit SHA\",\n"
+        },
+        {
+            "before": "        \"policy_sha256\": policy_digest(policy),\n        \"promotion\": config[\"promotion\"],\n    }\n    for item in config[\"files\"]:\n        projected_value(plan, item)\n    return plan\n",
+            "after": "        \"policy_sha256\": policy_digest(policy),\n        \"promotion\": config[\"promotion\"],\n    }\n    if direct:\n        plan[\"direct\"] = True\n    for item in config[\"files\"]:\n        projected_value(plan, item)\n    return plan\n"
+        },
+        {
+            "before": "        \"policy_sha256\",\n        \"promotion\",\n    }\n    require(\n        set(plan) == keys,\n        f\"Unexpected or missing release-plan fields: {sorted(set(plan) ^ keys)}\",\n    )\n    require(\n        type(plan[\"schema_version\"]) is int and plan[\"schema_version\"] == 1,\n        \"Unsupported release-plan schema\",\n    )\n    version = _identity(plan[\"base_version\"], plan[\"channel\"], plan[\"sequence\"])\n    require(\n        plan[\"version\"] == version and plan[\"tag\"] == \"v\" + version,\n        \"Release version/tag/sequence disagree\",\n",
+            "after": "        \"policy_sha256\",\n        \"promotion\",\n    }\n    if set(plan) == keys:\n        direct = False\n    elif set(plan) == keys | {\"direct\"} and plan.get(\"direct\") is True:\n        direct = True\n    else:\n        require(\n            False,\n            f\"Unexpected or missing release-plan fields: {sorted(set(plan) ^ keys)}\",\n        )\n    require(\n        type(plan[\"schema_version\"]) is int and plan[\"schema_version\"] == 1,\n        \"Unsupported release-plan schema\",\n    )\n    version = _identity(plan[\"base_version\"], plan[\"channel\"], plan[\"sequence\"])\n    require(\n        not direct or plan[\"channel\"] == \"stable\",\n        \"Direct release plan requires the stable channel\",\n    )\n    require(\n        plan[\"version\"] == version and plan[\"tag\"] == \"v\" + version,\n        \"Release version/tag/sequence disagree\",\n"
+        }
+    ],
+    "original_to_current": {
+        "6768652431f560bda1ff7784c980a195bed51612a4284049f085771dab04480c": "adc9cca2e47f71813ef22deae090ae10696bbe0c72cfd06eb9b5b628c589b525"
+    },
+    "current": [
+        "adc9cca2e47f71813ef22deae090ae10696bbe0c72cfd06eb9b5b628c589b525"
+    ]
+}
+
+
+def _before_direct_stable_plan(source: str) -> str:
+    """Reverse only the accepted direct-stable plan layer."""
+    return _before_layer(source, DIRECT_STABLE_PLAN, "Direct stable plan")
+
+
 def _before_properties_input(source: str) -> str:
     """Reverse only the accepted key=value version-field layer."""
     return _before_layer(source, PROPERTIES_INPUT, "Properties input")
@@ -1018,6 +1049,7 @@ def previous_canonical_source(source: str, name: str) -> str:
     if name == receipts.SIGNER:
         return source
     if name == PLAN:
+        source = _before_direct_stable_plan(source)
         source = _before_yaml_input(_before_properties_input(source))
     elif name == receipts.PUBLISHER:
         source = _before_notes_provenance(_before_publisher_successors(source))

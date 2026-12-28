@@ -65,7 +65,10 @@ def apply(workflow: dict, policy: dict, pins: dict) -> None:
     jobs["sign"] = {
         "name": "Sign complete release inventory",
         "needs": ["prepare", "checks", "build"],
-        "if": ("${{ needs.prepare.outputs.build == 'true' && "
+        "if": ("${{ !cancelled() && needs.prepare.result == 'success' && "
+               "needs.prepare.outputs.build == 'true' && "
+               "(needs.checks.result == 'success' || (needs.checks.result == 'skipped' && "
+               "needs.prepare.outputs.direct == 'true')) && needs.build.result == 'success' && "
                f"github.repository == '{repository}' && github.ref == 'refs/heads/{branch}'" + " }}"),
         "runs-on": "ubuntu-latest",
         "timeout-minutes": 20,

@@ -55,7 +55,8 @@
       "current": [
         "582934efab17ec029d68a3efc61a3a81c6ac11944f955273cd9529689ca3c3fe",
         "71a672054bd6171158685aa243b9d9fb5c9158ccfe3dee4414a472f331195577",
-        "e27e76d2a6080bb257ce60420cf9ead4a4a86f1b4a86f568225aa6ee9706875e"
+        "e27e76d2a6080bb257ce60420cf9ead4a4a86f1b4a86f568225aa6ee9706875e",
+        "7a77224991332112ac6adb4c99af518edbf8a378562a0da546058bfd86fbb7da"
       ]
     },
     "scripts/release_signing.py": {
