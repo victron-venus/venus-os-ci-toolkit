@@ -98,7 +98,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@4b3bddac920c8dba040c330ac1e5488b27b26110 # v0.1.21
+        uses: victron-venus/venus-os-ci-toolkit/actions/setup-python@6b70855d05f0fc2d731cdc3fd4ee04c05bc4ca3b # v0.1.21-beta.19
         with:
           python-version: ${{ inputs.python-version }}
 
@@ -339,7 +339,7 @@ jobs:
         if: inputs.run-type-check
         # The first revision that carries this action: three commits past
         # v0.1.20-beta.187, in unreleased 0.1.20. The channel pin predates it.
-        uses: victron-venus/venus-os-ci-toolkit/actions/install-mypy@4b3bddac920c8dba040c330ac1e5488b27b26110 # v0.1.21
+        uses: victron-venus/venus-os-ci-toolkit/actions/install-mypy@6b70855d05f0fc2d731cdc3fd4ee04c05bc4ca3b # v0.1.21-beta.19
         with:
           locked: ${{ inputs.install-dependencies && inputs.use-uv-lock }}
 
