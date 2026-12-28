@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from rendered_gate import RenderedGateCase, job
+from rendered_gate import RenderedGateCase
 from test_change_aware_workflows import job_runs
 
 import install_release  # noqa: E402

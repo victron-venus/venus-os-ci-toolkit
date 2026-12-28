@@ -1658,7 +1658,7 @@ class LifecycleTests(unittest.TestCase):  # pylint: disable=too-many-public-meth
 
     def test_direct_stable_publish_requires_gate_bypassed_record(self):
         self.start_run("stable", 100, direct=True)
-        prepared = lifecycle.prepare(self.args)
+        lifecycle.prepare(self.args)
         self.build_current()
         writes = copy.deepcopy(self.gh.writes)
         with patch.dict(os.environ, {}, clear=False):
