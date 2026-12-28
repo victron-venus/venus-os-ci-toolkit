@@ -191,6 +191,7 @@ API_BINARY_READ_TIMEOUT = 120
 API_READ_ATTEMPTS = 3
 FINAL_PUBLICATION_READ_TIMEOUT = 12
 EXECUTING_RUN_WAIT_SECONDS = 300
+SETUP_STEP_EARLY_START_SECONDS = 60
 HTTP_HEADER_SEPARATOR = rb"\r?\n\r?\n"
 HTTP_HEADERS_MISSING = "GitHub response headers are missing or truncated"
 ASSET_DIGEST_PREFIX = "sha256:"
@@ -2198,11 +2199,13 @@ def _require_job_steps(job: JSONObject, start: datetime, end: datetime,
         require(step.get("status") == "completed", "Successful job has incomplete execution steps")
         step_start = _execution_timestamp(step.get("started_at"), "step start")
         step_end = _execution_timestamp(step.get("completed_at"), "step completion")
-        # GitHub can timestamp its initial runner setup one second before the
-        # enclosing job. It must still cross the job start in this same attempt.
+        # GitHub can timestamp its initial runner setup before the enclosing
+        # job reports starting. It must still cross the job start in this same
+        # attempt.
         setup_boundary = (step is steps[0] and type(step.get("number")) is int
                           and step["number"] == 1 and step.get("name") == "Set up job"
-                          and 0 < (start - step_start).total_seconds() <= 1
+                          and 0 < (start - step_start).total_seconds()
+                          <= SETUP_STEP_EARLY_START_SECONDS
                           and (boundary is None or boundary <= step_start)
                           and start <= step_end <= end)
         require(start <= step_start <= step_end <= end or setup_boundary,
