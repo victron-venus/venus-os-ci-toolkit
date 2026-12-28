@@ -1929,9 +1929,12 @@ PY
                     "run": (
                         "python3 - <<'PY'\nimport json, os, urllib.error, urllib.request\n"
                         "results = json.loads(os.environ['RESULTS'])\n"
+                        "direct = os.environ.get('DIRECT') == 'true'\n"
                         "expected = dict.fromkeys(('prepare', 'checks', 'build'), 'success')\n"
                         "if results.get('prepare', {}).get('outputs', {}).get('status') == 'version-required':\n"
                         "    expected['build'] = 'skipped'\n"
+                        "if direct:\n"
+                        "    expected['checks'] = 'skipped'\n"
                         "absent = []\n\n\n"
                         "def segments(job):\n"
                         "    return [part.strip() for part in str(job.get('name') or '').split(' / ')]\n\n\n"
@@ -1986,7 +1989,7 @@ PY
                         "    actual = results.get(name, {}).get('result')\n"
                         "    if actual == result:\n"
                         "        continue\n"
-                        "    if name == 'checks' and actual in ('cancelled', 'abandoned', 'timed_out'):\n"
+                        "    if name == 'checks' and not direct and actual in ('cancelled', 'abandoned', 'timed_out'):\n"
                         "        why = explained_by_its_aggregate()\n"
                         "        if not why:\n"
                         "            continue\n"
@@ -1996,11 +1999,18 @@ PY
                         "line = 'unevaluated: ' + str(len(absent)) + (\n"
                         "    ' (' + ', '.join(os.environ.get('GITHUB_REPOSITORY', '') + '#' + name\n"
                         "                     for name in absent) + ')' if absent else '')\n"
+                        "bypassed = ''\n"
+                        "if direct:\n"
+                        "    bypassed = os.environ.get('BYPASSED_LEGS', '').strip()\n"
+                        "    if not bypassed.startswith('bypassed: '):\n"
+                        "        raise SystemExit('Release blocked: direct stable requires the bypassed-leg record')\n"
                         "summary = os.environ.get('GITHUB_STEP_SUMMARY')\n"
                         "if summary:\n"
                         "    try:\n"
                         "        with open(summary, 'a', encoding='utf-8') as handle:\n"
                         "            handle.write('\\n' + line + '\\n')\n"
+                        "            if bypassed:\n"
+                        "                handle.write('\\n' + bypassed + '\\n')\n"
                         "    except OSError:\n"
                         "        pass\n"
                         "output = os.environ.get('GITHUB_OUTPUT')\n"
@@ -2008,9 +2018,12 @@ PY
                         "    try:\n"
                         "        with open(output, 'a', encoding='utf-8') as handle:\n"
                         "            handle.write('unevaluated=' + line + '\\n')\n"
+                        "            handle.write('bypassed=' + bypassed + '\\n')\n"
                         "    except OSError:\n"
                         "        pass\n"
                         "print(line)\n"
+                        "if bypassed:\n"
+                        "    print(bypassed)\n"
                         "if failed:\n    "
                         "raise SystemExit(f'Release blocked: {failed}')\nPY\n"
                     ),
@@ -2264,11 +2277,12 @@ def configure_fuzzing(workflow, policy):
     if "sign" in jobs:
         signer = jobs["sign"]
         signer["needs"].append("fuzz")
-        existing = signer["if"][3:-3].strip()
+        existing = signer["if"]
+        if not (existing.startswith("${{") and existing.endswith("}}")):
+            raise ValueError("Release signer condition changed; review the fuzz gate")
         signer["if"] = (
-            "${{ !cancelled() && (" + existing + ") && needs.prepare.result == 'success' && "
-            "needs.checks.result == 'success' && needs.build.result == 'success' && "
-            "(needs.fuzz.result == 'success' || (needs.prepare.outputs.channel != 'rc' && "
+            existing[:-2].rstrip()
+            + " && (needs.fuzz.result == 'success' || (needs.prepare.outputs.channel != 'rc' && "
             "needs.fuzz.result == 'skipped')) }}"
         )
 
@@ -2280,6 +2294,15 @@ def release(policy):
         release_gh_workflow.apply(workflow, ACTION_REFS)
         return workflow
     jobs = workflow["jobs"]
+    workflow["on"]["workflow_dispatch"]["inputs"]["direct"] = {
+        "type": "boolean",
+        "description": (
+            "For stable only: build and publish stable directly, bypassing RC and "
+            "validation checks"
+        ),
+        "default": False,
+        "required": False,
+    }
     if release_validation.channel_workflows(policy) is not None:
         jobs["checks"]["uses"] = LOCAL_WORKFLOW_PREFIX + release_validation.WORKFLOW
         jobs["checks"]["with"] = {
@@ -2293,15 +2316,26 @@ def release(policy):
     # state it and a conditional output is an expression actionlint refuses.
     jobs["gate"]["outputs"] = {
         "unevaluated": "${{ steps.unevaluated.outputs.unevaluated }}",
+        "bypassed": "${{ steps.unevaluated.outputs.bypassed }}",
     }
+    jobs["gate"]["steps"][0].setdefault("env", {}).update({
+        "DIRECT": "${{ needs.prepare.outputs.direct }}",
+        "BYPASSED_LEGS": "${{ needs.prepare.outputs.bypassed }}",
+    })
     jobs["gate"]["steps"].append({
         "name": "Record what validation did not evaluate",
         "id": "unevaluated",
         # A cancelled call drops its outputs, so the gate's own reading of the run
         # stands in when the checks call it waited on was abandoned.
-        "env": {"LEGS": "${{ needs.checks.outputs.unevaluated || "
-                        "steps.profile.outputs.unevaluated }}"},
-        "run": 'printf \'unevaluated=%s\\n\' "$LEGS" >> "$GITHUB_OUTPUT"\n',
+        "env": {
+            "LEGS": "${{ needs.checks.outputs.unevaluated || "
+                    "steps.profile.outputs.unevaluated }}",
+            "BYPASSED": "${{ steps.profile.outputs.bypassed }}",
+        },
+        "run": (
+            'printf \'unevaluated=%s\\n\' "$LEGS" >> "$GITHUB_OUTPUT"\n'
+            'printf \'bypassed=%s\\n\' "$BYPASSED" >> "$GITHUB_OUTPUT"\n'
+        ),
     })
     prepare = jobs["prepare"]
     prepare["timeout-minutes"] = 30
@@ -2313,6 +2347,8 @@ def release(policy):
             # A source run GitHub concludes `failure` because a worker was never
             # placed names the jobs nobody ran, and the promoted chain says so.
             "source_unevaluated": "${{ steps.metadata.outputs.source_unevaluated }}",
+            "direct": "${{ steps.metadata.outputs.direct }}",
+            "bypassed": "${{ steps.metadata.outputs.bypassed }}",
         }
     )
     metadata = prepare["steps"][-1]
@@ -2348,7 +2384,8 @@ def release(policy):
     # in, so `main` could read green with drift in it. Scope still decides what
     # is owed, so a documentation-only push renders nothing.
     jobs["checks"]["if"] = (
-        "${{ !cancelled() && ((needs.prepare.result == 'success' && "
+        "${{ !cancelled() && needs.prepare.outputs.direct != 'true' && "
+        "((needs.prepare.result == 'success' && "
         + RELEASE_CHECKS_DUE + ") || "
         "(needs.prepare.result == 'failure' && " + checks_trusted + ")) }}"
     )
@@ -2393,6 +2430,8 @@ def release(policy):
             # gates succeeded, and the body names the jobs it did not evaluate.
             step.setdefault("env", {})["SOURCE_UNEVALUATED_JOBS"] = (
                 "${{ needs.prepare.outputs.source_unevaluated }}")
+            step.setdefault("env", {})["BYPASSED_LEGS"] = (
+                "${{ needs.gate.outputs.bypassed }}")
         elif step.get("name") == "Store immutable promotion evidence":
             step["if"] = (
                 "${{ steps.publication.outputs.status != 'superseded' && "
@@ -4366,6 +4405,7 @@ def migrate_push_runtime(source):
     names = {"prepare": {
         "b42d3c1d833912fb01d1d9ec1f40a66a64df6559cf22ce069c5e5ed94bdc7404",
         "ca58395291a8698a32297f88cc0a12b2877250bee256a03cc986a794527b8e8a",
+        "cdbdb31d30e0d34b3685d2ef5f08974f1051a2eed0fa7fdbdf32e8936a83bdc8",
     }, "scheduled_reuse": {
         "c66212797408e7878d4e228e3cce8e75e9038dbe17e006f555a4404383e0c885",
     }}
@@ -5044,6 +5084,34 @@ def render_runners(directory: Path) -> dict[str, str]:
     return render_consumer(directory, policy)
 
 
+DIRECT_STABLE_GUIDE = """## Direct stable
+
+A trivial change since the previous stable release can be built and published
+directly without an RC, fuzz campaign or validation matrix. Dispatch
+`release-pipeline.yml` with `channel: stable` and `direct: true`; `direct` is
+valid only with `stable`, rejects `rc_tag`, and defaults to `false`.
+
+Preparation still requires the protected `release` environment, the default
+branch, a clean committed base version, valid release notes and no existing
+stable release at that tag. It records `direct: true` in the frozen plan and
+exports the named validation legs it will skip. The `checks` job is skipped;
+the build, signing (when enabled) and release gate still run. The gate expects
+`checks: skipped` and fails on any other checks result, including a success or
+a failure, and it writes a `bypassed: N (repo#leg, ...)` line to its output and
+run summary. The publisher refuses to publish without that exact bypass record.
+
+The run summary and the published release body list the commits and changed
+files since the previous stable release. Direct stable refuses to proceed when
+the previous stable release is not an ancestor of the source commit. The
+published manifest records the direct plan and has no `derived_from_rc`
+provenance. Use the normal RC path for any change that needs validation.
+Before the first direct stable publication, upgrade every independent
+`publish_verified.py` and closed-build resolver to a direct-capable toolkit
+revision; older readers reject a direct plan.
+
+"""
+
+
 def operator_guide(policy: dict) -> str:
     """Describe the exact release operations and limits configured for a repository."""
     repo = policy["repository"]
@@ -5280,6 +5348,31 @@ and its immutable Actions evidence available and unexpired. Old schema-1 stable
 and final-build paths remain supported. See [compact distribution](release-distribution.md)
 for the narrow scripts/tests/docs migration and its workflow-preservation limits.
 
+## Direct stable
+
+A trivial change since the previous stable release can be built and published
+directly without an RC, fuzz campaign or validation matrix. Dispatch
+`release-pipeline.yml` with `channel: stable` and `direct: true`; `direct` is
+valid only with `stable`, rejects `rc_tag`, and defaults to `false`.
+
+Preparation still requires the protected `release` environment, the default
+branch, a clean committed base version, valid release notes and no existing
+stable release at that tag. It records `direct: true` in the frozen plan and
+exports the named validation legs it will skip. The `checks` job is skipped;
+the build, signing (when enabled) and release gate still run. The gate expects
+`checks: skipped` and fails on any other checks result, including a success or
+a failure, and it writes a `bypassed: N (repo#leg, ...)` line to its output and
+run summary. The publisher refuses to publish without that exact bypass record.
+
+The run summary and the published release body list the commits and changed
+files since the previous stable release. Direct stable refuses to proceed when
+the previous stable release is not an ancestor of the source commit. The
+published manifest records the direct plan and has no `derived_from_rc`
+provenance. Use the normal RC path for any change that needs validation.
+Before the first direct stable publication, upgrade every independent
+`publish_verified.py` and closed-build resolver to a direct-capable toolkit
+revision; older readers reject a direct plan.
+
 The version tag is written last. A publication creates its draft, uploads and
 re-verifies every payload, and only then writes `refs/tags/<tag>`, because a tag
 that stands with no release behind it is what makes one failed attempt spend a
@@ -5375,6 +5468,8 @@ GitHub releases do not deploy production. Existing push/tag/CI deployment hooks
 must be migrated or disabled before enabling automatic prereleases. Container
 and PyPI publication use verified stable assets as a separate explicit operation.
 """
+        if not policy.get("versioning"):
+            text = text.replace(DIRECT_STABLE_GUIDE, "")
         if policy.get("container_assets"):
             text += """
 ```bash

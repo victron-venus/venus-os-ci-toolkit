@@ -281,7 +281,9 @@ class InventoryOracleTests(unittest.TestCase):
                 state, result = receipts.transform(old.replace("#!/usr/bin/env python3\n", PREFIX, 1), name, specifications[name])
                 self.assertEqual(state, "original")
                 inventory_v1 = (
-                    migration._before_yaml_input(migration._before_properties_input(current))
+                    migration._before_yaml_input(migration._before_properties_input(
+                        migration._before_direct_stable_plan(current)
+                    ))
                     if name == migration.PLAN else current
                 )
                 if name == receipts.PUBLISHER:
@@ -298,6 +300,9 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
     def setUp(self):
         """Freeze real canonical states, including the literal accepted v1 plan hash."""
         self.current = {name: (ROOT / name).read_text() for name in migration.FILES}
+        self.current[migration.PLAN] = migration._before_direct_stable_plan(
+            self.current[migration.PLAN]
+        )
         self.latest_publisher = self.current[receipts.PUBLISHER]
         self.current[receipts.PUBLISHER] = migration._before_publisher_successors(
             self.latest_publisher
@@ -806,6 +811,12 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unknown or partially migrated"):
                 migration.render(self.root)
             self.assertEqual(self.snapshot(), before)
+
+    def test_current_direct_plan_source_is_preserved(self):
+        direct = (ROOT / migration.PLAN).read_text()
+        self.assertNotEqual(migration._before_direct_stable_plan(direct), direct)
+        self.write_state({**self.current, migration.PLAN: direct})
+        self.assertEqual(migration.render(self.root), {})
 
     def test_all_plan_versions_reverse_to_the_unchanged_original_oracle(self):
         for source in (self.v1[migration.PLAN], self.casefold[migration.PLAN], self.current[migration.PLAN]):

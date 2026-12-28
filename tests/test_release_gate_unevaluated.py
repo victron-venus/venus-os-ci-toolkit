@@ -119,7 +119,8 @@ class RenderedReleaseGateTests(RenderedGateCase):
         self.assertEqual(step["env"]["GH_TOKEN"], install_release.GITHUB_TOKEN)
         self.assertIn("actions", gate["permissions"])
         self.assertEqual(gate["outputs"],
-                         {"unevaluated": "${{ steps.unevaluated.outputs.unevaluated }}"})
+                         {"unevaluated": "${{ steps.unevaluated.outputs.unevaluated }}",
+                          "bypassed": "${{ steps.unevaluated.outputs.bypassed }}"})
         fallback = next(step for step in gate["steps"] if step.get("id") == "unevaluated")
         self.assertIn("needs.checks.outputs.unevaluated || steps.profile.outputs.unevaluated",
                       fallback["env"]["LEGS"])
@@ -153,6 +154,7 @@ def build_runs(condition, checks_result):
     expression = condition.removeprefix("${{").removesuffix("}}").strip()
     expression = expression.replace("!cancelled()", "True")
     expression = expression.replace("needs.prepare.outputs.build", "'true'")
+    expression = expression.replace("needs.prepare.outputs.direct", "'false'")
     expression = expression.replace("needs.checks.result", repr(checks_result))
     expression = expression.replace("&&", " and ").replace("||", " or ")
     return bool(eval(expression, {"__builtins__": {}}, {}))  # nosec B307 - fixed rendered condition
