@@ -32,11 +32,12 @@ class RenovateCIReconcileTests(unittest.TestCase):
             self.guard,
         )
         self.assertIn(
-            "github.event_name == 'workflow_dispatch' && github.actor == '"
+            "github.event_name == 'workflow_dispatch' && github.event.sender.login == '"
             + AUTOMATION_ACCOUNT
             + "'",
             self.guard,
         )
+        self.assertNotIn("github.actor", self.guard)
 
     def test_post_merge_limitation_is_explicit_and_not_worked_around_with_pr_head_code(self):
         # pull_request_target and workflow_dispatch read the workflow definition from

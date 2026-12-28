@@ -544,6 +544,7 @@ LANE_SELECTIONS = {
     "esp-web-installer.yml": {"build": "release", "deploy": "release"},
     "post-release-version-bump.yml": {"bump": "automation-pin"},
     "red-audit.yml": {"audit": "automation"},
+    "renovate-ci-reconcile.yml": {"reconcile": "automation-pin"},
     "runner-budget.yml": {"reach": "budget-lane", "measure": "budget-lane",
                           "reset": "budget-lane"},
     "runner-ladder.yml": {"ladder-blacksmith": "rung-blacksmith",

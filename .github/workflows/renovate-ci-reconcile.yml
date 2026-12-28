@@ -28,7 +28,7 @@ jobs:
     name: Reconcile Codecov pin and fixture
     if: >-
       (github.event_name == 'workflow_dispatch' &&
-       github.actor == 'californiantiramisu') ||
+       github.event.sender.login == 'californiantiramisu') ||
       (github.event_name == 'pull_request_target' &&
        github.event.pull_request.user.login == 'californiantiramisu' &&
        github.event.pull_request.head.ref == 'renovate/ci-workflows' &&
