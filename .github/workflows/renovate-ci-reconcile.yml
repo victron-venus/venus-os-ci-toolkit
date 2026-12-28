@@ -27,8 +27,7 @@ jobs:
   reconcile:
     name: Reconcile Codecov pin and fixture
     if: >-
-      (github.event_name == 'workflow_dispatch' &&
-       github.event.sender.login == 'californiantiramisu') ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' &&
        github.event.pull_request.user.login == 'californiantiramisu' &&
        github.event.pull_request.head.ref == 'renovate/ci-workflows' &&
@@ -40,6 +39,17 @@ jobs:
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
+
+      - name: Verify the dispatch actor
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          if [ "$TRIGGERING_ACTOR" != 'californiantiramisu' ]; then
+            echo '::error title=Untrusted dispatcher::Only californiantiramisu may manually reconcile the bot branch.'
+            exit 1
+          fi
 
       - name: Checkout trusted default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

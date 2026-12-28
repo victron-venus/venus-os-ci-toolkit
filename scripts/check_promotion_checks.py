@@ -294,6 +294,12 @@ WORKFLOW_CLASSIFICATION = {
         "a retired entry point that fails closed, so any run of it says the tree was "
         "not migrated to its successor",
     ),
+    ".github/workflows/renovate-ci-reconcile.yml": Classification(
+        PAYLOAD,
+        "reconciles the derived pin and fixture on a dependency bot pull request "
+        "from the trusted default branch and reports on that pull request's head, "
+        "never on a commit of main",
+    ),
     ".github/workflows/renovate.yml": Classification(
         NOT_PAYLOAD,
         "the dependency updater resolves the versions this repository and the estate "
