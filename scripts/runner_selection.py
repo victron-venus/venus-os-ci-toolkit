@@ -555,6 +555,7 @@ LANE_SELECTIONS = {
                           "ladder-self-hosted-admission": "hosted-then-control",
                           "ladder-sengi": "rung-sengi",
                           "ladder-ubicloud": "rung-ubicloud"},
+    "scanner-database-refresh.yml": {"refresh": "automation"},
     "stuck-queue-closer.yml": {"closer": "closer"},
     "toolkit-drift.yml": {"release-distribution": "control-lane"},
     "toolkit-pin-converge.yml": {"converge": "automation", "summary": "automation"},

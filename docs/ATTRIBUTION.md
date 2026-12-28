@@ -8,8 +8,8 @@ check refuses, and how to tell a written attribution from a quoted one.
 
 - A `Co-authored-by:` trailer is allowed only for this estate's own automation:
   `capy-ai[bot]`, `renovate[bot]`, `dependabot[bot]`, `github-actions[bot]`,
-  `pre-commit-ci[bot]`, `codecov[bot]`, `sonarcloud[bot]`, `step-security-bot` and the
-  toolkit's own pin render. Any other co-author — `freebuff-team`, an unknown name,
+  `pre-commit-ci[bot]`, `codecov[bot]`, `sonarcloud[bot]`, `step-security-bot`, `copilot`
+  and the toolkit's own pin render. Any other co-author — `freebuff-team`, an unknown name,
   anything pointing outside this estate — is refused without compromise.
 - No credit to an AI, a model or an assistant in a commit message, a pull request title
   or body, or a changelog entry: no `Generated with …`, no "written by", no assistant

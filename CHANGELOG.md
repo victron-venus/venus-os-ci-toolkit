@@ -2,8 +2,13 @@
 
 ## [0.1.21] - Unreleased
 
+### Added
+
+- oci: the pinned scanner database refreshes itself on a schedule before its review deadline. `.github/workflows/scanner-database-refresh.yml` runs daily and by dispatch, resolves the moving `:2` digest, validates the downloaded database with the lock's own bounds, scans the locked native closure under the old and new databases with `--skip-db-update`, and opens a signed pull request only when the candidate adds no HIGH or CRITICAL finding; a candidate that adds one opens an issue naming the findings and the review they need. `SCANNER_DB_REVIEW_LEAD`, the severity table, the every-HIGH-blocks rule and `--skip-db-update` are unchanged.
+
 ### Changed
 
+- release validation: a leg no runner was placed on is unevaluated on every channel, not only beta (#1021)
 - browser gate: a leg no runner was placed on is unevaluated, not a failed browser check (#1011)
 - release: a signing build still runs when the proof stands the quality gate down (#1011)
 - docs: repoint current examples to rewritten commits (#1004)
@@ -14,6 +19,10 @@
 - auto-merge: an absence is an absence, and the merger stops holding a merge on one (#996)
 - guard: render the agent-configuration guard into trees with no release policy (#994)
 - renderer: declare rendered maintained files in the tree's source inventory (#999)
+
+### Fixed
+
+- oci: the pinned scanner database moves to the 2026-12-26 dump, the native closure moves to linux-libc-dev 6.8.0-163.163 and glibc 2.39-0ubuntu8.14, and the 44 new kernel advisories are the twelfth review batch. The 2026-12-23 lock's deadline arrived at 2026-12-26T13:12Z and `build_oci_tools.py validate` refused every tree that carried it; the new dump reports 313 reviewed advisories fixed in 6.8.0-163.163, so the closure moved to snapshot 20261226T000000Z, and the 44 unfixed advisories were reviewed on their CVEProject records and 216 referenced stable patches. The finite policy grows from 987 to 1031 and the next deadline is 2027-01-03T19:10Z.
 
 ### Upgrade
 

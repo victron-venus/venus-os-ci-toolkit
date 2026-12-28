@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 987 observed
+commit; the reviewed finite applicability guard below now covers all 1031 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,11 +219,11 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 987 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+set of 1031 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
-100-ID extension, an 80-ID extension, a 5-ID extension, a 48-ID extension and
-a 6-ID extension)
-to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-155.155`
+100-ID extension, an 80-ID extension, a 5-ID extension, a 48-ID extension, a
+6-ID extension and a 44-ID extension)
+to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-163.163`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
 installed-file hashes. It is **inactive while `reviewed` is false**. It is not a
@@ -709,6 +709,61 @@ to take, not a finding to exempt, and are untouched by this database.
 The next review deadline is 2026-12-31T13:12Z, and the warning band opens on
 2026-12-26T13:12Z.
 
+## Seventh scanner database refresh: 2026-12-26
+
+The review deadline of the 2026-12-23 dump — `NextUpdate` plus the seven-day horizon,
+with the five-day lead — fell on 2026-12-31T13:12Z, so `build_oci_tools.py validate`
+began refusing every tree carrying that lock at 2026-12-26T13:12Z. The pinned dump
+moved to
+`sha256:a75e56e7065ff83503986f9c006b777d2ab9d6acbdc9826d6f6ead06622bd378`
+(downloaded `trivy.db` `c4d7be53b0e10d19462f551b1b2517e8c389dbb6c956ecb6967800571a65ad35`,
+published 2026-12-26T19:10:49Z, next update 2026-12-27T19:10:49Z). The next review
+deadline is 2027-01-03T19:10Z, and the warning band opens on 2026-12-29T19:10Z.
+
+The new dump reported 313 reviewed advisories as fixed in `linux-libc-dev
+6.8.0-163.163` and glibc `2.39-0ubuntu8.14`, and added 44 new HIGH/CRITICAL kernel
+advisories (4 CRITICAL, 40 HIGH) with no published fix for the locked package. The
+gate keeps fixed-version findings blocking, so the native closure moved to snapshot
+`20261226T000000Z` and the header package to `6.8.0-163.163`; the 44 new advisories
+are the twelfth review batch below.
+
+## Fourth header security refresh: 6.8.0-163.163
+
+The 2026-12-26 scanner database reported `linux-libc-dev 6.8.0-163.163` as the fixed
+version for 313 reviewed advisories, and glibc `2.39-0ubuntu8.14` as the fixed
+version for the glibc advisories. The gate keeps fixed-version findings blocking, so
+the native closure moved to snapshot `20261226T000000Z`, which publishes both
+revisions.
+
+Only the intended records changed: `libc-dev-bin`, `libc6`, `libc6-dev` and
+`libc6-i386` on AMD64 and `libc-dev-bin`, `libc6` and `libc6-dev` on ARM64 moved to
+`2.39-0ubuntu8.14`, and `linux-libc-dev` moved to `6.8.0-163.163` on both
+architectures. Every other locked record was re-downloaded from the new snapshot and
+confirmed byte-identical, so the snapshot move cannot swap an unrelated input. The
+header package inventories were regenerated from the verified `.deb` files: both
+architectures keep 990/962 regular data files, with no header added or removed. Four
+exported headers changed identically on both architectures (`linux/bpf.h`,
+`linux/firewire-cdev.h`, `linux/iommufd.h`, `linux/pci_regs.h`) and the amd64-only
+`x86_64-linux-gnu/asm/kvm_para.h` changed; the exported conntrack boundary is
+unchanged. The 987 finite dispositions, their review units and reasons carry over
+unchanged; the input revalidation records the exported-header delta and names the
+twelfth batch. No vulnerability was suppressed and no scanner rule changed.
+
+Fresh hosted native installation, compilation, binary/source/native scans and
+runtime qualification remain required for the new input closure.
+
+## Twelfth review batch: 44 advisories
+
+The 2026-12-26 scanner database adds 44 HIGH/CRITICAL kernel advisories (4 CRITICAL,
+40 HIGH) for `linux-libc-dev 6.8.0-163.163`, none with a published fixed version.
+Their CVEProject CNA records were fetched and SHA-256 bound, every programFile was
+compared with both locked package inventories, and all 216 referenced stable patch
+files were fetched, hashed and checked for exported UAPI changes. No record names a
+packaged exported header and no patch touches `include/uapi` or an architecture UAPI
+path, so the twelfth review batch adds these 44 finite dispositions, bound to the
+hosted gate artifacts of OCI native Trivy run 52023566061 on commit `315fb266`, with
+`review_due` 2027-03-26. The finite policy grows from 987 to 1031.
+
 
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
@@ -895,6 +950,19 @@ $ sha256sum /tmp/trivy-db/db/trivy.db && cat /tmp/trivy-db/db/metadata.json
 Then run the native lane with the new database, review every new HIGH/CRITICAL
 finding as another batch, and update `trivy_db` together with that evidence. A
 database bump is not a reason to exempt findings or to relax `--skip-db-update`.
+
+The scheduled
+[`scanner-database-refresh.yml`](../.github/workflows/scanner-database-refresh.yml)
+workflow runs the same procedure when the pin enters the warning band (six days
+before the review deadline, or a dispatched `lead-days`). It resolves the `:2`
+digest, downloads and validates the candidate with the same metadata bounds,
+scans the locked native closure under both databases with `--skip-db-update`,
+and opens a signed pull request only when the candidate adds no HIGH or CRITICAL
+finding. A candidate that adds a HIGH or CRITICAL finding is not accepted
+automatically: the workflow opens or updates an issue naming the new findings
+and the review they need, and says so in the run summary. The gate itself is
+unchanged: `SCANNER_DB_REVIEW_LEAD`, the severity table, the every-HIGH-blocks
+rule and `--skip-db-update` still decide every action.
 
 ## Updating inputs and diagnosing failures
 

@@ -46,11 +46,11 @@
     }
   },
   "go_version": "go1.27.5",
-  "header_disposition_sha256": "1a3fcd6d4669e03c1de03df4a7a59d1e35c0159731254a16d4cfa4f44b5c32b4",
+  "header_disposition_sha256": "91da2e9df0a8d5792dad1e3c92213a337c4a22ff0de47e961d8b56130d709aea",
   "locks_reviewed": true,
   "native_locks": {
-    "amd64": "54c7d060c6ef0f98e47739ab9517ee1327741de978cf4485602b6207946a0e19",
-    "arm64": "ad70eea6bd70db20b637c1e8c2f03062ead36b19cddbffc96546155b9708c72f"
+    "amd64": "b9485a66eb88233002afbb2b479fb33d01d6978e6aa9b4348f6374b36c16a1a9",
+    "arm64": "06fe472916955c96a5856e841993b4f29f1f272e2eed74da00bb170c285f4be8"
   },
   "schema": 1,
   "trivy": {
@@ -66,11 +66,11 @@
     }
   },
   "trivy_db": {
-    "db_sha256": "c3bc8083e725762978768d10ad632162ddec673b77f76b210dc241a851835e57",
-    "digest": "sha256:6739084145db81dc3cdaafe58ffabaa4792f7e1db6e5c21f58c65111c6c50664",
-    "next_update": "2026-12-24T13:12:32.083976449Z",
+    "db_sha256": "c4d7be53b0e10d19462f551b1b2517e8c389dbb6c956ecb6967800571a65ad35",
+    "digest": "sha256:a75e56e7065ff83503986f9c006b777d2ab9d6acbdc9826d6f6ead06622bd378",
+    "next_update": "2026-12-27T19:10:49.910067672Z",
     "repository": "ghcr.io/aquasecurity/trivy-db",
-    "updated_at": "2026-12-23T13:12:32.083977117Z",
+    "updated_at": "2026-12-26T19:10:49.91006813Z",
     "version": 2
   }
 }
