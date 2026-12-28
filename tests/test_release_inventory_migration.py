@@ -812,6 +812,12 @@ class PlanLayerCompatibilityTests(unittest.TestCase):
                 migration.render(self.root)
             self.assertEqual(self.snapshot(), before)
 
+    def test_current_direct_plan_source_is_preserved(self):
+        direct = (ROOT / migration.PLAN).read_text()
+        self.assertNotEqual(migration._before_direct_stable_plan(direct), direct)
+        self.write_state({**self.current, migration.PLAN: direct})
+        self.assertEqual(migration.render(self.root), {})
+
     def test_all_plan_versions_reverse_to_the_unchanged_original_oracle(self):
         for source in (self.v1[migration.PLAN], self.casefold[migration.PLAN], self.current[migration.PLAN]):
             self.assertEqual(receipts.digest(migration.previous_canonical_source(source, migration.PLAN)),

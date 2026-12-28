@@ -92,6 +92,17 @@ class DirectStableWorkflowTests(unittest.TestCase):
         self.assertIn("stable", inputs["direct"]["description"])
         self.assertIn("bypassing", inputs["direct"]["description"])
 
+    def test_operator_guide_mentions_direct_stable_only_for_versioned_policies(self):
+        self.assertIn("## Direct stable", install_release.operator_guide(dict(POLICY)))
+        legacy = {
+            "repository": REPOSITORY,
+            "mode": "release",
+            "visibility": "public",
+            "default_branch": "main",
+            "validation_workflows": ["ci.yml"],
+        }
+        self.assertNotIn("## Direct stable", install_release.operator_guide(legacy))
+
     def test_prepare_gate_and_publish_carry_the_bypass_record(self):
         jobs = self.workflow()["jobs"]
         self.assertEqual(jobs["prepare"]["outputs"]["direct"],

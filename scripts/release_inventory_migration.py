@@ -1014,16 +1014,21 @@ def render(directory: Path) -> dict[str, str]:
     for name in FILES:
         source = receipts.read_local(directory, name)
         source_for_layers = source
-        prior = (
-            _before_yaml_input(_before_properties_input(source))
-            if name == PLAN else source
-        )
+        carried_direct = False
+        if name == PLAN:
+            without_direct = _before_direct_stable_plan(source)
+            carried_direct = without_direct != source
+            prior = _before_yaml_input(_before_properties_input(without_direct))
+        else:
+            prior = source
         if name == receipts.PUBLISHER:
             source_for_layers = _before_publisher_successors(source)
             prior = _before_notes_provenance(source_for_layers)
         state, result = receipts.transform(prior, name, specification[name])
         if name == PLAN:
             result = _apply_plan_layers(result, name, directory)
+            if carried_direct:
+                _, result = receipts.transform(result, name, DIRECT_STABLE_PLAN)
         elif name == receipts.PUBLISHER and prior != source_for_layers:
             result = _apply_publisher_layers(result, name, source_for_layers)
         states.add(state)

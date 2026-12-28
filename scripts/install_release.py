@@ -5084,6 +5084,34 @@ def render_runners(directory: Path) -> dict[str, str]:
     return render_consumer(directory, policy)
 
 
+DIRECT_STABLE_GUIDE = """## Direct stable
+
+A trivial change since the previous stable release can be built and published
+directly without an RC, fuzz campaign or validation matrix. Dispatch
+`release-pipeline.yml` with `channel: stable` and `direct: true`; `direct` is
+valid only with `stable`, rejects `rc_tag`, and defaults to `false`.
+
+Preparation still requires the protected `release` environment, the default
+branch, a clean committed base version, valid release notes and no existing
+stable release at that tag. It records `direct: true` in the frozen plan and
+exports the named validation legs it will skip. The `checks` job is skipped;
+the build, signing (when enabled) and release gate still run. The gate expects
+`checks: skipped` and fails on any other checks result, including a success or
+a failure, and it writes a `bypassed: N (repo#leg, ...)` line to its output and
+run summary. The publisher refuses to publish without that exact bypass record.
+
+The run summary and the published release body list the commits and changed
+files since the previous stable release. Direct stable refuses to proceed when
+the previous stable release is not an ancestor of the source commit. The
+published manifest records the direct plan and has no `derived_from_rc`
+provenance. Use the normal RC path for any change that needs validation.
+Before the first direct stable publication, upgrade every independent
+`publish_verified.py` and closed-build resolver to a direct-capable toolkit
+revision; older readers reject a direct plan.
+
+"""
+
+
 def operator_guide(policy: dict) -> str:
     """Describe the exact release operations and limits configured for a repository."""
     repo = policy["repository"]
@@ -5341,6 +5369,9 @@ files since the previous stable release. Direct stable refuses to proceed when
 the previous stable release is not an ancestor of the source commit. The
 published manifest records the direct plan and has no `derived_from_rc`
 provenance. Use the normal RC path for any change that needs validation.
+Before the first direct stable publication, upgrade every independent
+`publish_verified.py` and closed-build resolver to a direct-capable toolkit
+revision; older readers reject a direct plan.
 
 The version tag is written last. A publication creates its draft, uploads and
 re-verifies every payload, and only then writes `refs/tags/<tag>`, because a tag
@@ -5437,6 +5468,8 @@ GitHub releases do not deploy production. Existing push/tag/CI deployment hooks
 must be migrated or disabled before enabling automatic prereleases. Container
 and PyPI publication use verified stable assets as a separate explicit operation.
 """
+        if not policy.get("versioning"):
+            text = text.replace(DIRECT_STABLE_GUIDE, "")
         if policy.get("container_assets"):
             text += """
 ```bash

@@ -80,6 +80,7 @@ class LedgerGitHub(legacy_tests.FakeGitHub):  # pylint: disable=too-many-instanc
         return self.api("releases", "POST", body)
 
     def api(self, path, method="GET", body=None):
+        rc.GitHub._check_request(path, method, body, "json")
         if path.startswith("compare/"):
             self.compare_paths.append(path)
             source = path.removeprefix("compare/").split("...", 1)[0]
@@ -1538,6 +1539,13 @@ class LifecycleTests(unittest.TestCase):  # pylint: disable=too-many-public-meth
         self.assertIn("Diff since previous stable `v1.2.2`", text)
         self.assertIn("`cccccccccccc` fix: trivial change", text)
         self.assertIn("modified `README.md` (+2/-1)", text)
+
+    def test_direct_stable_compare_route_passes_request_validation(self):
+        path = f"compare/v1.2.2...{SHA}"
+        rc.GitHub._check_request(path, "GET", None, "json")
+        self.gh.api(path)
+        with self.assertRaisesRegex(rc.ReleaseError, "Unsupported API endpoint"):
+            rc.GitHub._check_request(f"compare/v1.2.2-rc.1...{SHA}", "GET", None, "json")
 
     def test_direct_stable_prepare_refuses_diverged_previous_stable(self):
         self.add_previous_stable()

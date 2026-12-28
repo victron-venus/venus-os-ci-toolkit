@@ -135,9 +135,9 @@ RELEASE_OWNER_MARKER = "TODO(release-owner)"
 # exactly that sentence.
 RELEASE_OWNER_LINE = re.compile(
     r"^[ \t]*" + re.escape(RELEASE_OWNER_MARKER) + r"[ \t]*$", re.MULTILINE)
+STABLE_TAG_RE = re.compile("v" + VERSION_PATTERN, re.ASCII)
 TAG_RE = re.compile(
-    "v"
-    + VERSION_PATTERN
+    STABLE_TAG_RE.pattern
     + r"(?:-(?:beta|rc)\.[1-9]\d*|-nightly\.\d{14}\.[1-9]\d*\.[1-9]\d*)?",
     re.ASCII,
 )
@@ -158,7 +158,7 @@ API_PATHS = {
         r"git/ref/heads/release-version-state",
         r"git/ref/heads/(?:[A-Za-z0-9_.~-]|%[0-9A-F]{2})+",
         r"actions/workflows/release-pipeline\.yml/runs\?branch=(?:[A-Za-z0-9_.~-]|%[0-9A-F]{2})+&event=push&head_sha=[0-9a-f]{40}&per_page=100",
-        r"compare/[0-9a-f]{40}\.\.\.(?:[A-Za-z0-9_.~-]|%[0-9A-F]{2})+",
+        r"compare/(?:[0-9a-f]{40}|" + STABLE_TAG_RE.pattern + r")\.\.\.(?:[A-Za-z0-9_.~-]|%[0-9A-F]{2})+",
     ),
     "POST": (r"(?:git/refs|releases)",),
     "PATCH": (r"releases/[1-9]\d*",),

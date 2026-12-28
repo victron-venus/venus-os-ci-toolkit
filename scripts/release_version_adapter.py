@@ -41,15 +41,16 @@ def checked_version(root: Path, base: str, channel: str) -> str:
     policy = json.loads((root / ".release-policy.json").read_text(encoding="utf-8"))
     promotion = policy.get("versioning", {}).get("promotion", "promote-bytes")
     plan_path = resolve_plan_path(root)
+    plan_exists = plan_path.exists()
     raw_plan = None
-    if plan_path.exists():
+    if plan_exists:
         if plan_path.is_symlink() or not plan_path.is_file():
             raise ValueError("Release plan must be a regular file")
         raw_plan = json.loads(plan_path.read_text(encoding="utf-8"))
     direct = isinstance(raw_plan, dict) and raw_plan.get("direct") is True
     if channel == "stable" and promotion != "final-build" and not direct:
         raise ValueError("Stable must promote verified RC bytes")
-    if raw_plan is None:
+    if not plan_exists:
         if channel == "stable":
             raise ValueError(
                 "A frozen release plan is required for a stable final build"

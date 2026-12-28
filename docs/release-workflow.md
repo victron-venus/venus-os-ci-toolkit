@@ -231,6 +231,9 @@ files since the previous stable release. Direct stable refuses to proceed when
 the previous stable release is not an ancestor of the source commit. The
 published manifest records the direct plan and has no `derived_from_rc`
 provenance. Use the normal RC path for any change that needs validation.
+Before the first direct stable publication, upgrade every independent
+`publish_verified.py` and closed-build resolver to a direct-capable toolkit
+revision; older readers reject a direct plan.
 
 The version tag is written last. A publication creates its draft, uploads and
 re-verifies every payload, and only then writes `refs/tags/<tag>`, because a tag
