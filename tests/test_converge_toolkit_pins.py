@@ -517,10 +517,10 @@ class DecisionTests(unittest.TestCase):
     """The state machine, with the renderer replaced by what each state has to mean."""
 
     def converge(self, tree, github=None, publish_allowed=False, verify=False, key=None,
-                 channel="stable"):
+                 channel="stable", row=None):
         return converge.converge_checkout(
             github or FakeApi(), tree.root, "owner/other", "main", TARGET, channel, "token",
-            ("Toolkit pin render", "bot@example.com"), key, verify, publish_allowed, "")
+            ("Toolkit pin render", "bot@example.com"), key, verify, publish_allowed, "", row)
 
     def test_a_tree_that_already_states_the_target_is_left_alone(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -548,6 +548,21 @@ class DecisionTests(unittest.TestCase):
             render.assert_not_called()
             publish.assert_not_called()
             self.assertEqual(github.calls, [])
+
+    def test_a_public_tree_at_the_target_keeps_the_lane_it_could_not_prove(self):
+        # A wave over a settled estate is all at-target trees: the lane note is the
+        # only thing such a run has to say, so the no-op path carries it or the
+        # summary counts nothing and the unproven lane vanishes from the report.
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Tree(Path(temporary))
+            tree.write(".github/workflows/auto-merge.yml",
+                       "on:\n  pull_request_target:\n    types: [opened]\n" + CALLER.replace(OLD, TARGET))
+            github = FakeApi({("GET", "/repos/owner/other/actions/policies"):
+                              (404, {"message": "Not Found"})})
+            result = self.converge(tree, github, row={"private": False})
+        self.assertEqual(result["state"], "at-target")
+        self.assertIn("lane unverified", result["lane"])
+        self.assertIn("HTTP 404", result["lane"])
 
     def test_a_tree_at_another_revision_renders_at_the_channel_and_opens_one_wave(self):
         with tempfile.TemporaryDirectory() as temporary:
