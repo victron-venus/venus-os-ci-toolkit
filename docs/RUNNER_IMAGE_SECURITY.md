@@ -7,10 +7,15 @@ An older parent-only or wrapper-only receipt cannot qualify this rebuild.
 
 ## Pending OpenTelemetry source candidate
 
-The proposed containerd, Buildx and Compose module locks resolve SDK and trace
-1.47.0 for [GHSA-q7gw-24fr-5p69](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69).
-Their new derivative identities are `v2.4.2+victron.security.5`,
-`v0.38.2+victron.security.2` and `v5.6.1+victron.security.3`. The source-built
+The proposed containerd, Buildx and Compose module locks resolve OpenTelemetry
+SDK, trace, log, metric and OTLP exporters 1.48.0 for
+[GHSA-49pp-h3pg-v763](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-49pp-h3pg-v763),
+[GHSA-fjhj-hvgg-j937](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-fjhj-hvgg-j937)
+and [GHSA-g3pw-h497-xqr9](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-g3pw-h497-xqr9).
+The BuildKit OCI tool lock resolves the same modules and its vendor and module
+inventory bindings move with it. Their new derivative identities are
+`v2.4.2+victron.security.7`, `v0.38.2+victron.security.4` and
+`v5.6.1+victron.security.6`. The source-built
 Go stage is pinned to the official multi-platform Go 1.27.5 Bookworm image;
 registry digest identity alone does not establish its final-image acceptance.
 Existing source backports, retained namesgenerator/license files and independent

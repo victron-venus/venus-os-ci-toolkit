@@ -9,9 +9,9 @@
       "compressed_bytes": 12147502,
       "downstream_version": "v0.34.2+victron.security.2",
       "locked_files": {
-        "go.mod": "84de7521a9ae09dc98c485b222845a29caa34a74f768060154c643068bfa774a",
-        "go.sum": "08a14207c07faf0511c763ccf4e1ac11165a7cb7256f16688d1c43937eefa3f4",
-        "modules.json": "5baaddea6bdc39d61af2911d3290952675a83818ed8e8cee51dde6f6a7ea34c2"
+        "go.mod": "43e4c1d075e84f536d5a3be91f7795cdbae199e574d597237fce898000e91f62",
+        "go.sum": "469f5185707ddfbb68ce8ed4e6284ffe03f7a66a4f3d9961e46246c829d91116",
+        "modules.json": "147b053d104a8e6d953e3ab341b05e9ab559b4927e966305ecf52f887549306c"
       },
       "original_locks": {
         "go.mod": "4eb5c9ccb202ca5031f7a9ba12a00f8ca49915b65e1e633a1fc22408883a12fe",
@@ -20,7 +20,7 @@
       "release_tag": "v0.34.2",
       "repository": "moby/buildkit",
       "root": "buildkit-8c579433824224dc64a158cf8734495b6e2b186a",
-      "vendor_sha256": "93ba4366364e1328680cf5bf0daaed7aa46a6b81762784fdafd24688f7440a31"
+      "vendor_sha256": "2f079999f36c158e591abe239e99fba1272d4dba387daa4e5d8664e4cc2b5a30"
     },
     "runc": {
       "allowed_symlinks": {
