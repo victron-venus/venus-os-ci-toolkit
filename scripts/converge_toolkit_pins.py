@@ -1308,11 +1308,13 @@ def converge_checkout(github: Api, checkout: Path, full_name: str, base: str, ta
         if revisions == {target} and not reconciled and not policy_note:
             if not verify:
                 return {"repository": full_name, "state": "at-target",
-                        "detail": "States one revision, and it is the target"}
+                        "detail": "States one revision, and it is the target",
+                        "lane": lane_note or ""}
             try:
                 receipts = verify_only(checkout, channel)
                 return {"repository": full_name, "state": "at-target", "receipts": receipts,
-                        "detail": "States the target, and re-renders to itself"}
+                        "detail": "States the target, and re-renders to itself",
+                        "lane": lane_note or ""}
             except Refused:
                 repaired = unclaimed_drift(checkout, channel) or []
                 if not repaired:

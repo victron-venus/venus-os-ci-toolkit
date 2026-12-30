@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- converge: a tree already at the target reports the lane its credential could not verify instead of dropping the note on the no-op path, so the wave's summary counts the unproven lanes of a settled estate
 - oci: the pinned scanner database moves to the 2026-12-26 dump, the native closure moves to linux-libc-dev 6.8.0-163.163 and glibc 2.39-0ubuntu8.14, and the 44 new kernel advisories are the twelfth review batch. The 2026-12-23 lock's deadline arrived at 2026-12-26T13:12Z and `build_oci_tools.py validate` refused every tree that carried it; the new dump reports 313 reviewed advisories fixed in 6.8.0-163.163, so the closure moved to snapshot 20261226T000000Z, and the 44 unfixed advisories were reviewed on their CVEProject records and 216 referenced stable patches. The finite policy grows from 987 to 1031 and the next deadline is 2027-01-03T19:10Z.
 
 ### Upgrade
