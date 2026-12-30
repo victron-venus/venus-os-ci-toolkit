@@ -148,11 +148,15 @@ class RunnerLadderTests(unittest.TestCase):
 
         The preflight is not a tier: it stands on the control lane, which serves
         no work job and always starts, and it decides before a job exists at all.
-        It is the only thing any tier may wait on.
+        The admission coordinator is not a tier either: it stands on the same
+        control lane, is bounded, and only reads the jobs ahead. The gate waits
+        for it so the two control-lane jobs never queue behind each other on a
+        single-worker lane.
         """
         jobs = self.workflow["jobs"]
         self.assertIsNone(jobs["ladder-preflight"].get("needs"))
-        self.assertEqual(jobs["ladder-gate"]["needs"], ["ladder-preflight"])
+        self.assertEqual(jobs["ladder-gate"]["needs"],
+                         ["ladder-preflight", "ladder-self-hosted-admission"])
         for tier in TIERS[:-1]:
             self.assertEqual(jobs[tier]["needs"], ["ladder-preflight"], tier)
         # The private pool is the last resort: it waits for the admission job,
@@ -179,6 +183,21 @@ class RunnerLadderTests(unittest.TestCase):
             self.assertEqual(references, [], name)
         # The closer still follows the gate: a decided run has nothing to wait on.
         self.assertEqual(jobs["ladder-run-closer"]["needs"], ["ladder-gate"])
+
+    def test_the_admission_job_only_coordinates_and_never_runs_the_suite(self):
+        """The control-lane coordinator has no checkout and must not run a suite.
+
+        Copying the runcloud suite steps into the admission job left it running
+        the setup command without a repository and failing before it could
+        publish its own verdict. It only waits for the tiers ahead.
+        """
+        admission = self.workflow["jobs"]["ladder-self-hosted-admission"]
+        self.assertEqual([step.get("name") for step in admission["steps"]],
+                         ["Wait for the tiers ahead"])
+        self.assertEqual(admission["steps"][0].get("id"), "priority")
+        body = " ".join(str(step.get("run", "")) for step in admission["steps"])
+        self.assertNotIn("SUITE_COMMAND", body)
+        self.assertNotIn("SETUP_COMMAND", body)
 
     def test_the_gate_capability_map_arrives_as_one_json_document(self):
         """The gate parses it as JSON, so a kept newline is a hard failure.
