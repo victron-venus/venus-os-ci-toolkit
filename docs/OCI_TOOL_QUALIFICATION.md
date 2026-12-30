@@ -788,8 +788,8 @@ compared with both locked package inventories, and all 144 referenced stable pat
 files were fetched, hashed and checked for exported UAPI changes. No record names a
 packaged exported header and no patch touches `include/uapi` or an architecture UAPI
 path, so the thirteenth review batch adds these 32 finite dispositions, bound to
-the hosted evidence of scanner-database-refresh run 52557731530 on commit
-`70dc138b`, with `review_due` 2027-03-30. The finite policy grows from 1031 to
+the hosted gate evidence of OCI native qualification run 52766909917 on commit
+`36042413`, with `review_due` 2027-03-30. The finite policy grows from 1031 to
 1063.
 
 ## Native closure re-lock for the refreshed ARM64 hosted image
