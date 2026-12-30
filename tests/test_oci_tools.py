@@ -304,6 +304,44 @@ TWELFTH_HEADER_REVIEW_FILES = {
     "CVE-2026-157503": ["fs/ext4/xattr.c"],
 }
 
+
+# Thirteenth batch: the 32 advisories the 2026-12-29 scanner database adds
+# for linux-libc-dev 6.8.0-163.163 without publishing a fix.
+THIRTEENTH_HEADER_REVIEW_FILES = {
+    "CVE-2026-157508": ['fs/ext4/extents.c'],
+    "CVE-2026-157513": ['fs/ext4/inode.c'],
+    "CVE-2026-157517": ['kernel/events/core.c'],
+    "CVE-2026-157527": ['drivers/net/amt.c', 'include/net/amt.h'],
+    "CVE-2026-157529": ['drivers/net/amt.c', 'include/net/amt.h'],
+    "CVE-2026-157530": ['drivers/net/amt.c'],
+    "CVE-2026-157541": ['drivers/net/ethernet/stmicro/stmmac/common.h', 'drivers/net/ethernet/stmicro/stmmac/dwmac4_dma.h', 'drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c', 'drivers/net/ethernet/stmicro/stmmac/stmmac_main.c'],
+    "CVE-2026-157545": ['drivers/net/ethernet/mellanox/mlx5/core/en_rep.c', 'drivers/net/ethernet/mellanox/mlx5/core/lib/devcom.c', 'drivers/net/ethernet/mellanox/mlx5/core/lib/devcom.h'],
+    "CVE-2026-157551": ['net/sctp/sm_statefuns.c'],
+    "CVE-2026-157561": ['net/netfilter/ipvs/ip_vs_core.c', 'net/netfilter/ipvs/ip_vs_proto_sctp.c', 'net/netfilter/ipvs/ip_vs_proto_tcp.c', 'net/netfilter/ipvs/ip_vs_proto_udp.c'],
+    "CVE-2026-157562": ['net/core/filter.c'],
+    "CVE-2026-157566": ['net/core/filter.c'],
+    "CVE-2026-157574": ['net/bluetooth/hci_conn.c'],
+    "CVE-2026-157576": ['lib/xarray.c'],
+    "CVE-2026-157585": ['net/core/skmsg.c'],
+    "CVE-2026-157594": ['net/core/skmsg.c'],
+    "CVE-2026-157596": ['drivers/infiniband/hw/irdma/verbs.c'],
+    "CVE-2026-157597": ['drivers/infiniband/hw/irdma/verbs.c'],
+    "CVE-2026-157598": ['drivers/infiniband/hw/mlx4/mr.c'],
+    "CVE-2026-157599": ['drivers/infiniband/hw/irdma/hw.c', 'drivers/infiniband/hw/irdma/utils.c'],
+    "CVE-2026-157600": ['drivers/infiniband/hw/irdma/ctrl.c', 'drivers/infiniband/hw/irdma/defs.h', 'drivers/infiniband/hw/irdma/verbs.c'],
+    "CVE-2026-157603": ['drivers/infiniband/hw/bnxt_re/ib_verbs.c'],
+    "CVE-2026-157606": ['drivers/infiniband/hw/mthca/mthca_memfree.c'],
+    "CVE-2026-157638": ['include/net/ip.h'],
+    "CVE-2026-157639": ['drivers/net/ethernet/intel/ice/ice_lag.c'],
+    "CVE-2026-157643": ['net/netfilter/nfnetlink_queue.c'],
+    "CVE-2026-157651": ['Documentation/networking/device_drivers/ethernet/mellanox/mlx5/counters.rst', 'drivers/net/ethernet/mellanox/mlx5/core/en_txrx.c'],
+    "CVE-2026-157659": ['drivers/net/ethernet/mellanox/mlx5/core/rdma.c'],
+    "CVE-2026-157664": ['net/ipv4/tcp_ipv4.c', 'net/ipv6/tcp_ipv6.c'],
+    "CVE-2026-157671": ['drivers/net/ethernet/mellanox/mlx5/core/en_accel/ipsec.c', 'drivers/net/ethernet/mellanox/mlx5/core/en_accel/ipsec.h', 'drivers/net/ethernet/mellanox/mlx5/core/en_accel/ipsec_offload.c'],
+    "CVE-2026-157678": ['drivers/usb/host/xhci.c'],
+    "CVE-2026-157680": ['net/mac80211/cfg.c'],
+}
+
 # Extension batch: the two advisories published after the 45-ID review.
 HEADER_REVIEW_EXTENSION_FILES = {
     "CVE-2026-99312": ["arch/x86/kvm/x86.c"],
@@ -385,11 +423,11 @@ UNFIXED_HEADER_REVIEW_FILES = {
 
 # Sixth batch: the 13 advisories published after the 42-ID review.
 # The original CNA evidence anchor never moves. The exported-header diff anchor
-# records the last refresh: 6.8.0-155.155 -> 6.8.0-163.163 changed four
-# exported headers identically on both architectures and the amd64-only
-# asm/kvm_para.h; the digest covers the canonical JSON of changed_headers.
+# records the last refresh: the package and its exported headers did not change
+# for the 2026-12-29 scanner database, so the digest covers the empty canonical
+# diff (sha256 of "[]").
 ORIGINAL_CNA_EVIDENCE_SHA256 = "31ef9fd4d4ed4e60e0075bbca28f10b310894745d4caf62a2497f5328e78863d"
-EXPORTED_HEADER_DIFF_SHA256 = "3151989bf07ac08efd7708e3a8c6866ee6746aed63151f409ccda159600103e2"
+EXPORTED_HEADER_DIFF_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 
 SIXTH_HEADER_REVIEW_FILES = {
     "CVE-2026-142790": ["fs/smb/client/readdir.c"],
@@ -551,7 +589,7 @@ SEVENTH_HEADER_REVIEW_FILES = {
 def validate_new_header_review(review, policy, inventories):
     """Fail closed if the exact reviewed CNA batch or package boundary drifts."""
     batches = review["review_batches"]
-    headers.need(len(batches) == 12, "Unexpected header review batch count")
+    headers.need(len(batches) == 13, "Unexpected header review batch count")
     headers.need(set(review["records"]) == set(policy["cve_ids"]),
                  "Header review records differ from finite policy")
     reviewed = [(batches[0], NEW_HEADER_REVIEW_FILES, 264),
@@ -725,23 +763,39 @@ def validate_new_header_review(review, policy, inventories):
                  "Refreshed-database advisory review batch changed")
     validate_header_batch(review, twelfth, TWELFTH_HEADER_REVIEW_FILES, 216, policy,
                           inventories)
+
+    thirteenth = batches[12]
+    headers.need(thirteenth["finding_count"] == 32
+                 and len(thirteenth["finding_ids"]) == 32
+                 and thirteenth["finding_ids"] == sorted(set(thirteenth["finding_ids"]))
+                 and thirteenth["severity_counts"] == {"HIGH": 32}
+                 and thirteenth["referenced_stable_patch_count"] == 144
+                 and thirteenth["exported_uapi_patch_hits"] == []
+                 and thirteenth["gate_artifacts"]["amd64"]["artifact"] == "oci-source-evidence-amd64"
+                 and thirteenth["gate_artifacts"]["arm64"]["artifact"] == "oci-source-evidence-arm64"
+                 and not set(thirteenth["finding_ids"]) & set(twelfth["finding_ids"]),
+                 "Refreshed-database advisory review batch changed")
+    headers.need(set(thirteenth["finding_ids"]) == set(THIRTEENTH_HEADER_REVIEW_FILES),
+                 "Refreshed-database advisory review batch changed")
+    validate_header_batch(review, thirteenth, THIRTEENTH_HEADER_REVIEW_FILES, 144, policy,
+                          inventories)
     headers.need(len({cve for unit in (review["base_review"], *batches)
                       for cve in unit["finding_ids"]}) == len(policy["cve_ids"]),
                  "Review units overlap or miss a policy finding")
 
     revalidation = policy["input_revalidation"]
-    # The refreshed scanner database added 44 kernel advisories with no published fix;
-    # the finite policy grew by those 44 and the package moved to 6.8.0-163.163.
-    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 1031,
+    # The refreshed scanner database added 32 kernel advisories with no published fix;
+    # the finite policy grew by those 32 and no exported header changed.
+    headers.need(revalidation["finite_cve_count_unchanged"] == len(policy["cve_ids"]) == 1063,
                  "Finite CVE counter differs from the reviewed disposition list")
-    headers.need(revalidation["new_findings_count"] == twelfth["finding_count"]
-                 and revalidation["new_dispositions"] == twelfth["finding_ids"],
+    headers.need(revalidation["new_findings_count"] == thirteenth["finding_count"]
+                 and revalidation["new_dispositions"] == thirteenth["finding_ids"],
                  "Input revalidation does not describe the reviewed batch")
     headers.need(revalidation["original_cna_evidence_sha256"] == ORIGINAL_CNA_EVIDENCE_SHA256,
                  "Original CNA evidence binding was overwritten")
     headers.need(revalidation["exported_header_diff_sha256"] == EXPORTED_HEADER_DIFF_SHA256
-                 and revalidation["changed_headers"],
-                 "Exported-header revalidation does not describe the reviewed delta")
+                 and revalidation["changed_headers"] == [],
+                 "Historical exported-header revalidation was overwritten")
     for arch in ("amd64", "arm64"):
         locked = {item["path"]: item for item in json.loads(
             (build.INPUTS / f"linux-libc-dev-files-{arch}.json").read_text())}

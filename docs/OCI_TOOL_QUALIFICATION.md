@@ -9,7 +9,7 @@ service or include private application sources.
 **Status:** implementation under review. At source `86de20e`, both native targets
 compiled, targeted tests passed, and source/binary Go scans were clean. The native
 package gate observed 385 findings on the exact Linux header package at that
-commit; the reviewed finite applicability guard below now covers all 1031 observed
+commit; the reviewed finite applicability guard below now covers all 1063 observed
 IDs. Fresh hosted validation must still pass the strict installed-file and
 security gates. No privileged runtime
 qualification has run. Use the exact workflow run and its evidence to assess a
@@ -219,10 +219,10 @@ reviewed commit. Runtime and promotion still require their existing gates.
 ### Finite Linux header applicability
 
 The [reviewed policy](../.github/oci-tools/header-disposition.json) binds a finite
-set of 1031 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
+set of 1063 observed CVEs (the original 385, a 45-ID extension, a 2-ID extension, a
 106-ID extension, a 155-ID extension, a 42-ID extension, a 13-ID extension, a
 100-ID extension, an 80-ID extension, a 5-ID extension, a 48-ID extension, a
-6-ID extension and a 44-ID extension)
+6-ID extension, a 44-ID extension and a 32-ID extension)
 to Ubuntu 24.04 `linux-libc-dev` version `6.8.0-163.163`
 after the explicit input revalidation below, with separate amd64/arm64 archive
 hashes, sizes, complete member inventories and
@@ -764,6 +764,33 @@ path, so the twelfth review batch adds these 44 finite dispositions, bound to th
 hosted gate artifacts of OCI native Trivy run 52023566061 on commit `315fb266`, with
 `review_due` 2027-03-26. The finite policy grows from 987 to 1031.
 
+
+
+## Eighth scanner database refresh: 2026-12-29
+
+The pinned dump moved to `sha256:7155850a6830be335cd4ef6e9dfdd9e6c76001415cdca0c462a4681208355b36`
+(downloaded `trivy.db` `65d94bc47631b45c41782598d1e67e0122a87202244307d2031dc10524c4f2c3`,
+published 2026-12-29T13:11:29Z, next update 2026-12-30T13:11:29Z). The scheduled
+scanner-database-refresh workflow scanned the locked native closure on amd64 under
+the old and the new database with `--skip-db-update` (run
+[`52557731530`](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/52557731530)).
+The candidate adds 32 HIGH/CRITICAL findings for `linux-libc-dev 6.8.0-163.163`,
+all without a published fix, and it publishes no fixed header package revision: the
+package, its inventories and the native closure stay unchanged. The next review
+deadline is 2027-01-06T13:11Z, and the warning band opens on 2026-12-31T13:11Z.
+
+## Thirteenth review batch: 32 advisories
+
+The 2026-12-29 scanner database adds 32 HIGH kernel advisories for
+`linux-libc-dev 6.8.0-163.163`, none with a published fixed version. Their
+CVEProject CNA records were fetched and SHA-256 bound, every programFile was
+compared with both locked package inventories, and all 144 referenced stable patch
+files were fetched, hashed and checked for exported UAPI changes. No record names a
+packaged exported header and no patch touches `include/uapi` or an architecture UAPI
+path, so the thirteenth review batch adds these 32 finite dispositions, bound to
+the hosted gate evidence of OCI native qualification run 52766909917 on commit
+`36042413`, with `review_due` 2027-03-30. The finite policy grows from 1031 to
+1063.
 
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
