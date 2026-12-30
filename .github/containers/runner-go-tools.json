@@ -19,10 +19,10 @@
         "go.sum": "a38ac3f5c1c0a5ea2747e12b57fbd3547703251bfe02e49647939bec8860b4ff"
       },
       "fixed_locks": {
-        "go.mod": "b44d795dfa7e21fe60d10874a0ac87b8a45ddd1d1832d33d65cb613ed5710161",
-        "go.sum": "412c6e9ad47510d7ba64128bd84c2261f5c5967b6354eba9faeb736b5cb30c63"
+        "go.mod": "b7013102162c6616cbaca18e4f83cd3fb4ebdfd5b98d728fe912ec5a45480e27",
+        "go.sum": "4edc156fb9dee4be52d8e279d43a143114847d59e348b8c058ced03660c49062"
       },
-      "downstream_version": "v2.4.2+victron.security.6",
+      "downstream_version": "v2.4.2+victron.security.7",
       "backport": "https://github.com/containerd/containerd/commit/1350ed10d68320f0f3e944b86b92c4dfdf4791a3",
       "backport_patch_sha256": "5811ab4b799ce74499b3ab78dd517c6e2a72d905e5904333f124c78976509203",
       "runtime_test_fix": {
@@ -44,10 +44,10 @@
         "go.sum": "07063b1e7e4885d061d6aa9efd48cead00cdd3a7e68527ce0863d18ae0ed5766"
       },
       "fixed_locks": {
-        "go.mod": "a10616d273f1e81ab0654507f0f9600af753f60b0ac195297cfa6782fb48962e",
-        "go.sum": "e42dd51ea1cdfb65f685342dc7f6395d43ff1bd3da2c3b27f152715016b2cee5"
+        "go.mod": "e610dd1f8350d5fcc2f0cceeab9983df088a08dd1aa4346ca45492b0aa2c6d51",
+        "go.sum": "6479abd1ac0fe125cc88440e7a5a12e04f4c9fb0197c105138b54b7996c9db75"
       },
-      "downstream_version": "v0.38.2+victron.security.3",
+      "downstream_version": "v0.38.2+victron.security.4",
       "retained_namesgenerator": {
         "upstream_component": "github.com/docker/docker/pkg/namesgenerator@v28.5.2+incompatible",
         "files": {
@@ -79,14 +79,14 @@
         "go.sum": "c7958ca4e417c9da1dc013e51923633385fe1e7814f651cdc432719bb0607dd8"
       },
       "fixed_locks": {
-        "go.mod": "3dbcb63360e336445668ab96ec59bdca438f6a5f1c47ac783a3a6c65985d738f",
-        "go.sum": "bfbc089c3d05a2f2fcaa92be2e46d1b183cf37a6e2a3e9fcbe8277220b8f3cfb"
+        "go.mod": "791dd988d27f58a9799fd0f6b51beb9695dd4ece0e5036e463c37a9acc37bcd2",
+        "go.sum": "95f317a36bfa9e6731311cdba32127b1fb511bb3ad43afbb0b3ef98e3eaae5cd"
       },
       "oci_error_test_fix": {
         "before_sha256": "2d070da80c42b6efbd59b9280556d914522e21515c7199fd89dd46123fa8ad18",
         "after_sha256": "4ebac137435c9824a016d255beb64fe81db97f5e7011982d0b293d11269acebf"
       },
-      "downstream_version": "v5.6.1+victron.security.5"
+      "downstream_version": "v5.6.1+victron.security.6"
     }
   }
 }

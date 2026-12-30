@@ -11,8 +11,8 @@
     "go.sum": "07063b1e7e4885d061d6aa9efd48cead00cdd3a7e68527ce0863d18ae0ed5766"
   },
   "fixed_locks": {
-    "go.mod": "a10616d273f1e81ab0654507f0f9600af753f60b0ac195297cfa6782fb48962e",
-    "go.sum": "e42dd51ea1cdfb65f685342dc7f6395d43ff1bd3da2c3b27f152715016b2cee5"
+    "go.mod": "e610dd1f8350d5fcc2f0cceeab9983df088a08dd1aa4346ca45492b0aa2c6d51",
+    "go.sum": "6479abd1ac0fe125cc88440e7a5a12e04f4c9fb0197c105138b54b7996c9db75"
   },
   "updates": [
     "github.com/moby/go-archive@v0.3.0",
@@ -20,7 +20,8 @@
     "golang.org/x/net@v0.62.0",
     "Retain exact frozen namesgenerator source and notices locally; remove unused legacy Docker module requirement",
     "OpenTelemetry root/SDK/trace1.47.0 via actual Go1.27.4 resolution; all changed selected ZIP+module sums verified, including log and SDK metric companions; fresh binary/image qualification required",
-    "golang.org/x/net@v0.64.0 with its x/* closure (crypto 0.60.0, mod 0.42.0, sync 0.25.0, sys 0.50.0, term 0.48.0, text 0.44.0) for CVE-2026-97044/97047; sums read from the checksum database by MVS resolution, no module outside the x/* family moved"
+    "golang.org/x/net@v0.64.0 with its x/* closure (crypto 0.60.0, mod 0.42.0, sync 0.25.0, sys 0.50.0, term 0.48.0, text 0.44.0) for CVE-2026-97044/97047; sums read from the checksum database by MVS resolution, no module outside the x/* family moved",
+    "OpenTelemetry OTLP exporters and SDK/trace/log/metric 1.48.0 via actual Go1.27.5 resolution for GHSA-49pp-h3pg-v763, GHSA-fjhj-hvgg-j937 and GHSA-g3pw-h497-xqr9; all changed selected ZIP+module sums verified; fresh binary/image qualification required"
   ],
   "qualification": "Lock preparation only. Source tests and final image acceptance are separate required gates.",
   "retained_namesgenerator": {

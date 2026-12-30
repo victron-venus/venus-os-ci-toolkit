@@ -5,7 +5,7 @@
   },
   {
     "Path": "cel.dev/expr",
-    "Version": "v0.25.2"
+    "Version": "v0.25.3"
   },
   {
     "Path": "cloud.google.com/go",
@@ -140,6 +140,10 @@
     "Version": "v1.7.0"
   },
   {
+    "Path": "github.com/BurntSushi/toml",
+    "Version": "v1.4.1-0.20240526193622-a339e1f7089c"
+  },
+  {
     "Path": "github.com/DATA-DOG/go-sqlmock",
     "Version": "v1.5.2"
   },
@@ -149,7 +153,7 @@
   },
   {
     "Path": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp",
-    "Version": "v1.34.0"
+    "Version": "v1.35.0"
   },
   {
     "Path": "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric",
@@ -242,10 +246,6 @@
   {
     "Path": "github.com/anchore/go-struct-converter",
     "Version": "v0.1.0"
-  },
-  {
-    "Path": "github.com/apapsch/go-jsonmerge/v2",
-    "Version": "v2.0.0"
   },
   {
     "Path": "github.com/armon/circbuf",
@@ -398,6 +398,10 @@
   {
     "Path": "github.com/cenkalti/backoff/v5",
     "Version": "v5.0.3"
+  },
+  {
+    "Path": "github.com/cenkalti/backoff/v7",
+    "Version": "v7.0.3"
   },
   {
     "Path": "github.com/census-instrumentation/opencensus-proto",
@@ -689,7 +693,7 @@
   },
   {
     "Path": "github.com/envoyproxy/go-control-plane/envoy",
-    "Version": "v1.37.0"
+    "Version": "v1.39.1-0.20260819172001-e6e3fd93e4be"
   },
   {
     "Path": "github.com/envoyproxy/go-control-plane/ratelimit",
@@ -1041,7 +1045,7 @@
   },
   {
     "Path": "github.com/grpc-ecosystem/grpc-gateway/v2",
-    "Version": "v2.30.0"
+    "Version": "v2.34.0"
   },
   {
     "Path": "github.com/hanwen/go-fuse/v2",
@@ -1492,10 +1496,6 @@
     "Version": "v1.4.11"
   },
   {
-    "Path": "github.com/oapi-codegen/runtime",
-    "Version": "v1.6.0"
-  },
-  {
     "Path": "github.com/oklog/ulid/v2",
     "Version": "v2.1.1"
   },
@@ -1632,12 +1632,8 @@
     "Version": "v0.4.7"
   },
   {
-    "Path": "github.com/rogpeppe/fastuuid",
-    "Version": "v1.2.0"
-  },
-  {
     "Path": "github.com/rogpeppe/go-internal",
-    "Version": "v1.14.1"
+    "Version": "v1.12.0"
   },
   {
     "Path": "github.com/rs/cors",
@@ -2069,11 +2065,11 @@
   },
   {
     "Path": "go.opentelemetry.io/auto/sdk",
-    "Version": "v1.2.1"
+    "Version": "v1.2.2"
   },
   {
     "Path": "go.opentelemetry.io/contrib/detectors/gcp",
-    "Version": "v1.44.0"
+    "Version": "v1.45.0"
   },
   {
     "Path": "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
@@ -2093,7 +2089,7 @@
   },
   {
     "Path": "go.opentelemetry.io/otel",
-    "Version": "v1.47.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/jaeger",
@@ -2101,59 +2097,63 @@
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc",
-    "Version": "v1.46.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp",
-    "Version": "v1.46.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/otlp/otlptrace",
-    "Version": "v1.46.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-    "Version": "v1.46.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
-    "Version": "v1.46.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/exporters/prometheus",
     "Version": "v0.68.0"
   },
   {
-    "Path": "go.opentelemetry.io/otel/exporters/stdout/stdouttrace",
-    "Version": "v1.45.0"
+    "Path": "go.opentelemetry.io/otel/log",
+    "Version": "v1.48.0"
   },
   {
-    "Path": "go.opentelemetry.io/otel/log",
-    "Version": "v1.47.0"
+    "Path": "go.opentelemetry.io/otel/log/global",
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/metric",
-    "Version": "v1.47.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/metric/x",
-    "Version": "v0.69.0"
+    "Version": "v0.70.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/sdk",
-    "Version": "v1.47.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/sdk/metric",
-    "Version": "v1.47.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/otel/trace",
-    "Version": "v1.47.0"
+    "Version": "v1.48.0"
   },
   {
     "Path": "go.opentelemetry.io/proto/otlp",
     "Version": "v1.11.0"
+  },
+  {
+    "Path": "go.opentelemetry.io/proto/slim/otlp",
+    "Version": "v1.11.1"
   },
   {
     "Path": "go.step.sm/crypto",
@@ -2189,7 +2189,11 @@
   },
   {
     "Path": "go.yaml.in/yaml/v3",
-    "Version": "v3.0.5"
+    "Version": "v3.0.6"
+  },
+  {
+    "Path": "go.yaml.in/yaml/v4",
+    "Version": "v4.0.0"
   },
   {
     "Path": "gocloud.dev",
@@ -2205,7 +2209,11 @@
   },
   {
     "Path": "golang.org/x/exp",
-    "Version": "v0.0.0-20260603202125-055de637280b"
+    "Version": "v0.0.0-20261113113407-e3970619a1a4"
+  },
+  {
+    "Path": "golang.org/x/exp/typeparams",
+    "Version": "v0.0.0-20231108232855-2478ac86f678"
   },
   {
     "Path": "golang.org/x/mod",
@@ -2249,7 +2257,7 @@
   },
   {
     "Path": "golang.org/x/tools",
-    "Version": "v0.52.0"
+    "Version": "v0.52.1-0.20261106145633-d407941a339a"
   },
   {
     "Path": "golang.org/x/tools/go/expect",
@@ -2277,15 +2285,15 @@
   },
   {
     "Path": "google.golang.org/genproto/googleapis/api",
-    "Version": "v0.0.0-20260825221802-da73d73af1c5"
+    "Version": "v0.0.0-20261202194610-22e8acf14972"
   },
   {
     "Path": "google.golang.org/genproto/googleapis/rpc",
-    "Version": "v0.0.0-20260825221802-da73d73af1c5"
+    "Version": "v0.0.0-20261202194610-22e8acf14972"
   },
   {
     "Path": "google.golang.org/grpc",
-    "Version": "v1.84.0"
+    "Version": "v1.85.0"
   },
   {
     "Path": "google.golang.org/grpc/cmd/protoc-gen-go-grpc",
@@ -2330,6 +2338,10 @@
   {
     "Path": "gotest.tools/v3",
     "Version": "v3.5.2"
+  },
+  {
+    "Path": "honnef.co/go/tools",
+    "Version": "v0.8.2"
   },
   {
     "Path": "k8s.io/api",

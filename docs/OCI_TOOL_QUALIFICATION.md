@@ -358,17 +358,17 @@ credential is requested by this workflow.
 
 ## Pending OpenTelemetry security refresh
 
-The source candidate uses Go 1.27.5 and OpenTelemetry SDK/trace 1.47.0 to address
-[GHSA-q7gw-24fr-5p69](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69).
-BuildKit and runc receive new `victron.security.2` identities; old binary receipts
-cannot qualify these new compiler/module inputs. Hosted preparation from
-[run 43563786217](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/43563786217)
-resolved, verified and vendored the actual upstream trees. Its exact artifact
-`14101885685` received an independent source/module/lock review before adopting
-the new bindings and setting `locks_reviewed=true`. This admits the mandatory
-native build/security lanes; it does not establish native or runtime acceptance.
-An unreviewed candidate still selects preparation only, and regression tests
-reject native/build/scan/bundle operations while `locks_reviewed=false`.
+The source candidate uses Go 1.27.5 and OpenTelemetry 1.48.0 to address
+[GHSA-49pp-h3pg-v763](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-49pp-h3pg-v763),
+[GHSA-fjhj-hvgg-j937](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-fjhj-hvgg-j937)
+and [GHSA-g3pw-h497-xqr9](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-g3pw-h497-xqr9).
+The BuildKit lock digests, module inventory and vendor digest were regenerated
+from the pinned upstream tree with Go 1.27.5. The candidate keeps the
+`victron.security.2` identity, and old binary receipts cannot qualify these new
+module inputs. A fresh hosted preparation and native build/security qualification
+remain required; an unreviewed candidate still selects preparation only, and
+regression tests reject native/build/scan/bundle operations while
+`locks_reviewed=false`.
 
 The accepted builder, promotion records, runtime image pins and cluster routing
 remain the retained operational inputs. The adopted full graphs and vendor hashes must now be rechecked against the
