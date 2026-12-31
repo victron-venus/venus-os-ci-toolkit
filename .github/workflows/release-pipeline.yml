@@ -307,6 +307,17 @@ jobs:
                   failed[name] = {'actual': actual, 'expected': result, 'evidence': why}
                   continue
               failed[name] = actual
+          starved = []
+          recorded, _why = jobs()
+          if recorded is not None:
+              for job in recorded:
+                  if str(job.get('status') or '') != 'completed':
+                      continue
+                  if str(job.get('runner_name') or '').strip() or (job.get('steps') or []):
+                      continue
+                  name = label(job)
+                  if name not in starved and name not in absent:
+                      starved.append(name)
           line = 'unevaluated: ' + str(len(absent)) + (
               ' (' + ', '.join(os.environ.get('GITHUB_REPOSITORY', '') + '#' + name
                                for name in absent) + ')' if absent else '')
@@ -333,6 +344,10 @@ jobs:
               except OSError:
                   pass
           print(line)
+          for name in starved:
+              print('::warning::' + os.environ.get('GITHUB_REPOSITORY', '') + '#' + name +
+                    ': no runner was ever placed on this job; an unplaced leg can settle the '
+                    'run as failure for infrastructure starvation, not a code verdict')
           if bypassed:
               print(bypassed)
           if failed:
