@@ -873,23 +873,23 @@ jobs:
         timeout-minutes: ${{ inputs.browser-evidence-upload-retry && 3 || 35 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence
           path: ${{ inputs.working-directory }}/.compatibility/${{ matrix.id }}/
           include-hidden-files: true
-          overwrite: false
+          overwrite: true
           if-no-files-found: error
           retention-days: ${{ inputs.browser-release-channel == '' && inputs.browser-success-report-retention-days || 14 }}
-      - name: Retry browser evidence upload once without overwriting
+      - name: Retry browser evidence upload once, replacing a partial artifact
         id: evidence_upload_retry
         if: ${{ always() && inputs.browser-evidence-upload-retry && steps.lock.outcome == 'success' && steps.evidence_upload.outcome == 'failure' }}
         continue-on-error: true
         timeout-minutes: 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence
           path: ${{ inputs.working-directory }}/.compatibility/${{ matrix.id }}/
           include-hidden-files: true
-          overwrite: false
+          overwrite: true
           if-no-files-found: error
           retention-days: ${{ inputs.browser-release-channel == '' && inputs.browser-success-report-retention-days || 14 }}
       - name: Read back browser evidence after optional upload recovery
@@ -899,7 +899,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence
           path: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
       - name: Wait for artifact indexing before the named read-back retry
         id: evidence_readback_wait
@@ -919,7 +919,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}
+          name: ${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence
           path: ${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}
       - name: Require exact browser evidence read-back
         id: evidence_verify
@@ -1154,17 +1154,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Download qualification evidence from this run and attempt
+      - name: Download qualification evidence from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: ${{ inputs.browser-evidence-prefix }}-*-${{ github.run_attempt }}
+          pattern: ${{ inputs.browser-evidence-prefix }}-*-evidence
           path: ${{ runner.temp }}/browser-release-evidence
           merge-multiple: false
       - name: Bind a singleton download to its exact artifact name
         if: ${{ fromJSON(needs.browser-plan.outputs.matrix).include[1] == null }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ format('{0}-{1}-{2}', inputs.browser-evidence-prefix, fromJSON(needs.browser-plan.outputs.matrix).include[0].id, github.run_attempt) }}
+          name: ${{ format('{0}-{1}-evidence', inputs.browser-evidence-prefix, fromJSON(needs.browser-plan.outputs.matrix).include[0].id) }}
           path: ${{ runner.temp }}/browser-release-singleton
           digest-mismatch: error
       - name: Verify the exact release target set and evidence identity
@@ -1212,7 +1212,7 @@ jobs:
           }
           const binding = {schema: 1, sourceSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, releaseChannel, candidateArtifactId: process.env.BROWSER_ARTIFACT_ID || ''};
           const directory = process.env.BROWSER_EVIDENCE_DIRECTORY;
-          const artifactName = row => `${process.env.BROWSER_EVIDENCE_PREFIX}-${row.id}-${binding.runAttempt}`;
+          const artifactName = row => `${process.env.BROWSER_EVIDENCE_PREFIX}-${row.id}-evidence`;
           const expectedNames = rows.map(artifactName).sort();
           let actualNames = fs.readdirSync(directory).sort();
           // v8 flattens one pattern match even with merge-multiple:false. Bind that
@@ -1287,13 +1287,26 @@ jobs:
             const {data: result, digest} = read(folder, 'result.json');
             const platform = row.os.startsWith('ubuntu-') ? 'linux' : row.os.startsWith('windows-') ? 'win32' : 'darwin';
             const expected = {...binding, target: row.id, engine: row.engine, channel: row.channel, playwrightVersion: row.playwright, platform};
+            // Artifact names are run-scoped, not attempt-scoped: a `rerun --failed`
+            // re-executes only the failed legs, so carried-over legs keep the
+            // evidence they uploaded in the attempt that ran them. Each document
+            // must still name an attempt of this run, and both halves of one
+            // target's evidence must come from the same attempt.
+            delete expected.runAttempt;
             if (row.os === 'ubuntu-26.04') Object.assign(expected, {runnerArchitecture: 'x64', runnerOsId: 'ubuntu', runnerOsVersion: '26.04'});
             for (const [key, value] of Object.entries(expected)) {
               if (runtime[key] !== value || result[key] !== value) fail(`Qualification identity mismatch: ${row.id}/${key}`);
             }
+            const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+            for (const document of [runtime, result]) {
+              const produced = String(document.runAttempt);
+              if (!/^[1-9]\d*$/.test(produced) || Number(produced) > currentAttempt || result.runAttempt !== runtime.runAttempt) {
+                fail(`Qualification attempt mismatch: ${row.id}/runAttempt`);
+              }
+            }
             if (!/^\d+(?:\.\d+){1,3}$/.test(runtime.browserVersion) || (!row.channel && runtime.browserVersion !== row.browser_version) || result.browserVersion !== runtime.browserVersion) fail('Wrong actual browser version');
             if (!Number.isSafeInteger(result.testsPassed) || result.testsPassed < 1 || result.testsFailed !== 0 || !Array.isArray(result.scenarios) || result.scenarios.length !== result.testsPassed || new Set(result.scenarios).size !== result.scenarios.length || result.scenarios.some(name => typeof name !== 'string' || !name.trim())) fail('Missing or failed application scenarios');
-            return {id: row.id, os: row.os, engine: row.engine, channel: row.channel, playwrightVersion: runtime.playwrightVersion, browserVersion: runtime.browserVersion, testsPassed: result.testsPassed, scenarios: result.scenarios, evidenceSha256: digest};
+            return {id: row.id, os: row.os, engine: row.engine, channel: row.channel, playwrightVersion: runtime.playwrightVersion, browserVersion: runtime.browserVersion, testsPassed: result.testsPassed, scenarios: result.scenarios, evidenceRunAttempt: runtime.runAttempt, evidenceSha256: digest};
           });
           fs.writeFileSync(process.env.BROWSER_VERDICT_FILE, JSON.stringify({...binding, requiredProfile, targets, platformCoverage: windows ? 'windows-only' : reduced ? 'reduced-linux' : 'all-requested', fullPlatformQualified: !windows && !reduced, skippedTargets: coverage?.skippedTargets || []}, null, 2) + '\n');
           NODE
