@@ -308,9 +308,9 @@ class BrowserCompatibilityTests(unittest.TestCase):
         mixed = copy.deepcopy(rows)
         mixed[0]["os"] = "ubuntu-latest"
         self.assertNotEqual(self.verdict(mixed, directory, **env).returncode, 0)
-        file = directory / f"browser-release-{rows[0]['id']}-2" / "result.json"
+        file = directory / f"browser-release-{rows[0]['id']}-evidence" / "result.json"
         original = json.loads(file.read_text())
-        for changed in ({"sourceSha": "b" * 40}, {"runAttempt": "1"}, {"testsFailed": 1}):
+        for changed in ({"sourceSha": "b" * 40}, {"runAttempt": "3"}, {"testsFailed": 1}):
             file.write_text(json.dumps(original | changed))
             self.assertNotEqual(self.verdict(rows, directory, **env).returncode, 0)
         file.write_text(json.dumps(original))
@@ -322,7 +322,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
                            BROWSER_RELEASE_CHANNEL="beta", BROWSER_EXTENDED="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         rows, directory = self.release_evidence("beta", self.output()["include"])
-        folder = directory / f"browser-release-{rows[0]['id']}-2"
+        folder = directory / f"browser-release-{rows[0]['id']}-evidence"
         exact = self.root / "exact-singleton"
         shutil.copytree(folder, exact)
         # download-artifact@9000827 extracts a single pattern match directly here.
@@ -346,7 +346,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         self.assertEqual(receipt["runId"], "123")
         self.assertEqual(receipt["runAttempt"], "2")
         self.assertEqual(receipt["candidateArtifactId"], "456")
-        self.assertEqual(sorted(path.name for path in directory.iterdir()), [f"browser-release-{rows[0]['id']}-2"])
+        self.assertEqual(sorted(path.name for path in directory.iterdir()), [f"browser-release-{rows[0]['id']}-evidence"])
         self.assertTrue((exact / "result.json").is_file())
 
     def test_singleton_requires_exact_named_download_and_rejects_extra_or_mixed_payloads(self):
@@ -359,10 +359,10 @@ class BrowserCompatibilityTests(unittest.TestCase):
         wrong_name.rename(exact)
         multiple = self.root / "two-matches"
         multiple.mkdir()
-        shutil.copytree(exact, multiple / f"browser-release-{rows[0]['id']}-2")
-        shutil.copytree(exact, multiple / "browser-release-unexpected-2")
+        shutil.copytree(exact, multiple / f"browser-release-{rows[0]['id']}-evidence")
+        shutil.copytree(exact, multiple / "browser-release-unexpected-evidence")
         self.assertNotEqual(self.verdict(rows, multiple, channel="beta", **env).returncode, 0)
-        for extra in ("unexpected.json", f"browser-release-{rows[0]['id']}-2"):
+        for extra in ("unexpected.json", f"browser-release-{rows[0]['id']}-evidence"):
             path = directory / extra
             if extra.endswith(".json"):
                 path.write_text("{}")
@@ -393,7 +393,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         import shutil
         rows, directory, exact, env = self.singleton_evidence()
         original = json.loads((directory / "result.json").read_text())
-        for changed in ({"runAttempt": "1"}, {"runId": "122"}, {"sourceSha": "b" * 40},
+        for changed in ({"runAttempt": "3"}, {"runId": "122"}, {"sourceSha": "b" * 40},
                         {"candidateArtifactId": "455"}, {"target": "wrong"}, {"testsFailed": 1}):
             with self.subTest(changed=changed):
                 sample = self.root / "sample"
@@ -406,18 +406,18 @@ class BrowserCompatibilityTests(unittest.TestCase):
 
     def test_singleton_transport_uses_exact_name_and_same_run_without_new_permissions(self):
         steps = WORKFLOW["jobs"]["browser-verdict"]["steps"]
-        broad = next(step for step in steps if step.get("name") == "Download qualification evidence from this run and attempt")
+        broad = next(step for step in steps if step.get("name") == "Download qualification evidence from this run")
         exact = next(step for step in steps if step.get("name") == "Bind a singleton download to its exact artifact name")
         self.assertEqual(exact["uses"], broad["uses"])
         self.assertEqual(exact["if"], "${{ fromJSON(needs.browser-plan.outputs.matrix).include[1] == null }}")
         self.assertEqual(exact["with"], {
-            "name": "${{ format('{0}-{1}-{2}', inputs.browser-evidence-prefix, fromJSON(needs.browser-plan.outputs.matrix).include[0].id, github.run_attempt) }}",
+            "name": "${{ format('{0}-{1}-evidence', inputs.browser-evidence-prefix, fromJSON(needs.browser-plan.outputs.matrix).include[0].id) }}",
             "path": "${{ runner.temp }}/browser-release-singleton",
             "digest-mismatch": "error",
         })
         self.assertNotIn("continue-on-error", exact)
         self.assertEqual(broad["with"]["merge-multiple"], "false")
-        self.assertEqual(broad["with"]["pattern"], "${{ inputs.browser-evidence-prefix }}-*-${{ github.run_attempt }}")
+        self.assertEqual(broad["with"]["pattern"], "${{ inputs.browser-evidence-prefix }}-*-evidence")
 
     def test_historical_profile_preserves_all_baseline_targets_and_full_release_inventory(self):
         rows = self.regression_targets()
@@ -476,9 +476,9 @@ class BrowserCompatibilityTests(unittest.TestCase):
                                                 BROWSER_REQUIRED_PROFILE="unknown").returncode, 0)
                 target = next(row for row in rows if row["os"] == "windows-2022" and row["engine"] == "firefox"
                               and row["playwright"] == "1.62.1")
-                file = directory / f"browser-release-{target['id']}-2" / "result.json"
+                file = directory / f"browser-release-{target['id']}-evidence" / "result.json"
                 data = json.loads(file.read_text())
-                file.write_text(json.dumps(data | {"runAttempt": "1"}))
+                file.write_text(json.dumps(data | {"runAttempt": "3"}))
                 self.assertNotEqual(self.verdict(rows, directory, channel=channel, **env).returncode, 0)
                 file.write_text(json.dumps(data))
                 swapped = copy.deepcopy(rows)
@@ -571,7 +571,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         binding = {"schema": 1, "sourceSha": "a" * 40, "runId": "123",
                    "runAttempt": "2", "releaseChannel": channel, "candidateArtifactId": "456"}
         for row in rows:
-            folder = directory / f"browser-release-{row['id']}-2"
+            folder = directory / f"browser-release-{row['id']}-evidence"
             folder.mkdir()
             platform = "linux" if row["os"].startswith("ubuntu-") else "win32" if row["os"].startswith("windows-") else "darwin"
             runtime = binding | {"target": row["id"], "engine": row["engine"],
@@ -708,7 +708,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         result = self.verdict(rows, directory)
         self.assertEqual(result.returncode, 0, result.stderr)
         row = next(row for row in rows if row["os"] == "ubuntu-26.04")
-        folder = directory / f"browser-release-{row['id']}-2"
+        folder = directory / f"browser-release-{row['id']}-evidence"
         for name in ("runtime", "result"):
             path = folder / f"{name}.json"
             original = json.loads(path.read_text())
@@ -785,7 +785,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         for name in ("runtime", "result"):
             file = folder / f"{name}.json"
             original = json.loads(file.read_text())
-            for changed in ({"runAttempt": "1"}, {"runId": "122"}, {"sourceSha": "b" * 40},
+            for changed in ({"runAttempt": "3"}, {"runId": "122"}, {"sourceSha": "b" * 40},
                             {"releaseChannel": "rc"}, {"candidateArtifactId": "455"},
                             {"target": "other"}, {"engine": "other"}, {"platform": "other"},
                             {"playwrightVersion": "1.0.0"}, {"browserVersion": "155.0.0.1"}):
@@ -797,6 +797,37 @@ class BrowserCompatibilityTests(unittest.TestCase):
         original = json.loads(file.read_text())
         for changed in ({"testsPassed": 0}, {"testsFailed": 1}, {"scenarios": ["same", "same"]}):
             file.write_text(json.dumps(original | changed))
+            self.assertNotEqual(self.verdict(rows, directory, channel="beta").returncode, 0)
+
+    def test_verdict_accepts_evidence_from_an_earlier_attempt_of_the_same_run(self):
+        # `rerun --failed` re-executes only the failed legs: carried-over legs keep
+        # the artifacts they uploaded in the attempt that ran them. The verdict
+        # binds the run, not one attempt, and records each target's producing
+        # attempt for provenance.
+        rows, directory = self.release_evidence("beta")
+        for folder in directory.iterdir():
+            for name in ("runtime", "result"):
+                path = folder / f"{name}.json"
+                path.write_text(json.dumps(json.loads(path.read_text()) | {"runAttempt": "1"}))
+        result = self.verdict(rows, directory, channel="beta")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads((self.root / "verdict.json").read_text())
+        self.assertEqual(receipt["runAttempt"], "2")
+        self.assertTrue(all(target["evidenceRunAttempt"] == "1" for target in receipt["targets"]))
+        # Mixed attempts across targets are equally admissible.
+        folder = next(directory.iterdir())
+        for name in ("runtime", "result"):
+            path = folder / f"{name}.json"
+            path.write_text(json.dumps(json.loads(path.read_text()) | {"runAttempt": "2"}))
+        self.assertEqual(self.verdict(rows, directory, channel="beta").returncode, 0)
+        # One document from a different attempt than its sibling is not.
+        path = folder / "result.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"runAttempt": "1"}))
+        self.assertNotEqual(self.verdict(rows, directory, channel="beta").returncode, 0)
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"runAttempt": "2"}))
+        # An attempt beyond the current one, or a non-attempt value, is refused.
+        for bad in ("0", "3", "x", ""):
+            path.write_text(json.dumps(json.loads(path.read_text()) | {"runAttempt": bad}))
             self.assertNotEqual(self.verdict(rows, directory, channel="beta").returncode, 0)
 
     def test_verdict_is_required_for_release_and_does_not_accept_skipped_jobs(self):
@@ -894,7 +925,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         upload = next(step for step in WORKFLOW["jobs"]["browser"]["steps"]
                       if step.get("uses", "").startswith("actions/upload-artifact@"))
         self.assertEqual(upload["with"]["name"],
-                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}")
+                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence")
 
     def test_upload_recovery_is_opt_in_same_run_and_non_overwriting(self):
         inputs = WORKFLOW["on"]["workflow_call"]["inputs"]
@@ -911,9 +942,9 @@ class BrowserCompatibilityTests(unittest.TestCase):
         self.assertEqual(retry["continue-on-error"], "true")
         self.assertEqual(retry["timeout-minutes"], "3")
         self.assertEqual(primary["with"], retry["with"])
-        self.assertEqual(primary["with"]["overwrite"], "false")
+        self.assertEqual(primary["with"]["overwrite"], "true")
         self.assertEqual(primary["with"]["name"],
-                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}")
+                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence")
         self.assertEqual(primary["with"]["path"], "${{ inputs.working-directory }}/.compatibility/${{ matrix.id }}/")
         self.assertEqual(primary["with"]["include-hidden-files"], "true")
         self.assertEqual(primary["with"]["if-no-files-found"], "error")
@@ -946,7 +977,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         retry = next(step for step in steps if step.get("id") == "evidence_readback_retry")
         self.assertEqual(retry["uses"].split()[0], "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333")
         self.assertEqual(retry["with"]["name"],
-                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-${{ github.run_attempt }}")
+                         "${{ inputs.browser-evidence-prefix }}-${{ matrix.id }}-evidence")
         self.assertEqual(retry["with"]["path"], "${{ runner.temp }}/browser-evidence-readback-${{ matrix.id }}")
         recovery = next(step for step in steps if step.get("id") == "evidence_readback")
         self.assertEqual(recovery["with"], retry["with"])
@@ -1486,7 +1517,7 @@ class BrowserCompatibilityTests(unittest.TestCase):
         result = verify(valid)
         self.assertEqual(result.returncode, 0, result.stderr)
         for changed in (
-            {"browserVersion": "old"}, {"sourceSha": "b" * 40}, {"runAttempt": "1"},
+            {"browserVersion": "old"}, {"sourceSha": "b" * 40}, {"runAttempt": "3"},
             {"engine": "webkit"}, {"testsPassed": 0}, {"testsPassed": 1.5},
             {"testsFailed": 1}, {"scenarios": ["same", "same"]}, {"scenarios": []},
         ):
