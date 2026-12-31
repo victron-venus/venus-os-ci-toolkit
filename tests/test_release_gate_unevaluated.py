@@ -111,6 +111,25 @@ class RenderedReleaseGateTests(RenderedGateCase):
         self.assertIn("unevaluated: 0\n", completed.stdout)
         self.assertNotIn("unevaluated: 0 (", completed.stdout)
 
+    def test_a_green_run_warns_about_a_job_nobody_placed(self):
+        """`open-ott-play/ottplay-foss` rc run 52861875722: a never-placed leg left
+        the run's conclusion `failure` while the release published correctly, and
+        nothing in the gate's output said why. The gate now annotates every job
+        that settled without a runner or a step, even when the checks call passed."""
+        completed = self.run_gate(payload=results("success"), jobs=[GATE, LANDED, STARVED])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("unevaluated: 0\n", completed.stdout)
+        warning = ("::warning::" + REPOSITORY + "#" +
+                   "check-2:Secret recovery (macos-26, 3.14)")
+        self.assertIn(warning, completed.stdout)
+        self.assertNotIn(warning, self.written(self.summary))
+
+    def test_a_failed_checks_call_does_not_warn_without_reading_the_run(self):
+        completed = self.run_gate(payload=results("failure"), jobs=None,
+                                  api="http://127.0.0.1:9")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertNotIn("::warning::", completed.stdout)
+
     def test_the_step_reads_the_run_with_the_token_it_is_rendered_with(self):
         workflow = install_release.release(dict(POLICY))
         gate = workflow["jobs"]["gate"]
