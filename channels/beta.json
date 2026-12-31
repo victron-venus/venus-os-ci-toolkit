@@ -1,7 +1,7 @@
 {
   "channel": "beta",
-  "version": "0.1.20",
-  "released_at": "2026-12-13T13:54:41Z",
-  "promote_run": "https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/49118076688",
-  "notes": "Beta channel for the stable entry point, first cut 2026-12-13. Annotated tag channel/beta e5f9fd3b20cd91dab3e10504661c895c3208f123 targets e7396c56d92fadf8779efca2dc1b8164e364b977, the release target of the published beta v0.1.20-beta.26. SOURCE_VERSION carries the 0.1.20 base and the beta identity is the release tag. Protected by the refs/tags/channel/* ruleset, the channel-release environment and the Channel promote gates (main ancestry, green checks, manifest agreement)."
+  "version": "0.1.21",
+  "released_at": "2026-12-31T03:02:04Z",
+  "promote_run": "pending: promotion of the 0.1.21 beta cycle",
+  "notes": "Beta channel for the stable entry point, moved to the 0.1.21 cycle after v0.1.21-beta.23 published. SOURCE_VERSION carries the 0.1.21 base and the beta identity is the release tag. Protected by the refs/tags/channel/* ruleset, the channel-release environment and the Channel promote gates (main ancestry, green checks, manifest agreement)."
 }
