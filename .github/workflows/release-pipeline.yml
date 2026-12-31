@@ -307,17 +307,6 @@ jobs:
                   failed[name] = {'actual': actual, 'expected': result, 'evidence': why}
                   continue
               failed[name] = actual
-          starved = []
-          recorded, _why = jobs()
-          if recorded is not None:
-              for job in recorded:
-                  if str(job.get('status') or '') != 'completed':
-                      continue
-                  if str(job.get('runner_name') or '').strip() or (job.get('steps') or []):
-                      continue
-                  name = label(job)
-                  if name not in starved and name not in absent:
-                      starved.append(name)
           line = 'unevaluated: ' + str(len(absent)) + (
               ' (' + ', '.join(os.environ.get('GITHUB_REPOSITORY', '') + '#' + name
                                for name in absent) + ')' if absent else '')
@@ -344,10 +333,6 @@ jobs:
               except OSError:
                   pass
           print(line)
-          for name in starved:
-              print('::warning::' + os.environ.get('GITHUB_REPOSITORY', '') + '#' + name +
-                    ': no runner was ever placed on this job; an unplaced leg can settle the '
-                    'run as failure for infrastructure starvation, not a code verdict')
           if bypassed:
               print(bypassed)
           if failed:
@@ -540,9 +525,9 @@ jobs:
   fuzz:
     needs: prepare
     if: ${{ needs.prepare.outputs.build == 'true' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.event.inputs.channel == 'rc' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/fuzz.yml@08f11af7a6d14e4a98ea0a70f0ea83fca9798da9 # main
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/fuzz.yml@fce928dafb0fc021d2da097d0b3e9f37fdd231b6 # main
     with:
-      toolkit-ref: 08f11af7a6d14e4a98ea0a70f0ea83fca9798da9
+      toolkit-ref: fce928dafb0fc021d2da097d0b3e9f37fdd231b6
       release-plan-artifact: ${{ needs.prepare.outputs.plan_artifact }}
     permissions:
       contents: read
