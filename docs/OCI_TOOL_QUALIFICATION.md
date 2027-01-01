@@ -792,6 +792,12 @@ the hosted gate evidence of OCI native qualification run 52766909917 on commit
 `36042413`, with `review_due` 2027-03-30. The finite policy grows from 1031 to
 1063.
 
+## Ninth scanner database refresh: 2026-12-31
+
+The previous pin's review deadline was 2027-01-06T13:11Z. The pinned scanner database moved from `sha256:7155850a6830be335cd4ef6e9dfdd9e6c76001415cdca0c462a4681208355b36` (`trivy.db` `65d94bc47631b45c41782598d1e67e0122a87202244307d2031dc10524c4f2c3`, published 2026-12-29T13:11:29.613541533Z, next update 2026-12-30T13:11:29.613541102Z) to `sha256:29f8f63ce59dc4de4f49908dba808b1321ed9a61616200b20e5fc9897fe9fb83` (`trivy.db` `8fc6aee6ac06632189d18e6b1a30ded7aec23b5baca0c7223c8a9976ed11a135`, published 2026-12-31T07:08:14.143578721Z, next update 2027-01-01T07:08:14.1435781Z). The scheduled scanner-database refresh workflow ([run](https://github.com/victron-venus/venus-os-ci-toolkit/actions/runs/53162443446)) scanned the locked native closure on amd64 under both databases with `--skip-db-update` and diffed the findings.
+
+The candidate adds and removes no finding; it adds no HIGH or CRITICAL finding the reviewed set does not already cover, so no disposition, waiver or batch is added and the reviewed CNA records stand unchanged. The next review deadline is 2027-01-08T07:08Z, and the warning band opens on 2027-01-02T07:08Z.
+
 ## Native closure re-lock for the refreshed ARM64 hosted image
 
 The `ubuntu-24.04-arm` image built on 2026-12-07 began preinstalling
