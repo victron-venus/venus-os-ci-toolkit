@@ -897,18 +897,25 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(result.posts, ["https://api.github.com/repos/o/r/actions/runs/1/force-cancel"])
         self.assertIn("Closing the run", result.stdout)
 
-    def test_self_hosted_tier_needs_its_own_label_variable(self):
-        """A tier is enabled by the labels that select it, never by a mode.
+    def test_self_hosted_tier_is_always_available_as_the_last_resort(self):
+        """The terminator rung is attempted even when CI_RUNNER_LABELS is unset.
 
-        `CI_RUNNER_MODE` was a pin: a repository that set it to `github` could
-        never reach its own pool, and one that set it to `self-hosted` could be
-        read as choosing that tier over the three above it. Neither is a ladder.
+        A private repository whose hosted budget and managed allowances are all
+        spent must still reach a self-hosted runner. When the label variable
+        names no pool, the rung asks for `["self-hosted"]`; no mode variable
+        decides it.
         """
         job = self.workflow["jobs"]["ladder-self-hosted"]
         self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
-        self.assertIn("private-runner-not-configured", job["runs-on"])
-        self.assertIn("vars.CI_RUNNER_LABELS != ''", job["if"])
+        self.assertIn("'[\"self-hosted\"]'", job["runs-on"])
+        self.assertNotIn("private-runner-not-configured", job["runs-on"])
+        self.assertNotIn("vars.CI_RUNNER_LABELS != ''", job["if"])
         self.assertNotIn("CI_RUNNER_MODE", job["if"])
+        admission = self.workflow["jobs"]["ladder-self-hosted-admission"]
+        self.assertNotIn("vars.CI_RUNNER_LABELS != ''", admission["if"])
+        gate = self.workflow["jobs"]["ladder-gate"]
+        env = gate["steps"][0]["env"]
+        self.assertEqual(env["SELF_HOSTED_TIER"], "true")
 
     def test_optional_tiers_are_skipped_when_their_label_is_unset(self):
         jobs = self.workflow["jobs"]
