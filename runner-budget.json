@@ -3049,6 +3049,314 @@
           "unread_runs": 26100
         }
       }
+    },
+    "2027-01": {
+      "accounts": {
+        "4alvit": {
+          "accounts": {},
+          "applied": true,
+          "decisions": [
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_HOSTED_BUDGET",
+              "provider": "github-hosted",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "user",
+                "levels": 1,
+                "name": "4alvit"
+              },
+              "value": "available",
+              "writes": 84
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
+              "provider": "blacksmith",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "user",
+                "levels": 1,
+                "name": "4alvit"
+              },
+              "value": "available",
+              "writes": 42
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "user",
+                "levels": 1,
+                "name": "4alvit"
+              },
+              "value": "available",
+              "writes": 42
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_UBICLOUD_BUDGET",
+              "provider": "ubicloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "user",
+                "levels": 1,
+                "name": "4alvit"
+              },
+              "value": "available",
+              "writes": 42
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_CLOUD_BUDGET",
+              "provider": "runcloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "user",
+                "levels": 1,
+                "name": "4alvit"
+              },
+              "value": "available",
+              "writes": 42
+            }
+          ],
+          "repositories": 42,
+          "scope": {
+            "kind": "user",
+            "name": "4alvit"
+          }
+        },
+        "ha-homelab": {
+          "accounts": {},
+          "applied": true,
+          "decisions": [
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_HOSTED_BUDGET",
+              "provider": "github-hosted",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "available",
+              "writes": 72
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
+              "provider": "blacksmith",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "available",
+              "writes": 36
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "available",
+              "writes": 36
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_UBICLOUD_BUDGET",
+              "provider": "ubicloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "available",
+              "writes": 36
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_CLOUD_BUDGET",
+              "provider": "runcloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "ha-homelab"
+              },
+              "value": "available",
+              "writes": 36
+            }
+          ],
+          "repositories": 35,
+          "scope": {
+            "kind": "org",
+            "name": "ha-homelab"
+          }
+        },
+        "open-ott-play": {
+          "accounts": {},
+          "applied": true,
+          "decisions": [
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_HOSTED_BUDGET",
+              "provider": "github-hosted",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "available",
+              "writes": 22
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
+              "provider": "blacksmith",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "available",
+              "writes": 11
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "available",
+              "writes": 11
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_UBICLOUD_BUDGET",
+              "provider": "ubicloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "available",
+              "writes": 11
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_CLOUD_BUDGET",
+              "provider": "runcloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "open-ott-play"
+              },
+              "value": "available",
+              "writes": 11
+            }
+          ],
+          "repositories": 10,
+          "scope": {
+            "kind": "org",
+            "name": "open-ott-play"
+          }
+        },
+        "victron-venus": {
+          "accounts": {},
+          "applied": true,
+          "decisions": [
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_HOSTED_BUDGET",
+              "provider": "github-hosted",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "available",
+              "writes": 64
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_BLACKSMITH_BUDGET",
+              "provider": "blacksmith",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "available",
+              "writes": 32
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_SENGI_BUDGET",
+              "provider": "sengi",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "available",
+              "writes": 32
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_UBICLOUD_BUDGET",
+              "provider": "ubicloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "available",
+              "writes": 32
+            },
+            {
+              "action": "restore",
+              "lever": "CI_RUNNER_CLOUD_BUDGET",
+              "provider": "runcloud",
+              "reason": "the first of the month resets every allowance",
+              "scope": {
+                "kind": "org",
+                "levels": 2,
+                "name": "victron-venus"
+              },
+              "value": "available",
+              "writes": 32
+            }
+          ],
+          "repositories": 31,
+          "scope": {
+            "kind": "org",
+            "name": "victron-venus"
+          }
+        }
+      }
     }
   },
   "schema": 1
