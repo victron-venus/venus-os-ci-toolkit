@@ -909,8 +909,8 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
         self.assertIn("'[\"self-hosted\"]'", job["runs-on"])
         self.assertNotIn("private-runner-not-configured", job["runs-on"])
-        self.assertNotIn("vars.CI_RUNNER_LABELS != ''", job["if"])
         self.assertNotIn("CI_RUNNER_MODE", job["if"])
+        self.assertIn("!github.event.pull_request.head.repo.fork", job["if"])
         admission = self.workflow["jobs"]["ladder-self-hosted-admission"]
         self.assertNotIn("vars.CI_RUNNER_LABELS != ''", admission["if"])
         gate = self.workflow["jobs"]["ladder-gate"]
