@@ -3053,7 +3053,7 @@
     "2027-01": {
       "accounts": {
         "4alvit": {
-          "api_calls": 1142,
+          "api_calls": 1433,
           "applied": true,
           "complete": true,
           "coverage": {
@@ -3064,15 +3064,15 @@
               "since": "2027-01-01T00:00:00Z",
               "unread_runs": 0
             },
-            "in_flight_runs": 3,
-            "read_runs": 370,
-            "read_this_pass": 370,
+            "in_flight_runs": 4,
+            "read_runs": 478,
+            "read_this_pass": 478,
             "stopped": null,
             "truncated_repositories": [],
             "unread_runs": 0,
             "window": {
               "since": "2027-01-01T00:00:00Z",
-              "until": "2027-01-01T21:46:51Z"
+              "until": "2027-01-02T10:26:08Z"
             }
           },
           "cross_check": [
@@ -3127,7 +3127,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 980,
+              "github": 3064,
               "preferred": "job-records",
               "provider": "runcloud",
               "provider_used": null,
@@ -3278,7 +3278,7 @@
               "allowance": null,
               "decided_by": null,
               "decided_percent": null,
-              "decided_used": 980,
+              "decided_used": 3064,
               "decision": "unmetered",
               "delta": null,
               "figure": {
@@ -3288,10 +3288,10 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 980
+                "value": 3064
               },
-              "jobs": 4,
-              "last_job": "2027-01-01T16:45:15Z",
+              "jobs": 7,
+              "last_job": "2027-01-02T03:54:24Z",
               "percent": null,
               "provider": {
                 "detail": {},
@@ -3313,9 +3313,9 @@
               "unit": "minutes",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 980,
+              "unweighted_minutes": 3064,
               "upper": null,
-              "used": 980
+              "used": 3064
             },
             "sengi": {
               "agreement": "unverified",
@@ -3413,16 +3413,6 @@
           },
           "unmetered": [
             {
-              "job": "proposal",
-              "labels": [
-                "self-hosted",
-                "jit-automation-home-assistant-k3s"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/home-assistant-k3s",
-              "run": "53078336883"
-            },
-            {
               "job": "Publish the tier budget verdicts",
               "labels": [
                 "self-hosted",
@@ -3431,6 +3421,16 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/k3s-self-healing",
               "run": "53074148818"
+            },
+            {
+              "job": "proposal",
+              "labels": [
+                "self-hosted",
+                "jit-automation-home-assistant-k3s"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/home-assistant-k3s",
+              "run": "53078336883"
             },
             {
               "job": "No agent configuration",
@@ -3463,6 +3463,26 @@
               "run": "53084316860"
             },
             {
+              "job": "No agent configuration",
+              "labels": [
+                "self-hosted",
+                "jit-control-k3s-self-healing"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/k3s-self-healing",
+              "run": "53084264149"
+            },
+            {
+              "job": "Vendored release files match the recorded toolkit",
+              "labels": [
+                "self-hosted",
+                "jit-control-k3s-self-healing"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/k3s-self-healing",
+              "run": "53084264149"
+            },
+            {
               "job": "auto-merge / Auto Merge",
               "labels": [
                 "self-hosted",
@@ -3473,26 +3493,6 @@
               "run": "53084312621"
             },
             {
-              "job": "Vendored release files match the recorded toolkit",
-              "labels": [
-                "self-hosted",
-                "jit-control-k3s-self-healing"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/k3s-self-healing",
-              "run": "53084314483"
-            },
-            {
-              "job": "No agent configuration",
-              "labels": [
-                "self-hosted",
-                "jit-control-k3s-self-healing"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/k3s-self-healing",
-              "run": "53084314483"
-            },
-            {
               "job": "No agent configuration",
               "labels": [
                 "self-hosted",
@@ -3513,6 +3513,16 @@
               "run": "53084331273"
             },
             {
+              "job": "Vendored release files match the recorded toolkit",
+              "labels": [
+                "self-hosted",
+                "jit-control-k3s-self-healing"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/k3s-self-healing",
+              "run": "53084314483"
+            },
+            {
               "job": "No agent configuration",
               "labels": [
                 "self-hosted",
@@ -3520,7 +3530,7 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/k3s-self-healing",
-              "run": "53084264149"
+              "run": "53084314483"
             },
             {
               "job": "Vendored release files match the recorded toolkit",
@@ -3530,7 +3540,17 @@
               ],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/k3s-self-healing",
-              "run": "53084264149"
+              "run": "53084352745"
+            },
+            {
+              "job": "No agent configuration",
+              "labels": [
+                "self-hosted",
+                "jit-control-k3s-self-healing"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/k3s-self-healing",
+              "run": "53084352745"
             },
             {
               "job": "Dependency validation",
@@ -3561,33 +3581,6 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/k3s-self-healing",
               "run": "53084314486"
-            },
-            {
-              "job": "Vendored release files match the recorded toolkit",
-              "labels": [
-                "self-hosted",
-                "jit-control-k3s-self-healing"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/k3s-self-healing",
-              "run": "53084352745"
-            },
-            {
-              "job": "No agent configuration",
-              "labels": [
-                "self-hosted",
-                "jit-control-k3s-self-healing"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/k3s-self-healing",
-              "run": "53084352745"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/k3s-self-healing",
-              "run": "53084435478"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -3621,6 +3614,13 @@
               "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "4alvit/k3s-self-healing",
+              "run": "53084435478"
+            },
+            {
+              "job": "auto-merge / Auto Merge",
+              "labels": [],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/k3s-self-healing",
               "run": "53084604017"
             },
             {
@@ -3641,6 +3641,26 @@
               "run": "53084673595"
             },
             {
+              "job": "Vendored release files match the recorded toolkit",
+              "labels": [
+                "self-hosted",
+                "jit-control-home-assistant-k3s"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/home-assistant-k3s",
+              "run": "53084707534"
+            },
+            {
+              "job": "No agent configuration",
+              "labels": [
+                "self-hosted",
+                "jit-control-home-assistant-k3s"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/home-assistant-k3s",
+              "run": "53084707534"
+            },
+            {
               "job": "auto-merge / Auto Merge",
               "labels": [],
               "reason": "label names no budgeted provider",
@@ -3648,26 +3668,6 @@
               "run": "53084665931"
             },
             {
-              "job": "Vendored release files match the recorded toolkit",
-              "labels": [
-                "self-hosted",
-                "jit-control-home-assistant-k3s"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/home-assistant-k3s",
-              "run": "53084707534"
-            },
-            {
-              "job": "No agent configuration",
-              "labels": [
-                "self-hosted",
-                "jit-control-home-assistant-k3s"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/home-assistant-k3s",
-              "run": "53084707534"
-            },
-            {
               "job": "No agent configuration",
               "labels": [
                 "self-hosted",
@@ -3686,6 +3686,26 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-portainer-synology",
               "run": "53084897902"
+            },
+            {
+              "job": "No agent configuration",
+              "labels": [
+                "self-hosted",
+                "jit-control-terraform-portainer-synology"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-portainer-synology",
+              "run": "53084880231"
+            },
+            {
+              "job": "Vendored release files match the recorded toolkit",
+              "labels": [
+                "self-hosted",
+                "jit-control-terraform-portainer-synology"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/terraform-portainer-synology",
+              "run": "53084880231"
             },
             {
               "job": "Vendored release files match the recorded toolkit",
@@ -3708,24 +3728,14 @@
               "run": "53084919118"
             },
             {
-              "job": "No agent configuration",
+              "job": "auto-merge / Auto Merge",
               "labels": [
                 "self-hosted",
-                "jit-control-terraform-portainer-synology"
+                "jit-automation-terraform-oracle-oci"
               ],
               "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-portainer-synology",
-              "run": "53084880231"
-            },
-            {
-              "job": "Vendored release files match the recorded toolkit",
-              "labels": [
-                "self-hosted",
-                "jit-control-terraform-portainer-synology"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-portainer-synology",
-              "run": "53084880231"
+              "repository": "4alvit/terraform-oracle-oci",
+              "run": "53084967763"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -3746,36 +3756,6 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/terraform-portainer-synology",
               "run": "53084945075"
-            },
-            {
-              "job": "auto-merge / Auto Merge",
-              "labels": [
-                "self-hosted",
-                "jit-automation-terraform-oracle-oci"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/terraform-oracle-oci",
-              "run": "53084967763"
-            },
-            {
-              "job": "Application checks",
-              "labels": [
-                "self-hosted",
-                "jit-ci-speeddial-private"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/speeddial-private",
-              "run": "53084989744"
-            },
-            {
-              "job": "Terraform configuration (offline)",
-              "labels": [
-                "self-hosted",
-                "jit-ci-speeddial-private"
-              ],
-              "reason": "label names no budgeted provider",
-              "repository": "4alvit/speeddial-private",
-              "run": "53084989744"
             },
             {
               "job": "auto-merge / Auto Merge",
@@ -3816,6 +3796,26 @@
               "reason": "label names no budgeted provider",
               "repository": "4alvit/ruview-home-sensing",
               "run": "53085018007"
+            },
+            {
+              "job": "Application checks",
+              "labels": [
+                "self-hosted",
+                "jit-ci-speeddial-private"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/speeddial-private",
+              "run": "53084989744"
+            },
+            {
+              "job": "Terraform configuration (offline)",
+              "labels": [
+                "self-hosted",
+                "jit-ci-speeddial-private"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "4alvit/speeddial-private",
+              "run": "53084989744"
             },
             {
               "job": "Change scope",
@@ -3902,7 +3902,7 @@
           "unread_runs": 0
         },
         "ha-homelab": {
-          "api_calls": 554,
+          "api_calls": 720,
           "applied": true,
           "complete": true,
           "coverage": {
@@ -3914,14 +3914,14 @@
               "unread_runs": 0
             },
             "in_flight_runs": 0,
-            "read_runs": 307,
-            "read_this_pass": 307,
+            "read_runs": 373,
+            "read_this_pass": 373,
             "stopped": null,
             "truncated_repositories": [],
             "unread_runs": 0,
             "window": {
               "since": "2027-01-01T00:00:00Z",
-              "until": "2027-01-01T21:44:40Z"
+              "until": "2027-01-02T10:23:38Z"
             }
           },
           "cross_check": [
@@ -4016,13 +4016,13 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2027&month=1",
-              "free_minutes_excluded": 1547.0,
+              "free_minutes_excluded": 1770.0,
               "free_repositories_excluded": 29,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2027-01-01T21:42:34Z",
+              "read_at": "2027-01-02T10:21:28Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -4100,7 +4100,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 1547.0,
+                  "free_minutes_excluded": 1770.0,
                   "free_repositories_excluded": 29,
                   "period": "2027-01",
                   "private_repositories": 2,
@@ -4110,7 +4110,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2027-01-01T21:42:34Z",
+                  "at": "2027-01-02T10:21:28Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/ha-homelab/settings/billing/usage?year=2027&month=1",
                   "kind": "github"
@@ -4327,14 +4327,14 @@
               "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/ha-echo-dot",
-              "run": "53175287938"
+              "run": "53175289506"
             },
             {
               "job": "recover-auto-merge / Auto Merge",
               "labels": [],
               "reason": "label names no budgeted provider",
               "repository": "ha-homelab/ha-echo-dot",
-              "run": "53175289506"
+              "run": "53175287938"
             },
             {
               "job": "recover-auto-merge / Auto Merge",
@@ -4390,7 +4390,7 @@
           "unread_runs": 0
         },
         "open-ott-play": {
-          "api_calls": 716,
+          "api_calls": 898,
           "applied": true,
           "complete": true,
           "coverage": {
@@ -4402,14 +4402,14 @@
               "unread_runs": 0
             },
             "in_flight_runs": 0,
-            "read_runs": 143,
-            "read_this_pass": 143,
+            "read_runs": 159,
+            "read_this_pass": 159,
             "stopped": null,
             "truncated_repositories": [],
             "unread_runs": 0,
             "window": {
               "since": "2027-01-01T00:00:00Z",
-              "until": "2027-01-01T21:45:09Z"
+              "until": "2027-01-02T10:24:07Z"
             }
           },
           "cross_check": [
@@ -4422,7 +4422,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 12,
+              "github": 20,
               "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
@@ -4464,7 +4464,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 10,
+              "github": 18,
               "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
@@ -4485,7 +4485,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 16.0,
+              "github": 28.800000000000004,
               "preferred": "job-records",
               "provider": "ubicloud",
               "provider_used": null,
@@ -4504,13 +4504,13 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2027&month=1",
-              "free_minutes_excluded": 1908.0,
+              "free_minutes_excluded": 1982.0,
               "free_repositories_excluded": 10,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2027-01-01T21:44:42Z",
+              "read_at": "2027-01-02T10:23:40Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -4526,8 +4526,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 0.4,
-              "decided_used": 12,
+              "decided_percent": 0.67,
+              "decided_used": 20,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -4537,11 +4537,11 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 12
+                "value": 20
               },
-              "jobs": 4,
-              "last_job": "2027-01-01T13:04:47Z",
-              "percent": 0.4,
+              "jobs": 6,
+              "last_job": "2027-01-02T09:39:44Z",
+              "percent": 0.67,
               "provider": {
                 "detail": {},
                 "provider": "blacksmith",
@@ -4562,9 +4562,9 @@
               "unit": "minutes",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 6,
+              "unweighted_minutes": 10,
               "upper": null,
-              "used": 12
+              "used": 20
             },
             "github-hosted": {
               "agreement": "agree",
@@ -4588,7 +4588,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 1908.0,
+                  "free_minutes_excluded": 1982.0,
                   "free_repositories_excluded": 10,
                   "period": "2027-01",
                   "private_repositories": 0,
@@ -4598,7 +4598,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2027-01-01T21:44:42Z",
+                  "at": "2027-01-02T10:23:40Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/open-ott-play/settings/billing/usage?year=2027&month=1",
                   "kind": "github"
@@ -4665,8 +4665,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 0.33,
-              "decided_used": 10,
+              "decided_percent": 0.6,
+              "decided_used": 18,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -4676,11 +4676,11 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 10
+                "value": 18
               },
-              "jobs": 4,
-              "last_job": "2027-01-01T13:04:45Z",
-              "percent": 0.33,
+              "jobs": 6,
+              "last_job": "2027-01-02T09:39:40Z",
+              "percent": 0.6,
               "provider": {
                 "detail": {},
                 "provider": "sengi",
@@ -4701,16 +4701,16 @@
               "unit": "credits",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 5,
+              "unweighted_minutes": 9,
               "upper": null,
-              "used": 10
+              "used": 18
             },
             "ubicloud": {
               "agreement": "unverified",
               "allowance": 1250,
               "decided_by": null,
-              "decided_percent": 1.28,
-              "decided_used": 16.0,
+              "decided_percent": 2.3,
+              "decided_used": 28.800000000000004,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -4720,11 +4720,11 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 16.0
+                "value": 28.800000000000004
               },
-              "jobs": 4,
-              "last_job": "2027-01-01T13:04:54Z",
-              "percent": 1.28,
+              "jobs": 6,
+              "last_job": "2027-01-02T09:39:51Z",
+              "percent": 2.3,
               "provider": {
                 "detail": {},
                 "provider": "ubicloud",
@@ -4745,9 +4745,9 @@
               "unit": "minutes",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 5,
+              "unweighted_minutes": 9,
               "upper": null,
-              "used": 16.0
+              "used": 28.800000000000004
             }
           },
           "repositories": 10,
@@ -4760,7 +4760,7 @@
           "unread_runs": 0
         },
         "victron-venus": {
-          "api_calls": 202,
+          "api_calls": 302,
           "applied": true,
           "complete": true,
           "coverage": {
@@ -4771,15 +4771,15 @@
               "since": "2027-01-01T00:00:00Z",
               "unread_runs": 0
             },
-            "in_flight_runs": 1,
-            "read_runs": 168,
-            "read_this_pass": 168,
+            "in_flight_runs": 2,
+            "read_runs": 268,
+            "read_this_pass": 268,
             "stopped": null,
             "truncated_repositories": [],
             "unread_runs": 0,
             "window": {
               "since": "2027-01-01T00:00:00Z",
-              "until": "2027-01-01T21:42:31Z"
+              "until": "2027-01-02T10:21:26Z"
             }
           },
           "cross_check": [
@@ -4787,16 +4787,16 @@
               "agreement": "disagree",
               "decided_by": null,
               "decision": "hold",
-              "delta": -28.8,
+              "delta": -43.2,
               "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
               "endpoint": "https://api.ubicloud.com/project/pjdtvfzf7v126k6vah4f5ax5td/billing/invoice/current",
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 121.60000000000002,
+              "github": 182.39999999999995,
               "preferred": "job-records",
               "provider": "ubicloud",
-              "provider_used": 92.8,
-              "read_at": "2027-01-01T21:41:35Z",
+              "provider_used": 139.2,
+              "read_at": "2027-01-02T10:20:03Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -4813,7 +4813,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 90,
+              "github": 130,
               "preferred": "job-records",
               "provider": "blacksmith",
               "provider_used": null,
@@ -4855,7 +4855,7 @@
               "endpoint": null,
               "free_minutes_excluded": null,
               "free_repositories_excluded": null,
-              "github": 78,
+              "github": 116,
               "preferred": "job-records",
               "provider": "sengi",
               "provider_used": null,
@@ -4874,13 +4874,13 @@
               "delta": 0.0,
               "documented": "https://docs.github.com/en/rest/billing/usage",
               "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2027&month=1",
-              "free_minutes_excluded": 2432.0,
+              "free_minutes_excluded": 3640.0,
               "free_repositories_excluded": 28,
               "github": 0,
               "preferred": "provider",
               "provider": "github-hosted",
               "provider_used": 0.0,
-              "read_at": "2027-01-01T21:41:34Z",
+              "read_at": "2027-01-02T10:20:02Z",
               "reason": "",
               "status": "read",
               "unit": "minutes",
@@ -4896,8 +4896,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 3.0,
-              "decided_used": 90,
+              "decided_percent": 4.33,
+              "decided_used": 130,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -4907,11 +4907,11 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 90
+                "value": 130
               },
-              "jobs": 22,
-              "last_job": "2027-01-01T14:01:13Z",
-              "percent": 3.0,
+              "jobs": 32,
+              "last_job": "2027-01-02T09:42:26Z",
+              "percent": 4.33,
               "provider": {
                 "detail": {},
                 "provider": "blacksmith",
@@ -4932,9 +4932,9 @@
               "unit": "minutes",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 45,
+              "unweighted_minutes": 65,
               "upper": null,
-              "used": 90
+              "used": 130
             },
             "github-hosted": {
               "agreement": "agree",
@@ -4958,7 +4958,7 @@
               "percent": 0.0,
               "provider": {
                 "detail": {
-                  "free_minutes_excluded": 2432.0,
+                  "free_minutes_excluded": 3640.0,
                   "free_repositories_excluded": 28,
                   "period": "2027-01",
                   "private_repositories": 0,
@@ -4968,7 +4968,7 @@
                 "provider": "github-hosted",
                 "reason": "",
                 "source": {
-                  "at": "2027-01-01T21:41:34Z",
+                  "at": "2027-01-02T10:20:02Z",
                   "documented": "https://docs.github.com/en/rest/billing/usage",
                   "endpoint": "/organizations/victron-venus/settings/billing/usage?year=2027&month=1",
                   "kind": "github"
@@ -5035,8 +5035,8 @@
               "agreement": "unverified",
               "allowance": 3000,
               "decided_by": null,
-              "decided_percent": 2.6,
-              "decided_used": 78,
+              "decided_percent": 3.87,
+              "decided_used": 116,
               "decision": "hold",
               "delta": null,
               "figure": {
@@ -5046,11 +5046,11 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 78
+                "value": 116
               },
-              "jobs": 22,
-              "last_job": "2027-01-01T14:01:00Z",
-              "percent": 2.6,
+              "jobs": 32,
+              "last_job": "2027-01-02T09:42:23Z",
+              "percent": 3.87,
               "provider": {
                 "detail": {},
                 "provider": "sengi",
@@ -5071,18 +5071,18 @@
               "unit": "credits",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 39,
+              "unweighted_minutes": 58,
               "upper": null,
-              "used": 78
+              "used": 116
             },
             "ubicloud": {
               "agreement": "disagree",
               "allowance": 1250,
               "decided_by": null,
-              "decided_percent": 9.73,
-              "decided_used": 121.60000000000002,
+              "decided_percent": 14.59,
+              "decided_used": 182.39999999999995,
               "decision": "hold",
-              "delta": -28.8,
+              "delta": -43.2,
               "figure": {
                 "basis": "job-records",
                 "complete": true,
@@ -5090,24 +5090,24 @@
                 "unread": false,
                 "unread_runs": 0,
                 "upper": null,
-                "value": 121.60000000000002
+                "value": 182.39999999999995
               },
-              "jobs": 22,
-              "last_job": "2027-01-01T14:01:12Z",
-              "percent": 9.73,
+              "jobs": 32,
+              "last_job": "2027-01-02T09:42:34Z",
+              "percent": 14.59,
               "provider": {
                 "detail": {
                   "invoice": {
                     "charge_amount_cents": 0,
                     "charge_currency": "usd",
-                    "credit": 0.116,
+                    "credit": 0.174,
                     "discount": 0,
-                    "item_cost": 0.116,
-                    "runner_cost": 0.116,
-                    "runner_items": 3,
-                    "spent_usd": 0.116,
+                    "item_cost": 0.174,
+                    "runner_cost": 0.174,
+                    "runner_items": 5,
+                    "spent_usd": 0.174,
                     "status": "current",
-                    "subtotal": 0.116,
+                    "subtotal": 0.174,
                     "tax": 0,
                     "total": 0.0
                   },
@@ -5115,37 +5115,37 @@
                   "project": "pjdtvfzf7v126k6vah4f5ax5td",
                   "rates": {
                     "standard-4": {
-                      "minutes": 46.0,
+                      "minutes": 69.0,
                       "source": "invoice",
                       "weight": 2.08
                     }
                   },
                   "sizes": {
-                    "standard-4": 46.0
+                    "standard-4": 69.0
                   },
                   "unplaced_sizes": []
                 },
                 "provider": "ubicloud",
                 "reason": "",
                 "source": {
-                  "at": "2027-01-01T21:41:35Z",
+                  "at": "2027-01-02T10:20:03Z",
                   "documented": "https://ubicloud.com/docs/api-reference/billing/get-the-current-invoice",
                   "endpoint": "https://api.ubicloud.com/project/pjdtvfzf7v126k6vah4f5ax5td/billing/invoice/current",
                   "kind": "http"
                 },
                 "status": "read",
                 "unit": "minutes",
-                "used": 92.8
+                "used": 139.2
               },
-              "provider_percent": 7.42,
-              "provider_used": 92.8,
+              "provider_percent": 11.14,
+              "provider_used": 139.2,
               "threshold_percent": 90.0,
               "unit": "minutes",
               "unread": false,
               "unread_runs": 0,
-              "unweighted_minutes": 38,
+              "unweighted_minutes": 57,
               "upper": null,
-              "used": 121.60000000000002
+              "used": 182.39999999999995
             }
           },
           "repositories": 31,
@@ -5283,6 +5283,46 @@
               "reason": "label names no budgeted provider",
               "repository": "victron-venus/terraform-cloudflare-inverter-gateway",
               "run": "53177908344"
+            },
+            {
+              "job": "check-1 / Analyze (python)",
+              "labels": [
+                "self-hosted",
+                "jit-ci-terraform-cloudflare-inverter-gateway"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/terraform-cloudflare-inverter-gateway",
+              "run": "53278639974"
+            },
+            {
+              "job": "check-2 / dependency-review",
+              "labels": [
+                "self-hosted",
+                "jit-ci-terraform-cloudflare-inverter-gateway"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/terraform-cloudflare-inverter-gateway",
+              "run": "53278639974"
+            },
+            {
+              "job": "check-1 / Analyze (actions)",
+              "labels": [
+                "self-hosted",
+                "jit-ci-terraform-cloudflare-inverter-gateway"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/terraform-cloudflare-inverter-gateway",
+              "run": "53278639974"
+            },
+            {
+              "job": "check-3 / Validate automation workflows",
+              "labels": [
+                "self-hosted",
+                "jit-ci-terraform-cloudflare-inverter-gateway"
+              ],
+              "reason": "label names no budgeted provider",
+              "repository": "victron-venus/terraform-cloudflare-inverter-gateway",
+              "run": "53278639974"
             }
           ],
           "unread_levers": [],
