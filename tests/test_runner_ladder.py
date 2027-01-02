@@ -1388,7 +1388,11 @@ class RunnerLadderTests(unittest.TestCase):
                       "the verdict", self._account_line(result.stdout, "self-hosted"))
 
     def test_gate_is_red_when_every_tier_was_skipped_or_refused(self):
-        """Nothing passed and nothing was decided: red, with every reason named."""
+        """Nothing passed and nothing was decided: red, with every reason named.
+
+        The self-hosted tier carries no enable variable: it is always attempted,
+        so its line names why it could not run instead of a missing label.
+        """
         payload = {"jobs": [
             {"name": "CI / CI", "status": "in_progress", "conclusion": None,
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
@@ -1402,15 +1406,17 @@ class RunnerLadderTests(unittest.TestCase):
             extra_env={"HOSTED_TIER": "true", "BLACKSMITH_TIER": "true",
                        "BLACKSMITH_BUDGET": "exhausted", "SENGI_TIER": "false",
                        "UBICLOUD_TIER": "false", "CLOUD_TIER": "true",
-                       "CLOUD_BUDGET": "exhausted", "SELF_HOSTED_TIER": "false"})
+                       "CLOUD_BUDGET": "exhausted", "SELF_HOSTED_TIER": "true"})
         self.assertEqual(result.returncode, 1, result.stdout[-1500:])
         self.assertIn("every configured tier failed or was skipped", result.stdout)
         self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET=exhausted",
                       self._account_line(result.stdout, "blacksmith"))
         self.assertIn("CI_RUNNER_CLOUD_BUDGET=exhausted",
                       self._account_line(result.stdout, "runcloud"))
-        self.assertIn("CI_RUNNER_LABELS is unset",
-                      self._account_line(result.stdout, "self-hosted"))
+        self.assertNotIn("CI_RUNNER_LABELS",
+                         self._account_line(result.stdout, "self-hosted"))
+        self.assertIn("the run was cancelled",
+                      self._account_line(result.stdout, "github-hosted"))
 
     def test_closer_script_reads_a_nested_run(self):
         # The closer reads the same job list; reading it as a mapping crashed it
