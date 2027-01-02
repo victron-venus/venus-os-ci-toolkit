@@ -897,18 +897,25 @@ class RunnerLadderTests(unittest.TestCase):
         self.assertEqual(result.posts, ["https://api.github.com/repos/o/r/actions/runs/1/force-cancel"])
         self.assertIn("Closing the run", result.stdout)
 
-    def test_self_hosted_tier_needs_its_own_label_variable(self):
-        """A tier is enabled by the labels that select it, never by a mode.
+    def test_self_hosted_tier_is_always_available_as_the_last_resort(self):
+        """The terminator rung is attempted even when CI_RUNNER_LABELS is unset.
 
-        `CI_RUNNER_MODE` was a pin: a repository that set it to `github` could
-        never reach its own pool, and one that set it to `self-hosted` could be
-        read as choosing that tier over the three above it. Neither is a ladder.
+        A private repository whose hosted budget and managed allowances are all
+        spent must still reach a self-hosted runner. When the label variable
+        names no pool, the rung asks for `["self-hosted","linux","x64"]`; no
+        mode variable decides it.
         """
         job = self.workflow["jobs"]["ladder-self-hosted"]
         self.assertIn("CI_RUNNER_LABELS", job["runs-on"])
-        self.assertIn("private-runner-not-configured", job["runs-on"])
-        self.assertIn("vars.CI_RUNNER_LABELS != ''", job["if"])
+        self.assertIn("'[\"self-hosted\",\"linux\",\"x64\"]'", job["runs-on"])
+        self.assertNotIn("private-runner-not-configured", job["runs-on"])
         self.assertNotIn("CI_RUNNER_MODE", job["if"])
+        self.assertIn("!github.event.pull_request.head.repo.fork", job["if"])
+        admission = self.workflow["jobs"]["ladder-self-hosted-admission"]
+        self.assertNotIn("vars.CI_RUNNER_LABELS != ''", admission["if"])
+        gate = self.workflow["jobs"]["ladder-gate"]
+        env = gate["steps"][0]["env"]
+        self.assertEqual(env["SELF_HOSTED_TIER"], "true")
 
     def test_optional_tiers_are_skipped_when_their_label_is_unset(self):
         jobs = self.workflow["jobs"]
@@ -1381,7 +1388,11 @@ class RunnerLadderTests(unittest.TestCase):
                       "the verdict", self._account_line(result.stdout, "self-hosted"))
 
     def test_gate_is_red_when_every_tier_was_skipped_or_refused(self):
-        """Nothing passed and nothing was decided: red, with every reason named."""
+        """Nothing passed and nothing was decided: red, with every reason named.
+
+        The self-hosted tier carries no enable variable: it is always attempted,
+        so its line names why it could not run instead of a missing label.
+        """
         payload = {"jobs": [
             {"name": "CI / CI", "status": "in_progress", "conclusion": None,
              "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
@@ -1395,14 +1406,44 @@ class RunnerLadderTests(unittest.TestCase):
             extra_env={"HOSTED_TIER": "true", "BLACKSMITH_TIER": "true",
                        "BLACKSMITH_BUDGET": "exhausted", "SENGI_TIER": "false",
                        "UBICLOUD_TIER": "false", "CLOUD_TIER": "true",
-                       "CLOUD_BUDGET": "exhausted", "SELF_HOSTED_TIER": "false"})
+                       "CLOUD_BUDGET": "exhausted", "SELF_HOSTED_TIER": "true",
+                       "PREFLIGHT_REFUSED":
+                           "self-hosted: no runner registered on labels [\"jit-ci\"]"})
         self.assertEqual(result.returncode, 1, result.stdout[-1500:])
         self.assertIn("every configured tier failed or was skipped", result.stdout)
         self.assertIn("CI_RUNNER_BLACKSMITH_BUDGET=exhausted",
                       self._account_line(result.stdout, "blacksmith"))
         self.assertIn("CI_RUNNER_CLOUD_BUDGET=exhausted",
                       self._account_line(result.stdout, "runcloud"))
-        self.assertIn("CI_RUNNER_LABELS is unset",
+        self.assertIn("refused: no runner registered on labels",
+                      self._account_line(result.stdout, "self-hosted"))
+        self.assertNotIn("CI_RUNNER_LABELS",
+                         self._account_line(result.stdout, "self-hosted"))
+        self.assertIn("the run was cancelled",
+                      self._account_line(result.stdout, "github-hosted"))
+
+    def test_gate_names_the_fork_refusal_of_the_bare_self_hosted_rung(self):
+        """A skipped self-hosted rung on a fork PR reports the fork guard.
+
+        Without the reason the account would fall through to the capability
+        text, which names a platform mismatch that does not exist.
+        """
+        payload = {"jobs": [
+            {"name": "CI / CI", "status": "in_progress", "conclusion": None,
+             "check_run_url": "https://api.github.com/repos/o/r/check-runs/4242"},
+        ] + [
+            {"name": "CI / %s" % TIER_NAMES[tier], "status": "completed",
+             "conclusion": "skipped", "steps": []}
+            for tier in TIERS
+        ]}
+        result = self._run_embedded_script(
+            "ladder-gate", "PY_GATE", payload,
+            extra_env={"HOSTED_TIER": "false", "BLACKSMITH_TIER": "false",
+                       "SENGI_TIER": "false", "UBICLOUD_TIER": "false",
+                       "CLOUD_TIER": "false", "SELF_HOSTED_TIER": "true",
+                       "SELF_HOSTED_FORK_SKIPPED": "true"})
+        self.assertEqual(result.returncode, 1, result.stdout[-1500:])
+        self.assertIn("a fork pull request is not sent to a bare self-hosted pool",
                       self._account_line(result.stdout, "self-hosted"))
 
     def test_closer_script_reads_a_nested_run(self):

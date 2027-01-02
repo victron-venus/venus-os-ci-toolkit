@@ -286,9 +286,15 @@ def hosted_then_control_selection():
             " || '%s') }}" % json.dumps(runner_tiers.DEFAULT))
 
 
-def pool_refusal_selection():
-    """The private pool, or the label that names a repository with none configured."""
-    return ('${{ fromJSON(vars.CI_RUNNER_LABELS || \'["private-runner-not-configured"]\') }}')
+def self_hosted_pool_selection():
+    """The private pool, or the default self-hosted labels when no pool is named.
+
+    The self-hosted rung is the last resort, so an unset `CI_RUNNER_LABELS`
+    must still place it on a self-hosted runner rather than a refusal label.
+    The platform labels keep the request on the linux/x64 runner the tier's
+    capability condition promises.
+    """
+    return ('${{ fromJSON(vars.CI_RUNNER_LABELS || \'["self-hosted","linux","x64"]\') }}')
 
 
 def closer_selection():
@@ -516,7 +522,7 @@ SELECTIONS = {
     "budget-lane": lane_selection("CI_RUNNER_BUDGET_LABELS"),
     "hosted-then-control": hosted_then_control_selection(),
     "preflight-lane": preflight_lane_selection(),
-    "pool-refusal": pool_refusal_selection(),
+    "self-hosted-pool": self_hosted_pool_selection(),
     "closer": closer_selection(),
 }
 # Each rung names the tier it stands for, in the order the ladder tries them. The
@@ -552,7 +558,7 @@ LANE_SELECTIONS = {
                           "ladder-preflight": "preflight-lane",
                           "ladder-run-closer": "hosted-then-control",
                           "ladder-runcloud": "rung-cloud",
-                          "ladder-self-hosted": "pool-refusal",
+                          "ladder-self-hosted": "self-hosted-pool",
                           "ladder-self-hosted-admission": "hosted-then-control",
                           "ladder-sengi": "rung-sengi",
                           "ladder-ubicloud": "rung-ubicloud"},

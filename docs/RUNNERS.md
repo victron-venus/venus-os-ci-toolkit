@@ -53,7 +53,7 @@ file all name it.
 | 3 | `sengi` | `CI_RUNNER_SENGI_LABELS` | `CI_RUNNER_SENGI_BUDGET=exhausted` | 3,000 free credits a month |
 | 4 | `ubicloud` | `CI_RUNNER_UBICLOUD_LABELS` | `CI_RUNNER_UBICLOUD_BUDGET=exhausted` | 1,250 free minutes a month |
 | 5 | `runcloud` | `CI_RUNNER_CLOUD_LABELS` | `CI_RUNNER_CLOUD_BUDGET=exhausted` | bills a shared credit |
-| 6 | `self-hosted` | `CI_RUNNER_LABELS` | — | capacity-limited, always answers, so it is conserved and stays last |
+| 6 | `self-hosted` | `CI_RUNNER_LABELS`, or `["self-hosted","linux","x64"]` when unset | — | capacity-limited, always answers, so it is conserved and stays last |
 
 Two of those rows are not free choices. **Blacksmith is organisation-scoped** —
 it provisions runners only inside an organisation, so the tier refuses a
@@ -251,9 +251,15 @@ suite that needs a token other than `suite-token` keeps its own job.
 Configure Actions variables in the **calling repository or its organization**:
 
 - `CI_RUNNER_LABELS`: JSON array selecting an isolated ephemeral Linux/x64 CI
-  pool. For example `["self-hosted","linux","x64","your-ci-label"]`. In the
-  ladder it is also what enables the last rung: a repository with labels has that
-  tier, one without them does not. No mode variable decides a tier.
+  pool. For example `["self-hosted","linux","x64","your-ci-label"]`. The
+  ladder's last rung is always available: it uses this variable when set and
+  falls back to `["self-hosted","linux","x64"]` when it is unset, so a
+  repository whose other allowances are spent still reaches a linux/x64
+  self-hosted runner. On a private repository whose hosted allowance is spent,
+  the rung still needs `CI_RUNNER_CONTROL_LABELS`: the admission and gate jobs
+  wait on that control lane, and a spent private hosted allowance cannot start
+  them on `ubuntu-24.04`. No mode variable
+  decides a tier.
 - `CI_RUNNER_MODE`: a router for jobs that are not ladders — the hand-written
   `runs-on` expressions that read `mode == 'self-hosted' && CI_RUNNER_LABELS`.
   Empty or `github` sends those to hosted runners; `self-hosted` (`k3s` is an
