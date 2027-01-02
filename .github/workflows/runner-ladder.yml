@@ -106,9 +106,11 @@
 #
 # A tier whose label variable is unset is skipped, so the chain starts with
 # whichever providers exist. The self-hosted tier is the exception: it is the
-# last resort and is always attempted, with `["self-hosted"]` as its label set
-# when `CI_RUNNER_LABELS` is unset, so a private repository whose every paid or
-# managed allowance is spent still reaches a self-hosted runner. Providers are
+# last resort and is always attempted, with `["self-hosted","linux","x64"]`
+# as its label set when `CI_RUNNER_LABELS` is unset, so a repository whose every
+# paid or managed allowance is spent still reaches a self-hosted runner. The
+# platform labels keep the request on the linux/x64 machine the tier's
+# capability condition promises. Providers are
 # installed out of band: their GitHub App must be installed on this repository
 # before their label can be used.
 #
@@ -2106,13 +2108,14 @@ jobs:
       (vars.CI_RUNNER_LABELS != '' || github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) &&
       (contains(fromJSON('["linux"]'), inputs.platform-os) && contains(fromJSON('["x64"]'), inputs.platform-arch) && inputs.platform-cores <= 4 && inputs.platform-memory-gb <= 6 && !inputs.platform-docker && !contains(format(',{0},', inputs.platform-tools), ',clang,') && !contains(format(',{0},', inputs.platform-tools), ',clang++,'))
     # The rung is the terminator and is always available: its own label variable
-    # names a pool when set, and when it is unset the rung asks for any
-    # self-hosted runner. No mode variable decides a tier: every tier above this
-    # one decides from its own condition. A bare `self-hosted` request is never
-    # made for a fork pull request: untrusted code must not reach a runner that
-    # carries local credentials. A repository that deliberately names a pool in
+    # names a pool when set, and when it is unset the rung asks for the default
+    # self-hosted labels `self-hosted`, `linux` and `x64`, so it lands only on a
+    # linux/x64 runner. No mode variable decides a tier: every tier above this
+    # one decides from its own condition. That default request is never made for
+    # a fork pull request: untrusted code must not reach a runner that carries
+    # local credentials. A repository that deliberately names a pool in
     # `CI_RUNNER_LABELS` keeps its fork behavior.
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["self-hosted","linux","x64"]') }}
     timeout-minutes: ${{ inputs.suite-timeout-minutes }}
     continue-on-error: true
     permissions:
@@ -2274,6 +2277,12 @@ jobs:
           # The self-hosted rung is the last resort and is always attempted,
           # with or without CI_RUNNER_LABELS, so it is never reported as absent.
           SELF_HOSTED_TIER: 'true'
+          # A fork pull request skips the rung's default self-hosted request, so
+          # the account names that reason instead of a capability mismatch.
+          SELF_HOSTED_FORK_SKIPPED: >-
+            ${{ github.event_name == 'pull_request' &&
+                github.event.pull_request.head.repo.fork &&
+                vars.CI_RUNNER_LABELS == '' }}
           # The job's own platform, so the account can name a tier that was skipped
           # for a capability rather than for its allowance or an earlier pass.
           PREFLIGHT_REFUSED: ${{ needs.ladder-preflight.outputs.refused }}
@@ -2582,6 +2591,9 @@ jobs:
                          if entry.startswith(key + ": ")]
               if refused:
                   reasons.append("refused: " + refused[0][len(key) + 2:])
+              if key == "self-hosted" and \
+                      (os.environ.get("SELF_HOSTED_FORK_SKIPPED") or "").strip().lower() == "true":
+                  reasons.append("a fork pull request is not sent to a bare self-hosted pool")
               if not ENABLED[key]:
                   reasons.append(LABEL_VARIABLES[key] + " is unset")
               if key in BUDGETS and BUDGETS[key] == "exhausted":

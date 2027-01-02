@@ -287,12 +287,14 @@ def hosted_then_control_selection():
 
 
 def self_hosted_pool_selection():
-    """The private pool, or the bare self-hosted label when no pool is named.
+    """The private pool, or the default self-hosted labels when no pool is named.
 
     The self-hosted rung is the last resort, so an unset `CI_RUNNER_LABELS`
     must still place it on a self-hosted runner rather than a refusal label.
+    The platform labels keep the request on the linux/x64 runner the tier's
+    capability condition promises.
     """
-    return ('${{ fromJSON(vars.CI_RUNNER_LABELS || \'["self-hosted"]\') }}')
+    return ('${{ fromJSON(vars.CI_RUNNER_LABELS || \'["self-hosted","linux","x64"]\') }}')
 
 
 def closer_selection():
