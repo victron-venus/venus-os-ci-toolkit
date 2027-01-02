@@ -35,11 +35,11 @@
   "artifact_pattern": "release-assets*",
   "version_file": "SOURCE_VERSION",
   "release_notes": "CHANGELOG.md",
-  "toolkit_revision": "08f11af7a6d14e4a98ea0a70f0ea83fca9798da9",
+  "toolkit_revision": "fce928dafb0fc021d2da097d0b3e9f37fdd231b6",
   "versioning": {
     "schema": 1,
     "promotion": "promote-bytes",
-    "toolkit_revision": "08f11af7a6d14e4a98ea0a70f0ea83fca9798da9",
+    "toolkit_revision": "fce928dafb0fc021d2da097d0b3e9f37fdd231b6",
     "files": [
       {
         "path": "SOURCE_VERSION",
@@ -60,7 +60,7 @@
     ]
   },
   "fuzzing": {
-    "toolkit_ref": "08f11af7a6d14e4a98ea0a70f0ea83fca9798da9"
+    "toolkit_ref": "fce928dafb0fc021d2da097d0b3e9f37fdd231b6"
   },
   "container_assets": {
     "oci-builder-linux-amd64.oci.tar": "ghcr.io/victron-venus/oci-builder-amd64",
